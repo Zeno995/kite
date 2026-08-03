@@ -54,7 +54,11 @@ ThemeData _kiteTheme(KiteColors colors, Brightness brightness) {
     dividerColor: colors.hairline,
     cardTheme: CardThemeData(
       color: colors.bgSurface,
-      elevation: 0,
+      // Dark: hairline only, no shadow (elevation 0 — Flutter never paints a
+      // shadow at elevation 0 regardless of shadowColor). Light: a real,
+      // subtle shadow per ui-spec §1.5 (`0 1px 2px rgba(0,0,0,.08)`), so it
+      // needs a non-zero elevation to actually render.
+      elevation: isDark ? 0 : 1,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(KiteRadii.r3),

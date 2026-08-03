@@ -204,6 +204,7 @@ abstract final class KiteDurations {
   /// Water-lock dim to 40% opacity.
   static const Duration dim = Duration(milliseconds: 600);
 
-  /// Jump replay altitude arc trace.
-  static const Duration arc = Duration(milliseconds: 900);
+  /// Jump replay altitude arc trace — tratto d'arco 120→900ms della
+  /// timeline replay (1400ms totali), quindi 780ms di durata.
+  static const Duration arc = Duration(milliseconds: 780);
 }

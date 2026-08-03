@@ -74,7 +74,7 @@ void main() {
       expect(KiteDurations.tick, const Duration(milliseconds: 240));
       expect(KiteDurations.gpsRing, const Duration(milliseconds: 400));
       expect(KiteDurations.dim, const Duration(milliseconds: 600));
-      expect(KiteDurations.arc, const Duration(milliseconds: 900));
+      expect(KiteDurations.arc, const Duration(milliseconds: 780));
     });
   });
 
