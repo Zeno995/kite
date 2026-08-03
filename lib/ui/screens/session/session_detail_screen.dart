@@ -46,6 +46,7 @@ import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/spark_arc.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
+import 'jump_grade.dart';
 
 /// m/s → nodi (1 m/s = 1.9438444924 kt) — same public conversion duplicated
 /// locally in every screen file that needs it (see `home_screen.dart`'s
@@ -92,7 +93,10 @@ final class SessionDetailScreen extends ConsumerWidget {
           ),
           data: (SessionDetail? detail) {
             if (detail == null) {
-              return _StatusMessage(colors: colors, message: 'Session not found.');
+              return _StatusMessage(
+                colors: colors,
+                message: 'Session not found.',
+              );
             }
             return _SessionDetailBody(sessionId: sessionId, detail: detail);
           },
@@ -177,7 +181,10 @@ class _SessionDetailBody extends ConsumerWidget {
 
     String? pbLabel;
     if (hasJumps && isAllTimePb && bestJump != null) {
-      final double? previousBest = _previousBestExcluding(allSessions, sessionId);
+      final double? previousBest = _previousBestExcluding(
+        allSessions,
+        sessionId,
+      );
       pbLabel = previousBest == null
           ? 'New PB'
           : 'New PB +${(bestJump.heightM - previousBest).toStringAsFixed(2)} M';
@@ -245,8 +252,9 @@ class _SessionDetailBody extends ConsumerWidget {
                     colors: colors,
                     jump: bestJump,
                     totalJumps: jumps.length,
-                    onReplay: () =>
-                        context.go(KiteRoutes.jumpReplay(sessionId, bestJumpIndex)),
+                    onReplay: () => context.go(
+                      KiteRoutes.jumpReplay(sessionId, bestJumpIndex),
+                    ),
                     onShowAllJumps: () => _showJumpsSheet(
                       context,
                       colors,
@@ -311,7 +319,10 @@ SessionListItem? _previousSession(
 /// Best jump height across every *other* local session — the record this
 /// session's own best jump had to beat to become the new all-time PB.
 /// `null` if no other session has ever landed a jump.
-double? _previousBestExcluding(List<SessionListItem> allSessions, String sessionId) {
+double? _previousBestExcluding(
+  List<SessionListItem> allSessions,
+  String sessionId,
+) {
   double? best;
   for (final s in allSessions) {
     if (s.id == sessionId) continue;
@@ -338,29 +349,13 @@ String _durationLabel(int durationS) {
 
 String _gearCaption(List<GearRow> gear) {
   if (gear.isEmpty) return '—';
-  return gear.map((g) => '${g.sizeLabel.toUpperCase()} ${g.name.toUpperCase()}').join('\n');
+  return gear
+      .map((g) => '${g.sizeLabel.toUpperCase()} ${g.name.toUpperCase()}')
+      .join('\n');
 }
 
-/// A/B/C landing grade from impact-g — ui-spec §2/§3: "graded A/B/C from
-/// impact-g + rotation; C is amber-free and red-tinted". The B/C boundary
-/// intentionally reuses [kHardLandingG] (4.0g, `metrics/thresholds.dart`) —
-/// the same constant `error_detector.dart` already uses to flag a "hard
-/// landing". The A/B split at 2.5g is **UI-only**: no such boundary exists
-/// in the metrics engine (rotation isn't even modelled there), so this
-/// grading is presentational, not a re-derivation of a backend signal.
-JumpGrade gradeForLandingG(double landingPeakG) {
-  if (landingPeakG < 2.5) return JumpGrade.a;
-  if (landingPeakG < kHardLandingG) return JumpGrade.b;
-  return JumpGrade.c;
-}
-
-Color _gradeTextColor(JumpGrade grade, KiteColors colors) => switch (grade) {
-  JumpGrade.a => colors.ok,
-  JumpGrade.b => colors.textSecondary,
-  // Never `colors.signal` — grade C must never read as the PB/jump amber
-  // signal (ui-spec §2's explicit rule, same as `GradeBadge`).
-  JumpGrade.c => colors.alert,
-};
+// `gradeForLandingG`/`gradeTextColor` now live in `jump_grade.dart`, shared
+// with the S4 Jump replay screen (both `session/` files, same A/B/C rule).
 
 /// The 2×2 metric grid — ui-spec §3 3.1 + task rule: wing sessions get
 /// foil/pump/gybe tiles (cyan/wing telemetry), kite sessions swap in
@@ -386,8 +381,9 @@ List<Widget> _metricTiles({
           value: topSpeedKt.toStringAsFixed(1),
           label: 'Top speed kt',
           deltaValue: topSpeedDeltaKt.abs().toStringAsFixed(1),
-          deltaDirection:
-              topSpeedDeltaKt >= 0 ? DeltaDirection.up : DeltaDirection.down,
+          deltaDirection: topSpeedDeltaKt >= 0
+              ? DeltaDirection.up
+              : DeltaDirection.down,
         );
 
   if (sport == Sport.wing) {
@@ -407,17 +403,26 @@ List<Widget> _metricTiles({
         ? 0
         : (foil.pumpCount / (movingS / 60)).round();
 
-    final List<Maneuver> gybes =
-        metrics.maneuvers.where((m) => m.kind == ManeuverKind.gybe).toList();
+    final List<Maneuver> gybes = metrics.maneuvers
+        .where((m) => m.kind == ManeuverKind.gybe)
+        .toList();
     final int landed = gybes.where((g) => g.success).length;
     final int totalGybes = gybes.length;
     final double gybeRatio = totalGybes == 0 ? 0 : landed / totalGybes;
     final int gybePct = (gybeRatio * 100).round();
 
     return [
-      MetricTile.plain(colors: colors, value: foilValue, label: 'Foil time · $foilPct%'),
+      MetricTile.plain(
+        colors: colors,
+        value: foilValue,
+        label: 'Foil time · $foilPct%',
+      ),
       speedTile,
-      MetricTile.plain(colors: colors, value: '$pumpPerMin', label: 'Pump / min'),
+      MetricTile.plain(
+        colors: colors,
+        value: '$pumpPerMin',
+        label: 'Pump / min',
+      ),
       MetricTile.progress(
         colors: colors,
         value: '$gybePct',
@@ -437,8 +442,9 @@ List<Widget> _metricTiles({
   final double avgHeight = jumps.isEmpty
       ? 0
       : jumps.map((j) => j.heightM).reduce((a, b) => a + b) / jumps.length;
-  final int cleanCount =
-      jumps.where((j) => gradeForLandingG(j.landingPeakG) != JumpGrade.c).length;
+  final int cleanCount = jumps
+      .where((j) => gradeForLandingG(j.landingPeakG) != JumpGrade.c)
+      .length;
   final double cleanRatio = jumps.isEmpty ? 0 : cleanCount / jumps.length;
   final int cleanPct = (cleanRatio * 100).round();
 
@@ -577,7 +583,10 @@ class _BackChevron extends StatelessWidget {
                 border: Border.all(color: colors.hairlineStrong),
                 borderRadius: BorderRadius.circular(4),
               ),
-              child: KiteIcon.chevronBack(color: colors.textSecondary, size: 14),
+              child: KiteIcon.chevronBack(
+                color: colors.textSecondary,
+                size: 14,
+              ),
             ),
           ),
         ),
@@ -598,7 +607,9 @@ class _SportBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        border: Border.all(color: isWing ? colors.measure : colors.hairlineStrong),
+        border: Border.all(
+          color: isWing ? colors.measure : colors.hairlineStrong,
+        ),
         borderRadius: BorderRadius.circular(KiteRadii.r1),
       ),
       child: Text(
@@ -647,14 +658,19 @@ class _MapPlateState extends State<_MapPlate> {
     final KiteColors colors = widget.colors;
     final bool hasTrack = widget.track.length >= 2;
     final int jumpCount = widget.jumps.length;
-    final String distanceLabel = '${(widget.distanceM / 1000).toStringAsFixed(1)} KM';
+    final String distanceLabel =
+        '${(widget.distanceM / 1000).toStringAsFixed(1)} KM';
 
     return Container(
       height: 200,
       color: colors.bgMap,
       child: Stack(
         children: [
-          Positioned.fill(child: CustomPaint(painter: _GridPainter(color: colors.hairlineSubtle))),
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _GridPainter(color: colors.hairlineSubtle),
+            ),
+          ),
           if (hasTrack)
             Positioned.fill(
               child: CustomPaint(
@@ -673,7 +689,10 @@ class _MapPlateState extends State<_MapPlate> {
             )
           else
             Center(
-              child: Text('No GPS track', style: KiteText.note(color: colors.textTertiary)),
+              child: Text(
+                'No GPS track',
+                style: KiteText.note(color: colors.textTertiary),
+              ),
             ),
           if (hasTrack) ...[
             Positioned(
@@ -681,7 +700,8 @@ class _MapPlateState extends State<_MapPlate> {
               bottom: 12,
               child: _MapPill(
                 colors: colors,
-                text: '$distanceLabel · $jumpCount JUMP${jumpCount == 1 ? '' : 'S'}',
+                text:
+                    '$distanceLabel · $jumpCount JUMP${jumpCount == 1 ? '' : 'S'}',
               ),
             ),
             Positioned(
@@ -810,7 +830,8 @@ class _GridPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _GridPainter oldDelegate) => color != oldDelegate.color;
+  bool shouldRepaint(covariant _GridPainter oldDelegate) =>
+      color != oldDelegate.color;
 }
 
 /// Track polyline + jump/start dots + scale bar — normalized (non
@@ -860,8 +881,12 @@ class _TrackPainter extends CustomPainter {
       if (p.lon < minLon) minLon = p.lon;
       if (p.lon > maxLon) maxLon = p.lon;
     }
-    final double latSpan = (maxLat - minLat).abs() < 1e-9 ? 1e-9 : maxLat - minLat;
-    final double lonSpan = (maxLon - minLon).abs() < 1e-9 ? 1e-9 : maxLon - minLon;
+    final double latSpan = (maxLat - minLat).abs() < 1e-9
+        ? 1e-9
+        : maxLat - minLat;
+    final double lonSpan = (maxLon - minLon).abs() < 1e-9
+        ? 1e-9
+        : maxLon - minLon;
 
     Offset project(TrackPoint p) {
       final double nx = (p.lon - minLon) / lonSpan;
@@ -910,7 +935,10 @@ class _TrackPainter extends CustomPainter {
     final Paint jumpPaint = Paint()..color = jumpColor;
     for (final Jump jump in jumps) {
       final TrackPoint nearest = track.reduce(
-        (a, b) => (a.tMs - jump.tTakeoffMs).abs() <= (b.tMs - jump.tTakeoffMs).abs() ? a : b,
+        (a, b) =>
+            (a.tMs - jump.tTakeoffMs).abs() <= (b.tMs - jump.tTakeoffMs).abs()
+            ? a
+            : b,
       );
       canvas.drawCircle(project(nearest), 4, jumpPaint);
     }
@@ -941,7 +969,11 @@ class _TrackPainter extends CustomPainter {
       final TextPainter tp = TextPainter(
         text: TextSpan(
           text: label,
-          style: TextStyle(fontFamily: 'IBMPlexMono', fontSize: 8.5, color: scaleLabelColor),
+          style: TextStyle(
+            fontFamily: 'IBMPlexMono',
+            fontSize: 8.5,
+            color: scaleLabelColor,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -1015,7 +1047,7 @@ class _HeroJumpCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final JumpGrade grade = gradeForLandingG(jump.landingPeakG);
-    final Color gradeColor = _gradeTextColor(grade, colors);
+    final Color gradeColor = gradeTextColor(grade, colors);
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(KiteRadii.r3),
@@ -1041,7 +1073,10 @@ class _HeroJumpCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(jump.heightM.toStringAsFixed(2), style: _heroHeightStyle(colors.signal)),
+                      Text(
+                        jump.heightM.toStringAsFixed(2),
+                        style: _heroHeightStyle(colors.signal),
+                      ),
                       const SizedBox(height: 7),
                       MonoLabel('Height m · ±0.2', color: colors.textMuted),
                     ],
@@ -1198,7 +1233,10 @@ void _showJumpsSheet(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              MonoLabel('All ${jumps.length} jumps', color: colors.textTertiary),
+              MonoLabel(
+                'All ${jumps.length} jumps',
+                color: colors.textTertiary,
+              ),
               const SizedBox(height: KiteSpacing.s4),
               for (var i = 0; i < jumps.length; i++) ...[
                 if (i > 0) const SizedBox(height: KiteSpacing.s2),
@@ -1403,7 +1441,12 @@ class _ConditionCell extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           label.toUpperCase(),
-          style: TextStyle(fontFamily: 'IBMPlexMono', fontWeight: FontWeight.w400, fontSize: 8, color: colors.textTertiary),
+          style: TextStyle(
+            fontFamily: 'IBMPlexMono',
+            fontWeight: FontWeight.w400,
+            fontSize: 8,
+            color: colors.textTertiary,
+          ),
         ),
       ],
     );

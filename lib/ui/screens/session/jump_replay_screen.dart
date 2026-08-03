@@ -1,14 +1,56 @@
-/// STUB — S4 Jump replay (ui-spec §3 3.2). Rewritten in place by the S4
-/// screen-agent; class name + constructor signature below are frozen
-/// (referenced by `router.dart`, route `/session/:id/replay/:jumpIndex`).
+/// S4 Jump replay (ui-spec §3 3.2 "scrubbable, full-bleed" + §1.7 Motion —
+/// this screen literally *is* the full 1400ms jump-replay timeline the spec
+/// describes). Class name + constructor signature frozen (referenced by
+/// `router.dart`, route `/session/:id/replay/:jumpIndex`).
+///
+/// REAL — same jump telemetry as 3.1 Session detail
+/// (`sessionDetailProvider`/`sessionsStreamProvider`,
+/// `data/session_providers.dart`), rendered full-bleed/immersive for a
+/// single jump. Grade thresholds/colour shared with 3.1 via `jump_grade.dart`
+/// (extracted out of `session_detail_screen.dart` so neither screen
+/// duplicates the A/B/C rule).
+///
+/// Motion (ui-spec §1.7, "Jump replay — 1400ms total"):
+/// - 0–120ms: POP tick snaps in, water baseline draws left→right.
+/// - 120–900ms: altitude arc traces at the jump's real time-scale; the
+///   giant numeral counts up via *direct value interpolation* rendered with
+///   tabular figures — never a rolling-odometer digit animation.
+/// - 900–1100ms: apex dot/callout settle; the ±0.2 m tolerance band fades
+///   in behind the arc at 24% opacity.
+/// - 1100–1400ms: the landing grade fades in; a red impact spike is drawn
+///   at the landing point when the grade is C.
+/// Every phase eases with [kiteCurve] — "instruments don't bounce", no
+/// springs anywhere. After the entrance completes, the same arc-draw
+/// fraction is driven interactively by the scrub track / transport row
+/// instead (frame-by-frame replay), per the screen's own scrub interaction.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../data/session_providers.dart';
+import '../../../domain/jump.dart';
+import '../../../domain/track_point.dart';
+import '../../foundation/icons.dart';
+import '../../foundation/tokens.dart';
+import '../../foundation/typography.dart';
+import '../../foundation/widgets/grade_badge.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../shell/router.dart';
+import 'jump_grade.dart';
 
-final class JumpReplayScreen extends StatelessWidget {
+/// m/s → kt (1 m/s = 1.9438444924 kt) — duplicated locally per this
+/// codebase's own established convention, see `session_detail_screen.dart`'s
+/// identical constant/comment.
+const double _msToKt = 1.9438444924;
+
+final class JumpReplayScreen extends ConsumerStatefulWidget {
   const JumpReplayScreen({
     super.key,
     required this.sessionId,
@@ -19,13 +61,1152 @@ final class JumpReplayScreen extends StatelessWidget {
   final int jumpIndex;
 
   @override
+  ConsumerState<JumpReplayScreen> createState() => _JumpReplayScreenState();
+}
+
+class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
+    with TickerProviderStateMixin {
+  static const List<double> _playRates = [0.25, 0.5, 1.0];
+
+  /// "step = ~1/30 of airtime" (task brief).
+  static const double _stepFraction = 1 / 30;
+
+  late final AnimationController _entrance;
+  late final Animation<double> _arcReveal;
+  late final Animation<double> _bandFade;
+  late final Animation<double> _gradeFade;
+
+  AnimationController? _playback;
+
+  /// 0..1 fraction of the jump's airtime — drives the arc-draw fraction and
+  /// the elapsed-time label once the entrance reveal has finished. Defaults
+  /// to fully-drawn (1.0), continuous with where the entrance timeline
+  /// leaves the arc (fully traced at 900ms, held through 1400ms).
+  double _scrubProgress = 1.0;
+  int _rateIndex = 0;
+  bool _hapticFiredThisPlay = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _entrance = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..addListener(_onTick);
+    _arcReveal = CurvedAnimation(
+      parent: _entrance,
+      curve: const Interval(120 / 1400, 900 / 1400, curve: kiteCurve),
+    );
+    _bandFade = CurvedAnimation(
+      parent: _entrance,
+      curve: const Interval(900 / 1400, 1100 / 1400, curve: kiteCurve),
+    );
+    _gradeFade = CurvedAnimation(
+      parent: _entrance,
+      curve: const Interval(1100 / 1400, 1.0, curve: kiteCurve),
+    );
+    _entrance.forward();
+  }
+
+  void _onTick() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _entrance.dispose();
+    _playback?.dispose();
+    super.dispose();
+  }
+
+  /// Arc-draw fraction — entrance-driven while revealing, scrub-driven once
+  /// settled (the entrance's own arc-reveal value is already 1.0 by then, so
+  /// there is no discontinuity at the handoff).
+  double get _revealProgress =>
+      _entrance.isCompleted ? _scrubProgress : _arcReveal.value;
+
+  double get _bandOpacity => _entrance.isCompleted ? 1.0 : _bandFade.value;
+
+  double get _gradeOpacity => _entrance.isCompleted ? 1.0 : _gradeFade.value;
+
+  void _stopPlayback() => _playback?.stop();
+
+  void _setScrub(double value) {
+    _stopPlayback();
+    setState(() => _scrubProgress = value.clamp(0.0, 1.0));
+  }
+
+  void _step(double delta) => _setScrub(_scrubProgress + delta);
+
+  void _togglePlay(int airtimeMs) {
+    final int nextRateIndex = (_rateIndex + 1) % _playRates.length;
+    final double rate = _playRates[nextRateIndex];
+    final double startFrom = _scrubProgress >= 0.999 ? 0.0 : _scrubProgress;
+    final int remainingMs = (airtimeMs * (1 - startFrom) / rate).round();
+
+    _playback?.dispose();
+    _hapticFiredThisPlay = false;
+    final AnimationController controller = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: remainingMs.clamp(1, 1 << 30)),
+    );
+    controller.addListener(() {
+      final double t = startFrom + (1 - startFrom) * controller.value;
+      if (!_hapticFiredThisPlay && t >= 0.5) {
+        _hapticFiredThisPlay = true;
+        _fireApexHaptic();
+      }
+      if (mounted) setState(() => _scrubProgress = t.clamp(0.0, 1.0));
+    });
+    _playback = controller;
+    setState(() {
+      _rateIndex = nextRateIndex;
+      _scrubProgress = startFrom;
+    });
+    controller.forward();
+  }
+
+  /// ui-spec §1.7: "haptic tick at apex". Wrapped so an unmocked/absent
+  /// platform channel (widget tests) can never crash playback.
+  void _fireApexHaptic() {
+    try {
+      HapticFeedback.lightImpact();
+    } catch (_) {
+      // Test-safe no-op — see doc comment above.
+    }
+  }
+
+  String get _rateLabel {
+    final double rate = _playRates[_rateIndex];
+    if (rate == 0.25) return '▶ 0.25× SLOW';
+    if (rate == 0.5) return '▶ 0.5×';
+    return '▶ 1×';
+  }
+
+  void _close(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(KiteRoutes.sessionDetail(widget.sessionId));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final KiteColors colors = context.kiteColors;
+    final AsyncValue<SessionDetail?> detailAsync = ref.watch(
+      sessionDetailProvider(widget.sessionId),
+    );
+    final List<SessionListItem> allSessions =
+        ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
+
     return Scaffold(
-      body: Center(
-        child: MonoLabel(
-          'JumpReplayScreen',
-          color: context.kiteColors.textPrimary,
+      backgroundColor: colors.bgImmersive,
+      body: SafeArea(
+        child: detailAsync.when(
+          loading: () =>
+              Center(child: CircularProgressIndicator(color: colors.signal)),
+          error: (error, stack) => _StatusMessage(
+            colors: colors,
+            message: 'Could not load this jump.',
+          ),
+          data: (SessionDetail? detail) {
+            if (detail == null) {
+              return _StatusMessage(
+                colors: colors,
+                message: 'Session not found.',
+              );
+            }
+            final List<Jump> jumps = detail.metrics.jumps;
+            if (widget.jumpIndex < 0 || widget.jumpIndex >= jumps.length) {
+              return _StatusMessage(colors: colors, message: 'Jump not found.');
+            }
+            return _buildBody(context, colors, detail, jumps, allSessions);
+          },
         ),
+      ),
+    );
+  }
+
+  Widget _buildBody(
+    BuildContext context,
+    KiteColors colors,
+    SessionDetail detail,
+    List<Jump> jumps,
+    List<SessionListItem> allSessions,
+  ) {
+    final Jump jump = jumps[widget.jumpIndex];
+    final double airtimeS = jump.airtimeMs / 1000;
+    final JumpGrade grade = gradeForLandingG(jump.landingPeakG);
+    final bool isGradeC = grade == JumpGrade.c;
+
+    // Honest "previous best" — the best height across every OTHER jump in
+    // every local session (not merely other sessions: a session with
+    // multiple jumps must still compare against its own other jumps).
+    final double? previousBest = _previousBestExcludingThisJump(
+      allSessions,
+      widget.sessionId,
+      jump,
+    );
+    final bool isPb = previousBest != null && jump.heightM > previousBest;
+    final double? popSpeedKt = _popSpeedKt(detail, jump);
+
+    final double numeralT = _entrance.isCompleted ? 1.0 : _arcReveal.value;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+          child: _TopBar(
+            colors: colors,
+            current: widget.jumpIndex + 1,
+            total: jumps.length,
+            onClose: () => _close(context),
+          ),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 30, 20, 0),
+                  child: _NumeralBlock(
+                    colors: colors,
+                    heightM: jump.heightM,
+                    revealValueT: numeralT,
+                    previousBest: previousBest,
+                    isPb: isPb,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 34),
+                  child: SizedBox(
+                    height: 230,
+                    width: double.infinity,
+                    child: CustomPaint(
+                      painter: _AltitudeArcPainter(
+                        heightM: jump.heightM,
+                        airtimeS: airtimeS,
+                        revealProgress: _revealProgress,
+                        bandOpacity: _bandOpacity,
+                        spikeOpacity: isGradeC ? _gradeOpacity : 0,
+                        isGradeC: isGradeC,
+                        signal: colors.signal,
+                        measure: colors.measure,
+                        ok: colors.ok,
+                        alert: colors.alert,
+                        textMuted: colors.textMuted,
+                        gridStrong: colors.hairlineStrong,
+                        gridSoft: colors.hairlineSubtle,
+                        chartBg: colors.bgInk,
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                  child: _ScrubAndTransport(
+                    colors: colors,
+                    progress: _scrubProgress,
+                    airtimeS: airtimeS,
+                    rateLabel: _rateLabel,
+                    onScrub: _setScrub,
+                    onStepBack: () => _step(-_stepFraction),
+                    onStepForward: () => _step(_stepFraction),
+                    onPlay: () => _togglePlay(jump.airtimeMs),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                  child: _MiniStatsRow(
+                    colors: colors,
+                    airtimeS: airtimeS,
+                    popSpeedKt: popSpeedKt,
+                    landingPeakG: jump.landingPeakG,
+                    grade: grade,
+                    gradeOpacity: _gradeOpacity,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+                  child: Text(
+                    'Altitude reconstructed from GPS + accelerometer fusion. '
+                    'Shaded band = ±0.2 m tolerance.',
+                    style: KiteText.note(color: colors.textTertiary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── Pure helpers ────────────────────────────────────────────────────────
+
+/// Best height across every *other* jump, in every local session — including
+/// this jump's own session (a session with several jumps must still compare
+/// against its own siblings, not just other sessions). Identifies "this
+/// jump" by (sessionId, tTakeoffMs) since [Jump] carries no id of its own.
+/// `null` if no other jump has ever been recorded.
+double? _previousBestExcludingThisJump(
+  List<SessionListItem> allSessions,
+  String sessionId,
+  Jump thisJump,
+) {
+  double? best;
+  for (final SessionListItem s in allSessions) {
+    for (final Jump j in s.metrics.jumps) {
+      if (s.id == sessionId && j.tTakeoffMs == thisJump.tTakeoffMs) continue;
+      if (best == null || j.heightM > best) best = j.heightM;
+    }
+  }
+  return best;
+}
+
+/// Pop speed (kt) at takeoff — the recorded track point nearest
+/// [Jump.tTakeoffMs], converted from m/s. `null` when the session has no GPS
+/// track at all, so the caller omits the tile entirely rather than showing a
+/// fabricated value.
+double? _popSpeedKt(SessionDetail detail, Jump jump) {
+  if (detail.track.isEmpty) return null;
+  final TrackPoint nearest = detail.track.reduce(
+    (a, b) => (a.tMs - jump.tTakeoffMs).abs() <= (b.tMs - jump.tTakeoffMs).abs()
+        ? a
+        : b,
+  );
+  return nearest.speedMs * _msToKt;
+}
+
+// ── Status message ─────────────────────────────────────────────────────
+
+class _StatusMessage extends StatelessWidget {
+  const _StatusMessage({required this.colors, required this.message});
+
+  final KiteColors colors;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Text(
+        message,
+        textAlign: TextAlign.center,
+        style: KiteText.note(color: colors.textTertiary),
+      ),
+    );
+  }
+}
+
+// ── Top bar ─────────────────────────────────────────────────────────────
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({
+    required this.colors,
+    required this.current,
+    required this.total,
+    required this.onClose,
+  });
+
+  final KiteColors colors;
+  final int current;
+  final int total;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        _ChromeButton(
+          colors: colors,
+          semanticLabel: 'Close',
+          onTap: onClose,
+          child: KiteIcon.close(color: colors.textSecondary, size: 15),
+        ),
+        Expanded(
+          child: Center(
+            child: Text(
+              'JUMP $current OF $total',
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w500,
+                fontSize: 9,
+                letterSpacing: 0.16 * 9,
+                color: colors.textTertiary,
+              ),
+            ),
+          ),
+        ),
+        _ChromeButton(
+          colors: colors,
+          semanticLabel: 'Share',
+          // Visual only for now — task brief: "share icon (visual only for
+          // now)".
+          onTap: () {},
+          child: KiteIcon.share(color: colors.textSecondary, size: 15),
+        ),
+      ],
+    );
+  }
+}
+
+class _ChromeButton extends StatelessWidget {
+  const _ChromeButton({
+    required this.colors,
+    required this.semanticLabel,
+    required this.onTap,
+    required this.child,
+  });
+
+  final KiteColors colors;
+  final String semanticLabel;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          // Tap target ≥48 (ui-spec global rule) even though the visual
+          // chip below is the mock's smaller 30×30 box.
+          width: 48,
+          height: 48,
+          child: Center(
+            child: Container(
+              width: 30,
+              height: 30,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                border: Border.all(color: colors.hairlineStrong),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Giant numeral block ────────────────────────────────────────────────
+
+class _NumeralBlock extends StatelessWidget {
+  const _NumeralBlock({
+    required this.colors,
+    required this.heightM,
+    required this.revealValueT,
+    required this.previousBest,
+    required this.isPb,
+  });
+
+  final KiteColors colors;
+  final double heightM;
+
+  /// 0..1 — entrance progress driving the numeral count-up (ui-spec §1.7:
+  /// "height numeral counts up in tabular figures — no rolling odometer
+  /// effect"). Direct value interpolation rendered tabularly, never a
+  /// digit-by-digit rolling animation.
+  final double revealValueT;
+  final double? previousBest;
+  final bool isPb;
+
+  @override
+  Widget build(BuildContext context) {
+    final double t = revealValueT.clamp(0.0, 1.0);
+    final double displayed = heightM * t;
+    // Strikethrough/delta only once the count-up has actually landed on the
+    // real value — showing it mid-count would read as a wrong delta.
+    final bool showPb = isPb && previousBest != null && t >= 1.0;
+
+    return Column(
+      children: [
+        Text(
+          displayed.toStringAsFixed(2),
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontFamily: 'IBMPlexMono',
+            fontWeight: FontWeight.w600,
+            fontSize: 90,
+            height: 0.82,
+            letterSpacing: -0.055 * 90,
+            color: colors.signal,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'METRES · ±0.2',
+          style: TextStyle(
+            fontFamily: 'IBMPlexMono',
+            fontWeight: FontWeight.w500,
+            fontSize: 10,
+            letterSpacing: 0.2 * 10,
+            color: colors.textMuted,
+          ),
+        ),
+        if (showPb) ...[
+          const SizedBox(height: 12),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${previousBest!.toStringAsFixed(2)} PREVIOUS BEST',
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w400,
+                  fontSize: 11,
+                  color: colors.textTertiary,
+                  decoration: TextDecoration.lineThrough,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    color: colors.signal.withValues(alpha: 0.5),
+                  ),
+                  borderRadius: BorderRadius.circular(KiteRadii.r1),
+                ),
+                child: Text(
+                  '+${(heightM - previousBest!).toStringAsFixed(2)}',
+                  style: TextStyle(
+                    fontFamily: 'IBMPlexMono',
+                    fontWeight: FontWeight.w600,
+                    fontSize: 8.5,
+                    letterSpacing: 0.1 * 8.5,
+                    color: colors.signal,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+// ── Altitude arc chart ─────────────────────────────────────────────────
+
+/// Full-width altitude-arc chart — ui-spec §2 "Charts" (`bg.map` plate, max
+/// 3 gridlines, no legends, label the line directly) + §3 3.2 (POP/LAND tick
+/// markers, APEX callout, ±0.2 m tolerance band). A stylised parabola from
+/// the jump's own height/airtime — `h(t) = 4·H·(t/T)·(1 − t/T)` — not a
+/// physically-simulated trajectory (same "stylised, not physically-accurate"
+/// convention `SparkArc` already documents), drawn as a single quadratic
+/// Bezier so partial reveal (scrub/entrance) is a cheap De Casteljau split
+/// rather than per-frame path-metric sampling.
+class _AltitudeArcPainter extends CustomPainter {
+  const _AltitudeArcPainter({
+    required this.heightM,
+    required this.airtimeS,
+    required this.revealProgress,
+    required this.bandOpacity,
+    required this.spikeOpacity,
+    required this.isGradeC,
+    required this.signal,
+    required this.measure,
+    required this.ok,
+    required this.alert,
+    required this.textMuted,
+    required this.gridStrong,
+    required this.gridSoft,
+    required this.chartBg,
+  });
+
+  final double heightM;
+  final double airtimeS;
+
+  /// 0..1 — arc-draw fraction along the time axis (real time-scale: at 0.5
+  /// the curve is drawn from takeoff through exactly half the airtime).
+  final double revealProgress;
+  final double bandOpacity;
+  final double spikeOpacity;
+  final bool isGradeC;
+  final Color signal;
+  final Color measure;
+  final Color ok;
+  final Color alert;
+  final Color textMuted;
+  final Color gridStrong;
+  final Color gridSoft;
+  final Color chartBg;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    canvas.drawRect(Offset.zero & size, Paint()..color = chartBg);
+
+    final double axisMaxM = math.max(10.0, (heightM / 5).ceilToDouble() * 5);
+    const double topPad = 26;
+    final double baselineY = size.height - 44;
+    final double inset = size.width * (40 / 402);
+
+    double yForHeight(double h) =>
+        baselineY - (h / axisMaxM) * (baselineY - topPad);
+
+    // 3 gridlines max (ui-spec §2 "Charts"): axisMax, axisMax/2, baseline.
+    final Paint softGrid = Paint()
+      ..color = gridSoft
+      ..strokeWidth = 1;
+    final double topY = yForHeight(axisMaxM);
+    final double midY = yForHeight(axisMaxM / 2);
+    canvas.drawLine(Offset(0, topY), Offset(size.width, topY), softGrid);
+    canvas.drawLine(Offset(0, midY), Offset(size.width, midY), softGrid);
+    canvas.drawLine(
+      Offset(0, baselineY),
+      Offset(size.width, baselineY),
+      Paint()
+        ..color = gridStrong
+        ..strokeWidth = 1,
+    );
+
+    _paintLabel(
+      canvas,
+      '${axisMaxM.toStringAsFixed(0)} M',
+      Offset(14, topY - 11),
+      textMuted,
+    );
+    _paintLabel(
+      canvas,
+      '${(axisMaxM / 2).toStringAsFixed(0)} M',
+      Offset(14, midY - 11),
+      textMuted,
+    );
+    _paintLabel(canvas, '0', Offset(14, baselineY - 11), textMuted);
+
+    final Offset p0 = Offset(inset, baselineY);
+    final Offset p2 = Offset(size.width - inset, baselineY);
+    final double apexPixelY = yForHeight(heightM);
+    // Symmetric quadratic Bezier through (p0, apex-at-midpoint, p2): the
+    // control point sits at twice the apex's rise above baseline — the
+    // standard identity for a quadratic Bezier whose two endpoints match.
+    final Offset control = Offset(
+      (p0.dx + p2.dx) / 2,
+      2 * apexPixelY - baselineY,
+    );
+
+    final double r = revealProgress.clamp(0.0, 1.0);
+    // Partial-curve extraction via De Casteljau's algorithm: the sub-curve
+    // for parameter range [0, r] of a quadratic Bezier has control q1 and
+    // endpoint q2 below.
+    final Offset q1 = Offset.lerp(p0, control, r)!;
+    final Offset midCp = Offset.lerp(control, p2, r)!;
+    final Offset q2 = Offset.lerp(q1, midCp, r)!;
+
+    // Tolerance band — area under the drawn arc down to baseline at 24%
+    // opacity (ui-spec §1.7; same geometry `SparkArc.showToleranceBand`
+    // already uses for its own arcs).
+    if (bandOpacity > 0) {
+      final Path bandPath = Path()
+        ..moveTo(p0.dx, p0.dy)
+        ..quadraticBezierTo(q1.dx, q1.dy, q2.dx, q2.dy)
+        ..lineTo(q2.dx, baselineY)
+        ..lineTo(p0.dx, baselineY)
+        ..close();
+      canvas.drawPath(
+        bandPath,
+        Paint()..color = signal.withValues(alpha: 0.24 * bandOpacity),
+      );
+    }
+
+    if (r > 0) {
+      final Path arcPath = Path()
+        ..moveTo(p0.dx, p0.dy)
+        ..quadraticBezierTo(q1.dx, q1.dy, q2.dx, q2.dy);
+      canvas.drawPath(
+        arcPath,
+        Paint()
+          ..color = signal
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    // POP tick (cyan) — "snaps in" at the very start of the timeline; always
+    // drawn once the painter itself is live.
+    canvas.drawLine(
+      Offset(p0.dx, baselineY - 10),
+      Offset(p0.dx, baselineY + 10),
+      Paint()
+        ..color = measure
+        ..strokeWidth = 2,
+    );
+    _paintLabel(
+      canvas,
+      'POP',
+      Offset(p0.dx, baselineY + 18),
+      measure,
+      center: true,
+    );
+
+    // LAND tick (green) — fades in as the arc finishes drawing.
+    if (r > 0) {
+      final Color landColor = ok.withValues(alpha: r);
+      canvas.drawLine(
+        Offset(p2.dx, baselineY - 10),
+        Offset(p2.dx, baselineY + 10),
+        Paint()
+          ..color = landColor
+          ..strokeWidth = 2,
+      );
+      _paintLabel(
+        canvas,
+        'LAND',
+        Offset(p2.dx, baselineY + 18),
+        landColor,
+        center: true,
+      );
+    }
+
+    // Apex dot + callout — fades in during the second half of the trace.
+    final double apexOpacity = ((r - 0.5) / 0.5).clamp(0.0, 1.0);
+    if (apexOpacity > 0) {
+      final Offset apex = Offset((p0.dx + p2.dx) / 2, apexPixelY);
+      canvas.drawCircle(
+        apex,
+        11,
+        Paint()
+          ..color = signal.withValues(alpha: 0.35 * apexOpacity)
+          ..style = PaintingStyle.stroke,
+      );
+      canvas.drawCircle(
+        apex,
+        5,
+        Paint()..color = signal.withValues(alpha: apexOpacity),
+      );
+      _paintLabel(
+        canvas,
+        'APEX ${(airtimeS / 2).toStringAsFixed(2)} S',
+        Offset(apex.dx, apex.dy - 22),
+        textMuted.withValues(alpha: apexOpacity),
+        center: true,
+      );
+    }
+
+    // Impact spike — grade C only, drawn in alert red at the landing point
+    // (ui-spec §1.7: "impact spike drawn in alert red if grade C").
+    if (isGradeC && spikeOpacity > 0) {
+      final Path spike = Path()
+        ..moveTo(p2.dx - 7, baselineY)
+        ..lineTo(p2.dx - 3, baselineY - 18)
+        ..lineTo(p2.dx, baselineY - 5)
+        ..lineTo(p2.dx + 4, baselineY - 22)
+        ..lineTo(p2.dx + 8, baselineY);
+      canvas.drawPath(
+        spike,
+        Paint()
+          ..color = alert.withValues(alpha: spikeOpacity)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
+  }
+
+  void _paintLabel(
+    Canvas canvas,
+    String text,
+    Offset at,
+    Color color, {
+    bool center = false,
+  }) {
+    final TextPainter tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontFamily: 'IBMPlexMono',
+          fontSize: 8,
+          letterSpacing: 1,
+          color: color,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, center ? Offset(at.dx - tp.width / 2, at.dy) : at);
+  }
+
+  @override
+  bool shouldRepaint(covariant _AltitudeArcPainter oldDelegate) =>
+      heightM != oldDelegate.heightM ||
+      airtimeS != oldDelegate.airtimeS ||
+      revealProgress != oldDelegate.revealProgress ||
+      bandOpacity != oldDelegate.bandOpacity ||
+      spikeOpacity != oldDelegate.spikeOpacity ||
+      isGradeC != oldDelegate.isGradeC;
+}
+
+// ── Scrub track + transport row ────────────────────────────────────────
+
+class _ScrubAndTransport extends StatelessWidget {
+  const _ScrubAndTransport({
+    required this.colors,
+    required this.progress,
+    required this.airtimeS,
+    required this.rateLabel,
+    required this.onScrub,
+    required this.onStepBack,
+    required this.onStepForward,
+    required this.onPlay,
+  });
+
+  final KiteColors colors;
+  final double progress;
+  final double airtimeS;
+  final String rateLabel;
+  final ValueChanged<double> onScrub;
+  final VoidCallback onStepBack;
+  final VoidCallback onStepForward;
+  final VoidCallback onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final double p = progress.clamp(0.0, 1.0);
+    final double elapsedS = airtimeS * p;
+    final double apexS = airtimeS / 2;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _ScrubTrack(colors: colors, progress: p, onScrub: onScrub),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              '${elapsedS.toStringAsFixed(2)} S',
+              key: const Key('jumpReplayElapsedLabel'),
+              style: _timeStyle(colors.textTertiary),
+            ),
+            Text(
+              '${apexS.toStringAsFixed(2)} S',
+              style: _timeStyle(colors.textPrimary),
+            ),
+            Text(
+              '${airtimeS.toStringAsFixed(2)} S',
+              style: _timeStyle(colors.textTertiary),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            _TransportButton(
+              colors: colors,
+              label: '◂◂',
+              semanticLabel: 'Step back',
+              onTap: onStepBack,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Semantics(
+                button: true,
+                label: 'Play',
+                child: Material(
+                  color: colors.signal,
+                  borderRadius: BorderRadius.circular(KiteRadii.r1),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(KiteRadii.r1),
+                    onTap: onPlay,
+                    child: SizedBox(
+                      height: 54,
+                      child: Center(
+                        child: Text(
+                          rateLabel,
+                          style: TextStyle(
+                            fontFamily: 'IBMPlexMono',
+                            fontWeight: FontWeight.w600,
+                            fontSize: 11,
+                            letterSpacing: 0.16 * 11,
+                            color: colors.bgInk,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            _TransportButton(
+              colors: colors,
+              label: '▸▸',
+              semanticLabel: 'Step forward',
+              onTap: onStepForward,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  TextStyle _timeStyle(Color color) => TextStyle(
+    fontFamily: 'IBMPlexMono',
+    fontWeight: FontWeight.w400,
+    fontSize: 9,
+    color: color,
+  );
+}
+
+class _TransportButton extends StatelessWidget {
+  const _TransportButton({
+    required this.colors,
+    required this.label,
+    required this.semanticLabel,
+    required this.onTap,
+  });
+
+  final KiteColors colors;
+  final String label;
+  final String semanticLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          width: 54,
+          height: 54,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.hairlineStrong),
+            borderRadius: BorderRadius.circular(KiteRadii.r1),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'Archivo',
+              fontSize: 15,
+              color: colors.textSecondary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScrubTrack extends StatelessWidget {
+  const _ScrubTrack({
+    required this.colors,
+    required this.progress,
+    required this.onScrub,
+  });
+
+  final KiteColors colors;
+  final double progress;
+  final ValueChanged<double> onScrub;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double width = constraints.maxWidth;
+
+        void handle(Offset local) {
+          if (width <= 0) return;
+          onScrub((local.dx / width).clamp(0.0, 1.0));
+        }
+
+        final double left = math.max(0.0, width - 19) * progress;
+
+        return Semantics(
+          label: 'Scrub jump replay',
+          slider: true,
+          child: GestureDetector(
+            key: const Key('jumpReplayScrubTrack'),
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (details) => handle(details.localPosition),
+            onHorizontalDragStart: (details) => handle(details.localPosition),
+            onHorizontalDragUpdate: (details) => handle(details.localPosition),
+            child: SizedBox(
+              height: 48,
+              child: Center(
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        color: colors.bgRaised,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    FractionallySizedBox(
+                      widthFactor: progress,
+                      child: Container(
+                        height: 3,
+                        decoration: BoxDecoration(
+                          color: colors.signal,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: left,
+                      top: -8,
+                      child: Container(
+                        width: 19,
+                        height: 19,
+                        decoration: BoxDecoration(
+                          color: colors.signal,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: colors.bgImmersive,
+                            width: 3,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ── 3-up mini stats ─────────────────────────────────────────────────────
+
+class _MiniStatsRow extends StatelessWidget {
+  const _MiniStatsRow({
+    required this.colors,
+    required this.airtimeS,
+    required this.popSpeedKt,
+    required this.landingPeakG,
+    required this.grade,
+    required this.gradeOpacity,
+  });
+
+  final KiteColors colors;
+  final double airtimeS;
+
+  /// `null` when the session has no GPS track — the tile is omitted
+  /// entirely rather than showing a fabricated speed (task brief).
+  final double? popSpeedKt;
+  final double landingPeakG;
+  final JumpGrade grade;
+  final double gradeOpacity;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<Widget> tiles = [
+      MetricTile.plain(
+        colors: colors,
+        value: airtimeS.toStringAsFixed(2),
+        label: 'Airtime s',
+      ),
+      if (popSpeedKt != null)
+        MetricTile.plain(
+          colors: colors,
+          value: popSpeedKt!.toStringAsFixed(1),
+          label: 'Pop speed kt',
+        ),
+      Opacity(
+        opacity: gradeOpacity,
+        child: _ImpactGradeTile(
+          colors: colors,
+          landingPeakG: landingPeakG,
+          grade: grade,
+        ),
+      ),
+    ];
+
+    return Row(
+      children: [
+        for (var i = 0; i < tiles.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(child: tiles[i]),
+        ],
+      ],
+    );
+  }
+}
+
+/// Impact-G + landing grade cell — ui-spec §3 3.2: "grade-A cell gets a
+/// green border per mock". Extends the same colour-by-grade rule to B
+/// (neutral) and C (red-tinted) for consistency with `GradeBadge`'s own
+/// mapping elsewhere, rather than leaving those two grades unstyled.
+class _ImpactGradeTile extends StatelessWidget {
+  const _ImpactGradeTile({
+    required this.colors,
+    required this.landingPeakG,
+    required this.grade,
+  });
+
+  final KiteColors colors;
+  final double landingPeakG;
+  final JumpGrade grade;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color valueColor = gradeTextColor(grade, colors);
+    final Color borderColor = switch (grade) {
+      JumpGrade.a => colors.ok.withValues(alpha: 0.4),
+      JumpGrade.b => colors.hairline,
+      JumpGrade.c => colors.alert.withValues(alpha: 0.4),
+    };
+
+    return Container(
+      constraints: const BoxConstraints(minHeight: 64),
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        border: Border.all(color: borderColor),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text.rich(
+            TextSpan(
+              text: landingPeakG.toStringAsFixed(1),
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w600,
+                fontSize: 17,
+                color: valueColor,
+              ),
+              children: [
+                TextSpan(
+                  text: 'G',
+                  style: TextStyle(fontSize: 9, color: colors.textTertiary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 5),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              MonoLabel('Impact', color: colors.textTertiary),
+              const SizedBox(width: 6),
+              GradeBadge(colors: colors, grade: grade),
+            ],
+          ),
+        ],
       ),
     );
   }
