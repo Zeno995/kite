@@ -534,10 +534,10 @@ public struct JumpDetector {
       return nil
 
     case .takeoff(let t0, let baseAlt):
-      if vertG <= WatchThresholds.jumpFreefallMaxG {
+      if tMs - t0 > WatchThresholds.jumpFreefallWindowMs {
+        state = .riding // spike senza freefall in finestra: non era uno stacco
+      } else if vertG <= WatchThresholds.jumpFreefallMaxG {
         state = .airborne(tMs: t0, baseAlt: baseAlt, maxAlt: altM)
-      } else if tMs - t0 > WatchThresholds.jumpFreefallWindowMs {
-        state = .riding // spike senza freefall: non era uno stacco
       }
       return nil
 

@@ -60,4 +60,22 @@ final class JumpDetectorTests: XCTestCase {
     XCTAssertEqual(second.count, 1)
     XCTAssertEqual(second[0].landingPeakG, 4.8, accuracy: 0.001)
   }
+
+  func testLateFreefallAfterWindowRejected() {
+    var d = JumpDetector()
+    var jumps: [Jump] = []
+    var t = 0
+    func step(_ v: Double) {
+      if let j = d.add(vertG: v, altM: 0, tMs: t) { jumps.append(j) }
+      t += 20
+    }
+    for _ in 0..<50 { step(1.0) }   // crociera
+    step(4.5)                        // spike stacco
+    for _ in 0..<26 { step(1.0) }    // 520ms senza freefall: finestra scaduta
+    step(0.1)                        // freefall tardivo: da ignorare
+    for _ in 0..<20 { step(0.1) }
+    step(3.5)                        // "atterraggio": non deve chiudere nessun salto
+    for _ in 0..<50 { step(1.0) }
+    XCTAssertTrue(jumps.isEmpty)
+  }
 }
