@@ -897,7 +897,7 @@ void main() {
 
 con `sessionRepositoryProvider` (`Provider<SessionRepository>` che lancia `UnimplementedError` senza override) in un nuovo `lib/data/providers.dart`. `driftDatabase` viene da `package:drift_flutter/drift_flutter.dart`. Il widget test smoke resta verde (non tocca il canale).
 
-**AppDelegate.swift (contratto, verifica API su doc correnti):** attiva `WCSession` se supportata; `didReceive file:` → leggi Data → String JSON → sul main thread `FlutterMethodChannel(name: "kite/watch_sync", binaryMessenger: controller.binaryMessenger)` → `invokeMethod("sessionPayload", json)` → nel result callback: se successo (id non-error) invia al watch `session.transferUserInfo(["ackSessionId": id])` (o `sendMessage` se reachable, con fallback); se errore, nessun ack (il watch ritenterà). Gestire il caso file non leggibile senza crash.
+**AppDelegate.swift (contratto, verifica API su doc correnti):** attiva `WCSession` se supportata; `didReceive file:` → leggi Data → String JSON → sul main thread `FlutterMethodChannel(name: "kite/watch_sync", binaryMessenger: controller.binaryMessenger)` → `invokeMethod("sessionPayload", json)` → nel result callback: se successo (id non-error) invia al watch l'ack `["ackSessionId": id]` via `sendMessage` quando reachable con fallback `updateApplicationContext` (il TransferManager watch consuma ack da didReceiveMessage/didReceiveApplicationContext — NON usare transferUserInfo, non ha handler); se errore, nessun ack (il watch ritenterà). Gestire il caso file non leggibile senza crash.
 
 **Verifica:** `flutter test` verde (52 + nuovi); `flutter build ios --simulator --no-codesign` verde; `swift test` + build scheme verdi (invariati). Commit `feat: bridge iOS→Dart con ack-after-persist` + trailer.
 
