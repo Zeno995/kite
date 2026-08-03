@@ -306,3 +306,76 @@ final profileStatsProvider = Provider<ProfileStats>((ref) {
     hoursOnWater: totalDurationS / 3600,
   );
 });
+
+// ── 30-day rollup (2.1 Home — "30 DAYS" tile row) ──────────────────────────
+
+/// Sessions/hours in the trailing 30 days + a naive foil-time delta against
+/// the *previous* 30-day window (days 31–60 ago). ui-spec §3 2.1 samples
+/// `14 SESSIONS`, `31 H ON WATER`, `+18% FOIL TIME` — added additively for
+/// S2 Home: this rollup had no provider yet, same "derive synchronously off
+/// [sessionsStreamProvider]" shape as [profileStatsProvider]/
+/// [gearRollupProvider] above, so screens don't need a separate loading
+/// state.
+class ThirtyDayStats {
+  const ThirtyDayStats({
+    required this.sessionCount,
+    required this.hoursOnWater,
+    required this.foilTimeDeltaPct,
+  });
+
+  final int sessionCount;
+  final double hoursOnWater;
+
+  /// `(current30dFoilS - previous30dFoilS) / previous30dFoilS * 100`,
+  /// rounded to the nearest integer — `null` when the previous window has
+  /// zero foil seconds to divide by (a brand-new account, or — as with this
+  /// repo's dev seed, whose 4 sessions all land within the trailing ~8 days
+  /// — simply no session in the 31–60-day-ago window at all). Naive by
+  /// design: two fixed 30-day slices measured back from `DateTime.now()` at
+  /// read time, no timezone-aware calendar bucketing, no partial-window
+  /// pro-rating. Good enough for a dashboard tile; revisit if this ever
+  /// feeds something more analytical than "up or down".
+  final int? foilTimeDeltaPct;
+
+  static const ThirtyDayStats empty = ThirtyDayStats(
+    sessionCount: 0,
+    hoursOnWater: 0,
+    foilTimeDeltaPct: null,
+  );
+}
+
+final thirtyDayStatsProvider = Provider<ThirtyDayStats>((ref) {
+  final List<SessionListItem> sessions =
+      ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
+  if (sessions.isEmpty) return ThirtyDayStats.empty;
+
+  final DateTime now = DateTime.now();
+  final DateTime cutoff30 = now.subtract(const Duration(days: 30));
+  final DateTime cutoff60 = now.subtract(const Duration(days: 60));
+
+  var sessionCount = 0;
+  var totalDurationS = 0;
+  var currentFoilS = 0;
+  var previousFoilS = 0;
+
+  for (final session in sessions) {
+    final int foilS = session.metrics.foil?.foilTimeS ?? 0;
+    if (session.startedAt.isAfter(cutoff30)) {
+      sessionCount++;
+      totalDurationS += session.durationS;
+      currentFoilS += foilS;
+    } else if (session.startedAt.isAfter(cutoff60)) {
+      previousFoilS += foilS;
+    }
+  }
+
+  final int? foilTimeDeltaPct = previousFoilS == 0
+      ? null
+      : (((currentFoilS - previousFoilS) / previousFoilS) * 100).round();
+
+  return ThirtyDayStats(
+    sessionCount: sessionCount,
+    hoursOnWater: totalDurationS / 3600,
+    foilTimeDeltaPct: foilTimeDeltaPct,
+  );
+});

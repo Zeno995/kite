@@ -1,20 +1,1132 @@
-/// STUB — S2 Home (ui-spec §3 2.1). Rewritten in place by the S2
-/// screen-agent; class name below is frozen (referenced by `router.dart`).
+/// S2 Home (ui-spec §3 2.1: "wind / last session / progression"). Rewritten
+/// in place by the S2 screen-agent; class name below is frozen (referenced
+/// by `router.dart`).
+///
+/// MIXED per ui-spec §3 2.1: the live wind hero, its forecast strip and the
+/// two secondary spot tiles are MOCK (`data/mock/mock_providers.dart` — no
+/// forecast API exists yet); LAST SESSION and 30 DAYS are REAL, sourced from
+/// `sessionsStreamProvider`/`profileStatsProvider`/`thirtyDayStatsProvider`
+/// in `data/session_providers.dart`.
+///
+/// Header name: ui-spec's sample greets "Luca", but the frozen
+/// `KitePreferences` (`data/providers.dart`) has no name/display-name field
+/// today — falls back to "Rider" per the S2 task brief's explicit
+/// "profile prefs if present else Rider" rule.
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../data/mock/mock_data.dart';
+import '../../../data/mock/mock_providers.dart';
+import '../../../data/session_providers.dart';
+import '../../../domain/jump.dart';
+import '../../../domain/sport.dart';
+import '../../../domain/track_point.dart';
+import '../../foundation/tokens.dart';
+import '../../foundation/typography.dart';
+import '../../foundation/widgets/forecast_bars.dart';
+import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/wind_rose.dart';
+import '../../shell/router.dart';
 
-final class HomeScreen extends StatelessWidget {
+/// See the library doc comment — no name preference exists in the frozen
+/// prefs API yet.
+const String _riderName = 'Rider';
+
+/// m/s → nodi (1 m/s = 1.9438444924 kt) — same public conversion as
+/// `session_providers.dart`'s private constant of the same value, duplicated
+/// locally since that one isn't exported.
+const double _msToKt = 1.9438444924;
+
+final class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final KiteColors colors = context.kiteColors;
+    final DateTime now = DateTime.now();
+
+    // MOCK — live conditions (ui-spec §3 2.1 classification).
+    final WindNow wind = ref.watch(windNowProvider);
+    final List<HourlyForecast> forecast = ref.watch(hourlyForecastProvider);
+    final SpotInfo homeSpot = ref.watch(homeSpotInfoProvider);
+    final List<SpotInfo> nearbySpots = ref.watch(nearbySpotsProvider);
+
+    // REAL — last session + 30-day rollups.
+    final List<SessionListItem> sessions =
+        ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
+    final ProfileStats profile = ref.watch(profileStatsProvider);
+    final ThirtyDayStats thirtyDay = ref.watch(thirtyDayStatsProvider);
+
+    final SessionListItem? lastSession = sessions.isEmpty
+        ? null
+        : sessions.first; // already sorted desc by startedAt (DAO-side).
+    final AsyncValue<SessionDetail?> lastSessionDetail = lastSession == null
+        ? const AsyncValue.data(null)
+        : ref.watch(sessionDetailProvider(lastSession.id));
+    final List<TrackPoint> lastSessionTrack =
+        lastSessionDetail.valueOrNull?.track ?? const [];
+
+    final List<Jump> lastJumps = lastSession?.metrics.jumps ?? const [];
+    final double? lastMaxHeight = lastJumps.isEmpty
+        ? null
+        : lastJumps.map((j) => j.heightM).reduce((a, b) => a > b ? a : b);
+    // Same double the winning jump contributed to profileStatsProvider's
+    // reduction (`jump.heightM > bestHeight`), so an exact-equality check
+    // would already work — the epsilon just guards against any future
+    // refactor that round-trips the value through JSON/formatting first.
+    final bool isPB =
+        lastMaxHeight != null &&
+        profile.bestHeightM != null &&
+        (lastMaxHeight - profile.bestHeightM!).abs() < 1e-9;
+
     return Scaffold(
-      body: Center(
-        child: MonoLabel('HomeScreen', color: context.kiteColors.textPrimary),
+      backgroundColor: colors.bgInk,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            KiteSpacing.s5,
+            KiteSpacing.s3,
+            KiteSpacing.s5,
+            KiteSpacing.s8,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Header(colors: colors, riderName: _riderName, now: now),
+              const SizedBox(height: KiteSpacing.s5),
+              _HomeSpotHero(
+                colors: colors,
+                spot: homeSpot,
+                wind: wind,
+                forecast: forecast,
+              ),
+              const SizedBox(height: KiteSpacing.s3),
+              _SecondarySpotsRow(colors: colors, spots: nearbySpots),
+              const SizedBox(height: KiteSpacing.s6),
+              _SectionHeader(
+                colors: colors,
+                title: 'Last session',
+                actionLabel: 'ALL ${sessions.length} ›',
+                onTap: () => context.go(KiteRoutes.history),
+              ),
+              const SizedBox(height: KiteSpacing.s3),
+              lastSession == null
+                  ? _EmptyLastSessionCard(colors: colors)
+                  : _LastSessionCard(
+                      colors: colors,
+                      session: lastSession,
+                      track: lastSessionTrack,
+                      isPB: isPB,
+                      now: now,
+                    ),
+              const SizedBox(height: KiteSpacing.s6),
+              _SectionHeader(
+                colors: colors,
+                title: '30 days',
+                actionLabel: 'TRENDS ›',
+                onTap: () => context.go(KiteRoutes.history),
+              ),
+              const SizedBox(height: KiteSpacing.s3),
+              _ThirtyDayTiles(colors: colors, stats: thirtyDay),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Header ──────────────────────────────────────────────────────────────
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.colors,
+    required this.riderName,
+    required this.now,
+  });
+
+  final KiteColors colors;
+  final String riderName;
+  final DateTime now;
+
+  static const List<String> _weekdays = [
+    'MONDAY',
+    'TUESDAY',
+    'WEDNESDAY',
+    'THURSDAY',
+    'FRIDAY',
+    'SATURDAY',
+    'SUNDAY',
+  ];
+  static const List<String> _months = [
+    'JANUARY',
+    'FEBRUARY',
+    'MARCH',
+    'APRIL',
+    'MAY',
+    'JUNE',
+    'JULY',
+    'AUGUST',
+    'SEPTEMBER',
+    'OCTOBER',
+    'NOVEMBER',
+    'DECEMBER',
+  ];
+
+  String get _dateLabel =>
+      '${_weekdays[now.weekday - 1]} ${now.day} ${_months[now.month - 1]}';
+
+  @override
+  Widget build(BuildContext context) {
+    final String initial = riderName.isEmpty ? '?' : riderName[0].toUpperCase();
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _dateLabel,
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w400,
+                  fontSize: 11,
+                  color: colors.textTertiary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                "Wind's up, $riderName",
+                style: TextStyle(
+                  fontFamily: 'Archivo',
+                  fontWeight: FontWeight.w700,
+                  fontSize: 24,
+                  letterSpacing: -0.03 * 24,
+                  color: colors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Semantics(
+          label: 'Profile',
+          child: Container(
+            width: 38,
+            height: 38,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: colors.bgRaised,
+              border: Border.all(color: colors.hairline),
+            ),
+            child: Text(
+              initial,
+              style: TextStyle(
+                fontFamily: 'Archivo',
+                fontWeight: FontWeight.w600,
+                fontSize: 14,
+                color: colors.textPrimary,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── Home spot hero (MOCK — live wind + forecast) ───────────────────────────
+
+class _HomeSpotHero extends StatelessWidget {
+  const _HomeSpotHero({
+    required this.colors,
+    required this.spot,
+    required this.wind,
+    required this.forecast,
+  });
+
+  final KiteColors colors;
+  final SpotInfo spot;
+  final WindNow wind;
+  final List<HourlyForecast> forecast;
+
+  /// 16-point compass → degrees, 0 = N clockwise — [WindNow.dirLabel] only
+  /// carries the sigla (`SSE`) on Home, not degrees (`WindNow.dirDeg` is
+  /// documented `null` there), so [WindRose] needs this local lookup.
+  static const Map<String, double> _compass = {
+    'N': 0,
+    'NNE': 22.5,
+    'NE': 45,
+    'ENE': 67.5,
+    'E': 90,
+    'ESE': 112.5,
+    'SE': 135,
+    'SSE': 157.5,
+    'S': 180,
+    'SSW': 202.5,
+    'SW': 225,
+    'WSW': 247.5,
+    'W': 270,
+    'WNW': 292.5,
+    'NW': 315,
+    'NNW': 337.5,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final List<int> bestIdx = [
+      for (int i = 0; i < forecast.length; i++)
+        if (forecast[i].isBestWindow) i,
+    ];
+    final int maxKt = forecast
+        .map((h) => h.windKt)
+        .fold(0, (a, b) => a > b ? a : b);
+    final List<double> normalized = [
+      for (final h in forecast) maxKt == 0 ? 0.0 : h.windKt / maxKt,
+    ];
+    final String windowLabel = bestIdx.isEmpty
+        ? ''
+        : 'BEST WINDOW ${forecast[bestIdx.first].hourLabel}–'
+              '${forecast[bestIdx.last].hourLabel}';
+
+    return KiteCard(
+      colors: colors,
+      accentColor: colors.signal.withValues(alpha: 0.4),
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      MonoLabel('Home spot · live', color: colors.signal),
+                      const SizedBox(height: 11),
+                      Text(
+                        spot.name,
+                        style: TextStyle(
+                          fontFamily: 'Archivo',
+                          fontWeight: FontWeight.w600,
+                          fontSize: 17,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '${wind.speedKt}',
+                            style: TextStyle(
+                              fontFamily: 'IBMPlexMono',
+                              fontWeight: FontWeight.w600,
+                              fontSize: 44,
+                              height: 0.86,
+                              letterSpacing: -0.04 * 44,
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text(
+                              'KT',
+                              style: TextStyle(
+                                fontFamily: 'IBMPlexMono',
+                                fontWeight: FontWeight.w500,
+                                fontSize: 12,
+                                color: colors.textMuted,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text(
+                              'GUST ${wind.gustKt} · ${wind.dirLabel}',
+                              style: TextStyle(
+                                fontFamily: 'IBMPlexMono',
+                                fontWeight: FontWeight.w400,
+                                fontSize: 11,
+                                color: colors.textTertiary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                WindRose(
+                  colors: colors,
+                  directionDegrees: _compass[wind.dirLabel] ?? 0,
+                  size: 56,
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ForecastBars(
+                  colors: colors,
+                  values: normalized,
+                  bestWindow: bestIdx.toSet(),
+                  height: 40,
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      windowLabel,
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexMono',
+                        fontWeight: FontWeight.w500,
+                        fontSize: 9.5,
+                        letterSpacing: 0.1 * 9.5,
+                        color: colors.signal,
+                      ),
+                    ),
+                    _TapLink(
+                      text: 'FULL FORECAST ›',
+                      color: colors.textTertiary,
+                      onTap: () =>
+                          context.go(KiteRoutes.spot(mockSpotLoStagnone.id)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Secondary spot tiles (MOCK) ─────────────────────────────────────────
+
+class _SecondarySpotsRow extends StatelessWidget {
+  const _SecondarySpotsRow({required this.colors, required this.spots});
+
+  final KiteColors colors;
+  final List<SpotInfo> spots;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<SpotInfo> secondary = spots
+        .where((s) => !s.isHomeSpot)
+        .take(2)
+        .toList();
+    return Row(
+      children: [
+        for (int i = 0; i < secondary.length; i++) ...[
+          if (i > 0) const SizedBox(width: 10),
+          Expanded(child: _SecondarySpotTile(colors: colors, spot: secondary[i])),
+        ],
+        const SizedBox(width: 10),
+        _AddSpotTile(colors: colors),
+      ],
+    );
+  }
+}
+
+class _SecondarySpotTile extends StatelessWidget {
+  const _SecondarySpotTile({required this.colors, required this.spot});
+
+  final KiteColors colors;
+  final SpotInfo spot;
+
+  @override
+  Widget build(BuildContext context) {
+    final int windKt = spot.liveWindKt ?? 0;
+    final bool isLowWind = windKt < 10;
+    return Semantics(
+      button: true,
+      label: spot.name,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        // ui-spec S2 task rule: spot tiles all navigate to the one built
+        // Spot page (/spot/lo-stagnone), not their own per-spot id — Spot
+        // 7.1 only has real content wired for the home spot today.
+        onTap: () => context.go(KiteRoutes.spot(mockSpotLoStagnone.id)),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.hairline),
+            borderRadius: BorderRadius.circular(KiteRadii.r2),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                spot.name,
+                style: TextStyle(
+                  fontFamily: 'Archivo',
+                  fontWeight: FontWeight.w600,
+                  fontSize: 11.5,
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    '$windKt',
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w600,
+                      fontSize: 20,
+                      color: isLowWind ? colors.textTertiary : colors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'KT',
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w400,
+                      fontSize: 9,
+                      color: colors.textTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Dashed "add a spot" placeholder — decorative only, no route: there's no
+/// spot-picker flow to send it to yet (onboarding 1.3's search field is
+/// itself purely visual per that screen's own doc comment).
+class _AddSpotTile extends StatelessWidget {
+  const _AddSpotTile({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 52,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: CustomPaint(
+          painter: _DashedRectPainter(
+            color: colors.hairline,
+            radius: KiteRadii.r2,
+          ),
+          child: Center(
+            child: Text(
+              '+',
+              style: TextStyle(
+                fontFamily: 'Archivo',
+                fontWeight: FontWeight.w400,
+                fontSize: 20,
+                color: colors.textTertiary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Dashed rounded-rect border — same technique as `ToleranceNote`'s private
+/// `_DashedBorderPainter` (`foundation/widgets/tolerance_note.dart`), not
+/// reusable from here since that class is file-private; duplicated rather
+/// than exporting a new public API from a frozen foundation file.
+class _DashedRectPainter extends CustomPainter {
+  const _DashedRectPainter({required this.color, required this.radius});
+
+  final Color color;
+  final double radius;
+
+  static const double _strokeWidth = 1;
+  static const double _dashLength = 4;
+  static const double _gapLength = 3;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final RRect rrect = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(radius),
+    ).deflate(_strokeWidth / 2);
+    final Path path = Path()..addRRect(rrect);
+    final Paint paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = _strokeWidth;
+    for (final metric in path.computeMetrics()) {
+      double distance = 0;
+      while (distance < metric.length) {
+        final double next = distance + _dashLength;
+        canvas.drawPath(
+          metric.extractPath(distance, next.clamp(0, metric.length)),
+          paint,
+        );
+        distance = next + _gapLength;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedRectPainter oldDelegate) =>
+      color != oldDelegate.color || radius != oldDelegate.radius;
+}
+
+// ── Section header ("LAST SESSION" / "30 DAYS" + trailing link) ───────────
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({
+    required this.colors,
+    required this.title,
+    required this.actionLabel,
+    required this.onTap,
+  });
+
+  final KiteColors colors;
+  final String title;
+  final String actionLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        MonoLabel(title, color: colors.textTertiary),
+        _TapLink(text: actionLabel, color: colors.textTertiary, onTap: onTap),
+      ],
+    );
+  }
+}
+
+/// A small mono text link (`ALL 214 ›`, `TRENDS ›`, `FULL FORECAST ›`) —
+/// ui-spec §1.5's global 48×48 minimum tap target applies to these too, even
+/// though the mockup draws them as plain 9.5px text, so this pads the hit
+/// area out to 48×48 around the (right-aligned) visible glyph.
+class _TapLink extends StatelessWidget {
+  const _TapLink({
+    required this.text,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String text;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: text,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              text,
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w400,
+                fontSize: 9.5,
+                color: color,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Last session (REAL) ─────────────────────────────────────────────────
+
+class _EmptyLastSessionCard extends StatelessWidget {
+  const _EmptyLastSessionCard({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return KiteCard(
+      colors: colors,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 22),
+          child: Text(
+            'No sessions yet — your first ride will land here',
+            textAlign: TextAlign.center,
+            style: KiteText.note(color: colors.textTertiary),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LastSessionCard extends StatelessWidget {
+  const _LastSessionCard({
+    required this.colors,
+    required this.session,
+    required this.track,
+    required this.isPB,
+    required this.now,
+  });
+
+  final KiteColors colors;
+  final SessionListItem session;
+
+  /// Decoded from `sessionDetailProvider(session.id)` — empty while that
+  /// `FutureProvider` is still loading (brief, in-memory/local DB) or if it
+  /// errors; the map plate just renders its grid with no track/dots then.
+  final List<TrackPoint> track;
+  final bool isPB;
+  final DateTime now;
+
+  String _relativeDayLabel() {
+    final DateTime a = DateTime(
+      session.startedAt.year,
+      session.startedAt.month,
+      session.startedAt.day,
+    );
+    final DateTime b = DateTime(now.year, now.month, now.day);
+    final int days = b.difference(a).inDays;
+    if (days <= 0) return 'TODAY';
+    if (days == 1) return 'YESTERDAY';
+    return '$days DAYS AGO';
+  }
+
+  static String _durationLabel(int durationS) {
+    final int h = durationS ~/ 3600;
+    final int m = (durationS % 3600) ~/ 60;
+    return '${h}H${m.toString().padLeft(2, '0')}';
+  }
+
+  static String _foilTimeLabel(int seconds) {
+    final int m = seconds ~/ 60;
+    final int s = seconds % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<Jump> jumps = session.metrics.jumps;
+    final bool hasJumps = jumps.isNotEmpty;
+    final double? heroHeight = hasJumps
+        ? jumps.map((j) => j.heightM).reduce((a, b) => a > b ? a : b)
+        : null;
+    final String heightStr = heroHeight?.toStringAsFixed(2) ?? '—';
+    final String unitCaption = !hasJumps
+        ? 'NO JUMPS'
+        : (isPB ? 'M · PB' : 'M');
+    final String spotLabel = (session.spotName ?? '—').toUpperCase();
+    final String metaCaption =
+        '$spotLabel · ${_durationLabel(session.durationS)} · '
+        '${jumps.length} JUMP${jumps.length == 1 ? '' : 'S'}';
+    final int foilTimeS = session.metrics.foil?.foilTimeS ?? 0;
+    final double topSpeedKt = session.metrics.speed.maxSpeedMs * _msToKt;
+
+    return Semantics(
+      button: true,
+      label: 'Last session — $spotLabel',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => context.go(KiteRoutes.sessionDetail(session.id)),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(KiteRadii.r3),
+          child: KiteCard(
+            colors: colors,
+            padding: EdgeInsets.zero,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: 88,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _SessionMapPainter(
+                            track: track,
+                            jumps: jumps,
+                            trackColor: colors.measure,
+                            jumpColor: colors.signal,
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 10,
+                        top: 10,
+                        child: _SportBadge(
+                          colors: colors,
+                          sport: session.sport,
+                          dayLabel: _relativeDayLabel(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  heightStr,
+                                  style: TextStyle(
+                                    fontFamily: 'IBMPlexMono',
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 34,
+                                    height: 0.9,
+                                    letterSpacing: -0.04 * 34,
+                                    color: hasJumps && isPB
+                                        ? colors.signal
+                                        : colors.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: Text(
+                                    unitCaption,
+                                    style: TextStyle(
+                                      fontFamily: 'IBMPlexMono',
+                                      fontWeight: FontWeight.w500,
+                                      fontSize: 9,
+                                      letterSpacing: 0.12 * 9,
+                                      color: colors.textMuted,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 9),
+                            Text(
+                              metaCaption,
+                              style: TextStyle(
+                                fontFamily: 'IBMPlexMono',
+                                fontWeight: FontWeight.w400,
+                                fontSize: 10,
+                                color: colors.textTertiary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          _MiniStat(
+                            colors: colors,
+                            value: _foilTimeLabel(foilTimeS),
+                            label: 'Foil',
+                          ),
+                          const SizedBox(width: 14),
+                          _MiniStat(
+                            colors: colors,
+                            value: topSpeedKt.toStringAsFixed(1),
+                            label: 'Kt',
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  const _MiniStat({
+    required this.colors,
+    required this.value,
+    required this.label,
+  });
+
+  final KiteColors colors;
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontFamily: 'IBMPlexMono',
+            fontWeight: FontWeight.w600,
+            fontSize: 17,
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 5),
+        MonoLabel(label, color: colors.textTertiary),
+      ],
+    );
+  }
+}
+
+class _SportBadge extends StatelessWidget {
+  const _SportBadge({
+    required this.colors,
+    required this.sport,
+    required this.dayLabel,
+  });
+
+  final KiteColors colors;
+  final Sport sport;
+  final String dayLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+      decoration: BoxDecoration(
+        color: colors.bgInk.withValues(alpha: 0.82),
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(KiteRadii.r1),
+      ),
+      child: Text(
+        '${sport.name.toUpperCase()} · $dayLabel',
+        style: TextStyle(
+          fontFamily: 'IBMPlexMono',
+          fontWeight: FontWeight.w500,
+          fontSize: 8.5,
+          letterSpacing: 0.1 * 8.5,
+          color: colors.measure,
+        ),
+      ),
+    );
+  }
+}
+
+/// Session-track sparkline — ui-spec §3 2.1's "map sparkline w/ jump dots"
+/// task rule, decoded from `SessionDetail.track` (itself decoded from the
+/// DB's `trackJson`, see `session_providers.dart`). Deliberately simplified
+/// (ui-spec §2 "Map overlays" calls for a full compass/scale/pill overlay
+/// set on the dedicated Session Detail map — S3's job): here it's just the
+/// route polyline + amber jump-takeoff dots, normalized to the card's own
+/// bounding box rather than true geographic projection (a 60–90px card
+/// plate has no room for a scale-accurate map anyway).
+class _SessionMapPainter extends CustomPainter {
+  const _SessionMapPainter({
+    required this.track,
+    required this.jumps,
+    required this.trackColor,
+    required this.jumpColor,
+  });
+
+  final List<TrackPoint> track;
+  final List<Jump> jumps;
+  final Color trackColor;
+  final Color jumpColor;
+
+  static const double _gridCell = 22;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint gridPaint = Paint()
+      ..color = const Color.fromRGBO(255, 255, 255, 0.05)
+      ..strokeWidth = 1;
+    for (double x = 0; x < size.width; x += _gridCell) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+    }
+    for (double y = 0; y < size.height; y += _gridCell) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+
+    if (track.length < 2) return;
+
+    double minLat = track.first.lat, maxLat = track.first.lat;
+    double minLon = track.first.lon, maxLon = track.first.lon;
+    for (final TrackPoint p in track) {
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lon < minLon) minLon = p.lon;
+      if (p.lon > maxLon) maxLon = p.lon;
+    }
+    final double latSpan = (maxLat - minLat).abs() < 1e-9 ? 1 : maxLat - minLat;
+    final double lonSpan = (maxLon - minLon).abs() < 1e-9 ? 1 : maxLon - minLon;
+    const double pad = 10;
+
+    Offset project(TrackPoint p) {
+      final double nx = (p.lon - minLon) / lonSpan;
+      final double ny = (p.lat - minLat) / latSpan;
+      return Offset(
+        pad + nx * (size.width - 2 * pad),
+        // North (higher lat) is up.
+        pad + (1 - ny) * (size.height - 2 * pad),
+      );
+    }
+
+    final Path path = Path();
+    for (var i = 0; i < track.length; i++) {
+      final Offset o = project(track[i]);
+      if (i == 0) {
+        path.moveTo(o.dx, o.dy);
+      } else {
+        path.lineTo(o.dx, o.dy);
+      }
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = trackColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    final Paint jumpPaint = Paint()..color = jumpColor;
+    for (final Jump jump in jumps) {
+      final TrackPoint nearest = track.reduce(
+        (a, b) => (a.tMs - jump.tTakeoffMs).abs() <= (b.tMs - jump.tTakeoffMs).abs()
+            ? a
+            : b,
+      );
+      canvas.drawCircle(project(nearest), 3.4, jumpPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SessionMapPainter oldDelegate) =>
+      !identical(track, oldDelegate.track) ||
+      !identical(jumps, oldDelegate.jumps) ||
+      trackColor != oldDelegate.trackColor ||
+      jumpColor != oldDelegate.jumpColor;
+}
+
+// ── 30 days (REAL) ───────────────────────────────────────────────────────
+
+class _ThirtyDayTiles extends StatelessWidget {
+  const _ThirtyDayTiles({required this.colors, required this.stats});
+
+  final KiteColors colors;
+  final ThirtyDayStats stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final int? deltaPct = stats.foilTimeDeltaPct;
+    final String deltaValue = deltaPct == null
+        ? '—'
+        : '${deltaPct > 0 ? '+' : ''}$deltaPct%';
+    final Color deltaColor = deltaPct == null
+        ? colors.textTertiary
+        : (deltaPct >= 0 ? colors.ok : colors.alert);
+
+    return Row(
+      children: [
+        Expanded(
+          child: MetricTile.plain(
+            colors: colors,
+            value: '${stats.sessionCount}',
+            label: 'Sessions',
+          ),
+        ),
+        const SizedBox(width: KiteSpacing.s2),
+        Expanded(
+          child: MetricTile.plain(
+            colors: colors,
+            value: '${stats.hoursOnWater.round()} H',
+            label: 'On water',
+          ),
+        ),
+        const SizedBox(width: KiteSpacing.s2),
+        Expanded(
+          child: _ColoredStatTile(
+            colors: colors,
+            value: deltaValue,
+            valueColor: deltaColor,
+            label: 'Foil time',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Same shell as `MetricTile.plain` (hairline border, `r-2`, 12px padding,
+/// min-height 64, value → label) but with a colourable value — needed only
+/// here for the foil-time delta's ok/alert tint (up green, down red, per
+/// the same convention `DeltaChip` uses elsewhere); `MetricTile.plain`
+/// hardcodes `text.primary` for its value colour and has no override.
+class _ColoredStatTile extends StatelessWidget {
+  const _ColoredStatTile({
+    required this.colors,
+    required this.value,
+    required this.valueColor,
+    required this.label,
+  });
+
+  final KiteColors colors;
+  final String value;
+  final Color valueColor;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: 64),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(value, style: KiteText.metricMd(color: valueColor)),
+          const SizedBox(height: 5),
+          MonoLabel(label, color: colors.textTertiary),
+        ],
       ),
     );
   }
