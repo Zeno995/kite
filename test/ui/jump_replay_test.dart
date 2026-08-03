@@ -127,7 +127,7 @@ void main() {
   });
 
   testWidgets(
-    'shows the previous-best strikethrough + delta chip only when this '
+    'shows the previous-best strikethrough + "NEW PB" label only when this '
     'jump is the all-time PB',
     (tester) async {
       _useTallSurface(tester);
@@ -135,12 +135,14 @@ void main() {
 
       // Case A: dev-seed-wing-pb's 8.42 M jump IS the all-time max across
       // every seeded session (next best is 7.82 M) — an honest PB, so the
-      // strikethrough row + "+0.60" delta chip must show.
+      // strikethrough row + "NEW PB +0.60 M" label (§1.7 New-PB sweep, which
+      // runs once the entrance settles) must show once fully settled.
       await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', 0));
       await tester.pumpAndSettle();
 
       expect(find.text('7.82 PREVIOUS BEST'), findsOneWidget);
-      expect(find.text('+0.60'), findsOneWidget);
+      expect(find.text('NEW PB +0.60 M'), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
       await _settle(tester);
 
@@ -152,6 +154,7 @@ void main() {
 
       expect(find.text('6.10'), findsOneWidget);
       expect(find.textContaining('PREVIOUS BEST'), findsNothing);
+      expect(find.textContaining('NEW PB'), findsNothing);
 
       await _settle(tester);
     },
@@ -228,4 +231,42 @@ void main() {
 
     await _settle(tester);
   });
+
+  testWidgets(
+    'first tap plays at the CURRENTLY displayed rate (0.25×), not the '
+    'next one in the cycle',
+    (tester) async {
+      _useTallSurface(tester);
+      await seedDevDataIfEmpty(db);
+      await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', 0));
+      await tester.pumpAndSettle();
+
+      // Confirm the visible rate before tapping — this is the rate the
+      // user actually pressed.
+      expect(find.text('▶ 0.25× SLOW'), findsOneWidget);
+
+      await tester.tap(find.textContaining('▶'));
+      // Apply the tap's setState (rate label advances, scrub resets to 0)
+      // without advancing the fake clock yet.
+      await tester.pump();
+
+      final Finder elapsed = find.byKey(const Key('jumpReplayElapsedLabel'));
+
+      // dev-seed-wing-pb airtime is exactly 2940ms, so at the correct 0.25×
+      // rate the full-playback duration is exactly 2940/0.25 = 11760ms.
+      // Pumping exactly half that (5880ms) must land exactly at the arc's
+      // halfway point (elapsed == apex == 1.47 S). Were the pre-fix bug
+      // still present (playing at the *next* rate, 0.5×, whose duration is
+      // only 5880ms total) the same 5880ms would already read the FULL
+      // airtime (2.94 S) — a different, distinguishing value.
+      await tester.pump(const Duration(milliseconds: 5880));
+      expect(tester.widget<Text>(elapsed).data, '1.47 S');
+
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.widget<Text>(elapsed).data, '2.94 S');
+
+      await _settle(tester);
+    },
+  );
 }

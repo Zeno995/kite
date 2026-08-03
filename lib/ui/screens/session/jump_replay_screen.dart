@@ -72,9 +72,26 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
   static const double _stepFraction = 1 / 30;
 
   late final AnimationController _entrance;
+  late final Animation<double> _waterLine;
   late final Animation<double> _arcReveal;
   late final Animation<double> _bandFade;
   late final Animation<double> _gradeFade;
+
+  /// New-PB motion (ui-spec §1.7 "New Personal Best") — a second, separate
+  /// 800ms one-shot controller, started only once (via [_maybeStartPbSweep])
+  /// after [_entrance] has fully settled and only when this jump is a PB.
+  /// Never repeats on subsequent rebuilds/scrubs.
+  late final AnimationController _pbSweep;
+  late final Animation<double> _pbSweepLine;
+  late final Animation<double> _pbFadeStrike;
+  late final Animation<double> _pbLabelType;
+  bool _pbSweepStarted = false;
+
+  /// Latest `isPb` seen in [_buildBody] — read by [_maybeStartPbSweep] (an
+  /// [AnimationStatus] listener, which has no access to the current build's
+  /// locals) to decide whether the entrance completing should also kick off
+  /// the PB sweep.
+  bool _isPbCache = false;
 
   AnimationController? _playback;
 
@@ -93,6 +110,10 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1400),
     )..addListener(_onTick);
+    _waterLine = CurvedAnimation(
+      parent: _entrance,
+      curve: const Interval(0, 120 / 1400, curve: kiteCurve),
+    );
     _arcReveal = CurvedAnimation(
       parent: _entrance,
       curve: const Interval(120 / 1400, 900 / 1400, curve: kiteCurve),
@@ -105,19 +126,54 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
       parent: _entrance,
       curve: const Interval(1100 / 1400, 1.0, curve: kiteCurve),
     );
+    _entrance.addStatusListener(_maybeStartPbSweep);
     _entrance.forward();
+
+    _pbSweep = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 800),
+    )..addListener(_onTick);
+    _pbSweepLine = CurvedAnimation(
+      parent: _pbSweep,
+      curve: const Interval(0, 200 / 800, curve: kiteCurve),
+    );
+    _pbFadeStrike = CurvedAnimation(
+      parent: _pbSweep,
+      curve: const Interval(200 / 800, 500 / 800, curve: kiteCurve),
+    );
+    _pbLabelType = CurvedAnimation(
+      parent: _pbSweep,
+      curve: const Interval(500 / 800, 1.0, curve: kiteCurve),
+    );
   }
 
   void _onTick() {
     if (mounted) setState(() {});
   }
 
+  /// Starts the New-PB sweep the first time [_entrance] finishes, provided
+  /// this jump is genuinely a PB. Covers the common ordering (data already
+  /// loaded well before 1400ms elapses); [_buildBody]'s own fallback check
+  /// covers the rarer reverse ordering (data arrives after entrance already
+  /// completed).
+  void _maybeStartPbSweep(AnimationStatus status) {
+    if (status == AnimationStatus.completed && !_pbSweepStarted && _isPbCache) {
+      _pbSweepStarted = true;
+      _pbSweep.forward();
+    }
+  }
+
   @override
   void dispose() {
     _entrance.dispose();
+    _pbSweep.dispose();
     _playback?.dispose();
     super.dispose();
   }
+
+  /// Water-baseline/POP-tick draw progress (0–120ms of the entrance).
+  double get _waterLineProgress =>
+      _entrance.isCompleted ? 1.0 : _waterLine.value;
 
   /// Arc-draw fraction — entrance-driven while revealing, scrub-driven once
   /// settled (the entrance's own arc-reveal value is already 1.0 by then, so
@@ -133,14 +189,31 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
 
   void _setScrub(double value) {
     _stopPlayback();
-    setState(() => _scrubProgress = value.clamp(0.0, 1.0));
+    final double clamped = value.clamp(0.0, 1.0);
+    // ui-spec §1.7: "haptic tick at apex" — also during manual scrub/step,
+    // not just automated playback, whenever the scrub crosses the apex
+    // point (either direction).
+    if (_crossesApex(_scrubProgress, clamped)) {
+      _fireApexHaptic();
+    }
+    setState(() => _scrubProgress = clamped);
+  }
+
+  bool _crossesApex(double from, double to) {
+    const double apex = 0.5;
+    if (from == to) return false;
+    return (from < apex && to >= apex) || (from > apex && to <= apex);
   }
 
   void _step(double delta) => _setScrub(_scrubProgress + delta);
 
   void _togglePlay(int airtimeMs) {
+    // Play at the rate CURRENTLY displayed (captured before advancing the
+    // index) — the invariant is "the rate used == the rate shown at tap
+    // time". The label then advances to the next rate for the *following*
+    // tap, cycling 0.25× → 0.5× → 1× → 0.25× …
+    final double rate = _playRates[_rateIndex];
     final int nextRateIndex = (_rateIndex + 1) % _playRates.length;
-    final double rate = _playRates[nextRateIndex];
     final double startFrom = _scrubProgress >= 0.999 ? 0.0 : _scrubProgress;
     final int remainingMs = (airtimeMs * (1 - startFrom) / rate).round();
 
@@ -253,6 +326,18 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
 
     final double numeralT = _entrance.isCompleted ? 1.0 : _arcReveal.value;
 
+    // Cache for the status-listener path (see `_maybeStartPbSweep`), and
+    // cover the reverse ordering here: if the entrance already finished
+    // before the async provider resolved with a genuine PB, kick the sweep
+    // off now instead of waiting for a status transition that already fired.
+    _isPbCache = isPb;
+    if (isPb && _entrance.isCompleted && !_pbSweepStarted) {
+      _pbSweepStarted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _pbSweep.forward();
+      });
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -272,35 +357,65 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 30, 20, 0),
-                  child: _NumeralBlock(
-                    colors: colors,
-                    heightM: jump.heightM,
-                    revealValueT: numeralT,
-                    previousBest: previousBest,
-                    isPb: isPb,
+                  child: Stack(
+                    clipBehavior: Clip.hardEdge,
+                    children: [
+                      _NumeralBlock(
+                        colors: colors,
+                        heightM: jump.heightM,
+                        revealValueT: numeralT,
+                        previousBest: previousBest,
+                        isPb: isPb,
+                        pbStrikeOpacity: _pbFadeStrike.value,
+                        pbLabelOpacity: _pbLabelType.value,
+                      ),
+                      // New-PB sweep — a single amber hairline sweeping
+                      // left→right across the numeral block, 0–200ms of the
+                      // (separate, post-entrance) PB sweep timeline.
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            painter: _PbSweepPainter(
+                              progress: _pbSweepLine.value,
+                              color: colors.signal,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 Padding(
                   padding: const EdgeInsets.only(top: 34),
-                  child: SizedBox(
-                    height: 230,
-                    width: double.infinity,
-                    child: CustomPaint(
-                      painter: _AltitudeArcPainter(
-                        heightM: jump.heightM,
-                        airtimeS: airtimeS,
-                        revealProgress: _revealProgress,
-                        bandOpacity: _bandOpacity,
-                        spikeOpacity: isGradeC ? _gradeOpacity : 0,
-                        isGradeC: isGradeC,
-                        signal: colors.signal,
-                        measure: colors.measure,
-                        ok: colors.ok,
-                        alert: colors.alert,
-                        textMuted: colors.textMuted,
-                        gridStrong: colors.hairlineStrong,
-                        gridSoft: colors.hairlineSubtle,
-                        chartBg: colors.bgInk,
+                  child: Container(
+                    // Mockup's 1px hairlines above/below the arc plate.
+                    decoration: BoxDecoration(
+                      border: Border(
+                        top: BorderSide(color: colors.hairlineSubtle),
+                        bottom: BorderSide(color: colors.hairlineSubtle),
+                      ),
+                    ),
+                    child: SizedBox(
+                      height: 230,
+                      width: double.infinity,
+                      child: CustomPaint(
+                        painter: _AltitudeArcPainter(
+                          heightM: jump.heightM,
+                          airtimeS: airtimeS,
+                          waterLineProgress: _waterLineProgress,
+                          revealProgress: _revealProgress,
+                          bandOpacity: _bandOpacity,
+                          spikeOpacity: isGradeC ? _gradeOpacity : 0,
+                          isGradeC: isGradeC,
+                          signal: colors.signal,
+                          measure: colors.measure,
+                          ok: colors.ok,
+                          alert: colors.alert,
+                          textMuted: colors.textMuted,
+                          gridStrong: colors.hairlineStrong,
+                          gridSoft: colors.hairlineSubtle,
+                          chartBg: colors.bgInk,
+                        ),
                       ),
                     ),
                   ),
@@ -507,6 +622,8 @@ class _NumeralBlock extends StatelessWidget {
     required this.revealValueT,
     required this.previousBest,
     required this.isPb,
+    required this.pbStrikeOpacity,
+    required this.pbLabelOpacity,
   });
 
   final KiteColors colors;
@@ -520,13 +637,19 @@ class _NumeralBlock extends StatelessWidget {
   final double? previousBest;
   final bool isPb;
 
+  /// 0..1 — ui-spec §1.7 "New Personal Best": "200–500ms: previous best
+  /// value fades down under the new one, struck through". Driven by the
+  /// screen's separate, post-entrance PB-sweep controller.
+  final double pbStrikeOpacity;
+
+  /// 0..1 — "500–800ms: 'NEW PB +0.6 M' label types in, mono, one line".
+  final double pbLabelOpacity;
+
   @override
   Widget build(BuildContext context) {
     final double t = revealValueT.clamp(0.0, 1.0);
     final double displayed = heightM * t;
-    // Strikethrough/delta only once the count-up has actually landed on the
-    // real value — showing it mid-count would read as a wrong delta.
-    final bool showPb = isPb && previousBest != null && t >= 1.0;
+    final bool showPbRows = isPb && previousBest != null;
 
     return Column(
       children: [
@@ -554,47 +677,76 @@ class _NumeralBlock extends StatelessWidget {
             color: colors.textMuted,
           ),
         ),
-        if (showPb) ...[
+        if (showPbRows) ...[
           const SizedBox(height: 12),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '${previousBest!.toStringAsFixed(2)} PREVIOUS BEST',
-                style: TextStyle(
-                  fontFamily: 'IBMPlexMono',
-                  fontWeight: FontWeight.w400,
-                  fontSize: 11,
-                  color: colors.textTertiary,
-                  decoration: TextDecoration.lineThrough,
-                ),
+          Opacity(
+            opacity: pbStrikeOpacity.clamp(0.0, 1.0),
+            child: Text(
+              '${previousBest!.toStringAsFixed(2)} PREVIOUS BEST',
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w400,
+                fontSize: 11,
+                color: colors.textTertiary,
+                decoration: TextDecoration.lineThrough,
               ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                decoration: BoxDecoration(
-                  border: Border.all(
-                    color: colors.signal.withValues(alpha: 0.5),
-                  ),
-                  borderRadius: BorderRadius.circular(KiteRadii.r1),
-                ),
-                child: Text(
-                  '+${(heightM - previousBest!).toStringAsFixed(2)}',
-                  style: TextStyle(
-                    fontFamily: 'IBMPlexMono',
-                    fontWeight: FontWeight.w600,
-                    fontSize: 8.5,
-                    letterSpacing: 0.1 * 8.5,
-                    color: colors.signal,
-                  ),
-                ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Opacity(
+            opacity: pbLabelOpacity.clamp(0.0, 1.0),
+            child: Text(
+              'NEW PB +${(heightM - previousBest!).toStringAsFixed(2)} M',
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w600,
+                fontSize: 11,
+                letterSpacing: 0.08 * 11,
+                color: colors.signal,
               ),
-            ],
+            ),
           ),
         ],
       ],
     );
   }
+}
+
+/// New-PB sweep line — ui-spec §1.7: "0–200ms: a single amber hairline
+/// sweeps left→right across the metric block". A moving soft-edged bar
+/// rather than a hard 1px line, so it reads as a highlight sweep rather than
+/// a static rule; no-ops outside its active window so the (always-present)
+/// `CustomPaint` costs nothing once the sweep has finished.
+class _PbSweepPainter extends CustomPainter {
+  const _PbSweepPainter({required this.progress, required this.color});
+
+  final double progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0 || progress >= 1 || size.width <= 0) return;
+    final double barWidth = math.min(70.0, size.width);
+    final double centerX = progress * size.width;
+    final Rect rect = Rect.fromCenter(
+      center: Offset(centerX, size.height / 2),
+      width: barWidth,
+      height: size.height,
+    );
+    final Paint paint = Paint()
+      ..shader = LinearGradient(
+        colors: [
+          color.withValues(alpha: 0),
+          color.withValues(alpha: 0.5),
+          color.withValues(alpha: 0),
+        ],
+      ).createShader(rect);
+    canvas.drawRect(rect, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PbSweepPainter oldDelegate) =>
+      progress != oldDelegate.progress || color != oldDelegate.color;
 }
 
 // ── Altitude arc chart ─────────────────────────────────────────────────
@@ -611,6 +763,7 @@ class _AltitudeArcPainter extends CustomPainter {
   const _AltitudeArcPainter({
     required this.heightM,
     required this.airtimeS,
+    required this.waterLineProgress,
     required this.revealProgress,
     required this.bandOpacity,
     required this.spikeOpacity,
@@ -627,6 +780,11 @@ class _AltitudeArcPainter extends CustomPainter {
 
   final double heightM;
   final double airtimeS;
+
+  /// 0..1 — ui-spec §1.7 "0–120ms: take-off tick snaps in, water line draws
+  /// left→right". Gates the water-baseline stroke length and the POP tick's
+  /// opacity/scale; both stay unpainted at 0 rather than always-on.
+  final double waterLineProgress;
 
   /// 0..1 — arc-draw fraction along the time axis (real time-scale: at 0.5
   /// the curve is drawn from takeoff through exactly half the airtime).
@@ -656,7 +814,12 @@ class _AltitudeArcPainter extends CustomPainter {
     double yForHeight(double h) =>
         baselineY - (h / axisMaxM) * (baselineY - topPad);
 
-    // 3 gridlines max (ui-spec §2 "Charts"): axisMax, axisMax/2, baseline.
+    final Offset p0 = Offset(inset, baselineY);
+    final Offset p2 = Offset(size.width - inset, baselineY);
+
+    // 2 soft gridlines (axisMax, axisMax/2) — always visible; the baseline
+    // (3rd gridline, 0M) doubles as the "water line" below, gated instead of
+    // painted unconditionally (max 3 gridlines total, ui-spec §2 "Charts").
     final Paint softGrid = Paint()
       ..color = gridSoft
       ..strokeWidth = 1;
@@ -664,13 +827,6 @@ class _AltitudeArcPainter extends CustomPainter {
     final double midY = yForHeight(axisMaxM / 2);
     canvas.drawLine(Offset(0, topY), Offset(size.width, topY), softGrid);
     canvas.drawLine(Offset(0, midY), Offset(size.width, midY), softGrid);
-    canvas.drawLine(
-      Offset(0, baselineY),
-      Offset(size.width, baselineY),
-      Paint()
-        ..color = gridStrong
-        ..strokeWidth = 1,
-    );
 
     _paintLabel(
       canvas,
@@ -686,8 +842,40 @@ class _AltitudeArcPainter extends CustomPainter {
     );
     _paintLabel(canvas, '0', Offset(14, baselineY - 11), textMuted);
 
-    final Offset p0 = Offset(inset, baselineY);
-    final Offset p2 = Offset(size.width - inset, baselineY);
+    // Water baseline — ui-spec §1.7 "0–120ms: water line draws left→right".
+    // Length gated by [waterLineProgress] instead of always painted at full
+    // width.
+    final double wp = waterLineProgress.clamp(0.0, 1.0);
+    if (wp > 0) {
+      canvas.drawLine(
+        Offset(0, baselineY),
+        Offset(size.width * wp, baselineY),
+        Paint()
+          ..color = gridStrong
+          ..strokeWidth = 1,
+      );
+    }
+
+    // POP tick (cyan) — "take-off tick snaps in" during the same 0–120ms
+    // phase: opacity/scale gated by [waterLineProgress], not always-on.
+    if (wp > 0) {
+      final double tickHalf = 10 * wp;
+      canvas.drawLine(
+        Offset(p0.dx, baselineY - tickHalf),
+        Offset(p0.dx, baselineY + tickHalf),
+        Paint()
+          ..color = measure.withValues(alpha: wp)
+          ..strokeWidth = 2,
+      );
+      _paintLabel(
+        canvas,
+        'POP',
+        Offset(p0.dx, baselineY + 18),
+        measure.withValues(alpha: wp),
+        center: true,
+      );
+    }
+
     final double apexPixelY = yForHeight(heightM);
     // Symmetric quadratic Bezier through (p0, apex-at-midpoint, p2): the
     // control point sits at twice the apex's rise above baseline — the
@@ -734,23 +922,6 @@ class _AltitudeArcPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round,
       );
     }
-
-    // POP tick (cyan) — "snaps in" at the very start of the timeline; always
-    // drawn once the painter itself is live.
-    canvas.drawLine(
-      Offset(p0.dx, baselineY - 10),
-      Offset(p0.dx, baselineY + 10),
-      Paint()
-        ..color = measure
-        ..strokeWidth = 2,
-    );
-    _paintLabel(
-      canvas,
-      'POP',
-      Offset(p0.dx, baselineY + 18),
-      measure,
-      center: true,
-    );
 
     // LAND tick (green) — fades in as the arc finishes drawing.
     if (r > 0) {
@@ -843,6 +1014,7 @@ class _AltitudeArcPainter extends CustomPainter {
   bool shouldRepaint(covariant _AltitudeArcPainter oldDelegate) =>
       heightM != oldDelegate.heightM ||
       airtimeS != oldDelegate.airtimeS ||
+      waterLineProgress != oldDelegate.waterLineProgress ||
       revealProgress != oldDelegate.revealProgress ||
       bandOpacity != oldDelegate.bandOpacity ||
       spikeOpacity != oldDelegate.spikeOpacity ||
