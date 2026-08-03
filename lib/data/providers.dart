@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'db.dart';
 import 'session_repository.dart';
 
 /// Iniettato da `main()` via `ProviderScope.overrides` una volta pronti
@@ -7,5 +9,69 @@ import 'session_repository.dart';
 /// senza override è un errore di programmazione (wiring mancante), non uno
 /// stato "vuoto" da gestire silenziosamente.
 final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
-  throw UnimplementedError('sessionRepositoryProvider non è stato sovrascritto');
+  throw UnimplementedError(
+    'sessionRepositoryProvider non è stato sovrascritto',
+  );
+});
+
+/// Iniettato da `main()` insieme a [sessionRepositoryProvider] (stessa
+/// istanza `KiteDb` passata al repository). Ogni provider dati reale in
+/// `session_providers.dart` legge da qui — mai una seconda connessione al
+/// DB. Stesso contratto "throw unless overridden" di sopra.
+final kiteDbProvider = Provider<KiteDb>((ref) {
+  throw UnimplementedError('kiteDbProvider non è stato sovrascritto');
+});
+
+/// Wrapper tipizzato su [SharedPreferences] — l'unica superficie da cui le
+/// schermate leggono/scrivono preferenze locali (onboarding, sport/livello
+/// dichiarati, spot di casa, unità, lingua). Ogni getter legge live
+/// dall'istanza sottostante (nessuna cache), quindi il redirect di
+/// go_router e le schermate vedono sempre lo stato corrente senza dover
+/// invalidare il provider.
+class KitePreferences {
+  const KitePreferences(this._prefs);
+
+  final SharedPreferences _prefs;
+
+  static const String _kOnboardingDone = 'onboarding_done';
+  static const String _kSport = 'pref_sport';
+  static const String _kLevel = 'pref_level';
+  static const String _kHomeSpot = 'pref_home_spot';
+  static const String _kUnits = 'pref_units';
+  static const String _kLocale = 'pref_locale';
+
+  /// Gate iniziale del router: `false` finché l'onboarding (S1) non chiama
+  /// [setOnboardingDone].
+  bool get onboardingDone => _prefs.getBool(_kOnboardingDone) ?? false;
+  Future<void> setOnboardingDone(bool value) =>
+      _prefs.setBool(_kOnboardingDone, value);
+
+  /// Sport dichiarato in onboarding 1.1 (`'kite'` / `'wing'` / `'both'`).
+  String? get sport => _prefs.getString(_kSport);
+  Future<void> setSport(String value) => _prefs.setString(_kSport, value);
+
+  /// Livello auto-dichiarato in onboarding 1.2 (`'learning'` /
+  /// `'intermediate'` / `'advanced'`) — non è un gate metriche, solo tono
+  /// del Coach (ui-spec §3 1.2).
+  String? get level => _prefs.getString(_kLevel);
+  Future<void> setLevel(String value) => _prefs.setString(_kLevel, value);
+
+  /// Id dello spot scelto in onboarding 1.3 come spot di casa.
+  String? get homeSpot => _prefs.getString(_kHomeSpot);
+  Future<void> setHomeSpot(String value) => _prefs.setString(_kHomeSpot, value);
+
+  /// `'metric'` (default) o `'imperial'` — Profile → Settings → Units.
+  String get units => _prefs.getString(_kUnits) ?? 'metric';
+  Future<void> setUnits(String value) => _prefs.setString(_kUnits, value);
+
+  /// Override lingua esplicito (`'it'`/`'en'`); `null` = segue il sistema.
+  String? get locale => _prefs.getString(_kLocale);
+  Future<void> setLocale(String value) => _prefs.setString(_kLocale, value);
+}
+
+/// Iniettato da `main()` con l'istanza `SharedPreferences` già caricata
+/// (`await SharedPreferences.getInstance()` avviene prima di `runApp`, così
+/// il redirect iniziale del router può leggerla in modo sincrono).
+final preferencesProvider = Provider<KitePreferences>((ref) {
+  throw UnimplementedError('preferencesProvider non è stato sovrascritto');
 });

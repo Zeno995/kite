@@ -160,6 +160,14 @@ class KiteIcon extends StatelessWidget {
   /// Overflow menu ("···").
   factory KiteIcon.more({Key? key, Color? color, double size = 24}) =>
       KiteIcon._(_more, key: key, color: color, size: size);
+
+  /// Tab-bar YOU icon — head + shoulders. Not in either mockup file (the
+  /// design-system's tab-bar spec (ui-spec §2) calls for a "profile icon"
+  /// but no such icon appears in the "04 · Iconography" grid or anywhere
+  /// else); original geometry in the same 1.6px-stroke language, per §5's
+  /// explicit "unlimited extension" license.
+  factory KiteIcon.profile({Key? key, Color? color, double size = 24}) =>
+      KiteIcon._(_profile, key: key, color: color, size: size);
 }
 
 // ── SVG builders ────────────────────────────────────────────────────────
@@ -412,5 +420,13 @@ String _more(Color color) {
       '<circle cx="5" cy="12" r="1.6" fill="$c"/>'
       '<circle cx="12" cy="12" r="1.6" fill="$c"/>'
       '<circle cx="19" cy="12" r="1.6" fill="$c"/>'
+      '</svg>';
+}
+
+String _profile(Color color) {
+  final String c = _rgba(color);
+  return '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">'
+      '<circle cx="12" cy="8" r="4" fill="none" stroke="$c" stroke-width="1.6"/>'
+      '<path d="M4 21 C4 16 7.5 13 12 13 C16.5 13 20 16 20 21" fill="none" stroke="$c" stroke-width="1.6" stroke-linecap="square"/>'
       '</svg>';
 }

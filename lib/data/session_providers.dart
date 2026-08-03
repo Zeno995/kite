@@ -1,0 +1,308 @@
+/// Provider reali derivati dal DB locale (`KiteDb`) — REAL per la
+/// classificazione di ui-spec §3: sessioni, dettaglio sessione, quiver gear,
+/// statistiche profilo. Nessuna schermata deve importare `data/db.dart`
+/// direttamente: questo file (+ `providers.dart` per `kiteDbProvider`) è
+/// l'unica superficie.
+library;
+
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../domain/session_metrics.dart';
+import '../domain/sport.dart';
+import '../domain/track_point.dart';
+import 'db.dart';
+import 'providers.dart';
+
+// ── Sessions list (Home "last session", History log) ──────────────────────
+
+/// Riga sessione + metriche già decodificate — evita che ogni schermata
+/// ripeta `jsonDecode(row.metricsJson)`. Le metriche sono decodificate
+/// eagerly qui (non lazy): il volume di sessioni locali è piccolo (centinaia,
+/// non migliaia) e le schermate che consumano questa lista (Home, History)
+/// leggono quasi sempre almeno un campo di [metrics], quindi il costo di
+/// decodifica "a volte inutile" è più semplice da ragionare di un getter
+/// lazy con caching manuale.
+class SessionListItem {
+  const SessionListItem({
+    required this.id,
+    required this.sport,
+    required this.startedAt,
+    required this.durationS,
+    required this.spotName,
+    required this.metrics,
+  });
+
+  final String id;
+  final Sport sport;
+  final DateTime startedAt;
+  final int durationS;
+  final String? spotName;
+  final SessionMetrics metrics;
+
+  factory SessionListItem.fromRow(SessionRow row) => SessionListItem(
+    id: row.id,
+    sport: row.sport,
+    startedAt: row.startedAt,
+    durationS: row.durationS,
+    spotName: row.spotName,
+    metrics: SessionMetrics.fromJson(
+      (jsonDecode(row.metricsJson) as Map).cast<String, dynamic>(),
+    ),
+  );
+}
+
+/// Home "last session" + History log — `watchSessions()` reattivo, ordinato
+/// per data decrescente (già ordinato lato DAO).
+final sessionsStreamProvider = StreamProvider<List<SessionListItem>>((ref) {
+  final KiteDb db = ref.watch(kiteDbProvider);
+  return db.sessionDao.watchSessions().map(
+    (rows) => rows.map(SessionListItem.fromRow).toList(),
+  );
+});
+
+// ── Session detail (3.1 Session detail, 3.2 Jump replay) ──────────────────
+
+/// Riga + metriche + traccia GPS decodificata + gear collegato — tutto ciò
+/// che serve a Session Detail (mappa, hero jump, griglia tile, riga
+/// condizioni con testo gear — ui-spec 3.1: `6.0 DUOTONE / 1120 ARMSTRONG`,
+/// REAL da `SessionGear`/`GearItems`) e Jump Replay (arco altitudine) in
+/// una singola lettura.
+class SessionDetail {
+  const SessionDetail({
+    required this.id,
+    required this.sport,
+    required this.startedAt,
+    required this.durationS,
+    required this.spotName,
+    required this.notes,
+    required this.metrics,
+    required this.track,
+    required this.gear,
+  });
+
+  final String id;
+  final Sport sport;
+  final DateTime startedAt;
+  final int durationS;
+  final String? spotName;
+  final String? notes;
+  final SessionMetrics metrics;
+  final List<TrackPoint> track;
+
+  /// Gear linkato a questa sessione via `SessionGear` (0..n righe — una
+  /// sessione può non avere gear annotato).
+  final List<GearRow> gear;
+
+  factory SessionDetail.fromRow(
+    SessionRow row, {
+    required List<GearRow> gear,
+  }) => SessionDetail(
+    id: row.id,
+    sport: row.sport,
+    startedAt: row.startedAt,
+    durationS: row.durationS,
+    spotName: row.spotName,
+    notes: row.notes,
+    metrics: SessionMetrics.fromJson(
+      (jsonDecode(row.metricsJson) as Map).cast<String, dynamic>(),
+    ),
+    track: (jsonDecode(row.trackJson) as List)
+        .map((e) => TrackPoint.fromJson((e as Map).cast<String, dynamic>()))
+        .toList(),
+    gear: gear,
+  );
+}
+
+/// `null` se l'id non esiste (sessione cancellata/mai esistita) — le
+/// schermate mostrano uno stato "non trovata" invece di un errore.
+///
+/// Solo `await` one-shot (`sessionById` + due `.get()` per il gear), nessun
+/// `ref.watch` su uno [StreamProvider] qui dentro — vedi il doc comment su
+/// [gearRollupProvider] per perché quel mix specifico va evitato in un
+/// [FutureProvider].
+final sessionDetailProvider = FutureProvider.family<SessionDetail?, String>((
+  ref,
+  id,
+) async {
+  final KiteDb db = ref.watch(kiteDbProvider);
+  final SessionRow? row = await db.sessionDao.sessionById(id);
+  if (row == null) return null;
+
+  final List<SessionGearData> links = await (db.select(
+    db.sessionGear,
+  )..where((t) => t.sessionId.equals(id))).get();
+  final List<GearRow> gear = links.isEmpty
+      ? const []
+      : await (db.select(
+          db.gearItems,
+        )..where((t) => t.id.isIn(links.map((l) => l.gearId)))).get();
+
+  return SessionDetail.fromRow(row, gear: gear);
+});
+
+// ── Gear rollup (9.1 Gear quiver) ──────────────────────────────────────────
+
+/// Un item quiver con le statistiche d'uso ricavate dal join
+/// `GearItems` ↔ `SessionGear` ↔ `Sessions` (join fatto in Dart, non SQL: il
+/// volume locale non giustifica una query composita, e riusare
+/// [sessionsStreamProvider] mantiene questo provider reattivo alle nuove
+/// sessioni senza una seconda sottoscrizione al DB).
+class GearRollupItem {
+  const GearRollupItem({
+    required this.gear,
+    required this.sessionCount,
+    required this.hoursTracked,
+    required this.bestHeightM,
+    required this.bestFoilRatio,
+  });
+
+  final GearRow gear;
+  final int sessionCount;
+  final double hoursTracked;
+
+  /// Salto più alto registrato in una sessione che usava questo gear (`null`
+  /// se il gear non è mai stato usato in una sessione con salti — es. una
+  /// board/foil senza jump associati).
+  final double? bestHeightM;
+
+  /// Miglior `foilRatio` (0–1) tra le sessioni che usavano questo gear
+  /// (`null` se nessuna sessione linkata aveva metriche foil, es. gear kite).
+  final double? bestFoilRatio;
+}
+
+/// Internal — `GearItems`/`SessionGear` as reactive streams so
+/// [gearRollupProvider] can stay a plain synchronous [Provider] (see its
+/// doc comment for why: mixing `ref.watch` on a [StreamProvider] with an
+/// `async`/`await` [FutureProvider] body is a real deadlock trap in
+/// Riverpod 2.6 — reading such a provider via `.future` can hang forever
+/// instead of resolving, verified directly against this codebase's
+/// `flutter_riverpod` version with a minimal reproduction before writing
+/// this workaround. Not exposed to screens — nothing outside this file
+/// needs the raw rows, only the joined [GearRollupItem]s).
+final _gearItemsStreamProvider = StreamProvider<List<GearRow>>((ref) {
+  final KiteDb db = ref.watch(kiteDbProvider);
+  return db.select(db.gearItems).watch();
+});
+
+final _sessionGearStreamProvider = StreamProvider<List<SessionGearData>>((ref) {
+  final KiteDb db = ref.watch(kiteDbProvider);
+  return db.select(db.sessionGear).watch();
+});
+
+/// Synchronous and fully reactive: rebuilds whenever gear items, gear↔
+/// session links, or the session list itself change — no loading state for
+/// screens to special-case, same shape as [profileStatsProvider].
+final gearRollupProvider = Provider<List<GearRollupItem>>((ref) {
+  final List<GearRow> gearRows =
+      ref.watch(_gearItemsStreamProvider).valueOrNull ?? const [];
+  final List<SessionGearData> links =
+      ref.watch(_sessionGearStreamProvider).valueOrNull ?? const [];
+  final List<SessionListItem> sessions =
+      ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
+  final sessionById = {for (final s in sessions) s.id: s};
+
+  return [for (final gear in gearRows) _rollupFor(gear, links, sessionById)];
+});
+
+GearRollupItem _rollupFor(
+  GearRow gear,
+  List<SessionGearData> links,
+  Map<String, SessionListItem> sessionById,
+) {
+  final List<SessionListItem> linkedSessions = [
+    for (final link in links)
+      if (link.gearId == gear.id && sessionById[link.sessionId] != null)
+        sessionById[link.sessionId]!,
+  ];
+
+  double? bestHeight;
+  double? bestFoilRatio;
+  var totalDurationS = 0;
+  for (final session in linkedSessions) {
+    totalDurationS += session.durationS;
+    for (final jump in session.metrics.jumps) {
+      if (bestHeight == null || jump.heightM > bestHeight) {
+        bestHeight = jump.heightM;
+      }
+    }
+    final double? foilRatio = session.metrics.foil?.foilRatio;
+    if (foilRatio != null &&
+        (bestFoilRatio == null || foilRatio > bestFoilRatio)) {
+      bestFoilRatio = foilRatio;
+    }
+  }
+
+  return GearRollupItem(
+    gear: gear,
+    sessionCount: linkedSessions.length,
+    hoursTracked: totalDurationS / 3600,
+    bestHeightM: bestHeight,
+    bestFoilRatio: bestFoilRatio,
+  );
+}
+
+// ── Profile stats (10.1 Profile — PB grid) ─────────────────────────────────
+
+/// Personal bests + monte-ore aggregati su tutte le sessioni locali.
+class ProfileStats {
+  const ProfileStats({
+    required this.bestHeightM,
+    required this.bestAirtimeS,
+    required this.topSpeedKt,
+    required this.hoursOnWater,
+  });
+
+  final double? bestHeightM;
+  final double? bestAirtimeS;
+  final double? topSpeedKt;
+  final double hoursOnWater;
+
+  static const ProfileStats empty = ProfileStats(
+    bestHeightM: null,
+    bestAirtimeS: null,
+    topSpeedKt: null,
+    hoursOnWater: 0,
+  );
+}
+
+/// m/s → nodi (1 m/s = 1.9438444924 kt).
+const double _msToKt = 1.9438444924;
+
+/// Derivato in modo sincrono da [sessionsStreamProvider] (non un
+/// `FutureProvider` proprio): finché lo stream non ha emesso nulla il
+/// profilo mostra semplicemente [ProfileStats.empty] invece di uno stato di
+/// loading separato da gestire — coerente con "0 sessioni" essendo uno
+/// stato dati legittimo, non un errore.
+final profileStatsProvider = Provider<ProfileStats>((ref) {
+  final List<SessionListItem> sessions =
+      ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
+  if (sessions.isEmpty) return ProfileStats.empty;
+
+  double? bestHeight;
+  double? bestAirtimeS;
+  double? topSpeedMs;
+  var totalDurationS = 0;
+  for (final session in sessions) {
+    totalDurationS += session.durationS;
+    for (final jump in session.metrics.jumps) {
+      if (bestHeight == null || jump.heightM > bestHeight) {
+        bestHeight = jump.heightM;
+      }
+      final double airtimeS = jump.airtimeMs / 1000;
+      if (bestAirtimeS == null || airtimeS > bestAirtimeS) {
+        bestAirtimeS = airtimeS;
+      }
+    }
+    final double maxSpeedMs = session.metrics.speed.maxSpeedMs;
+    if (topSpeedMs == null || maxSpeedMs > topSpeedMs) topSpeedMs = maxSpeedMs;
+  }
+
+  return ProfileStats(
+    bestHeightM: bestHeight,
+    bestAirtimeS: bestAirtimeS,
+    topSpeedKt: topSpeedMs == null ? null : topSpeedMs * _msToKt,
+    hoursOnWater: totalDurationS / 3600,
+  );
+});
