@@ -28,6 +28,11 @@ final class LocationProvider: NSObject, LocationProviding, CLLocationManagerDele
   func start() {
     startDate = Date()
     manager.requestWhenInUseAuthorization()
+    // Legale su watchOS solo con una sessione HKWorkoutSession attiva (già
+    // avviata da WorkoutController prima di qui, cfr. AppModel.beginSession):
+    // senza questo flag il GPS si ferma non appena il display si spegne
+    // (polso abbassato) — bug critico "GPS dies on wrist-down".
+    manager.allowsBackgroundLocationUpdates = true
     manager.startUpdatingLocation()
   }
 

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WatchKit
 import KiteWatchCore
 
 /// Stato UI dell'app watch (contratto Task 7).
@@ -55,7 +56,24 @@ public final class AppModel {
   /// non c'è rischio di spazzare via una sessione in corso.
   public init() {
     transferManager = TransferManager(outboxDirectory: Self.outboxDirectoryURL())
-    Self.recoverCrashedSessions(outbox: transferManager.outbox)
+
+    // Sweep spostata su un task di background (`Task.detached`, priority
+    // `.utility`) invece di girare sincrona qui in `init`: su una JSONL
+    // multi-MB residua da un crash può richiedere abbastanza tempo da far
+    // scattare il watchdog di avvio di watchOS (l'app viene killata se il
+    // main thread resta bloccato troppo a lungo al lancio). `recoverCrashedSessions`
+    // è uno static func che tocca solo `outbox` (thread-safe di suo: coda
+    // seriale interna, cfr. `TransferOutbox`) e il filesystem — nessuno
+    // stato di `AppModel` è coinvolto, quindi nessun problema di
+    // main-actor-safety nello spostarla fuori dal main thread. Nessuna race
+    // con una sessione avviata nel frattempo: il file di store per-sessione
+    // usa un nome `session-<UUID>.jsonl` (vedi `newStoreFileURL`), quindi una
+    // nuova sessione scrive sempre su un file diverso da quelli che questa
+    // sweep sta ancora esaminando.
+    let outbox = transferManager.outbox!
+    Task.detached(priority: .utility) {
+      Self.recoverCrashedSessions(outbox: outbox)
+    }
   }
 
   /// Avvia una sessione: richiede prima le autorizzazioni runtime necessarie
@@ -115,6 +133,13 @@ public final class AppModel {
       try recorder.start(sport: sport)
       self.recorder = recorder
       state = .recording
+      // Water lock qui (non in InSessionView.onAppear): "sessione avviata"
+      // è un evento di stato applicativo, non di comparsa della view, e
+      // questo è il punto in cui la HKWorkoutSession è certamente già
+      // attiva (`recorder.start` chiama `workout.begin` per primo) — API
+      // doc (WKInterfaceDevice.h): enableWaterLock è consentito solo con
+      // un'app in foreground e una sessione workout/location attiva.
+      WKInterfaceDevice.current().enableWaterLock()
     } catch {
       // Placeholder pre-design: nessun canale di errore verso l'utente in
       // questo task. La sessione semplicemente non parte, si resta idle.

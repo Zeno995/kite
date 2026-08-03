@@ -20,8 +20,24 @@ final class MotionProvider: NSObject, MotionProviding {
   private var startDate: Date?
   private var lastAltM: Double = 0
 
+  /// Ancoraggio fra l'orologio monotono di CoreMotion (`CMDeviceMotion.
+  /// timestamp`, secondi dal boot — NON wall-clock, non soggetto a jitter di
+  /// consegna del callback) e l'epoca di sessione Date-based usata da
+  /// `LocationProvider` (tMs relativo a `startDate`, il `Date()` di `start()`).
+  /// Impostati una sola volta, al primo campione dopo `start()`:
+  /// `firstMotionTimestamp` è il `motion.timestamp` di quel campione,
+  /// `firstSampleOffsetMs` è quanti ms sono trascorsi da `startDate` a quel
+  /// momento (unica chiamata a `Date()` per tutta la sessione). I campioni
+  /// successivi derivano tMs SOLO dal delta monotono di CoreMotion rispetto
+  /// al primo campione, così i due clock (location/motion) restano coerenti
+  /// senza richiamare `Date()` a 50Hz.
+  private var firstMotionTimestamp: TimeInterval?
+  private var firstSampleOffsetMs: Double = 0
+
   func start() {
     startDate = Date()
+    firstMotionTimestamp = nil
+    firstSampleOffsetMs = 0
     lastAltM = 0
 
     if CMAltimeter.isRelativeAltitudeAvailable() {
@@ -35,7 +51,13 @@ final class MotionProvider: NSObject, MotionProviding {
     motionManager.deviceMotionUpdateInterval = 0.02 // 50Hz
     motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
       guard let self, let motion, let startDate = self.startDate else { return }
-      let tMs = max(0, Int(Date().timeIntervalSince(startDate) * 1000))
+
+      if self.firstMotionTimestamp == nil {
+        self.firstMotionTimestamp = motion.timestamp
+        self.firstSampleOffsetMs = Date().timeIntervalSince(startDate) * 1000
+      }
+      let deltaMs = (motion.timestamp - self.firstMotionTimestamp!) * 1000
+      let tMs = max(0, Int(self.firstSampleOffsetMs + deltaMs))
 
       let g = motion.gravity
       let a = motion.userAcceleration
