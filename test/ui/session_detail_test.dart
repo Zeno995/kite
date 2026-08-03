@@ -1,0 +1,203 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/data/db.dart';
+import 'package:kite/data/providers.dart';
+import 'package:kite/dev/dev_seed.dart';
+import 'package:kite/domain/session_metrics.dart';
+import 'package:kite/domain/session_summary.dart';
+import 'package:kite/domain/sport.dart';
+import 'package:kite/metrics/speed_stats.dart';
+import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/screens/session/session_detail_screen.dart';
+
+/// Same rationale as `test/ui/home_test.dart` — `SessionDetailScreen` reads
+/// `sessionDetailProvider`/`sessionsStreamProvider`/`isAllTimePbProvider`,
+/// all layered on Drift's `.watch()`, so only `kiteDbProvider` needs
+/// overriding. No go_router ancestor: none of these tests tap a nav
+/// element (back/replay/all-jumps), and `context.go`/`context.pop` only run
+/// inside `onTap` closures, never during build.
+Widget _appWith(KiteDb db, String sessionId) {
+  return ProviderScope(
+    overrides: [kiteDbProvider.overrideWithValue(db)],
+    child: MaterialApp(
+      theme: kiteDarkTheme,
+      home: SessionDetailScreen(sessionId: sessionId),
+    ),
+  );
+}
+
+/// `SessionDetailScreen` holds a live `sessionsStreamProvider` subscription
+/// (Drift's `.watch()` under the hood). See `home_test.dart`'s identical
+/// helper for why this explicit teardown pump is required — `flutter_test`
+/// asserts no pending `Timer` exists once a test body returns, and the
+/// stream's `StreamQueryStore` teardown timer only fires once the widget
+/// tree is actually disposed and a frame elapses time afterwards.
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  late KiteDb db;
+
+  setUp(() {
+    db = KiteDb(NativeDatabase.memory());
+  });
+
+  tearDown(() async {
+    await db.close();
+  });
+
+  testWidgets(
+    'renders the hero jump height + airtime + grade badge (dev-seed-wing-pb)',
+    (tester) async {
+      await seedDevDataIfEmpty(db);
+      await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb'));
+      await tester.pumpAndSettle();
+
+      // ui-spec §3 3.1 sample: hero jump `8.42` M, `2.94` airtime, grade
+      // `A` (1.8g landing) — dev-seed-wing-pb reproduces exactly this jump
+      // (lib/dev/dev_seed.dart).
+      expect(find.text('8.42'), findsOneWidget);
+      expect(find.text('2.94'), findsOneWidget);
+      expect(find.text('A'), findsOneWidget);
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets('shows the NEW PB tag for the session holding the all-time max', (
+    tester,
+  ) async {
+    await seedDevDataIfEmpty(db);
+    await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb'));
+    await tester.pumpAndSettle();
+
+    // 8.42 M is the max across all 4 seeded sessions (others land 7.82,
+    // 6.10, and no jump at all) — genuinely an all-time PB, not merely this
+    // session's own local max, and the delta vs the next-best (7.82) is
+    // exactly the mock's own sample: `NEW PB +0.60 M`.
+    expect(find.text('NEW PB +0.60 M'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets(
+    'hides the NEW PB tag for a session that is not the all-time max',
+    (tester) async {
+      await seedDevDataIfEmpty(db);
+      // dev-seed-kite-1's best jump is 6.10 M — dev-seed-wing-pb's 8.42 M
+      // is the real all-time max, so this session must not claim a PB.
+      // (6.10 renders twice: the hero height *and* the kite-only "avg
+      // height" metric tile, since this session has a single jump.)
+      await tester.pumpWidget(_appWith(db, 'dev-seed-kite-1'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('6.10'), findsWidgets);
+      expect(find.textContaining('NEW PB'), findsNothing);
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets('shows the quiet "no jumps" card for a jump-less session', (
+    tester,
+  ) async {
+    await seedDevDataIfEmpty(db);
+    await tester.pumpWidget(_appWith(db, 'dev-seed-no-jump'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No jumps this session'), findsOneWidget);
+    expect(find.textContaining('NEW PB'), findsNothing);
+    // No hero jump card / REPLAY CTA when there's nothing to replay.
+    expect(find.text('▶ REPLAY'), findsNothing);
+
+    await _settle(tester);
+  });
+
+  testWidgets(
+    'renders conditions as "—" placeholders, never a fabricated wind value',
+    (tester) async {
+      await seedDevDataIfEmpty(db);
+      await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb'));
+      await tester.pumpAndSettle();
+
+      // ui-spec §3 3.1's own sample shows `22 KT WIND · 27 KT GUST · SSE
+      // DIR · 28° AIR`, but wind/gust/dir/air-temp aren't captured anywhere
+      // in this DB (no wind sensor on the Watch) — the conditions quad must
+      // render only placeholders, never that fabricated value.
+      expect(find.text('22 KT'), findsNothing);
+      expect(find.textContaining('22'), findsNothing);
+      expect(find.text('—'), findsWidgets);
+      expect(find.textContaining('forecast sync'), findsOneWidget);
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'renders the track map plate (painter smoke test) with a real track',
+    (tester) async {
+      await seedDevDataIfEmpty(db);
+      await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb'));
+      await tester.pumpAndSettle();
+
+      // dev-seed-wing-pb's track is a real generated GPS walk (see
+      // lib/dev/dev_seed.dart's `_Walker`) — long enough to exercise the
+      // polyline projection + jump/start dots + scale-bar math inside the
+      // CustomPainter without throwing, and the SPEED/FOIL toggle actually
+      // recolors the polyline on tap.
+      expect(tester.takeException(), isNull);
+      expect(find.byType(CustomPaint), findsWidgets);
+      expect(find.text('SPEED'), findsOneWidget);
+      expect(find.text('FOIL'), findsOneWidget);
+      expect(find.text('No GPS track'), findsNothing);
+
+      await tester.tap(find.text('FOIL'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets('shows "No GPS track" when a session has no track points', (
+    tester,
+  ) async {
+    // A gap the dev seed never produces (every seed session has a walked
+    // track) — inserted directly via the DAO to exercise the empty-track
+    // edge case explicitly called out by the task brief.
+    await db.sessionDao.insertFullSession(
+      summary: SessionSummary(
+        id: 'no-track-session',
+        sport: Sport.wing,
+        startedAt: DateTime(2026, 1, 1, 10),
+        durationS: 600,
+      ),
+      metrics: const SessionMetrics(
+        speed: SpeedStats(
+          maxSpeedMs: 0,
+          avgMovingSpeedMs: 0,
+          distanceM: 0,
+          movingTimeS: 0,
+        ),
+        jumps: [],
+        maneuvers: [],
+        foil: null,
+        issues: [],
+      ),
+      cleanedTrack: const [],
+      spotName: 'Empty Spot',
+    );
+
+    await tester.pumpWidget(_appWith(db, 'no-track-session'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No GPS track'), findsOneWidget);
+    expect(find.text('No jumps this session'), findsOneWidget);
+
+    await _settle(tester);
+  });
+}

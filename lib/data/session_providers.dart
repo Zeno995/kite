@@ -307,6 +307,39 @@ final profileStatsProvider = Provider<ProfileStats>((ref) {
   );
 });
 
+// ── All-time PB check (3.1 Session detail — "NEW PB" tag) ─────────────────
+
+/// Additive helper for S3 Session detail: `true` only when [sessionId]'s own
+/// best jump height *is* the current all-time best across every local
+/// session — ui-spec §3 3.1's "NEW PB" tag is explicit that this must be a
+/// genuine all-time PB, not merely that session's own local max. Built on
+/// top of the already-existing [profileStatsProvider] (itself derived from
+/// [sessionsStreamProvider]): same epsilon-equality comparison the S2 Home
+/// screen already performs inline for its "last session" card's PB tag,
+/// promoted here to a reusable provider so Session Detail doesn't have to
+/// duplicate that comparison a second time. Additive only — no existing
+/// provider signature changed.
+final isAllTimePbProvider = Provider.family<bool, String>((ref, sessionId) {
+  final List<SessionListItem> sessions =
+      ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
+  final ProfileStats profile = ref.watch(profileStatsProvider);
+  if (profile.bestHeightM == null) return false;
+
+  SessionListItem? match;
+  for (final s in sessions) {
+    if (s.id == sessionId) {
+      match = s;
+      break;
+    }
+  }
+  if (match == null || match.metrics.jumps.isEmpty) return false;
+
+  final double sessionBest = match.metrics.jumps
+      .map((j) => j.heightM)
+      .reduce((a, b) => a > b ? a : b);
+  return (sessionBest - profile.bestHeightM!).abs() < 1e-9;
+});
+
 // ── 30-day rollup (2.1 Home — "30 DAYS" tile row) ──────────────────────────
 
 /// Sessions/hours in the trailing 30 days + a naive foil-time delta against

@@ -1,27 +1,1411 @@
-/// STUB — S3 Session detail (ui-spec §3 3.1). Rewritten in place by the S3
+/// S3 Session detail (ui-spec §3 3.1). Rewritten in place by the S3
 /// screen-agent; class name + constructor signature below are frozen
 /// (referenced by `router.dart`, route `/session/:id`).
+///
+/// REAL, sourced entirely from `sessionDetailProvider`/`sessionsStreamProvider`/
+/// `profileStatsProvider`/`isAllTimePbProvider` (`data/session_providers.dart`):
+/// title/date/duration/sport/gear, the GPS track + jump markers, the hero
+/// jump (height/airtime/landing grade), the 2×2 metric grid, and the
+/// all-time "NEW PB" tag.
+///
+/// AMBIGUOUS per ui-spec §3 3.1's own "Data class" note: the mockup's
+/// conditions quad shows `22 KT WIND · 27 KT GUST · SSE DIR · 28° AIR`, but
+/// the Watch has no wind sensor and nothing in this DB captures wind/gust/
+/// dir/air-temp — those are presumably a forecast-API snapshot that doesn't
+/// exist yet (fase 2/3; `mock_providers.dart`'s `windNowProvider` is the
+/// only place such numbers are real in this app today, and that's a live
+/// "now" reading, not a per-session historical one). Per the task brief's
+/// explicit instruction: render that quad as `—` placeholders only, never
+/// fabricate a value, and add a second, separate provenance note next to it
+/// — distinct from the canonical Watch-tolerance note at the bottom, and
+/// ui-spec's own recommended resolution for this ambiguity.
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../data/db.dart';
+import '../../../data/session_providers.dart';
+import '../../../domain/jump.dart';
+import '../../../domain/maneuver.dart';
+import '../../../domain/session_metrics.dart';
+import '../../../domain/sport.dart';
+import '../../../domain/track_point.dart';
+import '../../../metrics/geo.dart';
+import '../../../metrics/thresholds.dart';
+import '../../foundation/icons.dart';
+import '../../foundation/tokens.dart';
+import '../../foundation/typography.dart';
+import '../../foundation/widgets/delta_chip.dart';
+import '../../foundation/widgets/grade_badge.dart';
+import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/spark_arc.dart';
+import '../../foundation/widgets/tolerance_note.dart';
+import '../../shell/router.dart';
 
-final class SessionDetailScreen extends StatelessWidget {
+/// m/s → nodi (1 m/s = 1.9438444924 kt) — same public conversion duplicated
+/// locally in every screen file that needs it (see `home_screen.dart`'s
+/// identical constant/comment); `session_providers.dart`'s own copy is
+/// private to that library.
+const double _msToKt = 1.9438444924;
+
+const List<String> _monthAbbrevs = [
+  'JAN',
+  'FEB',
+  'MAR',
+  'APR',
+  'MAY',
+  'JUN',
+  'JUL',
+  'AUG',
+  'SEP',
+  'OCT',
+  'NOV',
+  'DEC',
+];
+
+final class SessionDetailScreen extends ConsumerWidget {
   const SessionDetailScreen({super.key, required this.sessionId});
 
   final String sessionId;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final KiteColors colors = context.kiteColors;
+    final AsyncValue<SessionDetail?> detailAsync = ref.watch(
+      sessionDetailProvider(sessionId),
+    );
+
     return Scaffold(
-      body: Center(
-        child: MonoLabel(
-          'SessionDetailScreen',
-          color: context.kiteColors.textPrimary,
+      backgroundColor: colors.bgInk,
+      body: SafeArea(
+        child: detailAsync.when(
+          loading: () =>
+              Center(child: CircularProgressIndicator(color: colors.signal)),
+          error: (error, stack) => _StatusMessage(
+            colors: colors,
+            message: 'Could not load this session.',
+          ),
+          data: (SessionDetail? detail) {
+            if (detail == null) {
+              return _StatusMessage(colors: colors, message: 'Session not found.');
+            }
+            return _SessionDetailBody(sessionId: sessionId, detail: detail);
+          },
         ),
       ),
+    );
+  }
+}
+
+void _goBack(BuildContext context) {
+  if (context.canPop()) {
+    context.pop();
+  } else {
+    context.go(KiteRoutes.home);
+  }
+}
+
+class _StatusMessage extends StatelessWidget {
+  const _StatusMessage({required this.colors, required this.message});
+
+  final KiteColors colors;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(KiteSpacing.s5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: KiteText.note(color: colors.textTertiary),
+            ),
+            const SizedBox(height: KiteSpacing.s4),
+            _BackChevron(colors: colors, onTap: () => _goBack(context)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Body (REAL) ──────────────────────────────────────────────────────────
+
+class _SessionDetailBody extends ConsumerWidget {
+  const _SessionDetailBody({required this.sessionId, required this.detail});
+
+  final String sessionId;
+  final SessionDetail detail;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final KiteColors colors = context.kiteColors;
+    final List<SessionListItem> allSessions =
+        ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
+    final bool isAllTimePb = ref.watch(isAllTimePbProvider(sessionId));
+
+    final List<Jump> jumps = detail.metrics.jumps;
+    final bool hasJumps = jumps.isNotEmpty;
+
+    Jump? bestJump;
+    var bestJumpIndex = -1;
+    for (var i = 0; i < jumps.length; i++) {
+      if (bestJump == null || jumps[i].heightM > bestJump.heightM) {
+        bestJump = jumps[i];
+        bestJumpIndex = i;
+      }
+    }
+
+    final int? ordinal = _sessionOrdinal(allSessions, sessionId);
+
+    double? topSpeedDeltaKt;
+    final SessionListItem? previous = _previousSession(allSessions, detail);
+    if (previous != null) {
+      final double currentKt = detail.metrics.speed.maxSpeedMs * _msToKt;
+      final double previousKt = previous.metrics.speed.maxSpeedMs * _msToKt;
+      topSpeedDeltaKt = currentKt - previousKt;
+    }
+
+    String? pbLabel;
+    if (hasJumps && isAllTimePb && bestJump != null) {
+      final double? previousBest = _previousBestExcluding(allSessions, sessionId);
+      pbLabel = previousBest == null
+          ? 'New PB'
+          : 'New PB +${(bestJump.heightM - previousBest).toStringAsFixed(2)} M';
+    }
+
+    final List<Widget> tiles = _metricTiles(
+      sport: detail.sport,
+      metrics: detail.metrics,
+      colors: colors,
+      topSpeedDeltaKt: topSpeedDeltaKt,
+    );
+
+    final String gearText = _gearCaption(detail.gear);
+    final DateTime takeoffAt = bestJump == null
+        ? detail.startedAt
+        : detail.startedAt.add(Duration(milliseconds: bestJump.tTakeoffMs));
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: KiteSpacing.s8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              KiteSpacing.s5,
+              6,
+              KiteSpacing.s5,
+              14,
+            ),
+            child: _Header(
+              colors: colors,
+              ordinal: ordinal,
+              spotName: detail.spotName,
+              startedAt: detail.startedAt,
+              durationS: detail.durationS,
+              sport: detail.sport,
+              onBack: () => _goBack(context),
+            ),
+          ),
+          _MapPlate(
+            colors: colors,
+            track: detail.track,
+            jumps: jumps,
+            distanceM: detail.metrics.speed.distanceM,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              KiteSpacing.s5,
+              18,
+              KiteSpacing.s5,
+              0,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (hasJumps && bestJump != null) ...[
+                  _BestJumpRow(
+                    colors: colors,
+                    index: bestJumpIndex + 1,
+                    takeoffAt: takeoffAt,
+                    pbLabel: pbLabel,
+                  ),
+                  const SizedBox(height: 10),
+                  _HeroJumpCard(
+                    colors: colors,
+                    jump: bestJump,
+                    totalJumps: jumps.length,
+                    onReplay: () =>
+                        context.go(KiteRoutes.jumpReplay(sessionId, bestJumpIndex)),
+                    onShowAllJumps: () => _showJumpsSheet(
+                      context,
+                      colors,
+                      jumps,
+                      (index) =>
+                          context.go(KiteRoutes.jumpReplay(sessionId, index)),
+                    ),
+                  ),
+                ] else
+                  _EmptyJumpsCard(colors: colors),
+                const SizedBox(height: KiteSpacing.s4),
+                _MetricGrid(tiles: tiles),
+                const SizedBox(height: KiteSpacing.s4),
+                _ConditionsRow(colors: colors, gearText: gearText),
+                const SizedBox(height: KiteSpacing.s2),
+                // Second, separate provenance note — ui-spec §3 3.1's own
+                // recommended fix for the wind/gust/dir/air ambiguity, kept
+                // distinct from the canonical Watch-tolerance note below.
+                ToleranceNote.inline(
+                  colors: colors,
+                  text: 'Conditions logging arrives with forecast sync.',
+                ),
+                const SizedBox(height: KiteSpacing.s3),
+                // Canonical copy (ui-spec §2/§4), verbatim default.
+                ToleranceNote.inline(colors: colors),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Pure helpers ────────────────────────────────────────────────────────
+
+/// 1-indexed position of [id] among every local session, oldest first —
+/// `null` if [id] isn't (yet) present in [allSessions] (e.g. the detail
+/// provider resolved before the list stream's first emission).
+/// [allSessions] is sorted newest-first (DAO-side), so this reverses it.
+int? _sessionOrdinal(List<SessionListItem> allSessions, String id) {
+  final List<SessionListItem> ascending = allSessions.reversed.toList();
+  final int idx = ascending.indexWhere((s) => s.id == id);
+  return idx == -1 ? null : idx + 1;
+}
+
+/// The chronologically-nearest *earlier* session to [detail], regardless of
+/// sport — `null` if [detail] is the very first session ever recorded.
+SessionListItem? _previousSession(
+  List<SessionListItem> allSessions,
+  SessionDetail detail,
+) {
+  SessionListItem? prev;
+  for (final s in allSessions) {
+    if (s.id == detail.id) continue;
+    if (!s.startedAt.isBefore(detail.startedAt)) continue;
+    if (prev == null || s.startedAt.isAfter(prev.startedAt)) prev = s;
+  }
+  return prev;
+}
+
+/// Best jump height across every *other* local session — the record this
+/// session's own best jump had to beat to become the new all-time PB.
+/// `null` if no other session has ever landed a jump.
+double? _previousBestExcluding(List<SessionListItem> allSessions, String sessionId) {
+  double? best;
+  for (final s in allSessions) {
+    if (s.id == sessionId) continue;
+    for (final j in s.metrics.jumps) {
+      if (best == null || j.heightM > best) best = j.heightM;
+    }
+  }
+  return best;
+}
+
+String _dateCaption(DateTime startedAt, int durationS) {
+  final DateTime end = startedAt.add(Duration(seconds: durationS));
+  final String day = '${startedAt.day} ${_monthAbbrevs[startedAt.month - 1]}';
+  String hm(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  return '$day · ${hm(startedAt)}–${hm(end)} · ${_durationLabel(durationS)}';
+}
+
+String _durationLabel(int durationS) {
+  final int h = durationS ~/ 3600;
+  final int m = (durationS % 3600) ~/ 60;
+  return '${h}H${m.toString().padLeft(2, '0')}';
+}
+
+String _gearCaption(List<GearRow> gear) {
+  if (gear.isEmpty) return '—';
+  return gear.map((g) => '${g.sizeLabel.toUpperCase()} ${g.name.toUpperCase()}').join('\n');
+}
+
+/// A/B/C landing grade from impact-g — ui-spec §2/§3: "graded A/B/C from
+/// impact-g + rotation; C is amber-free and red-tinted". The B/C boundary
+/// intentionally reuses [kHardLandingG] (4.0g, `metrics/thresholds.dart`) —
+/// the same constant `error_detector.dart` already uses to flag a "hard
+/// landing". The A/B split at 2.5g is **UI-only**: no such boundary exists
+/// in the metrics engine (rotation isn't even modelled there), so this
+/// grading is presentational, not a re-derivation of a backend signal.
+JumpGrade gradeForLandingG(double landingPeakG) {
+  if (landingPeakG < 2.5) return JumpGrade.a;
+  if (landingPeakG < kHardLandingG) return JumpGrade.b;
+  return JumpGrade.c;
+}
+
+Color _gradeTextColor(JumpGrade grade, KiteColors colors) => switch (grade) {
+  JumpGrade.a => colors.ok,
+  JumpGrade.b => colors.textSecondary,
+  // Never `colors.signal` — grade C must never read as the PB/jump amber
+  // signal (ui-spec §2's explicit rule, same as `GradeBadge`).
+  JumpGrade.c => colors.alert,
+};
+
+/// The 2×2 metric grid — ui-spec §3 3.1 + task rule: wing sessions get
+/// foil/pump/gybe tiles (cyan/wing telemetry), kite sessions swap in
+/// jump-focused tiles instead (no foil metrics exist for kite — see
+/// `metrics/metrics_engine.dart`: `foil` is only computed when
+/// `sport == Sport.wing`). Top speed (+ delta vs the previous session, any
+/// sport) is shared by both.
+List<Widget> _metricTiles({
+  required Sport sport,
+  required SessionMetrics metrics,
+  required KiteColors colors,
+  required double? topSpeedDeltaKt,
+}) {
+  final double topSpeedKt = metrics.speed.maxSpeedMs * _msToKt;
+  final Widget speedTile = topSpeedDeltaKt == null
+      ? MetricTile.plain(
+          colors: colors,
+          value: topSpeedKt.toStringAsFixed(1),
+          label: 'Top speed kt',
+        )
+      : MetricTile.delta(
+          colors: colors,
+          value: topSpeedKt.toStringAsFixed(1),
+          label: 'Top speed kt',
+          deltaValue: topSpeedDeltaKt.abs().toStringAsFixed(1),
+          deltaDirection:
+              topSpeedDeltaKt >= 0 ? DeltaDirection.up : DeltaDirection.down,
+        );
+
+  if (sport == Sport.wing) {
+    final foil = metrics.foil;
+    final int foilTimeS = foil?.foilTimeS ?? 0;
+    final int foilPct = foil == null ? 0 : (foil.foilRatio * 100).round();
+    final String foilValue =
+        '${foilTimeS ~/ 60}:${(foilTimeS % 60).toString().padLeft(2, '0')}';
+
+    // Pump rate normalized per minute of *moving* time (`SpeedStats.
+    // movingTimeS`) rather than raw session duration — `FoilMetrics.
+    // pumpCount` is a total burst count, not already a rate, and moving
+    // time excludes idle/beach time the raw duration would otherwise dilute
+    // the rate with.
+    final int movingS = metrics.speed.movingTimeS;
+    final int pumpPerMin = (foil == null || movingS <= 0)
+        ? 0
+        : (foil.pumpCount / (movingS / 60)).round();
+
+    final List<Maneuver> gybes =
+        metrics.maneuvers.where((m) => m.kind == ManeuverKind.gybe).toList();
+    final int landed = gybes.where((g) => g.success).length;
+    final int totalGybes = gybes.length;
+    final double gybeRatio = totalGybes == 0 ? 0 : landed / totalGybes;
+    final int gybePct = (gybeRatio * 100).round();
+
+    return [
+      MetricTile.plain(colors: colors, value: foilValue, label: 'Foil time · $foilPct%'),
+      speedTile,
+      MetricTile.plain(colors: colors, value: '$pumpPerMin', label: 'Pump / min'),
+      MetricTile.progress(
+        colors: colors,
+        value: '$gybePct',
+        unit: '%',
+        fraction: '$landed/$totalGybes',
+        progress: gybeRatio,
+        label: 'Gybes landed',
+      ),
+    ];
+  }
+
+  // Kite — jump-focused swap (task rule: "kite sessions swap in
+  // jump-focused tiles per the sport-colour rule" — no foil/pump/gybe data
+  // exists for kite sessions, so the grid leans on the jump telemetry the
+  // hero card already headlines instead).
+  final List<Jump> jumps = metrics.jumps;
+  final double avgHeight = jumps.isEmpty
+      ? 0
+      : jumps.map((j) => j.heightM).reduce((a, b) => a + b) / jumps.length;
+  final int cleanCount =
+      jumps.where((j) => gradeForLandingG(j.landingPeakG) != JumpGrade.c).length;
+  final double cleanRatio = jumps.isEmpty ? 0 : cleanCount / jumps.length;
+  final int cleanPct = (cleanRatio * 100).round();
+
+  return [
+    MetricTile.plain(colors: colors, value: '${jumps.length}', label: 'Jumps'),
+    speedTile,
+    MetricTile.plain(
+      colors: colors,
+      value: jumps.isEmpty ? '—' : avgHeight.toStringAsFixed(2),
+      label: 'Avg height m',
+    ),
+    MetricTile.progress(
+      colors: colors,
+      value: jumps.isEmpty ? '—' : '$cleanPct',
+      unit: jumps.isEmpty ? null : '%',
+      fraction: '$cleanCount/${jumps.length}',
+      progress: cleanRatio,
+      label: 'Clean landings',
+    ),
+  ];
+}
+
+// ── Header ──────────────────────────────────────────────────────────────
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.colors,
+    required this.ordinal,
+    required this.spotName,
+    required this.startedAt,
+    required this.durationS,
+    required this.sport,
+    required this.onBack,
+  });
+
+  final KiteColors colors;
+  final int? ordinal;
+  final String? spotName;
+  final DateTime startedAt;
+  final int durationS;
+  final Sport sport;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final String? name = spotName;
+    final String title = (name != null && name.trim().isNotEmpty)
+        ? name
+        : 'Unnamed spot';
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _BackChevron(colors: colors, onTap: onBack),
+                  const SizedBox(width: 8),
+                  MonoLabel(
+                    ordinal == null ? 'Session' : 'Session $ordinal',
+                    color: colors.textTertiary,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: KiteText.titleLg(color: colors.textPrimary),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _dateCaption(startedAt, durationS),
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w400,
+                  fontSize: 11.5,
+                  color: colors.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _SportBadge(colors: colors, sport: sport),
+            const SizedBox(height: 6),
+            Text(
+              'WATCH ULTRA',
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w400,
+                fontSize: 9,
+                color: colors.textTertiary,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _BackChevron extends StatelessWidget {
+  const _BackChevron({required this.colors, required this.onTap});
+
+  final KiteColors colors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Back',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: Container(
+              width: 26,
+              height: 26,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                border: Border.all(color: colors.hairlineStrong),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: KiteIcon.chevronBack(color: colors.textSecondary, size: 14),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SportBadge extends StatelessWidget {
+  const _SportBadge({required this.colors, required this.sport});
+
+  final KiteColors colors;
+  final Sport sport;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isWing = sport == Sport.wing;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        border: Border.all(color: isWing ? colors.measure : colors.hairlineStrong),
+        borderRadius: BorderRadius.circular(KiteRadii.r1),
+      ),
+      child: Text(
+        sport.name.toUpperCase(),
+        style: TextStyle(
+          fontFamily: 'IBMPlexMono',
+          fontWeight: FontWeight.w600,
+          fontSize: 9,
+          letterSpacing: 0.12 * 9,
+          color: isWing ? colors.measure : colors.textSecondary,
+        ),
+      ),
+    );
+  }
+}
+
+// ── Map plate ───────────────────────────────────────────────────────────
+
+enum _MapMode { speed, foil }
+
+/// Full-bleed track map — ui-spec §2 "Map overlays" + §3 3.1. Stateful only
+/// for the local SPEED/FOIL toggle; everything it draws comes from the real
+/// `track`/`jumps`/`distanceM` passed in.
+class _MapPlate extends StatefulWidget {
+  const _MapPlate({
+    required this.colors,
+    required this.track,
+    required this.jumps,
+    required this.distanceM,
+  });
+
+  final KiteColors colors;
+  final List<TrackPoint> track;
+  final List<Jump> jumps;
+  final double distanceM;
+
+  @override
+  State<_MapPlate> createState() => _MapPlateState();
+}
+
+class _MapPlateState extends State<_MapPlate> {
+  _MapMode _mode = _MapMode.speed;
+
+  @override
+  Widget build(BuildContext context) {
+    final KiteColors colors = widget.colors;
+    final bool hasTrack = widget.track.length >= 2;
+    final int jumpCount = widget.jumps.length;
+    final String distanceLabel = '${(widget.distanceM / 1000).toStringAsFixed(1)} KM';
+
+    return Container(
+      height: 200,
+      color: colors.bgMap,
+      child: Stack(
+        children: [
+          Positioned.fill(child: CustomPaint(painter: _GridPainter(color: colors.hairlineSubtle))),
+          if (hasTrack)
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _TrackPainter(
+                  track: widget.track,
+                  jumps: widget.jumps,
+                  mode: _mode,
+                  trackColor: colors.measure,
+                  offColor: colors.textTertiary,
+                  jumpColor: colors.signal,
+                  startColor: colors.textPrimary,
+                  scaleColor: colors.hairlineStrong,
+                  scaleLabelColor: colors.textTertiary,
+                ),
+              ),
+            )
+          else
+            Center(
+              child: Text('No GPS track', style: KiteText.note(color: colors.textTertiary)),
+            ),
+          if (hasTrack) ...[
+            Positioned(
+              left: 14,
+              bottom: 12,
+              child: _MapPill(
+                colors: colors,
+                text: '$distanceLabel · $jumpCount JUMP${jumpCount == 1 ? '' : 'S'}',
+              ),
+            ),
+            Positioned(
+              right: 14,
+              bottom: 12,
+              child: Row(
+                children: [
+                  _ToggleChip(
+                    colors: colors,
+                    label: 'SPEED',
+                    active: _mode == _MapMode.speed,
+                    onTap: () => setState(() => _mode = _MapMode.speed),
+                  ),
+                  const SizedBox(width: 6),
+                  _ToggleChip(
+                    colors: colors,
+                    label: 'FOIL',
+                    active: _mode == _MapMode.foil,
+                    onTap: () => setState(() => _mode = _MapMode.foil),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MapPill extends StatelessWidget {
+  const _MapPill({required this.colors, required this.text});
+
+  final KiteColors colors;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: colors.bgInk.withValues(alpha: 0.82),
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(KiteRadii.r1),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontFamily: 'IBMPlexMono',
+          fontWeight: FontWeight.w500,
+          fontSize: 9,
+          letterSpacing: 0.1 * 9,
+          color: colors.textSecondary,
+        ),
+      ),
+    );
+  }
+}
+
+class _ToggleChip extends StatelessWidget {
+  const _ToggleChip({
+    required this.colors,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final KiteColors colors;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: active,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: BoxDecoration(
+                color: colors.bgInk.withValues(alpha: 0.82),
+                border: Border.all(color: colors.hairline),
+                borderRadius: BorderRadius.circular(KiteRadii.r1),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w500,
+                  fontSize: 8.5,
+                  color: active ? colors.textPrimary : colors.textTertiary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GridPainter extends CustomPainter {
+  const _GridPainter({required this.color});
+
+  final Color color;
+  static const double _cell = 28;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint paint = Paint()
+      ..color = color
+      ..strokeWidth = 1;
+    for (double x = 0; x < size.width; x += _cell) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
+    for (double y = 0; y < size.height; y += _cell) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GridPainter oldDelegate) => color != oldDelegate.color;
+}
+
+/// Track polyline + jump/start dots + scale bar — normalized (non
+/// geo-accurate) equirectangular projection over the track's own bounding
+/// box, same simplification `home_screen.dart`'s `_SessionMapPainter` uses
+/// for its sparkline (a small map plate has no room for a true projection
+/// either way). SPEED mode draws a single uniform-cyan path (matches the
+/// mockup default). FOIL mode recolors each real segment by whether that
+/// point's *actual recorded* speed clears [kFoilMinSpeedMs] — genuine
+/// per-point telemetry already in `track`, not a fabricated "on foil" flag
+/// the DB doesn't capture.
+class _TrackPainter extends CustomPainter {
+  const _TrackPainter({
+    required this.track,
+    required this.jumps,
+    required this.mode,
+    required this.trackColor,
+    required this.offColor,
+    required this.jumpColor,
+    required this.startColor,
+    required this.scaleColor,
+    required this.scaleLabelColor,
+  });
+
+  final List<TrackPoint> track;
+  final List<Jump> jumps;
+  final _MapMode mode;
+  final Color trackColor;
+  final Color offColor;
+  final Color jumpColor;
+  final Color startColor;
+  final Color scaleColor;
+  final Color scaleLabelColor;
+
+  static const double _pad = 16;
+  static const double _scaleBarPx = 50;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (track.length < 2) return;
+
+    double minLat = track.first.lat, maxLat = track.first.lat;
+    double minLon = track.first.lon, maxLon = track.first.lon;
+    for (final TrackPoint p in track) {
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lon < minLon) minLon = p.lon;
+      if (p.lon > maxLon) maxLon = p.lon;
+    }
+    final double latSpan = (maxLat - minLat).abs() < 1e-9 ? 1e-9 : maxLat - minLat;
+    final double lonSpan = (maxLon - minLon).abs() < 1e-9 ? 1e-9 : maxLon - minLon;
+
+    Offset project(TrackPoint p) {
+      final double nx = (p.lon - minLon) / lonSpan;
+      final double ny = (p.lat - minLat) / latSpan;
+      return Offset(
+        _pad + nx * (size.width - 2 * _pad),
+        _pad + (1 - ny) * (size.height - 2 * _pad),
+      );
+    }
+
+    if (mode == _MapMode.speed) {
+      final Path path = Path();
+      for (var i = 0; i < track.length; i++) {
+        final Offset o = project(track[i]);
+        if (i == 0) {
+          path.moveTo(o.dx, o.dy);
+        } else {
+          path.lineTo(o.dx, o.dy);
+        }
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = trackColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+    } else {
+      for (var i = 1; i < track.length; i++) {
+        final Offset a = project(track[i - 1]);
+        final Offset b = project(track[i]);
+        final bool onFoil = track[i].speedMs >= kFoilMinSpeedMs;
+        canvas.drawLine(
+          a,
+          b,
+          Paint()
+            ..color = onFoil ? trackColor : offColor
+            ..strokeWidth = 2
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+    }
+
+    final Paint jumpPaint = Paint()..color = jumpColor;
+    for (final Jump jump in jumps) {
+      final TrackPoint nearest = track.reduce(
+        (a, b) => (a.tMs - jump.tTakeoffMs).abs() <= (b.tMs - jump.tTakeoffMs).abs() ? a : b,
+      );
+      canvas.drawCircle(project(nearest), 4, jumpPaint);
+    }
+    canvas.drawCircle(project(track.first), 3.5, Paint()..color = startColor);
+
+    // Scale bar — top-right, real geographic width of this track's own
+    // bounding box (haversine across it at its vertical midpoint), the same
+    // straight-chord simplification `metrics/speed_stats.dart`'s distance
+    // accumulation already makes per segment.
+    final double midLat = (minLat + maxLat) / 2;
+    final double widthM = haversineM(midLat, minLon, midLat, maxLon);
+    final double contentWidthPx = size.width - 2 * _pad;
+    if (widthM > 0 && contentWidthPx > 0) {
+      final double metersPerPixel = widthM / contentWidthPx;
+      final double meters = metersPerPixel * _scaleBarPx;
+      final String label = meters >= 1000
+          ? '${(meters / 1000).toStringAsFixed(1)} KM'
+          : '${meters.round()} M';
+      final double right = size.width - 14;
+      const double top = 14;
+      canvas.drawLine(
+        Offset(right - _scaleBarPx, top),
+        Offset(right, top),
+        Paint()
+          ..color = scaleColor
+          ..strokeWidth = 1,
+      );
+      final TextPainter tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: TextStyle(fontFamily: 'IBMPlexMono', fontSize: 8.5, color: scaleLabelColor),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(right - tp.width, top + 4));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TrackPainter oldDelegate) =>
+      !identical(track, oldDelegate.track) ||
+      !identical(jumps, oldDelegate.jumps) ||
+      mode != oldDelegate.mode ||
+      trackColor != oldDelegate.trackColor ||
+      offColor != oldDelegate.offColor;
+}
+
+// ── Best jump row + hero card ───────────────────────────────────────────
+
+class _BestJumpRow extends StatelessWidget {
+  const _BestJumpRow({
+    required this.colors,
+    required this.index,
+    required this.takeoffAt,
+    required this.pbLabel,
+  });
+
+  final KiteColors colors;
+  final int index;
+  final DateTime takeoffAt;
+  final String? pbLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final String hm =
+        '${takeoffAt.hour.toString().padLeft(2, '0')}:${takeoffAt.minute.toString().padLeft(2, '0')}';
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        MonoLabel('Best jump · #$index · $hm', color: colors.textTertiary),
+        if (pbLabel != null) MonoLabel(pbLabel!, color: colors.signal),
+      ],
+    );
+  }
+}
+
+TextStyle _heroHeightStyle(Color color) => TextStyle(
+  fontFamily: 'IBMPlexMono',
+  fontWeight: FontWeight.w600,
+  fontSize: 56,
+  height: 0.84,
+  letterSpacing: -0.05 * 56,
+  color: color,
+  fontFeatures: const [FontFeature.tabularFigures()],
+);
+
+class _HeroJumpCard extends StatelessWidget {
+  const _HeroJumpCard({
+    required this.colors,
+    required this.jump,
+    required this.totalJumps,
+    required this.onReplay,
+    required this.onShowAllJumps,
+  });
+
+  final KiteColors colors;
+  final Jump jump;
+  final int totalJumps;
+  final VoidCallback onReplay;
+  final VoidCallback onShowAllJumps;
+
+  @override
+  Widget build(BuildContext context) {
+    final JumpGrade grade = gradeForLandingG(jump.landingPeakG);
+    final Color gradeColor = _gradeTextColor(grade, colors);
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(KiteRadii.r3),
+      child: KiteCard(
+        colors: colors,
+        // Hero-card border is always amber — baseline component styling
+        // (ui-spec §2), not itself the PB signal (the PB tag/amber delta
+        // sit in `_BestJumpRow` above; "One amber: PB elements only (or the
+        // REPLAY primary when no PB on screen)" per the task brief — this
+        // hero chrome + the REPLAY CTA below are the accepted always-amber
+        // cluster the mock itself draws unconditionally).
+        accentColor: colors.signal.withValues(alpha: 0.4),
+        padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(jump.heightM.toStringAsFixed(2), style: _heroHeightStyle(colors.signal)),
+                      const SizedBox(height: 7),
+                      MonoLabel('Height m · ±0.2', color: colors.textMuted),
+                    ],
+                  ),
+                  const SizedBox(width: 14),
+                  SizedBox(
+                    width: 100,
+                    height: 56,
+                    child: SparkArc(color: colors.measure, showApexDot: true),
+                  ),
+                  const Spacer(),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            (jump.airtimeMs / 1000).toStringAsFixed(2),
+                            style: TextStyle(
+                              fontFamily: 'IBMPlexMono',
+                              fontWeight: FontWeight.w600,
+                              fontSize: 20,
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          MonoLabel('Airtime s', color: colors.textTertiary),
+                        ],
+                      ),
+                      const SizedBox(height: 9),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            grade.name.toUpperCase(),
+                            style: TextStyle(
+                              fontFamily: 'IBMPlexMono',
+                              fontWeight: FontWeight.w600,
+                              fontSize: 20,
+                              color: gradeColor,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          MonoLabel('Landing', color: colors.textTertiary),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Container(height: 1, color: colors.hairline),
+            SizedBox(
+              height: 48,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Material(
+                      color: colors.signal,
+                      child: InkWell(
+                        onTap: onReplay,
+                        child: Center(
+                          child: Text(
+                            '▶ REPLAY',
+                            style: TextStyle(
+                              fontFamily: 'IBMPlexMono',
+                              fontWeight: FontWeight.w600,
+                              fontSize: 10,
+                              letterSpacing: 0.14 * 10,
+                              color: colors.bgInk,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Container(width: 1, height: 48, color: colors.hairline),
+                  Expanded(
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: onShowAllJumps,
+                        child: Center(
+                          child: Text(
+                            'ALL $totalJumps JUMP${totalJumps == 1 ? '' : 'S'}',
+                            style: TextStyle(
+                              fontFamily: 'IBMPlexMono',
+                              fontWeight: FontWeight.w600,
+                              fontSize: 10,
+                              letterSpacing: 0.14 * 10,
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyJumpsCard extends StatelessWidget {
+  const _EmptyJumpsCard({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return KiteCard(
+      colors: colors,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 22),
+          child: Text(
+            'No jumps this session',
+            textAlign: TextAlign.center,
+            style: KiteText.note(color: colors.textTertiary),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── All-jumps sheet ─────────────────────────────────────────────────────
+
+void _showJumpsSheet(
+  BuildContext context,
+  KiteColors colors,
+  List<Jump> jumps,
+  void Function(int index) onSelect,
+) {
+  showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: colors.bgRaised,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(KiteRadii.r3)),
+    ),
+    builder: (BuildContext sheetContext) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(KiteSpacing.s5),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MonoLabel('All ${jumps.length} jumps', color: colors.textTertiary),
+              const SizedBox(height: KiteSpacing.s4),
+              for (var i = 0; i < jumps.length; i++) ...[
+                if (i > 0) const SizedBox(height: KiteSpacing.s2),
+                _JumpRow(
+                  colors: colors,
+                  rank: i + 1,
+                  jump: jumps[i],
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    onSelect(i);
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _JumpRow extends StatelessWidget {
+  const _JumpRow({
+    required this.colors,
+    required this.rank,
+    required this.jump,
+    required this.onTap,
+  });
+
+  final KiteColors colors;
+  final int rank;
+  final Jump jump;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final JumpGrade grade = gradeForLandingG(jump.landingPeakG);
+    return Semantics(
+      button: true,
+      label: 'Jump $rank, ${jump.heightM.toStringAsFixed(2)} metres',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 22,
+                  child: Text(
+                    '#$rank',
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w500,
+                      fontSize: 11,
+                      color: colors.textTertiary,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 34,
+                  height: 20,
+                  child: SparkArc(color: colors.signal, strokeWidth: 1.2),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '${jump.heightM.toStringAsFixed(2)} M',
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${(jump.airtimeMs / 1000).toStringAsFixed(2)} S',
+                  style: TextStyle(
+                    fontFamily: 'IBMPlexMono',
+                    fontWeight: FontWeight.w400,
+                    fontSize: 11,
+                    color: colors.textTertiary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                GradeBadge(colors: colors, grade: grade),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Metric grid ─────────────────────────────────────────────────────────
+
+class _MetricGrid extends StatelessWidget {
+  const _MetricGrid({required this.tiles});
+
+  /// Exactly 4 tiles, in 2×2 reading order (ui-spec §3 3.1).
+  final List<Widget> tiles;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(child: tiles[0]),
+            const SizedBox(width: KiteSpacing.s2),
+            Expanded(child: tiles[1]),
+          ],
+        ),
+        const SizedBox(height: KiteSpacing.s2),
+        Row(
+          children: [
+            Expanded(child: tiles[2]),
+            const SizedBox(width: KiteSpacing.s2),
+            Expanded(child: tiles[3]),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// ── Conditions row ──────────────────────────────────────────────────────
+
+class _ConditionsRow extends StatelessWidget {
+  const _ConditionsRow({required this.colors, required this.gearText});
+
+  final KiteColors colors;
+  final String gearText;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              _ConditionCell(colors: colors, label: 'Wind'),
+              const SizedBox(width: 18),
+              _ConditionCell(colors: colors, label: 'Gust'),
+              const SizedBox(width: 18),
+              _ConditionCell(colors: colors, label: 'Dir'),
+              const SizedBox(width: 18),
+              _ConditionCell(colors: colors, label: 'Air'),
+            ],
+          ),
+          Text(
+            gearText,
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              fontFamily: 'IBMPlexMono',
+              fontWeight: FontWeight.w400,
+              fontSize: 9,
+              height: 1.4,
+              color: colors.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One WIND/GUST/DIR/AIR cell — always `—`, never a fabricated number (no
+/// wind sensor on the Watch, see this file's library doc comment).
+class _ConditionCell extends StatelessWidget {
+  const _ConditionCell({required this.colors, required this.label});
+
+  final KiteColors colors;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '—',
+          style: TextStyle(
+            fontFamily: 'IBMPlexMono',
+            fontWeight: FontWeight.w600,
+            fontSize: 13,
+            color: colors.textTertiary,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          label.toUpperCase(),
+          style: TextStyle(fontFamily: 'IBMPlexMono', fontWeight: FontWeight.w400, fontSize: 8, color: colors.textTertiary),
+        ),
+      ],
     );
   }
 }
