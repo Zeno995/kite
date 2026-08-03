@@ -42,7 +42,13 @@ public final class CrashSafeStore {
       let h = try FileHandle(forWritingTo: fileURL)
       defer { try? h.close() }
       h.seekToEndOfFile()
-      h.write(data)
+      // `write(contentsOf:)` (Foundation, watchOS 6.2+/iOS 13.4+, verificato
+      // sullo swiftinterface dell'SDK locale) al posto del legacy
+      // `write(_:)`: quest'ultimo, su fallimento (es. disco pieno), lancia
+      // un'eccezione Objective-C non catturabile da Swift — crash garantito
+      // invece di un `Error` gestibile. Stesso comportamento altrimenti:
+      // `flush()` è già `throws`, quindi l'errore propaga normalmente.
+      try h.write(contentsOf: data)
     } else {
       try data.write(to: fileURL, options: .atomic)
     }

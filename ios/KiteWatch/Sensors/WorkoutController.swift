@@ -1,5 +1,8 @@
 import HealthKit
 import KiteWatchCore
+import os.log
+
+private let workoutLog = Logger(subsystem: "com.enzocorsiero.kite.watch", category: "WorkoutController")
 
 /// Wrapper sottile su HKWorkoutSession + HKLiveWorkoutBuilder (contratto Task 6).
 ///
@@ -56,7 +59,17 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
 
     let startDate = Date()
     session.startActivity(with: startDate)
-    builder.beginCollection(withStart: startDate) { _, _ in }
+    // Logging non-behavior-change (review finale fase1b, Fix 7): prima gli
+    // errori HealthKit venivano scartati in silenzio (`_, _ in`), ora sono
+    // solo loggati con os_log/Logger — nessuna gestione UI aggiunta (fuori
+    // scope, cfr. nota già ledgerata nel report del Task 6).
+    builder.beginCollection(withStart: startDate) { success, error in
+      if let error {
+        workoutLog.error("beginCollection fallita: \(error.localizedDescription, privacy: .public)")
+      } else if !success {
+        workoutLog.error("beginCollection non riuscita (success=false, nessun error)")
+      }
+    }
   }
 
   func end() {
@@ -68,8 +81,22 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
   func workoutSession(_ workoutSession: HKWorkoutSession, didChangeTo toState: HKWorkoutSessionState,
                        from fromState: HKWorkoutSessionState, date: Date) {
     guard toState == .ended else { return }
-    builder?.endCollection(withEnd: date) { [weak self] _, _ in
-      self?.builder?.finishWorkout { _, _ in }
+    builder?.endCollection(withEnd: date) { [weak self] success, error in
+      if let error {
+        workoutLog.error("endCollection fallita: \(error.localizedDescription, privacy: .public)")
+      } else if !success {
+        workoutLog.error("endCollection non riuscita (success=false, nessun error)")
+      }
+      self?.builder?.finishWorkout { workout, error in
+        if let error {
+          workoutLog.error("finishWorkout fallita: \(error.localizedDescription, privacy: .public)")
+        } else if workout == nil {
+          // Non un errore: per doc HealthKit succede quando il device è
+          // locked al momento del salvataggio (HKWorkoutBuilder.h,
+          // finishWorkoutWithCompletion:).
+          workoutLog.info("finishWorkout completata senza HKWorkout (device locked al salvataggio)")
+        }
+      }
     }
   }
 
