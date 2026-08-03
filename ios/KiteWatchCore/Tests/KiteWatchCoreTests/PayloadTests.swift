@@ -1,0 +1,53 @@
+import XCTest
+@testable import KiteWatchCore
+
+final class PayloadTests: XCTestCase {
+  func makePayload() -> WatchPayload {
+    WatchPayload(
+      summary: SessionSummary(id: "abc-123", sport: .kite,
+                              startedAt: "2026-08-01T10:30:00.000Z", durationS: 3600),
+      track: [TrackPoint(tMs: 0, lat: 43.0, lon: 10.0, speedMs: 8.5, accuracyM: 5.0, baroAltM: 0.0),
+              TrackPoint(tMs: 1000, lat: 43.0001, lon: 10.0, speedMs: 9.0)],
+      imu: [ImuWindow(tMs: 0, vertPeakG: 1.1, vertRmsG: 0.3, baroAltM: 0.0)],
+      jumpsOnDevice: [Jump(tTakeoffMs: 500, airtimeMs: 800, heightM: 2.5, landingPeakG: 3.2)])
+  }
+
+  func testGoldenKeysMatchDartSchema() throws {
+    let data = try makePayload().jsonData()
+    let obj = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    XCTAssertEqual(obj["schemaVersion"] as? Int, 1)
+    let summary = obj["summary"] as! [String: Any]
+    XCTAssertEqual(summary["id"] as? String, "abc-123")
+    XCTAssertEqual(summary["sport"] as? String, "kite")
+    XCTAssertEqual(summary["startedAt"] as? String, "2026-08-01T10:30:00.000Z")
+    XCTAssertEqual(summary["durationS"] as? Int, 3600)
+    let track = obj["track"] as! [[String: Any]]
+    XCTAssertEqual(track.count, 2)
+    XCTAssertEqual(track[0]["tMs"] as? Int, 0)
+    XCTAssertEqual(track[0]["speedMs"] as? Double, 8.5)
+    XCTAssertEqual(track[0]["accuracyM"] as? Double, 5.0)
+    let imu = obj["imu"] as! [[String: Any]]
+    XCTAssertEqual(imu[0]["vertPeakG"] as? Double, 1.1)
+    XCTAssertEqual(imu[0]["vertRmsG"] as? Double, 0.3)
+    let jumps = obj["jumpsOnDevice"] as! [[String: Any]]
+    XCTAssertEqual(jumps[0]["tTakeoffMs"] as? Int, 500)
+    XCTAssertEqual(jumps[0]["airtimeMs"] as? Int, 800)
+    XCTAssertEqual(jumps[0]["landingPeakG"] as? Double, 3.2)
+  }
+
+  func testRoundTrip() throws {
+    let p = makePayload()
+    let back = try JSONDecoder().decode(WatchPayload.self, from: p.jsonData())
+    XCTAssertEqual(back, p)
+  }
+
+  func testIso8601MillisFormat() {
+    let date = Date(timeIntervalSince1970: 1_785_580_200) // 2026-08-01T10:30:00Z
+    XCTAssertEqual(Iso8601Millis.format(date), "2026-08-01T10:30:00.000Z")
+  }
+
+  func testWingSportName() throws {
+    let data = try JSONEncoder().encode(Sport.wing)
+    XCTAssertEqual(String(data: data, encoding: .utf8), "\"wing\"")
+  }
+}
