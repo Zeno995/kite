@@ -33,6 +33,11 @@ public final class AppModel {
   private let workoutController = WorkoutController()
   private var recorder: SessionRecorder?
   private let transferManager: TransferManager
+  /// Store crash-safe della sessione in corso, tenuto qui (non solo dentro
+  /// `recorder`) perché `stop()` deve poterlo `clear()`-are dopo un
+  /// `outbox.enqueue` riuscito — vedi invariante documentata su
+  /// `beginSession`/`recoverCrashedSessions`.
+  private var currentStore: CrashSafeStore?
 
   /// Guardia sincrona anti doppio-tap: `state` passa a `.recording` solo
   /// *dopo* l'`await` dell'autorizzazione HealthKit dentro `start`, quindi
@@ -82,11 +87,14 @@ public final class AppModel {
 
     // File per-sessione (UUID indipendente dall'id generato internamente da
     // `recorder.start`, non serve che combacino): niente path fisso, così
-    // niente `clear()` distruttivo. Il file della sessione precedente resta
-    // su disco — è la rete di sicurezza crash-safe e, dal Task 8 in poi, la
-    // fonte per le sessioni non ancora trasferite (scansione delle
-    // `session-*.jsonl` residue in Documents). Nessuna cancellazione qui.
+    // niente `clear()` distruttivo di una sessione precedente ancora non
+    // consegnata. Invariante: un file `session-*.jsonl` su disco significa
+    // "sessione non ancora consegnata all'outbox" — sopravvive a un crash
+    // (rete di sicurezza, raccolto da `recoverCrashedSessions` al prossimo
+    // avvio) e viene ripulito esplicitamente da `stop()` solo DOPO che
+    // `outbox.enqueue` ha scritto la copia durevole in outbox (vedi sotto).
     let store = CrashSafeStore(fileURL: Self.newStoreFileURL())
+    currentStore = store
 
     let recorder = SessionRecorder(location: locationProvider, motion: motionProvider,
                                     workout: workoutController, store: store)
@@ -110,7 +118,11 @@ public final class AppModel {
     } catch {
       // Placeholder pre-design: nessun canale di errore verso l'utente in
       // questo task. La sessione semplicemente non parte, si resta idle.
+      // `workout.begin` fallisce PRIMA che `SessionRecorder.start` scriva
+      // `.started` nello store (vedi ordine in `SessionRecorder.start`),
+      // quindi qui non c'è mai stato nulla da flushare su disco.
       self.recorder = nil
+      currentStore = nil
       state = .idle
     }
     isStarting = false
@@ -119,19 +131,31 @@ public final class AppModel {
   public func stop() {
     guard let recorder else { return }
     self.recorder = nil
+    let store = currentStore
+    currentStore = nil
     do {
       let payload = try recorder.stop()
       // Best-effort, come il resto della gestione errori di questo task
       // placeholder (nessun canale UI): un enqueue fallito qui non deve
-      // impedire di mostrare comunque il summary all'utente. Il file di
-      // store per-sessione resta comunque su disco come rete di sicurezza
-      // (cfr. recovery in `init`), quindi non è una perdita silenziosa.
-      try? transferManager.outbox.enqueue(payload)
+      // impedire di mostrare comunque il summary all'utente. Se l'enqueue
+      // riesce, l'outbox ora ha la copia durevole del payload (destinata a
+      // sparire solo con un ack) e il file di store per-sessione non serve
+      // più: lo ripuliamo per evitare che `recoverCrashedSessions`, al
+      // prossimo avvio, lo ritrovi e lo rimetta in outbox una seconda volta
+      // (double-transfer di una sessione già consegnata correttamente). Se
+      // l'enqueue fallisce, il file resta sul disco apposta — è ancora la
+      // rete di sicurezza, e verrà raccolto dalla recovery al prossimo
+      // avvio.
+      if (try? transferManager.outbox.enqueue(payload)) != nil {
+        try? store?.clear()
+      }
       state = .summary(payload)
     } catch {
       // Flush finale fallito: nessun canale di errore in questo task
       // placeholder, torniamo a idle piuttosto che restare bloccati su
-      // "recording" con un recorder ormai terminato.
+      // "recording" con un recorder ormai terminato. Il file di store resta
+      // sul disco (nessun `clear()`): è ancora la rete di sicurezza per una
+      // sessione il cui flush finale non è mai stato confermato.
       state = .idle
     }
   }
@@ -156,13 +180,18 @@ public final class AppModel {
     return dir.appendingPathComponent("outbox", isDirectory: true)
   }
 
-  /// Scansiona `Documents` per store `session-*.jsonl` residui da sessioni
-  /// interrotte da crash (nessuna `stop()` mai arrivata, quindi mai messe in
-  /// outbox). Solo i file con almeno un `.started` *e* almeno un campione
-  /// (track/imu/jump) vengono ricostruiti ed enqueued: un file con solo
-  /// `.started` non porta nulla di utile da trasferire, e viene lasciato sul
-  /// disco invece di essere cancellato "a caso" (fuori scope per questo
-  /// task — nessuna pulizia di file senza dati).
+  /// Scansiona `Documents` per store `session-*.jsonl` residui. Invariante
+  /// (vedi `beginSession`/`stop`): un file `session-*.jsonl` su disco
+  /// significa "sessione non ancora consegnata all'outbox" — una sessione
+  /// terminata normalmente viene ripulita da `stop()` subito dopo un
+  /// `outbox.enqueue` riuscito, quindi ciò che questa scansione trova a un
+  /// nuovo avvio sono solo sessioni interrotte da crash (nessuna `stop()`
+  /// mai arrivata) o il cui enqueue era fallito. Solo i file con almeno un
+  /// `.started` *e* almeno un campione (track/imu/jump) vengono ricostruiti
+  /// ed enqueued: un file con solo `.started` non porta nulla di utile da
+  /// trasferire, e viene lasciato sul disco invece di essere cancellato "a
+  /// caso" (fuori scope per questo task — nessuna pulizia di file senza
+  /// dati).
   private static func recoverCrashedSessions(outbox: TransferOutbox) {
     let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
       ?? FileManager.default.temporaryDirectory

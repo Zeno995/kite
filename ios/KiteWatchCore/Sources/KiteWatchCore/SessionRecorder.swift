@@ -132,19 +132,28 @@ public final class SessionRecorder {
     try store.flush()
 
     // Deliberatamente NON instradato attraverso `PayloadAssembler.assemble`
-    // (Task 8): qui le collezioni (`trackPoints`/`imuWindows`/`jumps`) e
-    // `lastTMs` sono già accumulate incrementalmente negli stessi punti in
-    // cui vengono scritte su `store` (vedi `handle(_:)` sotto) — sono lo
-    // specchio esatto degli eventi persistiti, popolate in memoria mentre
-    // arrivano. Instradarle attraverso l'assembler richiederebbe rileggere
-    // gli eventi dal file (via `CrashSafeStore.recover(fileURL:)`, esporre
-    // `fileURL` da `CrashSafeStore`) invece di riusare dati già in memoria:
-    // un giro di I/O in più e superficie di rischio aggiuntiva sui test già
-    // verdi di questa classe, per zero guadagno pratico (l'aggregazione è
-    // già identica per costruzione, vedi `PayloadAssemblerTests`). Il
-    // percorso di recovery (nessuna sessione live in memoria, solo eventi su
-    // disco da un crash) è l'unico caso che ha davvero bisogno
-    // dell'assembler, ed è quello coperto da `AppModel` recovery.
+    // (Task 8): qui le collezioni (`trackPoints`/`imuWindows`/`jumps`) sono
+    // già accumulate incrementalmente negli stessi punti in cui vengono
+    // scritte su `store` (vedi `handle(_:)` sotto) — sono lo specchio esatto
+    // degli eventi persistiti, popolate in memoria mentre arrivano.
+    // Instradarle attraverso l'assembler richiederebbe rileggere gli eventi
+    // dal file (via `CrashSafeStore.recover(fileURL:)`, esporre `fileURL` da
+    // `CrashSafeStore`) invece di riusare dati già in memoria: un giro di
+    // I/O in più e superficie di rischio aggiuntiva sui test già verdi di
+    // questa classe. Le collezioni in sé sono equivalenti; `durationS` NO:
+    // qui `lastTMs` è il tMs grezzo dell'ultimo campione location/motion
+    // ricevuto (`updateLastTMs`), mentre `PayloadAssembler` lo deriva dal
+    // massimo tMs tra gli eventi `.track`/`.imu` *persistiti* — e un
+    // `ImuWindow.tMs` è sempre l'inizio (floor al secondo) della finestra
+    // chiusa, non l'istante del campione che l'ha chiusa. Se l'ultimo
+    // evento utile prima di un ipotetico crash fosse una finestra imu senza
+    // un `.track` successivo, `PayloadAssembler` sottostimerebbe `durationS`
+    // fino a ~1s rispetto a questo percorso live. Divergenza nota e accettata
+    // per il caso di recovery (nessuna sessione live in memoria, solo eventi
+    // su disco da un crash: è l'unico caso che ha davvero bisogno
+    // dell'assembler, coperto da `AppModel` recovery — un errore di ~1s su
+    // `durationS` di una sessione già interrotta da crash non è ritenuto
+    // significativo).
     let summary = SessionSummary(id: id, sport: sport, startedAt: startedAt,
                                   durationS: lastTMs / 1000)
     return WatchPayload(summary: summary, track: trackPoints,

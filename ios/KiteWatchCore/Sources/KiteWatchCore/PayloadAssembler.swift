@@ -1,13 +1,21 @@
 import Foundation
 
 /// Ricostruisce un `WatchPayload` da una sequenza di `StoreEvent` (l'output
-/// di `CrashSafeStore.recover`). Stessa aggregazione logica usata da
-/// `SessionRecorder.stop()` per il flusso live (collezioni popolate negli
-/// stessi punti in cui gli eventi vengono scritti sullo store, `durationS`
-/// = massimo tMs osservato / 1000): condivisa qui per il percorso di
-/// recovery post-crash (spec §4.1 "mai una sessione persa"), che ricostruisce
-/// sessioni interrotte a partire dai soli eventi flushati su disco prima del
-/// crash — in quel caso non arriva mai uno "stop" esplicito.
+/// di `CrashSafeStore.recover`). Stessa forma di aggregazione usata da
+/// `SessionRecorder.stop()` per il flusso live (collezioni popolate dagli
+/// stessi eventi che vengono scritti sullo store): condivisa qui per il
+/// percorso di recovery post-crash (spec §4.1 "mai una sessione persa"), che
+/// ricostruisce sessioni interrotte a partire dai soli eventi flushati su
+/// disco prima del crash — in quel caso non arriva mai uno "stop" esplicito.
+///
+/// `durationS` qui è il massimo tMs *persistito* / 1000, non identico al
+/// `durationS` che avrebbe calcolato il recorder live sugli stessi campioni
+/// grezzi: un `ImuWindow.tMs` è sempre l'inizio (floor al secondo) della
+/// finestra chiusa, non l'istante del campione che l'ha chiusa, quindi in
+/// assenza di un `.track` successivo questa ricostruzione può sottostimare
+/// `durationS` fino a ~1s. Divergenza nota e accettata per il caso d'uso
+/// (recovery di una sessione già interrotta da crash — vedi commento in
+/// `SessionRecorder.stop()` per il dettaglio completo).
 ///
 /// `nil` solo se manca l'evento `.started` (nessun summary da cui costruire
 /// id/sport/startedAt). Una sessione con `.started` ma zero campioni produce

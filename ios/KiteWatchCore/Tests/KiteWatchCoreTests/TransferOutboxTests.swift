@@ -116,4 +116,37 @@ final class TransferOutboxTests: XCTestCase {
     XCTAssertNoThrow(try outbox.acknowledge(sessionId: "unknown"))
     XCTAssertEqual(outbox.pendingSessionIds, ["s1"], "un ack sconosciuto non deve toccare i file esistenti")
   }
+
+  // MARK: concorrenza (review Finding 2): recovery (thread di init) e
+  // ack/retry (coda di background WCSessionDelegate) toccano la stessa
+  // directory — TransferOutbox deve serializzare internamente.
+
+  func testConcurrentRetryAndAcknowledgeDoesNotCrashAndEndsConsistent() throws {
+    let sender = FakePayloadSender()
+    let outbox = TransferOutbox(directory: tempDir(), sender: sender)
+
+    let ids = (0..<20).map { "s\($0)" }
+    for id in ids { try outbox.enqueue(samplePayload(id: id)) }
+    let toAcknowledge = Set(ids.prefix(10))
+
+    // Ogni iterazione è dedicata in modo deterministico a `ids[i]` (nessuna
+    // dipendenza dall'interleaving reale dei thread per la copertura),
+    // mentre `retryPending`/`pendingSessionIds` girano davvero in
+    // concorrenza su tutte le iterazioni via `DispatchQueue.concurrentPerform`
+    // (più thread reali sulla stessa istanza `outbox`). Senza la
+    // serializzazione interna della review questo può crashare/corrompere i
+    // file; con la coda seriale privata deve restare deterministico.
+    DispatchQueue.concurrentPerform(iterations: ids.count) { i in
+      outbox.retryPending()
+      let id = ids[i]
+      if toAcknowledge.contains(id) {
+        try? outbox.acknowledge(sessionId: id)
+      } else {
+        _ = outbox.pendingSessionIds
+      }
+    }
+
+    XCTAssertEqual(Set(outbox.pendingSessionIds), Set(ids).subtracting(toAcknowledge),
+                   "l'accesso concorrente non deve corrompere lo stato: solo gli id acknowledged devono mancare")
+  }
 }

@@ -20,9 +20,19 @@ public protocol PayloadSending: AnyObject {
 /// semplice consegna del file. `retryPending` è pensato per essere
 /// richiamato a ogni cambio di activation/reachability della sessione
 /// WatchConnectivity lato `TransferManager`.
+///
+/// Threading: chiamanti concorrenti sono attesi per costruzione — la
+/// recovery post-crash gira sul thread di `init` di `AppModel`, mentre
+/// `acknowledge`/`retryPending` arrivano dai delegate `WCSessionDelegate`
+/// (coda di background dedicata di WatchConnectivity, documentata da Apple
+/// come seriale ma comunque distinta dal chiamante di `enqueue`). Tutte le
+/// operazioni su file di questa classe sono quindi serializzate su una coda
+/// seriale privata (`queue.sync`): l'API pubblica resta sincrona, ma il
+/// corpo di ogni metodo è mutuamente esclusivo rispetto agli altri.
 public final class TransferOutbox {
   private let directory: URL
   private let sender: PayloadSending
+  private let queue = DispatchQueue(label: "com.enzocorsiero.kite.TransferOutbox")
 
   public init(directory: URL, sender: PayloadSending) {
     self.directory = directory
@@ -35,9 +45,11 @@ public final class TransferOutbox {
   /// se questo tentativo di invio fallisce o non arriva mai a destinazione
   /// (ci pensa `retryPending`, richiamato a ogni activation/reachability).
   public func enqueue(_ payload: WatchPayload) throws {
-    let url = fileURL(for: payload.summary.id)
-    try payload.jsonData().write(to: url, options: .atomic)
-    sender.sendPayloadFile(url, sessionId: payload.summary.id)
+    try queue.sync {
+      let url = fileURL(for: payload.summary.id)
+      try payload.jsonData().write(to: url, options: .atomic)
+      sender.sendPayloadFile(url, sessionId: payload.summary.id)
+    }
   }
 
   /// Ack dall'iPhone (id sessione persistita lato Dart): elimina il file.
@@ -45,20 +57,31 @@ public final class TransferOutbox {
   /// un no-op silenzioso, non un errore — l'iPhone può ri-notificare un ack
   /// già processato (es. dopo un retry di `updateApplicationContext`).
   public func acknowledge(sessionId: String) throws {
-    let url = fileURL(for: sessionId)
-    guard FileManager.default.fileExists(atPath: url.path) else { return }
-    try FileManager.default.removeItem(at: url)
+    try queue.sync {
+      let url = fileURL(for: sessionId)
+      guard FileManager.default.fileExists(atPath: url.path) else { return }
+      try FileManager.default.removeItem(at: url)
+    }
   }
 
   /// Richiamato a ogni activation/reachability: ritenta l'invio di ogni file
   /// ancora presente nell'outbox (cioè non ancora acknowledged).
   public func retryPending() {
-    for sessionId in pendingSessionIds {
-      sender.sendPayloadFile(fileURL(for: sessionId), sessionId: sessionId)
+    queue.sync {
+      for sessionId in pendingSessionIdsLocked() {
+        sender.sendPayloadFile(fileURL(for: sessionId), sessionId: sessionId)
+      }
     }
   }
 
   public var pendingSessionIds: [String] {
+    queue.sync { pendingSessionIdsLocked() }
+  }
+
+  /// Solo per uso interno da dentro `queue.sync` — niente locking proprio,
+  /// per evitare il deadlock di un `queue.sync` annidato dentro `retryPending`
+  /// (`DispatchQueue` seriali non sono rientranti).
+  private func pendingSessionIdsLocked() -> [String] {
     let files = (try? FileManager.default.contentsOfDirectory(
       at: directory, includingPropertiesForKeys: nil)) ?? []
     return files
