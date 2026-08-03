@@ -131,6 +131,20 @@ public final class SessionRecorder {
 
     try store.flush()
 
+    // Deliberatamente NON instradato attraverso `PayloadAssembler.assemble`
+    // (Task 8): qui le collezioni (`trackPoints`/`imuWindows`/`jumps`) e
+    // `lastTMs` sono già accumulate incrementalmente negli stessi punti in
+    // cui vengono scritte su `store` (vedi `handle(_:)` sotto) — sono lo
+    // specchio esatto degli eventi persistiti, popolate in memoria mentre
+    // arrivano. Instradarle attraverso l'assembler richiederebbe rileggere
+    // gli eventi dal file (via `CrashSafeStore.recover(fileURL:)`, esporre
+    // `fileURL` da `CrashSafeStore`) invece di riusare dati già in memoria:
+    // un giro di I/O in più e superficie di rischio aggiuntiva sui test già
+    // verdi di questa classe, per zero guadagno pratico (l'aggregazione è
+    // già identica per costruzione, vedi `PayloadAssemblerTests`). Il
+    // percorso di recovery (nessuna sessione live in memoria, solo eventi su
+    // disco da un crash) è l'unico caso che ha davvero bisogno
+    // dell'assembler, ed è quello coperto da `AppModel` recovery.
     let summary = SessionSummary(id: id, sport: sport, startedAt: startedAt,
                                   durationS: lastTMs / 1000)
     return WatchPayload(summary: summary, track: trackPoints,

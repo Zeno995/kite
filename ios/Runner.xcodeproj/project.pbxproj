@@ -16,6 +16,7 @@
 		58C3CC1FD2D186616677C270 /* SummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99469F05A595F59BF3647F0F /* SummaryView.swift */; };
 		669C4527BCA81BCD4F806A5D /* KiteWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 63E97B557BE6B35075A92D7B /* KiteWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
+		76BE55576B53B2E8B2466D02 /* TransferManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F700F637457A851B1F3D92D /* TransferManager.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		83B75EBD60C1B5613872939B /* LocationProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65BC03C95C80D7B913E74C0 /* LocationProvider.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
@@ -71,6 +72,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0F700F637457A851B1F3D92D /* TransferManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TransferManager.swift; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		1C33A6D441C487BD411C297D /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -156,6 +158,7 @@
 				3C0A7450D89E7DDA5B7694C9 /* Sensors */,
 				FF19A13F41DE4C5DFB0F4DA8 /* AppModel.swift */,
 				3F29C7A3C67B5E5B034E02BE /* Views */,
+				E6642FD10A5E96A4085117D0 /* Transfer */,
 			);
 			name = KiteWatch;
 			path = KiteWatch;
@@ -247,6 +250,15 @@
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
+			sourceTree = "<group>";
+		};
+		E6642FD10A5E96A4085117D0 /* Transfer */ = {
+			isa = PBXGroup;
+			children = (
+				0F700F637457A851B1F3D92D /* TransferManager.swift */,
+			);
+			name = Transfer;
+			path = Transfer;
 			sourceTree = "<group>";
 		};
 		F460147F55D831D1AE590619 /* Frameworks */ = {
@@ -504,6 +516,7 @@
 				9F9618C2454C2BE06AAAAE6E /* StartView.swift in Sources */,
 				D6A56E89E8033F2C3C925A14 /* InSessionView.swift in Sources */,
 				58C3CC1FD2D186616677C270 /* SummaryView.swift in Sources */,
+				76BE55576B53B2E8B2466D02 /* TransferManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

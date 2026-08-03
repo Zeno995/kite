@@ -14,8 +14,8 @@ public enum SessionState: Equatable {
 /// `ios/KiteWatch/Sensors`) e guida le tre viste (`StartView`/
 /// `InSessionView`/`SummaryView`) tramite `state`.
 ///
-/// Nessuna logica di trasferimento (WatchConnectivity) qui: fuori contratto,
-/// arriva col Task 8.
+/// Trasferimento verso l'iPhone (`TransferManager`, WatchConnectivity, target
+/// `ios/KiteWatch/Transfer`) e recovery post-crash: Task 8.
 @Observable
 public final class AppModel {
   public private(set) var state: SessionState = .idle
@@ -32,6 +32,7 @@ public final class AppModel {
   private let motionProvider = MotionProvider()
   private let workoutController = WorkoutController()
   private var recorder: SessionRecorder?
+  private let transferManager: TransferManager
 
   /// Guardia sincrona anti doppio-tap: `state` passa a `.recording` solo
   /// *dopo* l'`await` dell'autorizzazione HealthKit dentro `start`, quindi
@@ -41,7 +42,16 @@ public final class AppModel {
   /// `.recording` (o torna a `.idle` per un fallimento di avvio).
   private var isStarting = false
 
-  public init() {}
+  /// Recovery post-crash (spec §4.1 "mai una sessione persa") gira qui,
+  /// *prima* che qualunque sessione possa partire: alla creazione di
+  /// `AppModel` scansiona `Documents` per file `session-*.jsonl` residui
+  /// (il file della sessione corrente non esiste ancora a questo punto, cfr.
+  /// nota Task 7 — store per-sessione creato solo in `beginSession`), quindi
+  /// non c'è rischio di spazzare via una sessione in corso.
+  public init() {
+    transferManager = TransferManager(outboxDirectory: Self.outboxDirectoryURL())
+    Self.recoverCrashedSessions(outbox: transferManager.outbox)
+  }
 
   /// Avvia una sessione: richiede prima le autorizzazioni runtime necessarie
   /// (HealthKit workout + CoreLocation "when in use" — requisito vincolante
@@ -111,6 +121,12 @@ public final class AppModel {
     self.recorder = nil
     do {
       let payload = try recorder.stop()
+      // Best-effort, come il resto della gestione errori di questo task
+      // placeholder (nessun canale UI): un enqueue fallito qui non deve
+      // impedire di mostrare comunque il summary all'utente. Il file di
+      // store per-sessione resta comunque su disco come rete di sicurezza
+      // (cfr. recovery in `init`), quindi non è una perdita silenziosa.
+      try? transferManager.outbox.enqueue(payload)
       state = .summary(payload)
     } catch {
       // Flush finale fallito: nessun canale di errore in questo task
@@ -132,5 +148,48 @@ public final class AppModel {
     let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
       ?? FileManager.default.temporaryDirectory
     return dir.appendingPathComponent("session-\(UUID().uuidString).jsonl")
+  }
+
+  private static func outboxDirectoryURL() -> URL {
+    let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    return dir.appendingPathComponent("outbox", isDirectory: true)
+  }
+
+  /// Scansiona `Documents` per store `session-*.jsonl` residui da sessioni
+  /// interrotte da crash (nessuna `stop()` mai arrivata, quindi mai messe in
+  /// outbox). Solo i file con almeno un `.started` *e* almeno un campione
+  /// (track/imu/jump) vengono ricostruiti ed enqueued: un file con solo
+  /// `.started` non porta nulla di utile da trasferire, e viene lasciato sul
+  /// disco invece di essere cancellato "a caso" (fuori scope per questo
+  /// task — nessuna pulizia di file senza dati).
+  private static func recoverCrashedSessions(outbox: TransferOutbox) {
+    let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    guard let files = try? FileManager.default.contentsOfDirectory(
+      at: dir, includingPropertiesForKeys: nil) else { return }
+
+    for url in files where url.lastPathComponent.hasPrefix("session-") && url.pathExtension == "jsonl" {
+      let events = CrashSafeStore.recover(fileURL: url)
+      let hasStarted = events.contains {
+        if case .started = $0 { return true }
+        return false
+      }
+      let hasSample = events.contains {
+        switch $0 {
+        case .track, .imu, .jump: return true
+        case .started: return false
+        }
+      }
+      guard hasStarted, hasSample, let payload = PayloadAssembler.assemble(events: events) else { continue }
+
+      // Best-effort come il resto della gestione errori di AppModel in
+      // questo task: un enqueue/clear fallito qui non deve bloccare l'avvio
+      // dell'app. Se `enqueue` fallisce, il file di store resta sul disco e
+      // verrà ritentato al prossimo avvio (nessuna cancellazione senza
+      // conferma dell'enqueue).
+      guard (try? outbox.enqueue(payload)) != nil else { continue }
+      try? CrashSafeStore(fileURL: url).clear()
+    }
   }
 }
