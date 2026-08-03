@@ -1,0 +1,280 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/data/db.dart';
+import 'package:kite/data/providers.dart';
+import 'package:kite/domain/jump.dart';
+import 'package:kite/domain/session_metrics.dart';
+import 'package:kite/domain/session_summary.dart';
+import 'package:kite/domain/sport.dart';
+import 'package:kite/metrics/foil_metrics.dart';
+import 'package:kite/metrics/speed_stats.dart';
+import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/foundation/tokens.dart';
+import 'package:kite/ui/screens/history/history_screen.dart';
+
+/// Same rationale as `test/ui/home_test.dart`/`session_detail_test.dart` —
+/// only `kiteDbProvider` needs overriding, and every test explicitly tears
+/// the widget tree down + settles once more so Drift's `.watch()` teardown
+/// timer fires inside the test body (see those files' identical doc
+/// comments for why `flutter_test`'s "no pending Timer" assertion requires
+/// this).
+Widget _appWith(KiteDb db) {
+  return ProviderScope(
+    overrides: [kiteDbProvider.overrideWithValue(db)],
+    child: MaterialApp(theme: kiteDarkTheme, home: const HistoryScreen()),
+  );
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
+}
+
+const List<String> _monthNames = [
+  'JANUARY',
+  'FEBRUARY',
+  'MARCH',
+  'APRIL',
+  'MAY',
+  'JUNE',
+  'JULY',
+  'AUGUST',
+  'SEPTEMBER',
+  'OCTOBER',
+  'NOVEMBER',
+  'DECEMBER',
+];
+
+String _monthYearLabel(DateTime d) => '${_monthNames[d.month - 1]} ${d.year}';
+
+/// Inserts a session directly via the DAO (no need to run the full
+/// watch-payload → metrics-engine pipeline, same shortcut
+/// `session_detail_test.dart`'s "no-track-session" fixture uses) — lets each
+/// fixture below pin exact heights/foil/pump numbers instead of reverse
+/// -engineering them from a synthetic GPS walk.
+Future<void> _insertSession(
+  KiteDb db, {
+  required String id,
+  required Sport sport,
+  required DateTime startedAt,
+  required String spotName,
+  required int durationS,
+  List<Jump> jumps = const [],
+  FoilMetrics? foil,
+  int movingTimeS = 0,
+}) {
+  return db.sessionDao.insertFullSession(
+    summary: SessionSummary(
+      id: id,
+      sport: sport,
+      startedAt: startedAt,
+      durationS: durationS,
+    ),
+    metrics: SessionMetrics(
+      speed: SpeedStats(
+        maxSpeedMs: 8,
+        avgMovingSpeedMs: 5,
+        distanceM: 1000,
+        movingTimeS: movingTimeS,
+      ),
+      jumps: jumps,
+      maneuvers: const [],
+      foil: foil,
+      issues: const [],
+    ),
+    cleanedTrack: const [],
+    spotName: spotName,
+  );
+}
+
+void main() {
+  late KiteDb db;
+  late DateTime now;
+
+  setUp(() {
+    db = KiteDb(NativeDatabase.memory());
+    now = DateTime.now();
+  });
+
+  tearDown(() async {
+    await db.close();
+  });
+
+  /// Seeds 4 sessions across 2 calendar months:
+  /// - `pb-session` (2 days ago, current month) — the all-time PB, 8.42 M.
+  /// - `no-jump-session` (5 days ago, current month) — no jumps.
+  /// - `second-wing-session` (10 days ago, current month) — a smaller jump.
+  /// - `old-session` (45 days ago — always a different calendar month than
+  ///   "now", since 45 > any single month's length) — outside the MONTH
+  ///   window (>30 days) but inside SEASON/ALL TIME.
+  Future<void> seedFixtures() async {
+    await _insertSession(
+      db,
+      id: 'pb-session',
+      sport: Sport.wing,
+      startedAt: now.subtract(const Duration(days: 2)),
+      spotName: 'Lo Stagnone',
+      durationS: 8460,
+      jumps: const [
+        Jump(tTakeoffMs: 1000, airtimeMs: 2940, heightM: 8.42, landingPeakG: 1.8),
+      ],
+      foil: const FoilMetrics(foilTimeS: 1200, foilRatio: 0.68, pumpCount: 40),
+      movingTimeS: 3600,
+    );
+    await _insertSession(
+      db,
+      id: 'no-jump-session',
+      sport: Sport.kite,
+      startedAt: now.subtract(const Duration(days: 5)),
+      spotName: 'Lo Stagnone',
+      durationS: 2520,
+    );
+    await _insertSession(
+      db,
+      id: 'second-wing-session',
+      sport: Sport.wing,
+      startedAt: now.subtract(const Duration(days: 10)),
+      spotName: 'Lo Stagnone',
+      durationS: 6000,
+      jumps: const [
+        Jump(tTakeoffMs: 1000, airtimeMs: 2000, heightM: 5.5, landingPeakG: 1.6),
+      ],
+      foil: const FoilMetrics(foilTimeS: 900, foilRatio: 0.5, pumpCount: 30),
+      movingTimeS: 3000,
+    );
+    await _insertSession(
+      db,
+      id: 'old-session',
+      sport: Sport.wing,
+      startedAt: now.subtract(const Duration(days: 45)),
+      spotName: 'Punta S. Teodoro',
+      durationS: 6480,
+      jumps: const [
+        Jump(tTakeoffMs: 1000, airtimeMs: 2200, heightM: 6.10, landingPeakG: 2.6),
+      ],
+    );
+  }
+
+  testWidgets('renders month section headers + every row under ALL TIME', (
+    tester,
+  ) async {
+    await seedFixtures();
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('ALL TIME'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(_monthYearLabel(now)), findsOneWidget);
+    expect(
+      find.text(_monthYearLabel(now.subtract(const Duration(days: 45)))),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('history-row-pb-session')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('history-row-no-jump-session')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('history-row-second-wing-session')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('history-row-old-session')), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets('PB row shows the amber value + "M · PB" tag', (tester) async {
+    await seedFixtures();
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    expect(find.text('8.42'), findsOneWidget);
+    expect(find.text('M · PB'), findsOneWidget);
+
+    final Text heightText = tester.widget<Text>(find.text('8.42'));
+    expect(heightText.style?.color, KiteColors.dark.signal);
+
+    await _settle(tester);
+  });
+
+  testWidgets('no-jump row is dimmed to 55% opacity with NO JUMPS', (
+    tester,
+  ) async {
+    await seedFixtures();
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    expect(find.text('NO JUMPS'), findsOneWidget);
+
+    final Finder rowFinder = find.byKey(
+      const ValueKey('history-row-no-jump-session'),
+    );
+    expect(rowFinder, findsOneWidget);
+    final Finder opacityAncestor = find.ancestor(
+      of: rowFinder,
+      matching: find.byType(Opacity),
+    );
+    expect(opacityAncestor, findsOneWidget);
+    expect(tester.widget<Opacity>(opacityAncestor).opacity, 0.55);
+
+    await _settle(tester);
+  });
+
+  testWidgets(
+    'segmented switch changes the visible range — old session appears '
+    'only outside MONTH',
+    (tester) async {
+      await seedFixtures();
+      await tester.pumpWidget(_appWith(db));
+      await tester.pumpAndSettle();
+
+      // Default segment is MONTH — 45-days-ago session is outside the
+      // trailing-30-day window.
+      expect(
+        find.byKey(const ValueKey('history-row-old-session')),
+        findsNothing,
+      );
+
+      await tester.tap(find.text('ALL TIME'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('history-row-old-session')),
+        findsOneWidget,
+      );
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets('chart card renders the +% · PB badge', (tester) async {
+    await seedFixtures();
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    // pb-session (8.42 M) and second-wing-session (5.5 M) both land inside
+    // the default MONTH window, so the chart plots both and the badge
+    // reflects the real all-time PB (8.42).
+    expect(find.textContaining('PB 8.42'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets('shows the quiet empty-state placeholder with no sessions', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('No sessions yet — your first ride will land here'),
+      findsOneWidget,
+    );
+    expect(find.text('0 SESSIONS · 0 H ON WATER'), findsOneWidget);
+
+    await _settle(tester);
+  });
+}

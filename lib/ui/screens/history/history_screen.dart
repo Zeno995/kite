@@ -1,22 +1,922 @@
-/// STUB — S5 History (ui-spec §3 4.1). Rewritten in place by the S5
-/// screen-agent; class name below is frozen (referenced by `router.dart`).
+/// S5 History (ui-spec §3 4.1 — "History & trends"). Rewritten in place by
+/// the S5 screen-agent; class name below is frozen (referenced by
+/// `router.dart`, mounted as the STATS tab root).
+///
+/// AMBIGUOUS resolved per ui-spec §3 4.1's own note: the product brief lists
+/// "History + stat trends" as one item and no standalone 4.x trends screen
+/// exists in the mockups — this screen combines the session log AND the
+/// trend chart/delta tiles, matching what's actually drawn. No separate
+/// Trends screen is built.
+///
+/// REAL, sourced entirely from `sessionsStreamProvider`/`profileStatsProvider`/
+/// `isAllTimePbProvider` (`data/session_providers.dart`) — no new shared
+/// provider was needed: every period rollup below (chart window, avg
+/// foil/pump deltas, month grouping) is computed locally from the already
+/// -existing session list, the same "pure helper over the real list" pattern
+/// `session_detail_screen.dart` already uses for its own per-screen
+/// computations (ordinal, previous-session lookups, ...).
+///
+/// Segmented filter ("season" choice documented): MONTH = trailing 30 days,
+/// SEASON = trailing 6 calendar months (no fixed kite/wing season calendar
+/// exists anywhere in this codebase to derive a real one from — 6 months is
+/// this screen's own reasonable stand-in, consistent with
+/// `thirtyDayStatsProvider`'s existing "naive trailing window, no calendar
+/// bucketing" precedent), ALL TIME = every local session. The header's
+/// "N SESSIONS · N H ON WATER" caption is deliberately *not* filtered by this
+/// control — it's a lifetime total (matches the mockup, which places it
+/// above the segmented control), same convention Home's "ALL N ›" link uses.
+///
+/// Filter icon button (top-right, `KiteIcon.filter`) is visual only per the
+/// task brief — no filter sheet exists yet; documented here rather than
+/// wired to a no-op just to look interactive.
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../data/session_providers.dart';
+import '../../../domain/jump.dart';
+import '../../../domain/sport.dart';
+import '../../foundation/icons.dart';
+import '../../foundation/tokens.dart';
+import '../../foundation/typography.dart';
+import '../../foundation/widgets/delta_chip.dart';
+import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/spark_arc.dart';
+import '../../shell/router.dart';
 
-final class HistoryScreen extends StatelessWidget {
+const List<String> _monthAbbrevs = [
+  'JAN',
+  'FEB',
+  'MAR',
+  'APR',
+  'MAY',
+  'JUN',
+  'JUL',
+  'AUG',
+  'SEP',
+  'OCT',
+  'NOV',
+  'DEC',
+];
+
+const List<String> _monthNames = [
+  'JANUARY',
+  'FEBRUARY',
+  'MARCH',
+  'APRIL',
+  'MAY',
+  'JUNE',
+  'JULY',
+  'AUGUST',
+  'SEPTEMBER',
+  'OCTOBER',
+  'NOVEMBER',
+  'DECEMBER',
+];
+
+final class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
 
   @override
+  ConsumerState<HistoryScreen> createState() => _HistoryScreenState();
+}
+
+enum _Period { month, season, allTime }
+
+class _HistoryScreenState extends ConsumerState<HistoryScreen> {
+  /// Default MONTH — matches the mockup's pre-selected segment.
+  _Period _period = _Period.month;
+
+  @override
   Widget build(BuildContext context) {
+    final KiteColors colors = context.kiteColors;
+    final DateTime now = DateTime.now();
+
+    final List<SessionListItem> allSessions =
+        ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
+    final ProfileStats profile = ref.watch(profileStatsProvider);
+
+    final _PeriodRange range = _rangeFor(_period, now);
+    final List<SessionListItem> periodSessions = _filterFrom(
+      allSessions,
+      range.currentStart,
+    );
+
+    // Chart window — most recent 8 (or fewer) sessions with jumps inside the
+    // selected period, chronological ascending for left-to-right plotting.
+    final List<SessionListItem> jumpedInPeriod = periodSessions
+        .where((s) => s.metrics.jumps.isNotEmpty)
+        .toList();
+    final List<SessionListItem> chartWindow = jumpedInPeriod
+        .take(8)
+        .toList()
+        .reversed
+        .toList();
+    final List<double> chartHeights = [
+      for (final s in chartWindow) _bestHeight(s)!,
+    ];
+    final List<DateTime> chartDates = [
+      for (final s in chartWindow) s.startedAt,
+    ];
+    int? pct;
+    if (chartHeights.length >= 2 && chartHeights.first != 0) {
+      pct = (((chartHeights.last - chartHeights.first) / chartHeights.first) *
+              100)
+          .round();
+    }
+
+    // Delta tiles — current period vs the immediately preceding equal
+    // period (ALL TIME has no "previous" window; tiles degrade to no-delta).
+    final _WingAverages currentAvg = _wingAverages(periodSessions);
+    _WingAverages? previousAvg;
+    if (range.previousStart != null && range.previousEnd != null) {
+      final DateTime pStart = range.previousStart!;
+      final DateTime pEnd = range.previousEnd!;
+      final List<SessionListItem> previousSlice = allSessions
+          .where(
+            (s) =>
+                !s.startedAt.isBefore(pStart) && s.startedAt.isBefore(pEnd),
+          )
+          .toList();
+      previousAvg = _wingAverages(previousSlice);
+    }
+
+    final List<_MonthGroup> groups = _groupByMonth(periodSessions);
+
     return Scaffold(
-      body: Center(
-        child: MonoLabel(
-          'HistoryScreen',
-          color: context.kiteColors.textPrimary,
+      backgroundColor: colors.bgInk,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            KiteSpacing.s5,
+            KiteSpacing.s3,
+            KiteSpacing.s5,
+            0,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Header(
+                colors: colors,
+                totalSessions: allSessions.length,
+                totalHours: profile.hoursOnWater,
+              ),
+              const SizedBox(height: KiteSpacing.s5),
+              Expanded(
+                child: allSessions.isEmpty
+                    ? _EmptyState(colors: colors)
+                    : SingleChildScrollView(
+                        padding: const EdgeInsets.only(
+                          bottom: KiteSpacing.s8,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            KiteSegmentedControl(
+                              colors: colors,
+                              labels: const ['MONTH', 'SEASON', 'ALL TIME'],
+                              selectedIndex: _period.index,
+                              onChanged: (i) => setState(
+                                () => _period = _Period.values[i],
+                              ),
+                            ),
+                            const SizedBox(height: KiteSpacing.s4),
+                            _MaxHeightChartCard(
+                              colors: colors,
+                              heights: chartHeights,
+                              dates: chartDates,
+                              pb: profile.bestHeightM,
+                              pct: pct,
+                            ),
+                            const SizedBox(height: KiteSpacing.s3),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _foilTile(
+                                    colors,
+                                    currentAvg.avgFoilPct,
+                                    previousAvg?.avgFoilPct,
+                                  ),
+                                ),
+                                const SizedBox(width: KiteSpacing.s2),
+                                Expanded(
+                                  child: _pumpTile(
+                                    colors,
+                                    currentAvg.avgPumpPerMin,
+                                    previousAvg?.avgPumpPerMin,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: KiteSpacing.s6),
+                            if (groups.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 24,
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    'No sessions in this period',
+                                    style: KiteText.note(
+                                      color: colors.textTertiary,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              for (final group in groups) ...[
+                                MonoLabel(group.label, color: colors.textTertiary),
+                                const SizedBox(height: KiteSpacing.s3),
+                                for (
+                                  var i = 0;
+                                  i < group.sessions.length;
+                                  i++
+                                ) ...[
+                                  if (i > 0)
+                                    const SizedBox(height: KiteSpacing.s2),
+                                  _SessionRow(
+                                    colors: colors,
+                                    session: group.sessions[i],
+                                    isPB: ref.watch(
+                                      isAllTimePbProvider(
+                                        group.sessions[i].id,
+                                      ),
+                                    ),
+                                    onTap: () => context.go(
+                                      KiteRoutes.sessionDetail(
+                                        group.sessions[i].id,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: KiteSpacing.s5),
+                              ],
+                          ],
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Pure helpers ────────────────────────────────────────────────────────
+
+double? _bestHeight(SessionListItem s) {
+  final List<Jump> jumps = s.metrics.jumps;
+  if (jumps.isEmpty) return null;
+  return jumps.map((j) => j.heightM).reduce((a, b) => a > b ? a : b);
+}
+
+String _durationLabel(int durationS) {
+  final int h = durationS ~/ 3600;
+  final int m = (durationS % 3600) ~/ 60;
+  return '${h}H${m.toString().padLeft(2, '0')}';
+}
+
+String _dayMonthLabel(DateTime d) => '${d.day} ${_monthAbbrevs[d.month - 1]}';
+
+String _monthYearLabel(DateTime d) => '${_monthNames[d.month - 1]} ${d.year}';
+
+List<SessionListItem> _filterFrom(List<SessionListItem> sessions, DateTime? cutoff) {
+  if (cutoff == null) return sessions;
+  return sessions.where((s) => !s.startedAt.isBefore(cutoff)).toList();
+}
+
+/// [months] calendar months before [from] — manual month-arithmetic (not
+/// `Duration`, months aren't a fixed length) so "6 months ago" lands on the
+/// same day-of-month rather than drifting via an approximate day count.
+DateTime _monthsAgo(DateTime from, int months) {
+  final int totalMonths = from.year * 12 + (from.month - 1) - months;
+  final int year = totalMonths ~/ 12;
+  final int month = totalMonths % 12 + 1;
+  return DateTime(year, month, from.day, from.hour, from.minute, from.second);
+}
+
+class _PeriodRange {
+  const _PeriodRange({
+    required this.currentStart,
+    required this.previousStart,
+    required this.previousEnd,
+  });
+
+  /// `null` = no lower bound (ALL TIME).
+  final DateTime? currentStart;
+
+  /// `null` = no comparable "previous" window exists (ALL TIME).
+  final DateTime? previousStart;
+  final DateTime? previousEnd;
+}
+
+_PeriodRange _rangeFor(_Period period, DateTime now) {
+  switch (period) {
+    case _Period.month:
+      final DateTime currentStart = now.subtract(const Duration(days: 30));
+      final DateTime previousStart = now.subtract(const Duration(days: 60));
+      return _PeriodRange(
+        currentStart: currentStart,
+        previousStart: previousStart,
+        previousEnd: currentStart,
+      );
+    case _Period.season:
+      final DateTime currentStart = _monthsAgo(now, 6);
+      final DateTime previousStart = _monthsAgo(now, 12);
+      return _PeriodRange(
+        currentStart: currentStart,
+        previousStart: previousStart,
+        previousEnd: currentStart,
+      );
+    case _Period.allTime:
+      return const _PeriodRange(
+        currentStart: null,
+        previousStart: null,
+        previousEnd: null,
+      );
+  }
+}
+
+class _WingAverages {
+  const _WingAverages({this.avgFoilPct, this.avgPumpPerMin});
+
+  final int? avgFoilPct;
+  final int? avgPumpPerMin;
+}
+
+/// Averaged only across wing sessions with foil metrics (kite sessions never
+/// have `foil` populated — `metrics/metrics_engine.dart`). `null` fields mean
+/// no wing/foil data exists in [sessions] at all, not zero.
+_WingAverages _wingAverages(List<SessionListItem> sessions) {
+  final List<SessionListItem> wing = sessions
+      .where((s) => s.sport == Sport.wing && s.metrics.foil != null)
+      .toList();
+  if (wing.isEmpty) return const _WingAverages();
+
+  double foilSum = 0;
+  double pumpSum = 0;
+  var pumpCount = 0;
+  for (final s in wing) {
+    foilSum += s.metrics.foil!.foilRatio;
+    final int movingS = s.metrics.speed.movingTimeS;
+    if (movingS > 0) {
+      pumpSum += s.metrics.foil!.pumpCount / (movingS / 60);
+      pumpCount++;
+    }
+  }
+
+  return _WingAverages(
+    avgFoilPct: ((foilSum / wing.length) * 100).round(),
+    avgPumpPerMin: pumpCount == 0 ? null : (pumpSum / pumpCount).round(),
+  );
+}
+
+class _MonthGroup {
+  _MonthGroup(this.label, SessionListItem first) : sessions = [first];
+
+  final String label;
+  final List<SessionListItem> sessions;
+}
+
+/// [sessions] must already be sorted newest-first (the DAO's own order) —
+/// same-month sessions are always contiguous under that order, so a single
+/// sequential pass groups them correctly with no extra sort/bucket map.
+List<_MonthGroup> _groupByMonth(List<SessionListItem> sessions) {
+  final List<_MonthGroup> groups = [];
+  for (final s in sessions) {
+    final String label = _monthYearLabel(s.startedAt);
+    if (groups.isNotEmpty && groups.last.label == label) {
+      groups.last.sessions.add(s);
+    } else {
+      groups.add(_MonthGroup(label, s));
+    }
+  }
+  return groups;
+}
+
+// ── Delta tiles ─────────────────────────────────────────────────────────
+
+Widget _foilTile(KiteColors colors, int? current, int? previous) {
+  if (current == null) {
+    return MetricTile.plain(colors: colors, value: '—', label: 'Avg foil time');
+  }
+  if (previous == null) {
+    return MetricTile.plain(
+      colors: colors,
+      value: '$current%',
+      label: 'Avg foil time',
+    );
+  }
+  final int diff = current - previous;
+  return MetricTile.delta(
+    colors: colors,
+    value: '$current',
+    unit: '%',
+    label: 'Avg foil time',
+    deltaValue: '${diff.abs()}',
+    deltaDirection: diff >= 0 ? DeltaDirection.up : DeltaDirection.down,
+  );
+}
+
+Widget _pumpTile(KiteColors colors, int? current, int? previous) {
+  if (current == null) {
+    return MetricTile.plain(colors: colors, value: '—', label: 'Pump / min avg');
+  }
+  if (previous == null) {
+    return MetricTile.plain(
+      colors: colors,
+      value: '$current',
+      label: 'Pump / min avg',
+    );
+  }
+  final int diff = current - previous;
+  return MetricTile.delta(
+    colors: colors,
+    value: '$current',
+    label: 'Pump / min avg',
+    deltaValue: '${diff.abs()}',
+    deltaDirection: diff >= 0 ? DeltaDirection.up : DeltaDirection.down,
+  );
+}
+
+// ── Header ──────────────────────────────────────────────────────────────
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.colors,
+    required this.totalSessions,
+    required this.totalHours,
+  });
+
+  final KiteColors colors;
+  final int totalSessions;
+  final double totalHours;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('History', style: KiteText.titleLg(color: colors.textPrimary)),
+            const SizedBox(height: 8),
+            Text(
+              '$totalSessions SESSIONS · ${totalHours.round()} H ON WATER',
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w400,
+                fontSize: 10,
+                color: colors.textTertiary,
+              ),
+            ),
+          ],
+        ),
+        _FilterButton(colors: colors),
+      ],
+    );
+  }
+}
+
+/// Visual only — ui-spec 4.1's filter icon has no filter sheet built yet
+/// (task brief: "visual only, no filter sheet yet — document"). Deliberately
+/// has no `onTap`/`GestureDetector` rather than wiring a no-op just to look
+/// interactive.
+class _FilterButton extends StatelessWidget {
+  const _FilterButton({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Filter',
+      child: SizedBox(
+        width: 48,
+        height: 48,
+        child: Center(
+          child: Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              border: Border.all(color: colors.hairline),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: KiteIcon.filter(color: colors.textSecondary, size: 17),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Empty state (consistent with S2's) ─────────────────────────────────
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: KiteSpacing.s5),
+        child: Text(
+          'No sessions yet — your first ride will land here',
+          textAlign: TextAlign.center,
+          style: KiteText.note(color: colors.textTertiary),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Max height chart card ───────────────────────────────────────────────
+
+class _MaxHeightChartCard extends StatelessWidget {
+  const _MaxHeightChartCard({
+    required this.colors,
+    required this.heights,
+    required this.dates,
+    required this.pb,
+    required this.pct,
+  });
+
+  final KiteColors colors;
+
+  /// Chronological ascending — same length as [dates].
+  final List<double> heights;
+  final List<DateTime> dates;
+
+  /// All-time PB (`profileStatsProvider.bestHeightM`) — independent of the
+  /// charted window, "PB" always means all-time per the rest of the app's
+  /// convention (`isAllTimePbProvider`).
+  final double? pb;
+  final int? pct;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasData = heights.isNotEmpty;
+    String? badge;
+    if (pb != null) {
+      badge = pct == null
+          ? 'PB ${pb!.toStringAsFixed(2)}'
+          : '${pct! >= 0 ? '+' : ''}$pct% · PB ${pb!.toStringAsFixed(2)}';
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.bgMap,
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(KiteRadii.r3),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              MonoLabel(
+                'Max height · last ${heights.length}',
+                color: colors.textTertiary,
+              ),
+              if (badge != null)
+                Text(
+                  badge,
+                  style: TextStyle(
+                    fontFamily: 'IBMPlexMono',
+                    fontWeight: FontWeight.w500,
+                    fontSize: 9.5,
+                    color: colors.signal,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 96,
+            child: hasData
+                ? CustomPaint(
+                    painter: _MaxHeightPainter(
+                      heights: heights,
+                      lineColor: colors.signal,
+                      gridColor: colors.hairlineSubtle,
+                      strongGridColor: colors.hairline,
+                      axisLabelColor: colors.textTertiary,
+                    ),
+                  )
+                : Center(
+                    child: Text(
+                      'No jump data in this period',
+                      style: KiteText.note(color: colors.textTertiary),
+                    ),
+                  ),
+          ),
+          if (hasData) ...[
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  _dayMonthLabel(dates.first),
+                  style: TextStyle(
+                    fontFamily: 'IBMPlexMono',
+                    fontWeight: FontWeight.w400,
+                    fontSize: 8,
+                    color: colors.textTertiary,
+                  ),
+                ),
+                Text(
+                  _dayMonthLabel(dates.last),
+                  style: TextStyle(
+                    fontFamily: 'IBMPlexMono',
+                    fontWeight: FontWeight.w400,
+                    fontSize: 8,
+                    color: colors.textTertiary,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Line chart — ui-spec §2 "Charts": `bg.map` plate (handled by the card
+/// above), max 3 gridlines, no legend (the line is labelled directly by the
+/// badge + axis figure). Deliberately static/immediate (no `kx-draw`
+/// animation controller) per the task brief's "keep it simple/test-safe" —
+/// a `CustomPainter` that finishes in one frame is trivial to widget-test.
+class _MaxHeightPainter extends CustomPainter {
+  const _MaxHeightPainter({
+    required this.heights,
+    required this.lineColor,
+    required this.gridColor,
+    required this.strongGridColor,
+    required this.axisLabelColor,
+  });
+
+  final List<double> heights;
+  final Color lineColor;
+  final Color gridColor;
+  final Color strongGridColor;
+  final Color axisLabelColor;
+
+  static const double _padTop = 6;
+  static const double _padBottom = 8;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (heights.isEmpty || size.width <= 0 || size.height <= 0) return;
+
+    final double maxV = heights.reduce((a, b) => a > b ? a : b);
+    double axisMax = maxV.ceilToDouble();
+    if (axisMax <= maxV) axisMax += 1;
+
+    final double plotH = size.height - _padTop - _padBottom;
+    final double plotW = size.width;
+
+    // Exactly 3 gridlines total (ui-spec §2: "max 3 gridlines") — 2 subtle
+    // + 1 stronger baseline, matching the mockup's own SVG.
+    final double y1 = _padTop + plotH * 0.2;
+    final double y2 = _padTop + plotH * 0.55;
+    final double yBase = _padTop + plotH;
+    canvas.drawLine(
+      Offset(0, y1),
+      Offset(plotW, y1),
+      Paint()..color = gridColor..strokeWidth = 1,
+    );
+    canvas.drawLine(
+      Offset(0, y2),
+      Offset(plotW, y2),
+      Paint()..color = gridColor..strokeWidth = 1,
+    );
+    canvas.drawLine(
+      Offset(0, yBase),
+      Offset(plotW, yBase),
+      Paint()..color = strongGridColor..strokeWidth = 1,
+    );
+
+    Offset pointAt(int i) {
+      final double x = heights.length == 1
+          ? plotW / 2
+          : plotW * i / (heights.length - 1);
+      final double v = heights[i].clamp(0, axisMax);
+      final double y = _padTop + plotH * (1 - v / axisMax);
+      return Offset(x, y);
+    }
+
+    final Path path = Path();
+    for (var i = 0; i < heights.length; i++) {
+      final Offset o = pointAt(i);
+      if (i == 0) {
+        path.moveTo(o.dx, o.dy);
+      } else {
+        path.lineTo(o.dx, o.dy);
+      }
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = lineColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    canvas.drawCircle(pointAt(heights.length - 1), 4, Paint()..color = lineColor);
+
+    final TextPainter tp = TextPainter(
+      text: TextSpan(
+        text: '${axisMax.toInt()} M',
+        style: TextStyle(
+          fontFamily: 'IBMPlexMono',
+          fontSize: 7.5,
+          color: axisLabelColor,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, const Offset(4, 2));
+  }
+
+  @override
+  bool shouldRepaint(covariant _MaxHeightPainter oldDelegate) =>
+      !identical(heights, oldDelegate.heights) ||
+      lineColor != oldDelegate.lineColor ||
+      gridColor != oldDelegate.gridColor ||
+      strongGridColor != oldDelegate.strongGridColor;
+}
+
+// ── Session row ─────────────────────────────────────────────────────────
+
+/// ui-spec §2 "List rows w/ sparkline (History)": date block + mini
+/// sparkline + title/subtitle + trailing value. No-jump sessions render at
+/// 55% opacity with `—`/`NO JUMPS`.
+class _SessionRow extends StatelessWidget {
+  const _SessionRow({
+    required this.colors,
+    required this.session,
+    required this.isPB,
+    required this.onTap,
+  });
+
+  final KiteColors colors;
+  final SessionListItem session;
+  final bool isPB;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<Jump> jumps = session.metrics.jumps;
+    final bool hasJumps = jumps.isNotEmpty;
+    final double? bestHeight = _bestHeight(session);
+    final String valueStr = bestHeight?.toStringAsFixed(2) ?? '—';
+    final String unitCaption = !hasJumps ? 'NO JUMPS' : (isPB ? 'M · PB' : 'M');
+    final String dayStr = session.startedAt.day.toString().padLeft(2, '0');
+    final String monthAbbrev = _monthAbbrevs[session.startedAt.month - 1];
+    final String spotLabel = session.spotName ?? 'Unnamed spot';
+    final String metaCaption =
+        '${session.sport.name.toUpperCase()} · ${_durationLabel(session.durationS)}';
+
+    return Opacity(
+      opacity: hasJumps ? 1.0 : 0.55,
+      child: Semantics(
+        button: true,
+        label: '$spotLabel, $valueStr metres',
+        child: GestureDetector(
+          key: ValueKey('history-row-${session.id}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: isPB ? colors.bgSurface : Colors.transparent,
+              border: Border.all(
+                color: isPB
+                    ? colors.signal.withValues(alpha: 0.35)
+                    : colors.hairline,
+              ),
+              borderRadius: BorderRadius.circular(KiteRadii.r2),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 34,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        dayStr,
+                        style: TextStyle(
+                          fontFamily: 'IBMPlexMono',
+                          fontWeight: FontWeight.w600,
+                          fontSize: 17,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        monthAbbrev,
+                        style: TextStyle(
+                          fontFamily: 'IBMPlexMono',
+                          fontWeight: FontWeight.w400,
+                          fontSize: 8,
+                          color: colors.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 13),
+                SizedBox(
+                  width: 54,
+                  height: 30,
+                  child: SparkArc(
+                    color: colors.measure,
+                    progress: hasJumps ? 1.0 : 0.0,
+                    showApexDot: hasJumps,
+                    strokeWidth: 1.4,
+                  ),
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        spotLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'Archivo',
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        metaCaption,
+                        style: TextStyle(
+                          fontFamily: 'IBMPlexMono',
+                          fontWeight: FontWeight.w400,
+                          fontSize: 9,
+                          color: colors.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      valueStr,
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexMono',
+                        fontWeight: FontWeight.w600,
+                        fontSize: 17,
+                        color: hasJumps && isPB
+                            ? colors.signal
+                            : colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      unitCaption,
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexMono',
+                        fontWeight: FontWeight.w400,
+                        fontSize: 8,
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

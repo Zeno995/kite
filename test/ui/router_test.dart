@@ -104,7 +104,13 @@ void main() {
     await tester.tap(find.text('STATS'));
     await tester.pumpAndSettle();
 
-    expect(find.text('HISTORYSCREEN'), findsOneWidget);
+    // History is real now (ui-spec §3 4.1) — the quiet empty-state copy
+    // (fresh, unseeded db), not the old stub's `MonoLabel('HistoryScreen')`
+    // placeholder.
+    expect(
+      find.text('No sessions yet — your first ride will land here'),
+      findsOneWidget,
+    );
 
     await _settle(tester);
   });
