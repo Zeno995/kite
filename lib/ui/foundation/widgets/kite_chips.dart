@@ -1,0 +1,183 @@
+/// Chips, filter rows, and the segmented control — ui-spec §2 "Chips &
+/// filters" / "Segmented control".
+library;
+
+import 'package:flutter/material.dart';
+
+import '../tokens.dart';
+import '../typography.dart';
+
+/// A single filter/selection chip — `r-1`, `8px 11px` padding, mono
+/// 600/500 9.5px +.1em uppercase. Active = filled `text.primary` bg /
+/// `bg.ink` text. Inactive = outline, `text.secondary` text.
+class KiteChip extends StatelessWidget {
+  const KiteChip({
+    super.key,
+    required this.colors,
+    required this.label,
+    required this.selected,
+    this.onTap,
+  });
+
+  final KiteColors colors;
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color background = selected ? colors.textPrimary : Colors.transparent;
+    final Color foreground = selected ? colors.bgInk : colors.textSecondary;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(KiteRadii.r1),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(KiteRadii.r1),
+          // The mockup's literal inactive-chip border is
+          // `rgba(255,255,255,.18)` — between tokens.dart's `hairline`
+          // (.14) and `hairlineStrong` (.24) tiers, neither an exact match.
+          // Rounds down to `hairline` rather than inventing a fourth alpha
+          // tier outside the token set.
+          border: selected ? null : Border.all(color: colors.hairline),
+        ),
+        child: Text(
+          KiteText.uppercase(label),
+          style: TextStyle(
+            fontFamily: 'IBMPlexMono',
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            fontSize: 9.5,
+            letterSpacing: 0.1 * 9.5,
+            color: foreground,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A wrapping row of [KiteChip]s with single-selection — the metric-filter
+/// chip row pattern (HEIGHT/AIRTIME/SPEED/PUMP on Leaderboard, SPOT/FOLLOWING
+/// on Feed, ...).
+class KiteFilterRow extends StatelessWidget {
+  const KiteFilterRow({
+    super.key,
+    required this.colors,
+    required this.labels,
+    required this.selectedIndex,
+    required this.onChanged,
+    this.spacing = 6,
+  });
+
+  final KiteColors colors;
+  final List<String> labels;
+  final int? selectedIndex;
+  final ValueChanged<int> onChanged;
+  final double spacing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: spacing,
+      runSpacing: spacing,
+      children: [
+        for (int i = 0; i < labels.length; i++)
+          KiteChip(
+            colors: colors,
+            label: labels[i],
+            selected: i == selectedIndex,
+            onTap: () => onChanged(i),
+          ),
+      ],
+    );
+  }
+}
+
+/// Segmented control — 48px tall, `1px solid rgba(255,255,255,.16)` outer
+/// border, `r-1`, equal-width segments divided by hairlines. Active segment
+/// filled `bg.raised` + 600 weight; inactive 500 weight `text.secondary`.
+/// Used for WEEK/MONTH/SEASON, MONTH/SEASON/ALL TIME, TODAY/TUE/WED, ...
+class KiteSegmentedControl extends StatelessWidget {
+  const KiteSegmentedControl({
+    super.key,
+    required this.colors,
+    required this.labels,
+    required this.selectedIndex,
+    required this.onChanged,
+  });
+
+  final KiteColors colors;
+  final List<String> labels;
+  final int selectedIndex;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 48,
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(KiteRadii.r1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        children: [
+          for (int i = 0; i < labels.length; i++)
+            Expanded(
+              child: _Segment(
+                colors: colors,
+                label: labels[i],
+                active: i == selectedIndex,
+                showLeftDivider: i > 0,
+                onTap: () => onChanged(i),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Segment extends StatelessWidget {
+  const _Segment({
+    required this.colors,
+    required this.label,
+    required this.active,
+    required this.showLeftDivider,
+    required this.onTap,
+  });
+
+  final KiteColors colors;
+  final String label;
+  final bool active;
+  final bool showLeftDivider;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: active ? colors.bgRaised : Colors.transparent,
+          border: showLeftDivider
+              ? Border(left: BorderSide(color: colors.hairline))
+              : null,
+        ),
+        child: Text(
+          KiteText.uppercase(label),
+          style: TextStyle(
+            fontFamily: 'IBMPlexMono',
+            fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+            fontSize: 10,
+            letterSpacing: 0.1 * 10,
+            color: active ? colors.textPrimary : colors.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}

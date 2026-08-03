@@ -1,0 +1,259 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/ui/foundation/icons.dart';
+import 'package:kite/ui/foundation/tokens.dart';
+import 'package:kite/ui/foundation/widgets/delta_chip.dart';
+import 'package:kite/ui/foundation/widgets/grade_badge.dart';
+import 'package:kite/ui/foundation/widgets/kite_buttons.dart';
+import 'package:kite/ui/foundation/widgets/kite_chips.dart';
+import 'package:kite/ui/foundation/widgets/metric_tile.dart';
+import 'package:kite/ui/foundation/widgets/spark_arc.dart';
+import 'package:kite/ui/foundation/widgets/step_indicator.dart';
+import 'package:kite/ui/foundation/widgets/tolerance_note.dart';
+
+const KiteColors _colors = KiteColors.dark;
+
+Widget _wrap(Widget child) =>
+    MaterialApp(home: Scaffold(body: Center(child: child)));
+
+void main() {
+  group('MetricTile', () {
+    testWidgets('plain variant renders value + label, min-height >= 64', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          MetricTile.plain(colors: _colors, value: '42:10', label: 'Foil time · 71%'),
+        ),
+      );
+
+      expect(find.text('42:10'), findsOneWidget);
+      expect(find.text('FOIL TIME · 71%'), findsOneWidget);
+      final Size size = tester.getSize(find.byType(MetricTile));
+      expect(size.height, greaterThanOrEqualTo(64));
+    });
+
+    testWidgets('delta variant renders value+unit, delta, and label, min-height >= 64', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          MetricTile.delta(
+            colors: _colors,
+            value: '27.4',
+            unit: 'KT',
+            label: 'Top speed',
+            deltaValue: '1.2',
+            deltaDirection: DeltaDirection.up,
+          ),
+        ),
+      );
+
+      expect(find.text('27.4KT', findRichText: true), findsOneWidget);
+      expect(find.text('▲ 1.2'), findsOneWidget);
+      expect(find.text('TOP SPEED'), findsOneWidget);
+      final Size size = tester.getSize(find.byType(MetricTile));
+      expect(size.height, greaterThanOrEqualTo(64));
+    });
+
+    testWidgets('progress variant renders value, fraction, and label, min-height >= 64', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          MetricTile.progress(
+            colors: _colors,
+            value: '86',
+            unit: '%',
+            fraction: '12/14',
+            progress: 0.86,
+            label: 'Gybes landed',
+          ),
+        ),
+      );
+
+      expect(find.text('86%', findRichText: true), findsOneWidget);
+      expect(find.text('12/14'), findsOneWidget);
+      expect(find.text('GYBES LANDED'), findsOneWidget);
+      final Size size = tester.getSize(find.byType(MetricTile));
+      expect(size.height, greaterThanOrEqualTo(64));
+    });
+  });
+
+  testWidgets('KiteSegmentedControl invokes onChanged with the tapped index', (
+    tester,
+  ) async {
+    int? selected;
+    await tester.pumpWidget(
+      _wrap(
+        KiteSegmentedControl(
+          colors: _colors,
+          labels: const ['Week', 'Month', 'Season'],
+          selectedIndex: 0,
+          onChanged: (i) => selected = i,
+        ),
+      ),
+    );
+
+    expect(find.text('WEEK'), findsOneWidget);
+    await tester.tap(find.text('MONTH'));
+    await tester.pump();
+
+    expect(selected, 1);
+  });
+
+  group('ToleranceNote', () {
+    testWidgets('box variant shows the canonical copy', (tester) async {
+      await tester.pumpWidget(_wrap(const ToleranceNote(colors: _colors)));
+
+      expect(
+        find.text(
+          '$kToleranceNoteHeadline\n$kToleranceNoteBody',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('inline variant shows the canonical inline copy', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(const ToleranceNote.inline(colors: _colors)),
+      );
+
+      expect(find.text(kToleranceNoteInline), findsOneWidget);
+    });
+  });
+
+  testWidgets('GradeBadge grade C uses alert colour, never signal', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(const GradeBadge(colors: _colors, grade: JumpGrade.c)),
+    );
+
+    final Text text = tester.widget(find.text('C'));
+    expect(text.style?.color, _colors.alert);
+    expect(text.style?.color, isNot(_colors.signal));
+
+    final Container container = tester.widget(find.byType(Container));
+    final BoxDecoration decoration = container.decoration! as BoxDecoration;
+    expect(decoration.color, isNot(_colors.signal));
+  });
+
+  testWidgets('StepIndicator fills bars 1..currentStep amber, rest bg.raised', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        const SizedBox(
+          width: 320,
+          child: StepIndicator(colors: _colors, stepCount: 4, currentStep: 2),
+        ),
+      ),
+    );
+
+    final List<Container> bars = tester
+        .widgetList<Container>(
+          find.descendant(
+            of: find.byType(StepIndicator),
+            matching: find.byType(Container),
+          ),
+        )
+        .toList();
+
+    expect(bars, hasLength(4));
+    for (var i = 0; i < bars.length; i++) {
+      final BoxDecoration decoration = bars[i].decoration! as BoxDecoration;
+      final Color expected = i < 2 ? _colors.signal : _colors.bgRaised;
+      expect(decoration.color, expected, reason: 'bar #$i');
+    }
+  });
+
+  group('SparkArc', () {
+    for (final progress in [0.0, 0.5, 1.0]) {
+      testWidgets('paints without error at progress $progress', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          _wrap(
+            SizedBox(
+              width: 80,
+              height: 50,
+              child: SparkArc(
+                color: _colors.signal,
+                progress: progress,
+                showToleranceBand: true,
+              ),
+            ),
+          ),
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(CustomPaint), findsWidgets);
+      });
+    }
+  });
+
+  testWidgets('KitePrimaryButton has min height >= 48', (tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        SizedBox(
+          width: 200,
+          child: KitePrimaryButton(
+            colors: _colors,
+            label: 'Continue',
+            onPressed: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('CONTINUE'), findsOneWidget);
+    final Size size = tester.getSize(find.byType(KitePrimaryButton));
+    expect(size.height, greaterThanOrEqualTo(48));
+  });
+
+  testWidgets('KiteIcon renders every required icon without error', (
+    tester,
+  ) async {
+    final List<Widget> icons = [
+      KiteIcon.kiteLogo(),
+      KiteIcon.kiteMark(),
+      KiteIcon.wing(),
+      KiteIcon.foil(),
+      KiteIcon.jump(),
+      KiteIcon.wind(),
+      KiteIcon.speed(),
+      KiteIcon.spot(),
+      KiteIcon.trends(),
+      KiteIcon.leaderboard(),
+      KiteIcon.community(),
+      KiteIcon.coach(),
+      KiteIcon.quiver(),
+      KiteIcon.gpsLock(),
+      KiteIcon.waterLock(),
+      KiteIcon.airtime(),
+      KiteIcon.pumpRate(),
+      KiteIcon.chevronBack(),
+      KiteIcon.chevronRight(),
+      KiteIcon.close(),
+      KiteIcon.search(),
+      KiteIcon.filter(),
+      KiteIcon.gear(),
+      KiteIcon.share(),
+      KiteIcon.send(),
+      KiteIcon.plus(),
+      KiteIcon.more(),
+    ];
+
+    await tester.pumpWidget(
+      _wrap(Wrap(children: icons)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(KiteIcon), findsNWidgets(icons.length));
+  });
+}
