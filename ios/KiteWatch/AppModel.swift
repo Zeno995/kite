@@ -33,6 +33,14 @@ public final class AppModel {
   private let workoutController = WorkoutController()
   private var recorder: SessionRecorder?
 
+  /// Guardia sincrona anti doppio-tap: `state` passa a `.recording` solo
+  /// *dopo* l'`await` dell'autorizzazione HealthKit dentro `start`, quindi
+  /// un secondo tap rapido su "Start" vedrebbe ancora `state == .idle` e
+  /// supererebbe la guard su `state`. Questo flag si alza sincronamente,
+  /// prima del `Task`, e si abbassa non appena la sessione raggiunge
+  /// `.recording` (o torna a `.idle` per un fallimento di avvio).
+  private var isStarting = false
+
   public init() {}
 
   /// Avvia una sessione: richiede prima le autorizzazioni runtime necessarie
@@ -44,7 +52,8 @@ public final class AppModel {
   /// a ogni `start` invece di tenere un flag "già richiesto": più semplice e
   /// innocuo.
   public func start(sport: Sport) {
-    guard state == .idle else { return }
+    guard state == .idle, !isStarting else { return }
+    isStarting = true
     Task { @MainActor in
       self.locationProvider.requestAuthorization()
       // Best-effort: se l'autorizzazione HealthKit fallisce o viene negata,
@@ -61,12 +70,13 @@ public final class AppModel {
     elapsedS = 0
     lastJump = nil
 
-    let store = CrashSafeStore(fileURL: Self.storeFileURL)
-    // Il file di store è a percorso fisso (nessun id sessione noto prima di
-    // `recorder.start`): lo svuotiamo qui per evitare che due sessioni
-    // successive concatenino eventi nello stesso file JSONL (CrashSafeStore
-    // apre in append-mode se il file esiste già).
-    try? store.clear()
+    // File per-sessione (UUID indipendente dall'id generato internamente da
+    // `recorder.start`, non serve che combacino): niente path fisso, così
+    // niente `clear()` distruttivo. Il file della sessione precedente resta
+    // su disco — è la rete di sicurezza crash-safe e, dal Task 8 in poi, la
+    // fonte per le sessioni non ancora trasferite (scansione delle
+    // `session-*.jsonl` residue in Documents). Nessuna cancellazione qui.
+    let store = CrashSafeStore(fileURL: Self.newStoreFileURL())
 
     let recorder = SessionRecorder(location: locationProvider, motion: motionProvider,
                                     workout: workoutController, store: store)
@@ -93,6 +103,7 @@ public final class AppModel {
       self.recorder = nil
       state = .idle
     }
+    isStarting = false
   }
 
   public func stop() {
@@ -114,9 +125,12 @@ public final class AppModel {
     state = .idle
   }
 
-  private static var storeFileURL: URL {
+  /// Nome file univoco per sessione (`session-<UUID>.jsonl`): evita che due
+  /// sessioni consecutive condividano — e quindi concatenino o si contendano
+  /// — lo stesso file di backing di `CrashSafeStore`.
+  private static func newStoreFileURL() -> URL {
     let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
       ?? FileManager.default.temporaryDirectory
-    return dir.appendingPathComponent("session.jsonl")
+    return dir.appendingPathComponent("session-\(UUID().uuidString).jsonl")
   }
 }
