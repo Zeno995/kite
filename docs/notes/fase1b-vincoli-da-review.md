@@ -9,12 +9,25 @@ Fonte: final whole-branch review del 2026-08-03 (branch feat/fase1a-core).
    che `ingestWatchPayload` è completato; lato Swift: il watch conserva il payload
    locale finché non riceve l'ack, poi cancella. Ritrasmissione su mancato ack
    (idempotenza già garantita da `insertOrIgnore`).
+   **Implementato**: `lib/platform/watch_sync.dart` (`MethodChannelWatchSync` risponde
+   solo dopo l'`await onPayload`) + `ios/Runner/AppDelegate.swift` (`sendAck` chiamato
+   solo se la reply è una `String`, cioè un successo) + `ios/KiteWatchCore/Sources/
+   KiteWatchCore/TransferOutbox.swift` (`acknowledge` cancella il file solo su ack
+   ricevuto).
 2. **Gestione errori di parse lato Dart**: `WatchPayload.fromJson` può lanciare
    `TypeError`/`FormatException` su payload malformati oltre a
    `UnsupportedSchemaError` — il handler del canale deve catturarli e rispondere
    nack (senza crash), lasciando il payload sul watch.
+   **Implementato**: `lib/platform/watch_sync.dart` (`MethodChannelWatchSync`
+   cattura `UnsupportedSchemaError`/`FormatException`/`TypeError` e rilancia come
+   `PlatformException`, che Flutter propaga come nack al chiamante Swift).
 3. **Lifecycle `MethodChannelWatchSync`**: StreamController e handler mai chiusi —
    il consumer (app shell 1b) ne possiede il ciclo di vita.
+   **Implementato**: lato Dart, `MethodChannelWatchSync` è istanziato una sola volta
+   in `lib/main.dart` (mai ricreato né chiuso durante il ciclo di vita dell'app);
+   lato watch, `ios/KiteWatch/AppModel.swift` possiede `SessionRecorder` e
+   `CrashSafeStore` per tutta la sessione (stesso principio "un solo owner di lungo
+   periodo", specularmente sui due lati del canale).
 
 ## Da pianificare in fase 2 (schema/sync)
 
