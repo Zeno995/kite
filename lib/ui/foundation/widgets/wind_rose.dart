@@ -36,7 +36,10 @@ class WindRose extends StatelessWidget {
       height: size,
       child: CustomPaint(
         painter: _WindRosePainter(
-          outerRing: colors.hairlineStrong,
+          // Mockup's real per-screen instances (Home 2.1, Spot 7.1) use
+          // rgba(255,255,255,.12) for the outer ring — `hairline` (.14) is
+          // the closest token, not `hairlineStrong` (.24).
+          outerRing: colors.hairline,
           innerRing: colors.hairlineSubtle,
           needle: needleColor ?? colors.measure,
           nLabelColor: colors.textTertiary,

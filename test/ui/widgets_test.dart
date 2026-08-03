@@ -6,6 +6,7 @@ import 'package:kite/ui/foundation/widgets/delta_chip.dart';
 import 'package:kite/ui/foundation/widgets/grade_badge.dart';
 import 'package:kite/ui/foundation/widgets/kite_buttons.dart';
 import 'package:kite/ui/foundation/widgets/kite_chips.dart';
+import 'package:kite/ui/foundation/widgets/kite_toggle.dart';
 import 'package:kite/ui/foundation/widgets/metric_tile.dart';
 import 'package:kite/ui/foundation/widgets/spark_arc.dart';
 import 'package:kite/ui/foundation/widgets/step_indicator.dart';
@@ -219,6 +220,30 @@ void main() {
     final Size size = tester.getSize(find.byType(KitePrimaryButton));
     expect(size.height, greaterThanOrEqualTo(48));
   });
+
+  testWidgets(
+    'KiteToggle has a >= 48x48 tap target even though the pill is 42x26, and toggles on tap',
+    (tester) async {
+      bool? newValue;
+      await tester.pumpWidget(
+        _wrap(
+          KiteToggle(
+            colors: _colors,
+            value: false,
+            onChanged: (v) => newValue = v,
+          ),
+        ),
+      );
+
+      final Size size = tester.getSize(find.byType(KiteToggle));
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+
+      await tester.tap(find.byType(KiteToggle));
+      await tester.pump();
+      expect(newValue, true);
+    },
+  );
 
   testWidgets('KiteIcon renders every required icon without error', (
     tester,

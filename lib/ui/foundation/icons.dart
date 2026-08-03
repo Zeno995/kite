@@ -10,14 +10,20 @@
 /// calls out as a distinct brand mark rather than part of the icon language.
 ///
 /// Multi-tone icons (the logo's bridle cross, `gpsLock`'s outer ring,
-/// `jump`'s baseline, `speed`'s tick marks, `community`'s second head,
-/// `pumpRate`'s baseline) derive their secondary tone as a reduced-opacity
-/// variant of the single [color] passed in — this matches the mockups, where
-/// every one of those secondary tones actually *is* an alpha variant of the
-/// icon's primary colour (e.g. `gpsLock`'s ring is `rgba(70,217,138,.45)`,
-/// literally the gpsLock green at 45%), never an unrelated hue. This keeps
-/// the icon fully tintable with one parameter while staying faithful to the
-/// mockups' actual colour relationships.
+/// `jump`'s baseline, `speed`'s tick marks, `community`'s second head)
+/// derive their secondary tone as a reduced-opacity variant of the single
+/// [color] passed in — this matches the mockups, where every one of those
+/// secondary tones actually *is* an alpha variant of the icon's primary
+/// colour (e.g. `gpsLock`'s ring is `rgba(70,217,138,.45)`, literally the
+/// gpsLock green at 45%), never an unrelated hue. This keeps the icon fully
+/// tintable with one parameter while staying faithful to the mockups'
+/// actual colour relationships.
+///
+/// One documented exception: `pumpRate`'s baseline is a fixed *neutral*
+/// `rgba(232,238,241,.4)` in the mockup (`text.primary` at 40%) regardless
+/// of the bars' own colour — the bars are hardcoded cyan there, unrelated to
+/// whatever [color] a caller passes, so deriving the baseline from [color]
+/// would be unfaithful. `_pumpRate` reproduces that literally instead.
 library;
 
 import 'package:flutter/material.dart';
@@ -159,11 +165,19 @@ class KiteIcon extends StatelessWidget {
 // ── SVG builders ────────────────────────────────────────────────────────
 //
 // Kept as free functions (not methods) so each one is a simple, testable
-// `Color -> String` mapping. Paths are transcribed verbatim from the design
-// system mockup's iconography grid where one exists (§04); the chrome icons
-// not drawn in either mockup file are original geometry drawn in the same
-// 24×24 / 1.6px-stroke / square-cap language per ui-spec §5's explicit
-// license to extend the set.
+// `Color -> String` mapping. Paths are transcribed verbatim wherever a
+// source SVG exists: the design-system mockup's "04 · Iconography" grid
+// (kite-design-system.dc.html) for the 15 sport/activity icons, and
+// concrete per-screen instances in kite-iphone-screens.dc.html for
+// `search` (History filter row, ~line 120: circle r=7 + `M16 16 L21 21`),
+// `filter` (History, ~line 403: `M3 6 H21 M6 12 H18 M10 18 H14`), and
+// `gear` (Profile settings icon, ~line 869). Some other chrome affordances
+// in that same file (back "‹", close "✕", share "⤴") are rendered there as
+// plain text glyphs, not SVG icons. Those, plus `chevronRight`, `send`,
+// `plus`, and `more` (no source at all, mockup or otherwise), are original
+// geometry in the same 24×24 / 1.6px-stroke / square-cap language, per
+// ui-spec §5's explicit license to extend the set — a real icon draws more
+// consistently across platforms than relying on a font glyph.
 
 String _kiteLogo(Color color) {
   final String stroke = _rgba(color);
@@ -305,7 +319,9 @@ String _airtime(Color color) {
 
 String _pumpRate(Color color) {
   final String c = _rgba(color);
-  final String baseline = _rgba(color, 0.4);
+  // Fixed neutral baseline (`text.primary` at 40%), not derived from
+  // [color] — see the library doc comment's "documented exception" note.
+  final String baseline = _rgba(KiteIcon._fallback, 0.4);
   return '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">'
       '<path d="M4 18 V10 M9 18 V6 M14 18 V12 M19 18 V8" stroke="$c" stroke-width="1.6" stroke-linecap="square"/>'
       '<path d="M2 21 H22" stroke="$baseline" stroke-width="1.6" stroke-linecap="square"/>'
@@ -333,27 +349,34 @@ String _close(Color color) {
       '</svg>';
 }
 
+/// Transcribed from kite-iphone-screens.dc.html's History filter row
+/// (~line 120): `circle cx="10.5" cy="10.5" r="7"` + `M16 16 L21 21`.
 String _search(Color color) {
   final String c = _rgba(color);
   return '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">'
-      '<circle cx="10" cy="10" r="6.5" fill="none" stroke="$c" stroke-width="1.6"/>'
-      '<path d="M14.8 14.8 L20 20" stroke="$c" stroke-width="1.6" stroke-linecap="square"/>'
+      '<circle cx="10.5" cy="10.5" r="7" fill="none" stroke="$c" stroke-width="1.6"/>'
+      '<path d="M16 16 L21 21" stroke="$c" stroke-width="1.6" stroke-linecap="square"/>'
       '</svg>';
 }
 
+/// Transcribed from kite-iphone-screens.dc.html's History filter button
+/// (~line 403): three horizontal bars of decreasing length, not a funnel —
+/// `M3 6 H21 M6 12 H18 M10 18 H14`.
 String _filter(Color color) {
   final String c = _rgba(color);
   return '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">'
-      '<path d="M3 5 H21 L14 13 V19 L10 21 V13 Z" fill="none" stroke="$c" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter"/>'
+      '<path d="M3 6 H21 M6 12 H18 M10 18 H14" stroke="$c" stroke-width="1.6" stroke-linecap="square"/>'
       '</svg>';
 }
 
+/// Transcribed from kite-iphone-screens.dc.html's Profile settings icon
+/// (~line 869): `circle r="3"` + 8-point compass ticks.
 String _gear(Color color) {
   final String c = _rgba(color);
   return '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">'
-      '<circle cx="12" cy="12" r="3.2" fill="none" stroke="$c" stroke-width="1.6"/>'
-      '<path d="M12 2.5 V5.6 M12 18.4 V21.5 M2.5 12 H5.6 M18.4 12 H21.5 '
-      'M5.34 5.34 L7.5 7.5 M16.5 16.5 L18.66 18.66 M18.66 5.34 L16.5 7.5 M7.5 16.5 L5.34 18.66" '
+      '<circle cx="12" cy="12" r="3" fill="none" stroke="$c" stroke-width="1.6"/>'
+      '<path d="M12 3 V6 M12 18 V21 M3 12 H6 M18 12 H21 '
+      'M5.5 5.5 L7.6 7.6 M16.4 16.4 L18.5 18.5 M18.5 5.5 L16.4 7.6 M7.6 16.4 L5.5 18.5" '
       'stroke="$c" stroke-width="1.6" stroke-linecap="square"/>'
       '</svg>';
 }

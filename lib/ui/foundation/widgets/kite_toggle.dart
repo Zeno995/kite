@@ -1,6 +1,12 @@
 /// Toggle switch (permissions) — ui-spec §2: pill 42×26px, `r-full`. On =
 /// `ok` green fill with `bg.ink`-coloured knob; off = `bg.raised` fill, 1px
 /// border, `text.tertiary` knob.
+///
+/// The *visual* pill (42×26) is smaller than the binding minimum tap target
+/// (ui-spec §1.5: "min tap target 48×48") — this widget keeps the pill's
+/// drawn size exactly as specced but pads its actual hit area out to
+/// [minTapTarget], centering the pill inside it, rather than shrinking the
+/// tappable region to match the artwork.
 library;
 
 import 'package:flutter/material.dart';
@@ -19,31 +25,43 @@ class KiteToggle extends StatelessWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
 
+  /// ui-spec §1.5: "min tap target 48×48".
+  static const double minTapTarget = 48;
+
   @override
   Widget build(BuildContext context) {
     final Color track = value ? colors.ok : colors.bgRaised;
     final Color knob = value ? colors.bgInk : colors.textTertiary;
     return GestureDetector(
       onTap: onChanged == null ? null : () => onChanged!(!value),
-      child: AnimatedContainer(
-        // Motion per ui-spec §1.7: standard curve everywhere, no springs.
-        duration: KiteDurations.tick,
-        curve: kiteCurve,
-        width: 42,
-        height: 26,
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          color: track,
-          borderRadius: BorderRadius.circular(KiteRadii.rFull),
-          border: value ? null : Border.all(color: colors.hairline),
-        ),
-        alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-        child: AnimatedContainer(
-          duration: KiteDurations.tick,
-          curve: kiteCurve,
-          width: 18,
-          height: 18,
-          decoration: BoxDecoration(color: knob, shape: BoxShape.circle),
+      // Opaque so the full 48×48 box is tappable, not just the smaller
+      // pill's own painted pixels.
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: minTapTarget,
+        height: minTapTarget,
+        child: Center(
+          child: AnimatedContainer(
+            // Motion per ui-spec §1.7: standard curve everywhere, no springs.
+            duration: KiteDurations.tick,
+            curve: kiteCurve,
+            width: 42,
+            height: 26,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: track,
+              borderRadius: BorderRadius.circular(KiteRadii.rFull),
+              border: value ? null : Border.all(color: colors.hairline),
+            ),
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            child: AnimatedContainer(
+              duration: KiteDurations.tick,
+              curve: kiteCurve,
+              width: 18,
+              height: 18,
+              decoration: BoxDecoration(color: knob, shape: BoxShape.circle),
+            ),
+          ),
         ),
       ),
     );

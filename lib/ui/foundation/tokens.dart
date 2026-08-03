@@ -102,6 +102,15 @@ class KiteColors {
   /// Default hairline border (cards, list rows). Dark `rgba(255,255,255,.14)`
   /// / light `rgba(0,0,0,.12)` — within the documented dark `.1–.24` / light
   /// `.1–.14` ranges (§1.2).
+  ///
+  /// Alpha-tier flattening convention: the mockups use several *different*
+  /// hairline alphas that don't line up 1:1 with these 3 tokens (e.g. chips'
+  /// `.18`, the wind-rose outer ring's `.12`, some card borders at `.1` or
+  /// `.16`). By design, any border in the `~.10–.18` range not already
+  /// covered by a more specific rule maps to this [hairline] token rather
+  /// than growing a 4th/5th alpha tier per component — round to the nearest
+  /// of the 3 documented tiers ([hairlineSubtle] `.08`, [hairline] `.14`,
+  /// [hairlineStrong] `.24`) and stop there.
   final Color hairline;
 
   /// Stronger hairline (outline buttons `rgba(255,255,255,.24)` per §2).
