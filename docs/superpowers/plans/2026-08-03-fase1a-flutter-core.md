@@ -1046,8 +1046,8 @@ SynthSession buildKiteSession({int jumpCount = 2, bool hardLanding = false}) {
 }
 
 /// Wing: segmenti alternati on-foil (5 m/s, rms 0.05, 40s) e off-foil
-/// (2 m/s, rms 0.35, 20s), con [pumpBursts] burst di pumping (3 m/s meno
-/// della soglia foil, rms 0.3, 5s) tra i segmenti.
+/// (2 m/s, rms 0.2, 20s), con [pumpBursts] burst di pumping (3.5 m/s,
+/// rms 0.3, 5s) tra i segmenti; le virate (4 m/s, rms 0.1) restano on-foil.
 SynthSession buildWingSession(
     {int foilSegments = 2, int pumpBursts = 2, bool touchdownInTurn = false}) {
   final w = _Walker();
