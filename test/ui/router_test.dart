@@ -29,7 +29,9 @@ void main() {
     await tester.pumpWidget(_appWith(KitePreferences(prefs)));
     await tester.pumpAndSettle();
 
-    expect(find.text('ONBOARDINGFLOW'), findsOneWidget);
+    // Onboarding is real now (ui-spec §3 1.1) — step 1's H1, not the old
+    // stub's `MonoLabel('OnboardingFlow')` placeholder.
+    expect(find.text('What do you ride?'), findsOneWidget);
     expect(find.text('HOMESCREEN'), findsNothing);
   });
 

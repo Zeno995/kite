@@ -28,9 +28,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Router redirect gate: nessuna sessione onboarding salvata → stub
-      // OnboardingFlow (MonoLabel maiuscola il nome della classe).
-      expect(find.text('ONBOARDINGFLOW'), findsOneWidget);
+      // Router redirect gate: nessuna sessione onboarding salvata → step 1
+      // dell'onboarding reale (ui-spec §3 1.1).
+      expect(find.text('STEP 1 OF 4'), findsOneWidget);
+      expect(find.text('What do you ride?'), findsOneWidget);
     },
   );
 }
