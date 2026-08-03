@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/native.dart';
@@ -45,5 +46,85 @@ void main() {
     expect(await done, 'synth-kite-1');
     expect(await db.sessionDao.allSessions(), hasLength(1));
     await db.close();
+  });
+
+  test(
+      'MethodChannelWatchSync: la reply porta l\'id e arriva solo dopo che '
+      'onPayload ha completato la persistenza', () async {
+    final ingest = Completer<String>();
+    var replyCount = 0;
+    ByteData? reply;
+
+    MethodChannelWatchSync(onPayload: (_) => ingest.future);
+
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final payload = buildKiteSession().payload.toJson();
+    unawaited(messenger.handlePlatformMessage(
+      'kite/watch_sync',
+      const StandardMethodCodec()
+          .encodeMethodCall(MethodCall('sessionPayload', jsonEncode(payload))),
+      (data) {
+        replyCount++;
+        reply = data;
+      },
+    ));
+
+    // onPayload non ha ancora completato: nessuna reply deve essere partita
+    // (ack-after-persist, vincolo 1).
+    await pumpEventQueue();
+    expect(replyCount, 0);
+
+    ingest.complete('watch-ack-1');
+    await pumpEventQueue();
+
+    expect(replyCount, 1);
+    expect(const StandardMethodCodec().decodeEnvelope(reply!), 'watch-ack-1');
+  });
+
+  test(
+      'MethodChannelWatchSync + repository reale: schemaVersion non '
+      'supportato → reply unsupported_schema, DB resta vuoto', () async {
+    final db = KiteDb(NativeDatabase.memory());
+    final repo = SessionRepository(db);
+    MethodChannelWatchSync(onPayload: repo.ingestWatchPayload);
+
+    final payload = buildKiteSession().payload.toJson()..['schemaVersion'] = 99;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final reply = await messenger.handlePlatformMessage(
+      'kite/watch_sync',
+      const StandardMethodCodec()
+          .encodeMethodCall(MethodCall('sessionPayload', jsonEncode(payload))),
+      (_) {},
+    );
+
+    expect(
+      () => const StandardMethodCodec().decodeEnvelope(reply!),
+      throwsA(isA<PlatformException>()
+          .having((e) => e.code, 'code', 'unsupported_schema')),
+    );
+    expect(await db.sessionDao.allSessions(), isEmpty);
+    await db.close();
+  });
+
+  test('MethodChannelWatchSync: JSON malformato → reply malformed_payload',
+      () async {
+    MethodChannelWatchSync();
+
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final reply = await messenger.handlePlatformMessage(
+      'kite/watch_sync',
+      const StandardMethodCodec()
+          .encodeMethodCall(const MethodCall('sessionPayload', '{non-json')),
+      (_) {},
+    );
+
+    expect(
+      () => const StandardMethodCodec().decodeEnvelope(reply!),
+      throwsA(isA<PlatformException>()
+          .having((e) => e.code, 'code', 'malformed_payload')),
+    );
   });
 }
