@@ -60,6 +60,13 @@ embed.dst_path = '$(CONTENTS_FOLDER_PATH)/Watch'
 bf = embed.add_file_reference(watch.product_reference)
 bf.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] }
 
+# La fase va posizionata subito dopo la Resources phase (come fa la GUI di
+# Xcode), non in coda: se resta ultima finisce dopo "Thin Binary" di Flutter
+# e crea un ciclo di dipendenze in Runner.
+resources_idx = runner.build_phases.index { |p| p.isa == 'PBXResourcesBuildPhase' }
+runner.build_phases.delete(embed)
+runner.build_phases.insert(resources_idx + 1, embed)
+
 proj.save
 
 # Scheme condiviso (necessario: i build via -target non risolvono i package SwiftPM)
