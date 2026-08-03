@@ -13,6 +13,10 @@ part 'session_dao.g.dart';
 class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
   SessionDao(super.db);
 
+  /// Inserisce la sessione. First-write-wins: se l'id esiste già l'insert
+  /// viene ignorato (a parità di payload dal watch le metriche ricalcolate
+  /// sono identiche, ma le annotazioni utente su una riga già esistente
+  /// -spotName/notes- non devono mai essere sovrascritte da un re-ingest).
   Future<void> insertFullSession({
     required SessionSummary summary,
     required SessionMetrics metrics,
@@ -31,7 +35,7 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
         metricsJson: jsonEncode(metrics.toJson()),
         trackJson: jsonEncode(cleanedTrack.map((p) => p.toJson()).toList()),
       ),
-      mode: InsertMode.insertOrReplace,
+      mode: InsertMode.insertOrIgnore,
     );
   }
 

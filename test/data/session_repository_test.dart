@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/session_repository.dart';
 import 'package:kite/domain/watch_payload.dart';
+import 'package:kite/metrics/metrics_engine.dart';
 import '../fixtures/synth.dart';
 
 void main() {
@@ -29,6 +30,28 @@ void main() {
     await repo.ingestWatchPayload(s.payload.toJson());
     await repo.ingestWatchPayload(s.payload.toJson());
     expect(await db.sessionDao.allSessions(), hasLength(1));
+  });
+
+  test('ingest idempotente: il re-ingest non sovrascrive le annotazioni utente', () async {
+    final s = buildKiteSession();
+    final analyzed = analyzeSession(s.payload);
+    // prima scrittura: come farebbe la UI dopo che l'utente ha annotato la
+    // sessione (spot e note manuali)
+    await db.sessionDao.insertFullSession(
+      summary: s.payload.summary,
+      metrics: analyzed.metrics,
+      cleanedTrack: analyzed.cleanedTrack,
+      spotName: 'Talamone',
+      notes: 'super sessione',
+    );
+
+    // re-ingest dello stesso payload dal watch (es. rilancio della sync)
+    await repo.ingestWatchPayload(s.payload.toJson());
+
+    final rows = await db.sessionDao.allSessions();
+    expect(rows, hasLength(1));
+    expect(rows.single.spotName, 'Talamone');
+    expect(rows.single.notes, 'super sessione');
   });
 
   test('schema futuro → UnsupportedSchemaError, niente scritture', () async {
