@@ -95,7 +95,7 @@ Expected: `OK: target KiteWatch + package + scheme`
 
 Run (in `ios/KiteWatchCore`): `swift test` → 1 test verde.
 Run (root): `xcodebuild -project ios/Runner.xcodeproj -scheme KiteWatch -destination 'generic/platform=watchOS Simulator' build CODE_SIGNING_ALLOWED=NO` → `** BUILD SUCCEEDED **`.
-Run (root): `flutter build ios --simulator --no-codesign 2>&1 | tail -3` → build Runner verde con embed watch (se fallisce SOLO per l'embed watch, riportare BLOCKED con l'errore).
+Run (root): `flutter build ios --simulator --no-codesign -d <ID-simulatore-iPhone>` → build Runner verde con embed watch. Con una companion watch Flutter ESIGE `-d`: ricavare l'ID con `flutter devices` (riga "iPhone ... (simulator)"). Se fallisce SOLO per l'embed watch, riportare BLOCKED con l'errore.
 Run: `flutter test` → 52/52 verdi (invariati).
 
 - [ ] **Step 4: Commit**
