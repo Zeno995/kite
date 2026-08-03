@@ -35,6 +35,16 @@ Fonte: final whole-branch review del 2026-08-03 (branch feat/fase1a-core).
 5. Version marker dentro i blob `metricsJson`/`trackJson` (oggi solo schemaVersion tabellare).
 6. Valutare `textEnum` per la colonna `sport` prima della sync Postgres (index-based è fragile).
 
+## Backlog dalla review finale 1b (2026-08-03, post fix-wave)
+
+- UI live si congela su dropout GPS (onTick solo da campioni location); distanza live sovrastima sui gap (speedMs*dt) — solo display, il motore Dart ricalcola. Da sistemare col redesign UI.
+- Poison payload: errore Dart deterministico non tipizzato → nack → ritrasmissione infinita su ogni reachability change. Aggiungere logging tentativi in fase 2.
+- Race read-modify-write sull'ack merge cumulativo in AppDelegate (auto-sanante: il watch ritenta). Accettata; serializzare se dà fastidio nei log.
+- Recovery workout HealthKit dopo crash mid-session (recoverActiveWorkoutSession) assente: la sessione parziale viene spedita ma la registrazione non riprende e resta un HKWorkoutSession orfano in Salute.
+- Deviazione conscia dalla spec §4.1: trasferimento monolitico (un file) invece di "riassunto subito, raw in background". Rivalutare se i tempi di sync su sessioni lunghe risultassero fastidiosi.
+- Swift 6 strict concurrency: TransferOutbox andrà marcato Sendable (coda seriale interna lo giustifica).
+- Field test: esercitare deliberatamente stop con iPhone irraggiungibile, reboot watch mid-session, force-quit app iPhone prima dell'apertura.
+
 ## Fase calibrazione (dati reali Watch Ultra)
 
 7. Finestra atterraggio salto senza upper bound dedicato (+2000ms): chop slam o
