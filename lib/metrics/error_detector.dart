@@ -56,9 +56,20 @@ List<RidingIssue> detectIssues({
 
   if (track.length >= 12) {
     final windDeg = (estimateTravelAxisDeg(track) + 90) % 360;
-    final vmg = upwindVmgMs(track, windDeg);
+    // Esclude i punti in manovra: sui bordi dritti (90° dal vento stimato,
+    // fuori dal cono di bolina) non c'è mai "vera" bolina, quindi senza
+    // esclusione i soli punti in cono sarebbero quelli delle virate lente,
+    // che confrontati con la velocità media di sessione danno un rapporto
+    // strutturalmente basso e un falso positivo (vedi thresholds.dart).
+    final excludeRanges = [
+      for (final m in maneuvers) (m.tStartMs, m.tEndMs),
+    ];
+    final stats = upwindVmgStats(track, windDeg, excludeRanges: excludeRanges);
     final avg = computeSpeedStats(track).avgMovingSpeedMs;
-    if (vmg > 0 && avg > 0 && vmg / avg < kLowVmgRatio) {
+    if (stats.count >= kMinUpwindPoints &&
+        stats.vmgMs > 0 &&
+        avg > 0 &&
+        stats.vmgMs / avg < kLowVmgRatio) {
       issues.add(RidingIssue(kind: IssueKind.lowUpwindVmg, tMs: 0));
     }
   }

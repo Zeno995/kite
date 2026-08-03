@@ -42,6 +42,55 @@ const double kTurnTouchdownDropM = 0.5;
 /// VMG di bolina sotto questa frazione della velocità media = bolina inefficiente.
 const double kLowVmgRatio = 0.4;
 
+/// Numero minimo di punti "di bolina" (entro il cono contro vento, esclusi
+/// quelli in manovra) perché la statistica lowUpwindVmg sia significativa.
+/// Sotto questa soglia il campione è troppo piccolo/rumoroso per emettere
+/// l'issue (unità: conteggio di punti traccia, tipicamente 1 Hz).
+const int kMinUpwindPoints = 30;
+
 /// Peso della quota barometrica nella fusione altezza salto (il resto va
 /// alla stima on-device del watch).
 const double kJumpBaroWeight = 0.7;
+
+// --- maneuver_detector.dart -----------------------------------------------
+
+/// Variazione di heading punto-punto oltre cui la traccia è considerata
+/// ancora "in manovra" (gradi/punto, tipicamente 5-20°). Sotto questa
+/// soglia l'heading è considerato stabile (bordo dritto).
+const double kHeadingStableDeg = 10;
+
+/// Punti saltati dopo la fine di una manovra rilevata (fine manovra +
+/// finestra d'uscita), prima di riprendere la ricerca della successiva
+/// (conteggio punti, tipicamente 1 Hz).
+const int kManeuverSkipPoints = 6;
+
+/// Cono contro vento entro cui un punto è considerato "di bolina" ai fini
+/// del calcolo VMG (gradi, tipicamente 60-80°).
+const double kUpwindConeDeg = 75;
+
+/// Numero di punti usati per la media di velocità di ingresso/uscita di una
+/// manovra (conteggio punti, tipicamente 1 Hz).
+const int kManeuverSpeedWindowPoints = 5;
+
+// --- jump_refiner.dart --------------------------------------------------
+
+/// Margine prima dello stacco incluso nella finestra IMU/baro di un salto
+/// (ms). Cattura la baseline pre-decollo.
+const int kJumpPreTakeoffMs = 1000;
+
+/// Margine dopo l'atterraggio incluso nella finestra IMU/baro di un salto
+/// (ms). Cattura l'assestamento post-atterraggio.
+const int kJumpPostLandingMs = 2000;
+
+/// Offset (rispetto alla fine dell'airtime) di inizio della sotto-finestra
+/// di atterraggio usata per il picco G (ms). Negativo = anticipa l'inizio
+/// della finestra rispetto al momento di atterraggio stimato, per non
+/// perdere il picco reale se l'airtime è leggermente sottostimato.
+const int kJumpLandingWindowPreMs = 500;
+
+// --- foil_metrics.dart ---------------------------------------------------
+
+/// Margine di velocità sopra kFoilMinSpeedMs entro cui un burst è ancora
+/// considerato "pumping" (dislocamento/decollo) e non volo pieno sul foil
+/// (m/s, tipicamente 0.5-2.0).
+const double kPumpMaxSpeedOverFoilMs = 1.0;

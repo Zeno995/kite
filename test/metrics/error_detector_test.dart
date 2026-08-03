@@ -47,6 +47,15 @@ void main() {
     expect(issues.where((i) => i.kind == IssueKind.touchdownInTurn), isEmpty);
   });
 
+  test('sessione kite sana (bordi dritti, virate, atterraggi morbidi) → nessun issue', () {
+    final s = buildKiteSession();
+    final jumps = refineJumps(onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu);
+    final maneuvers = detectManeuvers(s.payload.track);
+    final issues = detectIssues(
+        jumps: jumps, maneuvers: maneuvers, track: s.payload.track, imu: s.payload.imu);
+    expect(issues, isEmpty);
+  });
+
   test('round-trip JSON', () {
     const i = RidingIssue(kind: IssueKind.hardLanding, tMs: 1234);
     expect(RidingIssue.fromJson(i.toJson()).toJson(), i.toJson());
