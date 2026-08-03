@@ -57,7 +57,10 @@ class ToleranceNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (_inline) {
-      return Text(_inlineText!, style: KiteText.note(color: colors.textTertiary));
+      return Text(
+        _inlineText!,
+        style: KiteText.note(color: colors.textTertiary),
+      );
     }
     return CustomPaint(
       painter: _DashedBorderPainter(

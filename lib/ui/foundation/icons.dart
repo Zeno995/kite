@@ -53,11 +53,7 @@ class KiteIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Color resolved = color ?? IconTheme.of(context).color ?? _fallback;
-    return SvgPicture.string(
-      _svg(resolved),
-      width: size,
-      height: size,
-    );
+    return SvgPicture.string(_svg(resolved), width: size, height: size);
   }
 
   // ── Brand mark ──────────────────────────────────────────────────────────

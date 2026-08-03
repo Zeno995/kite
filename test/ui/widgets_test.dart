@@ -13,8 +13,9 @@ import 'package:kite/ui/foundation/widgets/tolerance_note.dart';
 
 const KiteColors _colors = KiteColors.dark;
 
-Widget _wrap(Widget child) =>
-    MaterialApp(home: Scaffold(body: Center(child: child)));
+Widget _wrap(Widget child) => MaterialApp(
+  home: Scaffold(body: Center(child: child)),
+);
 
 void main() {
   group('MetricTile', () {
@@ -23,7 +24,11 @@ void main() {
     ) async {
       await tester.pumpWidget(
         _wrap(
-          MetricTile.plain(colors: _colors, value: '42:10', label: 'Foil time · 71%'),
+          MetricTile.plain(
+            colors: _colors,
+            value: '42:10',
+            label: 'Foil time · 71%',
+          ),
         ),
       );
 
@@ -33,51 +38,53 @@ void main() {
       expect(size.height, greaterThanOrEqualTo(64));
     });
 
-    testWidgets('delta variant renders value+unit, delta, and label, min-height >= 64', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _wrap(
-          MetricTile.delta(
-            colors: _colors,
-            value: '27.4',
-            unit: 'KT',
-            label: 'Top speed',
-            deltaValue: '1.2',
-            deltaDirection: DeltaDirection.up,
+    testWidgets(
+      'delta variant renders value+unit, delta, and label, min-height >= 64',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrap(
+            MetricTile.delta(
+              colors: _colors,
+              value: '27.4',
+              unit: 'KT',
+              label: 'Top speed',
+              deltaValue: '1.2',
+              deltaDirection: DeltaDirection.up,
+            ),
           ),
-        ),
-      );
+        );
 
-      expect(find.text('27.4KT', findRichText: true), findsOneWidget);
-      expect(find.text('▲ 1.2'), findsOneWidget);
-      expect(find.text('TOP SPEED'), findsOneWidget);
-      final Size size = tester.getSize(find.byType(MetricTile));
-      expect(size.height, greaterThanOrEqualTo(64));
-    });
+        expect(find.text('27.4KT', findRichText: true), findsOneWidget);
+        expect(find.text('▲ 1.2'), findsOneWidget);
+        expect(find.text('TOP SPEED'), findsOneWidget);
+        final Size size = tester.getSize(find.byType(MetricTile));
+        expect(size.height, greaterThanOrEqualTo(64));
+      },
+    );
 
-    testWidgets('progress variant renders value, fraction, and label, min-height >= 64', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _wrap(
-          MetricTile.progress(
-            colors: _colors,
-            value: '86',
-            unit: '%',
-            fraction: '12/14',
-            progress: 0.86,
-            label: 'Gybes landed',
+    testWidgets(
+      'progress variant renders value, fraction, and label, min-height >= 64',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrap(
+            MetricTile.progress(
+              colors: _colors,
+              value: '86',
+              unit: '%',
+              fraction: '12/14',
+              progress: 0.86,
+              label: 'Gybes landed',
+            ),
           ),
-        ),
-      );
+        );
 
-      expect(find.text('86%', findRichText: true), findsOneWidget);
-      expect(find.text('12/14'), findsOneWidget);
-      expect(find.text('GYBES LANDED'), findsOneWidget);
-      final Size size = tester.getSize(find.byType(MetricTile));
-      expect(size.height, greaterThanOrEqualTo(64));
-    });
+        expect(find.text('86%', findRichText: true), findsOneWidget);
+        expect(find.text('12/14'), findsOneWidget);
+        expect(find.text('GYBES LANDED'), findsOneWidget);
+        final Size size = tester.getSize(find.byType(MetricTile));
+        expect(size.height, greaterThanOrEqualTo(64));
+      },
+    );
   });
 
   testWidgets('KiteSegmentedControl invokes onChanged with the tapped index', (
@@ -173,9 +180,7 @@ void main() {
 
   group('SparkArc', () {
     for (final progress in [0.0, 0.5, 1.0]) {
-      testWidgets('paints without error at progress $progress', (
-        tester,
-      ) async {
+      testWidgets('paints without error at progress $progress', (tester) async {
         await tester.pumpWidget(
           _wrap(
             SizedBox(
@@ -248,9 +253,7 @@ void main() {
       KiteIcon.more(),
     ];
 
-    await tester.pumpWidget(
-      _wrap(Wrap(children: icons)),
-    );
+    await tester.pumpWidget(_wrap(Wrap(children: icons)));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);

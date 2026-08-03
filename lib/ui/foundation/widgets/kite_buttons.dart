@@ -55,7 +55,9 @@ class KitePrimaryButton extends StatelessWidget {
         ),
         child: Text(
           KiteText.uppercase(label),
-          style: _labelStyle(onPressed == null ? colors.textTertiary : colors.bgInk),
+          style: _labelStyle(
+            onPressed == null ? colors.textTertiary : colors.bgInk,
+          ),
         ),
       ),
     );
@@ -94,7 +96,9 @@ class KiteOutlineButton extends StatelessWidget {
         ),
         child: Text(
           KiteText.uppercase(label),
-          style: _labelStyle(onPressed == null ? colors.textTertiary : colors.textPrimary),
+          style: _labelStyle(
+            onPressed == null ? colors.textTertiary : colors.textPrimary,
+          ),
         ),
       ),
     );
@@ -140,7 +144,9 @@ class KiteCoachButton extends StatelessWidget {
         ),
         child: Text(
           text,
-          style: _labelStyle(onPressed == null ? colors.textTertiary : colors.coach),
+          style: _labelStyle(
+            onPressed == null ? colors.textTertiary : colors.coach,
+          ),
         ),
       ),
     );
