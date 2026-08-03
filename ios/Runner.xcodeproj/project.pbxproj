@@ -10,15 +10,18 @@
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		275DB120132C56666DE03E39 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1C33A6D441C487BD411C297D /* Pods_Runner.framework */; };
 		29634EA0731B1BF68C2AF9F6 /* KiteWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2015C212669B11A74DB02AC /* KiteWatchApp.swift */; };
+		2A02339DB6388487CD4ECAEF /* WorkoutController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B8B116A294B55174809853D /* WorkoutController.swift */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		669C4527BCA81BCD4F806A5D /* KiteWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 63E97B557BE6B35075A92D7B /* KiteWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
+		83B75EBD60C1B5613872939B /* LocationProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65BC03C95C80D7B913E74C0 /* LocationProvider.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		E10F6F8B73600E7E443138BE /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2C81155C85504F2C563E3486 /* Pods_RunnerTests.framework */; };
+		F31428871BCF24268C1614FF /* MotionProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13992B7EACB614BBB929B46 /* MotionProvider.swift */; };
 		FA843DBA09017CFAB42D0B98 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 67092EDD743BC7BF65DFBA17 /* Foundation.framework */; };
 /* End PBXBuildFile section */
 
@@ -68,6 +71,7 @@
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		1C33A6D441C487BD411C297D /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		24BF277F37560CFA274EC2CF /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
+		2B8B116A294B55174809853D /* WorkoutController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WorkoutController.swift; sourceTree = "<group>"; };
 		2C81155C85504F2C563E3486 /* Pods_RunnerTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RunnerTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -87,10 +91,12 @@
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A15B55504B466335B74A5BC5 /* Pods-RunnerTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.release.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.release.xcconfig"; sourceTree = "<group>"; };
+		A65BC03C95C80D7B913E74C0 /* LocationProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LocationProvider.swift; sourceTree = "<group>"; };
 		B04E3BA4FD3D383B459A9F86 /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
 		B9B270BFE9EA1DFA1BC14AC3 /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
 		C2015C212669B11A74DB02AC /* KiteWatchApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KiteWatchApp.swift; sourceTree = "<group>"; };
 		DC52F4DEC73AEAF8C6D28C48 /* Pods-RunnerTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.debug.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.debug.xcconfig"; sourceTree = "<group>"; };
+		F13992B7EACB614BBB929B46 /* MotionProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MotionProvider.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -139,6 +145,7 @@
 			isa = PBXGroup;
 			children = (
 				C2015C212669B11A74DB02AC /* KiteWatchApp.swift */,
+				3C0A7450D89E7DDA5B7694C9 /* Sensors */,
 			);
 			name = KiteWatch;
 			path = KiteWatch;
@@ -150,6 +157,17 @@
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
 			);
 			path = RunnerTests;
+			sourceTree = "<group>";
+		};
+		3C0A7450D89E7DDA5B7694C9 /* Sensors */ = {
+			isa = PBXGroup;
+			children = (
+				A65BC03C95C80D7B913E74C0 /* LocationProvider.swift */,
+				F13992B7EACB614BBB929B46 /* MotionProvider.swift */,
+				2B8B116A294B55174809853D /* WorkoutController.swift */,
+			);
+			name = Sensors;
+			path = Sensors;
 			sourceTree = "<group>";
 		};
 		53AF5E4196AB32881AE5FFD2 /* watchOS */ = {
@@ -458,6 +476,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				29634EA0731B1BF68C2AF9F6 /* KiteWatchApp.swift in Sources */,
+				83B75EBD60C1B5613872939B /* LocationProvider.swift in Sources */,
+				F31428871BCF24268C1614FF /* MotionProvider.swift in Sources */,
+				2A02339DB6388487CD4ECAEF /* WorkoutController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

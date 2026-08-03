@@ -1,0 +1,209 @@
+import XCTest
+@testable import KiteWatchCore
+
+// MARK: - Fake providers (in-file, niente CoreLocation/CoreMotion/HealthKit)
+
+final class FakeLocationProvider: LocationProviding {
+  var onSample: ((LocationSample) -> Void)?
+  private(set) var startCount = 0
+  private(set) var stopCount = 0
+  func start() { startCount += 1 }
+  func stop() { stopCount += 1 }
+  func emit(_ s: LocationSample) { onSample?(s) }
+}
+
+final class FakeMotionProvider: MotionProviding {
+  var onSample: ((MotionSample) -> Void)?
+  private(set) var startCount = 0
+  private(set) var stopCount = 0
+  func start() { startCount += 1 }
+  func stop() { stopCount += 1 }
+  func emit(_ s: MotionSample) { onSample?(s) }
+}
+
+final class FakeWorkoutController: WorkoutControlling {
+  private(set) var beganSport: Sport?
+  private(set) var ended = false
+  var beginError: Error?
+  func begin(sport: Sport) throws {
+    if let e = beginError { throw e }
+    beganSport = sport
+  }
+  func end() { ended = true }
+}
+
+final class SessionRecorderTests: XCTestCase {
+  /// Clock fisso iniettato: stessa epoca usata in PayloadTests.testIso8601MillisFormat.
+  let fixedDate = Date(timeIntervalSince1970: 1_785_580_200) // 2026-08-01T10:30:00.000Z
+
+  func tempFile() -> URL {
+    FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString).appendingPathExtension("jsonl")
+  }
+
+  func makeRecorder(_ location: FakeLocationProvider, _ motion: FakeMotionProvider,
+                     _ workout: FakeWorkoutController, storeURL: URL) -> SessionRecorder {
+    SessionRecorder(location: location, motion: motion, workout: workout,
+                     store: CrashSafeStore(fileURL: storeURL), now: { self.fixedDate })
+  }
+
+  /// Riusa esattamente la forma dello stream sintetico di JumpDetectorTests.feed:
+  /// crociera → spike stacco → freefall con bump baro → atterraggio → crociera.
+  @discardableResult
+  func feedJumpStream(_ motion: FakeMotionProvider, startT: Int, airtimeMs: Int,
+                       peakLanding: Double, baroBump: Double = 3.0) -> Int {
+    var t = startT
+    func step(_ v: Double, _ alt: Double) {
+      motion.emit(MotionSample(tMs: t, vertG: v, altM: alt))
+      t += 20
+    }
+    for _ in 0..<100 { step(1.0, 0) }             // crociera 2s
+    step(4.5, 0)                                   // stacco
+    let airborneSamples = airtimeMs / 20
+    for i in 0..<airborneSamples {                 // freefall con parabola baro
+      let frac = Double(i) / Double(max(1, airborneSamples - 1))
+      let alt = baroBump * (1 - (2 * frac - 1) * (2 * frac - 1))
+      step(0.1, alt)
+    }
+    step(peakLanding, 0)                           // atterraggio
+    for _ in 0..<50 { step(1.0, 0) }               // crociera dopo
+    return t
+  }
+
+  // MARK: (1) summary corretto
+
+  func testPayloadSummaryMatchesSportIdAndInjectedClock() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
+
+    try recorder.start(sport: .wing)
+    motion.emit(MotionSample(tMs: 0, vertG: 1.0, altM: 0.0))
+    let payload = try recorder.stop()
+
+    XCTAssertEqual(payload.summary.sport, .wing)
+    XCTAssertFalse(payload.summary.id.isEmpty)
+    XCTAssertEqual(payload.summary.startedAt, "2026-08-01T10:30:00.000Z")
+    XCTAssertEqual(workout.beganSport, .wing)
+    XCTAssertEqual(location.startCount, 1)
+    XCTAssertEqual(motion.startCount, 1)
+    XCTAssertEqual(location.stopCount, 1)
+    XCTAssertEqual(motion.stopCount, 1)
+    XCTAssertTrue(workout.ended)
+  }
+
+  // MARK: (2) track points = campioni location con baro riempito
+
+  func testTrackPointsCarryLastKnownBaroAltitudeAndFeedOnTick() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
+    var ticks: [(speedMs: Double, distanceM: Double, elapsedS: Int)] = []
+    recorder.onTick = { ticks.append(($0, $1, $2)) }
+
+    try recorder.start(sport: .kite)
+    motion.emit(MotionSample(tMs: 0, vertG: 1.0, altM: 1.5))       // stabilisce baro prima del 1° fix
+    location.emit(LocationSample(tMs: 100, lat: 43.0, lon: 10.0, speedMs: 5.0, accuracyM: 4.0))
+    motion.emit(MotionSample(tMs: 200, vertG: 1.0, altM: 2.5))     // baro aggiornato
+    location.emit(LocationSample(tMs: 1100, lat: 43.0005, lon: 10.0006, speedMs: 6.0, accuracyM: 4.0))
+    let payload = try recorder.stop()
+
+    XCTAssertEqual(payload.track.count, 2)
+    XCTAssertEqual(payload.track[0].tMs, 100)
+    XCTAssertEqual(payload.track[0].lat, 43.0)
+    XCTAssertEqual(payload.track[0].baroAltM, 1.5)
+    XCTAssertEqual(payload.track[1].tMs, 1100)
+    XCTAssertEqual(payload.track[1].speedMs, 6.0)
+    XCTAssertEqual(payload.track[1].baroAltM, 2.5, "deve riflettere l'ultima quota nota, non la prima")
+
+    XCTAssertEqual(ticks.count, 2)
+    XCTAssertEqual(ticks[1].elapsedS, 1)
+    XCTAssertEqual(ticks[1].speedMs, 6.0)
+    // distanza accumulata come speedMs * dt tra fix successivi (scelta documentata in SessionRecorder)
+    XCTAssertEqual(ticks[1].distanceM, 6.0 * 1.0, accuracy: 0.001)
+  }
+
+  // MARK: (3) salto sintetico → onJump + jumpsOnDevice
+
+  func testJumpEmitsCallbackUpdatesLastJumpAndEndsUpInPayload() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
+    var emitted: [Jump] = []
+    recorder.onJump = { emitted.append($0) }
+
+    try recorder.start(sport: .kite)
+    XCTAssertNil(recorder.lastJump)
+    feedJumpStream(motion, startT: 0, airtimeMs: 800, peakLanding: 3.5)
+
+    XCTAssertEqual(emitted.count, 1)
+    XCTAssertEqual(recorder.lastJump, emitted.first)
+    XCTAssertEqual(emitted[0].landingPeakG, 3.5, accuracy: 0.001)
+
+    let payload = try recorder.stop()
+    XCTAssertEqual(payload.jumpsOnDevice, emitted)
+  }
+
+  // MARK: (4) finestre imu coprono i secondi della sessione
+
+  func testImuWindowsCoverSessionSecondsIncludingFinalPartialFlush() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
+
+    try recorder.start(sport: .kite)
+    for i in 0...150 { // t = 0, 20 ... 3000ms
+      motion.emit(MotionSample(tMs: i * 20, vertG: 1.0, altM: 0.0))
+    }
+    let payload = try recorder.stop() // flush finale dell'ultima finestra parziale (secondo 3)
+
+    XCTAssertEqual(payload.imu.map { $0.tMs }, [0, 1000, 2000, 3000])
+  }
+
+  // MARK: (5) crash-safety: flush intermedio (automatico, ogni 5s di campioni) persiste su disco
+
+  func testAutomaticFiveSecondFlushPersistsEventsBeforeStop() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let storeURL = tempFile()
+    let recorder = makeRecorder(location, motion, workout, storeURL: storeURL)
+
+    try recorder.start(sport: .kite)
+    for i in 0...250 { // t = 0 ... 5000ms: l'ultimo campione attraversa la soglia dei 5s
+      motion.emit(MotionSample(tMs: i * 20, vertG: 1.0, altM: 0.0))
+    }
+    // Nessuna chiamata a stop(): il flush deve essere scattato da solo confrontando i tMs dei campioni.
+
+    let recovered = CrashSafeStore.recover(fileURL: storeURL)
+    XCTAssertFalse(recovered.isEmpty, "il flush automatico a 5s deve aver scritto sul file prima dello stop()")
+
+    guard case .started(let draft)? = recovered.first else {
+      return XCTFail(".started deve essere il primo evento persistito")
+    }
+    XCTAssertEqual(draft.sport, .kite)
+    XCTAssertFalse(draft.id.isEmpty)
+
+    let imuEvents: [ImuWindow] = recovered.compactMap {
+      if case .imu(let w) = $0 { return w }
+      return nil
+    }
+    XCTAssertEqual(imuEvents.count, 5) // finestre dei secondi 0..4, chiuse prima del sample che scatta il flush
+    XCTAssertEqual(imuEvents.last?.tMs, 4000)
+  }
+
+  // MARK: (6) durationS coerente con l'ultimo campione (su entrambi gli stream)
+
+  func testDurationSMatchesLatestSampleAcrossBothStreams() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
+
+    try recorder.start(sport: .kite)
+    motion.emit(MotionSample(tMs: 0, vertG: 1.0, altM: 0.0))
+    location.emit(LocationSample(tMs: 500, lat: 43, lon: 10, speedMs: 5, accuracyM: nil))
+    motion.emit(MotionSample(tMs: 4200, vertG: 1.0, altM: 0.0)) // ultimo in assoluto, oltre il fix location
+    let payload = try recorder.stop()
+
+    XCTAssertEqual(payload.summary.durationS, 4)
+  }
+}
