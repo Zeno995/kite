@@ -22,6 +22,25 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
   private var session: HKWorkoutSession?
   private var builder: HKLiveWorkoutBuilder?
 
+  /// Share types richiesti per salvare la sessione: il workout stesso più le
+  /// quantity type che la raccolta automatica di `HKLiveWorkoutDataSource`
+  /// tenta di scrivere sul builder per un'attività `.surfingSports`
+  /// (frequenza cardiaca, energia attiva). Nessun read type: l'app non
+  /// consuma ancora dati Salute (requisito vincolante differito dal Task 6:
+  /// richiesta autorizzazioni prima di avviare una sessione).
+  private static let shareTypes: Set<HKSampleType> = [
+    HKObjectType.workoutType(),
+    HKQuantityType(.heartRate),
+    HKQuantityType(.activeEnergyBurned),
+  ]
+
+  /// Da chiamare (da `AppModel`) prima di `begin(sport:)`. `WorkoutControlling`
+  /// (protocollo del package `KiteWatchCore`) resta invariato: questo è un
+  /// metodo aggiuntivo sul tipo concreto, non nel protocollo.
+  func requestAuthorization() async throws {
+    try await healthStore.requestAuthorization(toShare: Self.shareTypes, read: [])
+  }
+
   func begin(sport: Sport) throws {
     let config = HKWorkoutConfiguration()
     config.activityType = .surfingSports

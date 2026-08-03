@@ -17,6 +17,14 @@ final class LocationProvider: NSObject, LocationProviding, CLLocationManagerDele
     manager.delegate = self
   }
 
+  /// Da chiamare (da `AppModel`) prima di avviare la sessione: mostra il
+  /// prompt di sistema "when in use" il prima possibile invece di scoprirlo
+  /// implicitamente al primo `start()` (requisito vincolante differito dal
+  /// Task 6). No-op se già concessa/negata in precedenza.
+  func requestAuthorization() {
+    manager.requestWhenInUseAuthorization()
+  }
+
   func start() {
     startDate = Date()
     manager.requestWhenInUseAuthorization()
