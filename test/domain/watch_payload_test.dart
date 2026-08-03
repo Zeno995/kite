@@ -43,6 +43,11 @@ void main() {
     expect(() => WatchPayload.fromJson(j), throwsA(isA<UnsupportedSchemaError>()));
   });
 
+  test('schemaVersion 0 (o comunque < 1) lancia UnsupportedSchemaError', () {
+    final j = _validJson()..['schemaVersion'] = 0;
+    expect(() => WatchPayload.fromJson(j), throwsA(isA<UnsupportedSchemaError>()));
+  });
+
   test('sport wing viene parsato', () {
     final j = _validJson();
     (j['summary'] as Map<String, dynamic>)['sport'] = 'wing';

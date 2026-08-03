@@ -9,7 +9,7 @@ class UnsupportedSchemaError implements Exception {
 
   @override
   String toString() =>
-      'UnsupportedSchemaError: schemaVersion $found > ${WatchPayload.supportedSchemaVersion}';
+      'UnsupportedSchemaError: schemaVersion $found != ${WatchPayload.supportedSchemaVersion}';
 }
 
 class WatchPayload {
@@ -37,7 +37,9 @@ class WatchPayload {
 
   factory WatchPayload.fromJson(Map<String, dynamic> j) {
     final version = j['schemaVersion'] as int;
-    if (version > supportedSchemaVersion) throw UnsupportedSchemaError(version);
+    // Contratto v1 chiuso: qualunque versione diversa da quella supportata
+    // (sia più recente che precedente/invalida, es. 0) viene rifiutata.
+    if (version != supportedSchemaVersion) throw UnsupportedSchemaError(version);
     return WatchPayload(
       summary: SessionSummary.fromJson((j['summary'] as Map).cast<String, dynamic>()),
       track: (j['track'] as List)

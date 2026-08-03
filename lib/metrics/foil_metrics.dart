@@ -26,7 +26,7 @@ class FoilMetrics {
 /// On-foil: velocità ≥ kFoilMinSpeedMs con RMS verticale ≤ kFoilMaxRmsG
 /// (scafo fuori dall'acqua = niente vibrazioni da chop).
 /// Pump: burst con RMS ≥ kPumpMinRmsG a velocità di dislocamento/decollo
-/// (tra kMovingSpeedMs e kFoilMinSpeedMs + 1).
+/// (tra kMovingSpeedMs e kFoilMinSpeedMs + kPumpMaxSpeedOverFoilMs).
 FoilMetrics computeFoilMetrics({
   required List<TrackPoint> track,
   required List<ImuWindow> imu,
@@ -52,7 +52,7 @@ FoilMetrics computeFoilMetrics({
       foilMs += dt;
     }
     final pumping = p.speedMs >= kMovingSpeedMs &&
-        p.speedMs < kFoilMinSpeedMs + 1 &&
+        p.speedMs < kFoilMinSpeedMs + kPumpMaxSpeedOverFoilMs &&
         w.vertRmsG >= kPumpMinRmsG;
     if (pumping && !inPump) {
       pumpCount++;

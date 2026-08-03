@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kite/domain/imu_window.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/metrics/jump_refiner.dart';
 import '../fixtures/synth.dart';

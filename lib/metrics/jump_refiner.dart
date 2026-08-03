@@ -20,8 +20,8 @@ List<Jump> refineJumps({
   return valid.map((j) {
     final windows = imu
         .where((w) =>
-            w.tMs >= j.tTakeoffMs - 1000 &&
-            w.tMs <= j.tTakeoffMs + j.airtimeMs + 2000)
+            w.tMs >= j.tTakeoffMs - kJumpPreTakeoffMs &&
+            w.tMs <= j.tTakeoffMs + j.airtimeMs + kJumpPostLandingMs)
         .toList();
     if (windows.isEmpty) return j;
 
@@ -29,7 +29,7 @@ List<Jump> refineJumps({
     final peakAlt = windows.map((w) => w.baroAltM).reduce(max);
     final baroHeight = max(0.0, peakAlt - baseline);
     final landingWindows = windows
-        .where((w) => w.tMs >= j.tTakeoffMs + j.airtimeMs - 500)
+        .where((w) => w.tMs >= j.tTakeoffMs + j.airtimeMs - kJumpLandingWindowPreMs)
         .toList();
     final landingPeak = landingWindows.isEmpty
         ? j.landingPeakG
