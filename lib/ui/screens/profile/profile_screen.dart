@@ -35,6 +35,15 @@
 /// documented per task rule ("static for now"), there is no real
 /// Watch-pairing state anywhere in `lib/` to read.
 ///
+/// **Account row (T8 — REAL)**: added between the identity header and the
+/// PB grid, not part of the mockup. Reads `authUserProvider`
+/// (`data/remote/supabase_providers.dart`) — `null` (offline *or* signed
+/// out, both render identically per spec §8) shows the exact guest copy
+/// `"OSPITE" / "Accedi per pubblicare e seguire altri rider"` and opens
+/// `ensureSignedIn`'s login sheet on tap; a signed-in `User` shows their
+/// email (username/display-name completion is T12's job, `profiles.username`
+/// is `null` until then) with a static green dot, no tap action yet.
+///
 /// **Measurement & tolerance row**: the one settings row with real
 /// interaction — opens a bottom sheet (`showModalBottomSheet`, same
 /// elevation/shape convention `session_detail_screen.dart`'s "ALL N JUMPS"
@@ -45,15 +54,18 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../../../data/mock/mock_data.dart';
 import '../../../data/mock/mock_providers.dart';
 import '../../../data/providers.dart';
+import '../../../data/remote/supabase_providers.dart';
 import '../../../data/session_providers.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
@@ -146,7 +158,10 @@ final class ProfileScreen extends ConsumerWidget {
     final KiteColors colors = context.kiteColors;
     final KitePreferences prefs = ref.watch(preferencesProvider);
     final ProfileStats stats = ref.watch(profileStatsProvider);
-    final SubscriptionStatus subscription = ref.watch(subscriptionStatusProvider);
+    final SubscriptionStatus subscription = ref.watch(
+      subscriptionStatusProvider,
+    );
+    final User? authUser = ref.watch(authUserProvider).valueOrNull;
 
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -162,6 +177,12 @@ final class ProfileScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _IdentityHeader(colors: colors, prefs: prefs),
+              const SizedBox(height: KiteSpacing.s4),
+              _AccountRow(
+                colors: colors,
+                user: authUser,
+                onSignInTap: () => ensureSignedIn(context, ref),
+              ),
               const SizedBox(height: 26),
               _PbGrid(colors: colors, stats: stats),
               const SizedBox(height: 26),
@@ -171,7 +192,10 @@ final class ProfileScreen extends ConsumerWidget {
               const SizedBox(height: KiteSpacing.s4),
               _SubscriptionCard(colors: colors, subscription: subscription),
               const SizedBox(height: KiteSpacing.s4),
-              Text(_kFootnote, style: KiteText.note(color: colors.textTertiary)),
+              Text(
+                _kFootnote,
+                style: KiteText.note(color: colors.textTertiary),
+              ),
             ],
           ),
         ),
@@ -269,6 +293,51 @@ class _IdentityHeader extends StatelessWidget {
   }
 }
 
+// ── Account row (REAL — T8, authUserProvider) ───────────────────────────
+
+/// See the library doc comment's "Account row (T8 — REAL)" note. Built on
+/// top of [_SettingsRow] (same 48pt tap target, same hairline-bordered
+/// wrapper as [_SettingsCard]) rather than a bespoke widget — it *reads* like
+/// one more row in the settings list, it's just standalone up here because
+/// account state isn't a "setting".
+class _AccountRow extends StatelessWidget {
+  const _AccountRow({
+    required this.colors,
+    required this.user,
+    required this.onSignInTap,
+  });
+
+  final KiteColors colors;
+
+  /// `null` covers both "signed out" and "backend not configured" — spec §8
+  /// treats them identically, no distinction surfaced here.
+  final User? user;
+  final VoidCallback onSignInTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool signedIn = user != null;
+    return Container(
+      key: const ValueKey('profile-account-row'),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.hairlineSubtle),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: _SettingsRow(
+        colors: colors,
+        // Exact guest copy per task spec — do not reword.
+        label: signedIn ? (user!.email ?? 'Account Apple collegato') : 'OSPITE',
+        subtitle: signedIn
+            ? 'Community collegata · profilo completo in arrivo'
+            : 'Accedi per pubblicare e seguire altri rider',
+        trailingDotColor: signedIn ? colors.ok : null,
+        onTap: signedIn ? null : onSignInTap,
+      ),
+    );
+  }
+}
+
 // ── 2×2 PB grid (REAL — profileStatsProvider) ───────────────────────────
 
 class _PbGrid extends StatelessWidget {
@@ -356,7 +425,9 @@ class _PbCell extends StatelessWidget {
       decoration: BoxDecoration(
         color: isPb ? colors.bgSurface : null,
         border: Border.all(
-          color: isPb ? colors.signal.withValues(alpha: 0.4) : colors.hairlineSubtle,
+          color: isPb
+              ? colors.signal.withValues(alpha: 0.4)
+              : colors.hairlineSubtle,
         ),
         borderRadius: BorderRadius.circular(KiteRadii.r2),
       ),
@@ -499,7 +570,8 @@ class _SettingsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Color valueColor =
-        trailingColor ?? (trailingText != null ? colors.textMuted : colors.textTertiary);
+        trailingColor ??
+        (trailingText != null ? colors.textMuted : colors.textTertiary);
 
     return Semantics(
       button: onTap != null,
@@ -548,7 +620,10 @@ class _SettingsRow extends StatelessWidget {
                 Container(
                   width: 6,
                   height: 6,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: trailingDotColor),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: trailingDotColor,
+                  ),
                 ),
                 const SizedBox(width: 8),
               ],

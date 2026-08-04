@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
+import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
@@ -18,6 +19,7 @@ import 'package:kite/ui/screens/paywall/paywall_screen.dart';
 import 'package:kite/ui/screens/profile/profile_screen.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 /// m/s → nodi — same conversion `profileStatsProvider` uses internally
 /// (`data/session_providers.dart`'s private `_msToKt`), duplicated here (not
@@ -35,19 +37,35 @@ const double _msToKt = 1.9438444924;
 /// tab's screen (`IndexedStack` lays out every branch, not just the active
 /// one), which is unrelated surface area this task doesn't own; this scoped
 /// router carries only the 3 routes these tests actually exercise.
-Widget _profileApp(KitePreferences prefs, KiteDb db) {
+///
+/// [extraOverrides] — T8's account row reads `authUserProvider`
+/// (default-`null`, i.e. guest, when unset) — the auth tests below pass an
+/// `authUserProvider` override here rather than growing this helper's
+/// positional parameter list.
+Widget _profileApp(
+  KitePreferences prefs,
+  KiteDb db, {
+  List<Override> extraOverrides = const [],
+}) {
   final GoRouter router = GoRouter(
     initialLocation: '/',
     routes: [
       GoRoute(path: '/', builder: (context, state) => const ProfileScreen()),
-      GoRoute(path: KiteRoutes.gear, builder: (context, state) => const GearScreen()),
-      GoRoute(path: KiteRoutes.paywall, builder: (context, state) => const PaywallScreen()),
+      GoRoute(
+        path: KiteRoutes.gear,
+        builder: (context, state) => const GearScreen(),
+      ),
+      GoRoute(
+        path: KiteRoutes.paywall,
+        builder: (context, state) => const PaywallScreen(),
+      ),
     ],
   );
   return ProviderScope(
     overrides: [
       preferencesProvider.overrideWithValue(prefs),
       kiteDbProvider.overrideWithValue(db),
+      ...extraOverrides,
     ],
     child: MaterialApp.router(theme: kiteDarkTheme, routerConfig: router),
   );
@@ -144,7 +162,12 @@ void main() {
           durationS: 7200, // 2h
           maxSpeedMs: maxSpeedMs,
           jumps: const [
-            Jump(tTakeoffMs: 1000, airtimeMs: 2940, heightM: 8.42, landingPeakG: 1.8),
+            Jump(
+              tTakeoffMs: 1000,
+              airtimeMs: 2940,
+              heightM: 8.42,
+              landingPeakG: 1.8,
+            ),
           ],
         );
 
@@ -161,12 +184,18 @@ void main() {
         await tester.pumpAndSettle();
 
         // Identity caption — REAL, from `preferencesProvider`.
-        expect(find.text('WING + KITE · ADVANCED · LO STAGNONE'), findsOneWidget);
+        expect(
+          find.text('WING + KITE · ADVANCED · LO STAGNONE'),
+          findsOneWidget,
+        );
 
         // 2×2 PB grid — REAL, from `profileStatsProvider`.
         expect(find.text('8.42'), findsOneWidget); // best height
         expect(find.text('2.94'), findsOneWidget); // best airtime (2940ms)
-        expect(find.text(expectedTopSpeedKt.toStringAsFixed(1)), findsOneWidget);
+        expect(
+          find.text(expectedTopSpeedKt.toStringAsFixed(1)),
+          findsOneWidget,
+        );
         // hoursOnWater.round() + inline "H" unit — one `Text.rich` node, so
         // its plain text is the concatenation of both spans.
         expect(find.text('2H'), findsOneWidget);
@@ -182,7 +211,10 @@ void main() {
         expect(find.text('Gear / Quiver'), findsOneWidget);
 
         // Subscription card — MOCK, from `subscriptionStatusProvider`.
-        expect(find.byKey(const ValueKey('profile-subscription-card')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('profile-subscription-card')),
+          findsOneWidget,
+        );
         expect(find.text('Kite Pro'), findsOneWidget);
         expect(find.text('ACTIVE · RENEWS 12 SEP · 39€/YR'), findsOneWidget);
 
@@ -190,29 +222,34 @@ void main() {
       },
     );
 
-    testWidgets('Measurement & tolerance row opens the canonical tolerance sheet', (
+    testWidgets(
+      'Measurement & tolerance row opens the canonical tolerance sheet',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        await tester.pumpWidget(_profileApp(prefs, db));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Measurement & tolerance'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining(
+            'MEASUREMENT NOTE — always on screen, never hidden',
+          ),
+          findsOneWidget,
+        );
+
+        // Dismiss the sheet before tearing the tree down.
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pumpAndSettle();
+        await _settle(tester);
+      },
+    );
+
+    testWidgets('Gear/Quiver row navigates to the real Gear screen', (
       tester,
     ) async {
-      _useTallSurface(tester);
-      final KitePreferences prefs = await _prefsWith({});
-      await tester.pumpWidget(_profileApp(prefs, db));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Measurement & tolerance'));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.textContaining('MEASUREMENT NOTE — always on screen, never hidden'),
-        findsOneWidget,
-      );
-
-      // Dismiss the sheet before tearing the tree down.
-      await tester.tapAt(const Offset(20, 20));
-      await tester.pumpAndSettle();
-      await _settle(tester);
-    });
-
-    testWidgets('Gear/Quiver row navigates to the real Gear screen', (tester) async {
       _useTallSurface(tester);
       final KitePreferences prefs = await _prefsWith({});
       await tester.pumpWidget(_profileApp(prefs, db));
@@ -241,11 +278,82 @@ void main() {
 
       await _settle(tester);
     });
+
+    testWidgets(
+      'account row (T8): guest state shows the exact OSPITE copy and opens '
+      'the login sheet on tap',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        // No auth overrides — authUserProvider defaults to a null user
+        // (guest), authRepositoryProvider stays null (backend not
+        // configured), matching every other offline-only test in this
+        // suite. The login sheet itself still renders (it just shows the
+        // data-honesty offline copy instead of the Apple button — see
+        // login_sheet_test.dart) so this only asserts the row's own copy +
+        // that tapping it opens *something*.
+        await tester.pumpWidget(_profileApp(prefs, db));
+        await tester.pumpAndSettle();
+
+        expect(find.text('OSPITE'), findsOneWidget);
+        expect(
+          find.text('Accedi per pubblicare e seguire altri rider'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('profile-account-row')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Accedi'), findsOneWidget);
+
+        // Dismiss the sheet before tearing the tree down.
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pumpAndSettle();
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
+      'account row (T8): signed-in state shows the account email, not the '
+      'OSPITE guest copy',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final User signedInUser = User(
+          id: 'u1',
+          appMetadata: const {},
+          userMetadata: const {},
+          aud: 'authenticated',
+          email: 'rider@example.com',
+          createdAt: '2026-08-04T00:00:00.000Z',
+        );
+
+        await tester.pumpWidget(
+          _profileApp(
+            prefs,
+            db,
+            extraOverrides: [
+              authUserProvider.overrideWith(
+                (ref) => Stream.value(signedInUser),
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('rider@example.com'), findsOneWidget);
+        expect(find.text('OSPITE'), findsNothing);
+
+        await _settle(tester);
+      },
+    );
   });
 
   group('PaywallScreen (ui-spec §3 11.1)', () {
     Widget wrap(Widget child) {
-      return ProviderScope(child: MaterialApp(theme: kiteDarkTheme, home: child));
+      return ProviderScope(
+        child: MaterialApp(theme: kiteDarkTheme, home: child),
+      );
     }
 
     testWidgets(
@@ -266,8 +374,14 @@ void main() {
         );
 
         // Both pricing cards, monthly vs yearly (violet-recommended).
-        expect(find.byKey(const ValueKey('paywall-monthly-card')), findsOneWidget);
-        expect(find.byKey(const ValueKey('paywall-yearly-card')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('paywall-monthly-card')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('paywall-yearly-card')),
+          findsOneWidget,
+        );
         expect(find.text('4,99 €'), findsOneWidget);
         expect(find.text('39 €'), findsOneWidget);
         expect(find.textContaining('−35%'), findsOneWidget);
@@ -316,7 +430,9 @@ void main() {
       },
     );
 
-    testWidgets('CTA tap shows the billing-coming-soon mono snack', (tester) async {
+    testWidgets('CTA tap shows the billing-coming-soon mono snack', (
+      tester,
+    ) async {
       await tester.pumpWidget(wrap(const PaywallScreen()));
       await tester.pumpAndSettle();
 

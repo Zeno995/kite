@@ -1,0 +1,150 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/data/remote/auth_repository.dart';
+import 'package:kite/data/remote/supabase_providers.dart';
+import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/foundation/widgets/login_sheet.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Bare-bones [AuthClient] — these tests only assert on the sheet's own
+/// chrome (copy, button presence, dismiss result), never on an actual Apple
+/// round trip (not possible in a widget test — see the task report), so
+/// nothing here needs to do more than exist.
+class _FakeAuthClient implements AuthClient {
+  @override
+  User? get currentUser => null;
+
+  @override
+  Stream<AuthState> get onAuthStateChange => const Stream.empty();
+
+  @override
+  Future<AuthResponse> signInWithIdToken({
+    required OAuthProvider provider,
+    required String idToken,
+    String? nonce,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> signOut() async {}
+}
+
+/// A trigger button wired to the real `ensureSignedIn` helper, same shape as
+/// how a future community screen (T9/T10/T12) would call it from a real
+/// `onPressed`. [onResult] captures the awaited outcome so the test can
+/// assert on it without threading a `Completer` through `pumpWidget`.
+Widget _harness({
+  required List<Override> overrides,
+  required void Function(bool) onResult,
+}) {
+  return ProviderScope(
+    overrides: overrides,
+    child: MaterialApp(
+      theme: kiteDarkTheme,
+      home: Consumer(
+        builder: (BuildContext context, WidgetRef ref, _) {
+          return Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  final bool result = await ensureSignedIn(context, ref);
+                  onResult(result);
+                },
+                child: const Text('trigger'),
+              ),
+            ),
+          );
+        },
+      ),
+    ),
+  );
+}
+
+void main() {
+  group('ensureSignedIn / LoginSheet', () {
+    testWidgets(
+      'already signed in: resolves true immediately, no sheet shown',
+      (tester) async {
+        bool? result;
+        await tester.pumpWidget(
+          _harness(
+            overrides: [isSignedInProvider.overrideWithValue(true)],
+            onResult: (bool r) => result = r,
+          ),
+        );
+
+        await tester.tap(find.text('trigger'));
+        await tester.pumpAndSettle();
+
+        expect(result, isTrue);
+        expect(find.byType(LoginSheet), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'backend not configured: sheet shows the offline copy, no Apple '
+      'button, and tap-outside dismiss resolves false',
+      (tester) async {
+        bool? result;
+        // No overrides — supabaseClientProvider defaults to null in tests
+        // (no --dart-define), same offline-only contract as
+        // supabase_env_test.dart.
+        await tester.pumpWidget(
+          _harness(overrides: [], onResult: (bool r) => result = r),
+        );
+
+        await tester.tap(find.text('trigger'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Accedi'), findsOneWidget);
+        expect(
+          find.textContaining('Serve una connessione per accedere'),
+          findsOneWidget,
+        );
+        expect(find.byType(SignInWithAppleButton), findsNothing);
+
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pumpAndSettle();
+
+        expect(result, isFalse);
+      },
+    );
+
+    testWidgets(
+      'backend configured + signed out: sheet shows the community copy + '
+      'Apple button, and tap-outside dismiss resolves false',
+      (tester) async {
+        bool? result;
+        final AuthRepository repo = AuthRepository.withAuthClient(
+          _FakeAuthClient(),
+        );
+
+        await tester.pumpWidget(
+          _harness(
+            overrides: [authRepositoryProvider.overrideWithValue(repo)],
+            onResult: (bool r) => result = r,
+          ),
+        );
+
+        await tester.tap(find.text('trigger'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining(
+            'Serve un account per pubblicare e seguire altri rider',
+          ),
+          findsOneWidget,
+        );
+        expect(find.byType(SignInWithAppleButton), findsOneWidget);
+
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pumpAndSettle();
+
+        expect(result, isFalse);
+      },
+    );
+  });
+}
