@@ -89,6 +89,44 @@ const List<HourlyForecast> mockHourlyForecast = [
   HourlyForecast(hourLabel: '19:00', windKt: 16, isBestWindow: false),
 ];
 
+/// Spot 7.1 TUE day-tab — additive: only TODAY existed before S8. No exact
+/// sample values given for TUE in the spec (only TODAY's 15–18h/20–26kt
+/// window is exact), so this is a plausible, clearly-distinct profile (best
+/// window shifted to midday) purely so the day-tab switch visibly swaps the
+/// bar data — not a "valore campione".
+const List<HourlyForecast> mockHourlyForecastTue = [
+  HourlyForecast(hourLabel: '08:00', windKt: 10, isBestWindow: false),
+  HourlyForecast(hourLabel: '09:00', windKt: 12, isBestWindow: false),
+  HourlyForecast(hourLabel: '10:00', windKt: 14, isBestWindow: false),
+  HourlyForecast(hourLabel: '11:00', windKt: 17, isBestWindow: false),
+  HourlyForecast(hourLabel: '12:00', windKt: 21, isBestWindow: true),
+  HourlyForecast(hourLabel: '13:00', windKt: 24, isBestWindow: true),
+  HourlyForecast(hourLabel: '14:00', windKt: 23, isBestWindow: true),
+  HourlyForecast(hourLabel: '15:00', windKt: 19, isBestWindow: false),
+  HourlyForecast(hourLabel: '16:00', windKt: 16, isBestWindow: false),
+  HourlyForecast(hourLabel: '17:00', windKt: 14, isBestWindow: false),
+  HourlyForecast(hourLabel: '18:00', windKt: 12, isBestWindow: false),
+  HourlyForecast(hourLabel: '19:00', windKt: 10, isBestWindow: false),
+];
+
+/// Spot 7.1 WED day-tab — additive, same rationale as
+/// [mockHourlyForecastTue]: a lighter, distinct profile (no strong best
+/// window) so switching tabs is visibly different from both TODAY and TUE.
+const List<HourlyForecast> mockHourlyForecastWed = [
+  HourlyForecast(hourLabel: '08:00', windKt: 8, isBestWindow: false),
+  HourlyForecast(hourLabel: '09:00', windKt: 9, isBestWindow: false),
+  HourlyForecast(hourLabel: '10:00', windKt: 10, isBestWindow: false),
+  HourlyForecast(hourLabel: '11:00', windKt: 12, isBestWindow: false),
+  HourlyForecast(hourLabel: '12:00', windKt: 13, isBestWindow: false),
+  HourlyForecast(hourLabel: '13:00', windKt: 14, isBestWindow: false),
+  HourlyForecast(hourLabel: '14:00', windKt: 15, isBestWindow: true),
+  HourlyForecast(hourLabel: '15:00', windKt: 16, isBestWindow: true),
+  HourlyForecast(hourLabel: '16:00', windKt: 14, isBestWindow: false),
+  HourlyForecast(hourLabel: '17:00', windKt: 12, isBestWindow: false),
+  HourlyForecast(hourLabel: '18:00', windKt: 10, isBestWindow: false),
+  HourlyForecast(hourLabel: '19:00', windKt: 9, isBestWindow: false),
+];
+
 /// Pillola verbale sotto il forecast bar — ui-spec §2 "Forecast bar" +
 /// 2.1/7.1. Testo esatto.
 const String mockBestWindowLabel = 'BEST 15:00–18:00 · 20–26 KT';
@@ -122,6 +160,9 @@ class SpotInfo {
     this.memberCount,
     this.onWaterCount,
     this.forecastFootnote,
+    this.forecastTue = const [],
+    this.forecastWed = const [],
+    this.todaySessions = const [],
   });
 
   final String id;
@@ -158,6 +199,18 @@ class SpotInfo {
   final int? memberCount;
   final int? onWaterCount;
   final String? forecastFootnote;
+
+  /// Spot 7.1 TUE/WED day-tabs — additive fields (only [forecast]/TODAY
+  /// existed before S8's day-tab switcher). See
+  /// [mockHourlyForecastTue]/[mockHourlyForecastWed]'s doc comments.
+  final List<HourlyForecast> forecastTue;
+  final List<HourlyForecast> forecastWed;
+
+  /// Spot 7.1 "TODAY AT THIS SPOT" mini session list — reuses [FeedPost]'s
+  /// shape (rider, sport, foil time, height) rather than a new class, since
+  /// it already carries every field that list needs. See
+  /// [mockSpotTodaySessions]'s doc comment.
+  final List<FeedPost> todaySessions;
 }
 
 /// Onboarding 1.3 sample rows, esatti: Lo Stagnone (pre-selezionato,
@@ -183,6 +236,9 @@ const SpotInfo mockSpotLoStagnone = SpotInfo(
   forecastFootnote:
       'Forecast: ICON-EU + local station, refreshed hourly. Reported wind '
       'is the median of live sessions.',
+  forecastTue: mockHourlyForecastTue,
+  forecastWed: mockHourlyForecastWed,
+  todaySessions: mockSpotTodaySessions,
 );
 
 /// Onboarding 1.3: Punta San Teodoro · 6.8 KM · 310 RIDERS · 19 KT.
@@ -314,6 +370,34 @@ const FeedPost mockFeedPostSofia = FeedPost(
 );
 
 const List<FeedPost> mockFeedPosts = [mockFeedPostMarco, mockFeedPostSofia];
+
+/// Spot 7.1 "TODAY AT THIS SPOT" row 2 — Giulia Rossi, WING · 22:40 FOIL ·
+/// 5.60 M, ui-spec's exact sample values for that row. Not part of
+/// [mockFeedPosts] (a separate, Feed-screen-only sample set) so this rider
+/// doesn't also show up in 5.1/5.2. `timeAgoLabel`/`sendItCount`/
+/// `commentCount` aren't shown by the mini session row so are left at
+/// placeholder/zero values rather than fabricated ones.
+const FeedPost mockSpotSessionGiulia = FeedPost(
+  id: 'spot-session-giulia',
+  authorName: 'Giulia Rossi',
+  sport: Sport.wing,
+  spotName: 'Lo Stagnone',
+  timeAgoLabel: '',
+  isSpotRecord: false,
+  heightM: 5.60,
+  foilTimeS: 1360, // 22:40
+  sendItCount: 0,
+  commentCount: 0,
+);
+
+/// Spot 7.1 "TODAY AT THIS SPOT" list, exact per ui-spec: row 1 reuses
+/// [mockFeedPostMarco] verbatim (`WING · 31:02 FOIL`, `7.90` — identical
+/// fields, no need to duplicate the sample), row 2 is
+/// [mockSpotSessionGiulia].
+const List<FeedPost> mockSpotTodaySessions = [
+  mockFeedPostMarco,
+  mockSpotSessionGiulia,
+];
 
 /// Feed 5.1 live-presence strip: "11 riders on the water at Lo Stagnone
 /// now" — record al posto di una classe dedicata (due soli campi, nessuno
