@@ -26,14 +26,14 @@ import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/preview_banner.dart';
 import '../../foundation/widgets/spark_arc.dart';
 import '../../shell/router.dart';
 
 /// Required self-identification banner text (controller decision — see this
-/// file's library doc comment). Duplicated verbatim in `post_detail_screen.
-/// dart` rather than shared, matching this codebase's established
-/// per-screen-file duplication convention for small fixed strings/widgets
-/// (e.g. `_msToKt`, the dashed-rect painter).
+/// file's library doc comment). Same literal copy as `post_detail_screen.
+/// dart`'s; the banner widget itself is `PreviewBanner`
+/// (`foundation/widgets/preview_banner.dart`).
 const String _kPreviewBannerText = 'Anteprima · community in arrivo';
 
 final class FeedScreen extends ConsumerStatefulWidget {
@@ -99,7 +99,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
               const SizedBox(height: 8),
               Align(
                 alignment: Alignment.centerLeft,
-                child: _PreviewBanner(colors: colors),
+                child: PreviewBanner(colors: colors, text: _kPreviewBannerText),
               ),
               const SizedBox(height: 14),
               _PresenceStrip(
@@ -155,26 +155,6 @@ class _LeaderboardLink extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-// ── Preview banner (required self-identification) ─────────────────────────
-
-class _PreviewBanner extends StatelessWidget {
-  const _PreviewBanner({required this.colors});
-
-  final KiteColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.hairline),
-        borderRadius: BorderRadius.circular(KiteRadii.r1),
-      ),
-      child: MonoLabel(_kPreviewBannerText, color: colors.textTertiary),
     );
   }
 }
@@ -567,34 +547,48 @@ class _MetricRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Flexible (loose fit, not Expanded/tight) around each cell: a cell
+    // whose content already fits its quarter-share renders at its own
+    // natural width exactly as before (no visual change for the current
+    // English labels), but a longer localized label (e.g. IT strings run
+    // ~35% longer) is bounded to that share and wraps instead of forcing a
+    // Row overflow.
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.start,
         children: [
-          _MetricCell(
-            colors: colors,
-            value: post.heightM?.toStringAsFixed(2) ?? '—',
-            label: 'M MAX',
-            valueColor: colors.signal,
+          Flexible(
+            child: _MetricCell(
+              colors: colors,
+              value: post.heightM?.toStringAsFixed(2) ?? '—',
+              label: 'M MAX',
+              valueColor: colors.signal,
+            ),
           ),
           const SizedBox(width: 18),
-          _MetricCell(
-            colors: colors,
-            value: post.foilTimeLabel ?? '—',
-            label: 'FOIL',
+          Flexible(
+            child: _MetricCell(
+              colors: colors,
+              value: post.foilTimeLabel ?? '—',
+              label: 'FOIL',
+            ),
           ),
           const SizedBox(width: 18),
-          _MetricCell(
-            colors: colors,
-            value: post.topSpeedKt?.toStringAsFixed(1) ?? '—',
-            label: 'KT TOP',
+          Flexible(
+            child: _MetricCell(
+              colors: colors,
+              value: post.topSpeedKt?.toStringAsFixed(1) ?? '—',
+              label: 'KT TOP',
+            ),
           ),
           const SizedBox(width: 18),
-          _MetricCell(
-            colors: colors,
-            value: post.pumpPerMin?.toString() ?? '—',
-            label: 'PUMP/MIN',
+          Flexible(
+            child: _MetricCell(
+              colors: colors,
+              value: post.pumpPerMin?.toString() ?? '—',
+              label: 'PUMP/MIN',
+            ),
           ),
         ],
       ),

@@ -13,10 +13,9 @@
 /// first" (ui-spec's own screen label): the free-tier reassurance banner is
 /// literally the first thing under the close button, ahead of any Pro pitch.
 ///
-/// Required self-identification banner (established pattern — see
-/// `leaderboard_screen.dart`/`coach_screen.dart`/`feed_screen.dart`'s
-/// identical private `_PreviewBanner`, duplicated locally per this
-/// codebase's per-screen-file convention): `ANTEPRIMA · BILLING IN ARRIVO`.
+/// Required self-identification banner (`PreviewBanner`,
+/// `foundation/widgets/preview_banner.dart`): `ANTEPRIMA · BILLING IN
+/// ARRIVO`.
 ///
 /// The `TRY PRO FREE FOR N DAYS` CTA is visual-only — tapping it shows a
 /// mono snack ("Fase 2 — billing in arrivo"), same "ephemeral toast,
@@ -36,13 +35,12 @@ import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_context.dart';
-import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/preview_banner.dart';
 import '../../shell/router.dart';
 
-/// See `feed_screen.dart`'s identical constant/doc comment for why this is
-/// duplicated rather than shared — named after the actual mock surface
-/// (billing), not the screen (paywall), matching every sibling banner's
-/// domain-named convention (`community`, `coach`, `leaderboard`, `spot`).
+/// Named after the actual mock surface (billing), not the screen (paywall),
+/// matching every sibling banner's domain-named convention (`community`,
+/// `coach`, `leaderboard`, `spot`).
 const String _kPreviewBannerText = 'Anteprima · billing in arrivo';
 
 /// Task-specified literal copy for the CTA's coming-soon toast.
@@ -94,7 +92,14 @@ final class PaywallScreen extends ConsumerWidget {
                   // narrow end of ui-spec §1.6's 402px reference width,
                   // where "ANTEPRIMA · BILLING IN ARRIVO" + the close button
                   // don't both fit at full size.
-                  Flexible(child: _PreviewBanner(colors: colors)),
+                  Flexible(
+                    child: PreviewBanner(
+                      colors: colors,
+                      text: _kPreviewBannerText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   _CloseButton(colors: colors, onTap: () => _goBack(context)),
                 ],
@@ -144,31 +149,6 @@ final class PaywallScreen extends ConsumerWidget {
             _Footer(colors: colors, pricing: pricing),
           ],
         ),
-      ),
-    );
-  }
-}
-
-// ── Preview banner (required self-identification) ─────────────────────────
-
-class _PreviewBanner extends StatelessWidget {
-  const _PreviewBanner({required this.colors});
-
-  final KiteColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.hairline),
-        borderRadius: BorderRadius.circular(KiteRadii.r1),
-      ),
-      child: MonoLabel(
-        _kPreviewBannerText,
-        color: colors.textTertiary,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
       ),
     );
   }

@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
+import 'package:kite/data/session_providers.dart';
 import 'package:kite/dev/dev_seed.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/home/home_screen.dart';
@@ -140,4 +143,45 @@ void main() {
 
     await _settle(tester);
   });
+
+  testWidgets(
+    'hides the "ALL N ›" link until sessionsStreamProvider has actually '
+    'emitted — no "ALL 0" flash before the real count is known',
+    (tester) async {
+      // A real in-memory Drift DB resolves its first `.watch()` emission
+      // fast enough that a plain `pump()` can't reliably observe the
+      // pre-emission frame — so `sessionsStreamProvider` is overridden here
+      // with a `StreamController` this test drives by hand, giving full
+      // control over exactly when (if ever) the first emission lands.
+      final controller = StreamController<List<SessionListItem>>();
+      addTearDown(controller.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            kiteDbProvider.overrideWithValue(db),
+            sessionsStreamProvider.overrideWith((ref) => controller.stream),
+          ],
+          child: MaterialApp(theme: kiteDarkTheme, home: const HomeScreen()),
+        ),
+      );
+      await tester.pump();
+
+      // Still loading — no emission yet. Before the fix, `sessions.length`
+      // defaulted to 0 here and rendered a briefly-wrong "ALL 0 ›".
+      expect(find.text('ALL 0 ›'), findsNothing);
+      expect(find.textContaining('ALL '), findsNothing);
+
+      // First (genuinely empty) emission lands — the link must now appear
+      // showing the confirmed count. Two pumps: one to let the
+      // `StreamController` event reach the provider via a microtask, one to
+      // rebuild the widget tree off the now-updated `AsyncValue`.
+      controller.add(const []);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('ALL 0 ›'), findsOneWidget);
+
+      await _settle(tester);
+    },
+  );
 }

@@ -34,9 +34,10 @@ import '../../../domain/sport.dart';
 import '../../../domain/track_point.dart';
 import '../../../metrics/geo.dart';
 import '../../../metrics/thresholds.dart';
-import '../../foundation/icons.dart';
+import '../../foundation/format.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
+import '../../foundation/widgets/back_chevron.dart';
 import '../../foundation/widgets/delta_chip.dart';
 import '../../foundation/widgets/grade_badge.dart';
 import '../../foundation/widgets/kite_card.dart';
@@ -47,27 +48,6 @@ import '../../foundation/widgets/spark_arc.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
 import 'jump_grade.dart';
-
-/// m/s → nodi (1 m/s = 1.9438444924 kt) — same public conversion duplicated
-/// locally in every screen file that needs it (see `home_screen.dart`'s
-/// identical constant/comment); `session_providers.dart`'s own copy is
-/// private to that library.
-const double _msToKt = 1.9438444924;
-
-const List<String> _monthAbbrevs = [
-  'JAN',
-  'FEB',
-  'MAR',
-  'APR',
-  'MAY',
-  'JUN',
-  'JUL',
-  'AUG',
-  'SEP',
-  'OCT',
-  'NOV',
-  'DEC',
-];
 
 final class SessionDetailScreen extends ConsumerWidget {
   const SessionDetailScreen({super.key, required this.sessionId});
@@ -134,7 +114,7 @@ class _StatusMessage extends StatelessWidget {
               style: KiteText.note(color: colors.textTertiary),
             ),
             const SizedBox(height: KiteSpacing.s4),
-            _BackChevron(colors: colors, onTap: () => _goBack(context)),
+            BackChevron(colors: colors, onTap: () => _goBack(context), size: 26),
           ],
         ),
       ),
@@ -174,8 +154,8 @@ class _SessionDetailBody extends ConsumerWidget {
     double? topSpeedDeltaKt;
     final SessionListItem? previous = _previousSession(allSessions, detail);
     if (previous != null) {
-      final double currentKt = detail.metrics.speed.maxSpeedMs * _msToKt;
-      final double previousKt = previous.metrics.speed.maxSpeedMs * _msToKt;
+      final double currentKt = detail.metrics.speed.maxSpeedMs * kMsToKt;
+      final double previousKt = previous.metrics.speed.maxSpeedMs * kMsToKt;
       topSpeedDeltaKt = currentKt - previousKt;
     }
 
@@ -338,7 +318,7 @@ double? _previousBestExcluding(
 
 String _dateCaption(DateTime startedAt, int durationS) {
   final DateTime end = startedAt.add(Duration(seconds: durationS));
-  final String day = '${startedAt.day} ${_monthAbbrevs[startedAt.month - 1]}';
+  final String day = '${startedAt.day} ${kMonthAbbrevs[startedAt.month - 1]}';
   String hm(DateTime t) =>
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   return '$day · ${hm(startedAt)}–${hm(end)} · ${_durationLabel(durationS)}';
@@ -372,7 +352,7 @@ List<Widget> _metricTiles({
   required KiteColors colors,
   required double? topSpeedDeltaKt,
 }) {
-  final double topSpeedKt = metrics.speed.maxSpeedMs * _msToKt;
+  final double topSpeedKt = metrics.speed.maxSpeedMs * kMsToKt;
   final Widget speedTile = topSpeedDeltaKt == null
       ? MetricTile.plain(
           colors: colors,
@@ -510,7 +490,7 @@ class _Header extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _BackChevron(colors: colors, onTap: onBack),
+                  BackChevron(colors: colors, onTap: onBack, size: 26),
                   const SizedBox(width: 8),
                   MonoLabel(
                     ordinal == null ? 'Session' : 'Session $ordinal',
@@ -556,44 +536,6 @@ class _Header extends StatelessWidget {
           ],
         ),
       ],
-    );
-  }
-}
-
-class _BackChevron extends StatelessWidget {
-  const _BackChevron({required this.colors, required this.onTap});
-
-  final KiteColors colors;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'Back',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(
-          width: 48,
-          height: 48,
-          child: Center(
-            child: Container(
-              width: 26,
-              height: 26,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                border: Border.all(color: colors.hairlineStrong),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: KiteIcon.chevronBack(
-                color: colors.textSecondary,
-                size: 14,
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

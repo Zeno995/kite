@@ -311,4 +311,57 @@ void main() {
       await _settle(tester);
     },
   );
+
+  testWidgets(
+    'first-ever PB (nothing to compare against) shows the plain "NEW PB" '
+    'tag, no strikethrough/delta — same uniform edge-case treatment as '
+    'Session Detail',
+    (tester) async {
+      _useTallSurface(tester);
+      // A completely empty DB (no dev seed, no other session anywhere) —
+      // this jump is trivially the all-time best since there's nothing else
+      // to compare it against (`_previousBestExcludingThisJump` returns
+      // `null`). Before the "1d cleanup" fix this rendered no PB indication
+      // at all; it must now match Session Detail's plain "New PB" tag.
+      await db.sessionDao.insertFullSession(
+        summary: SessionSummary(
+          id: 'first-ever-pb-session',
+          sport: Sport.wing,
+          startedAt: DateTime(2026, 1, 1, 10),
+          durationS: 600,
+        ),
+        metrics: const SessionMetrics(
+          speed: SpeedStats(
+            maxSpeedMs: 0,
+            avgMovingSpeedMs: 0,
+            distanceM: 0,
+            movingTimeS: 0,
+          ),
+          jumps: [
+            Jump(
+              tTakeoffMs: 1000,
+              airtimeMs: 2000,
+              heightM: 5.0,
+              landingPeakG: 1.8,
+            ),
+          ],
+          maneuvers: [],
+          foil: null,
+          issues: [],
+        ),
+        cleanedTrack: const [],
+        spotName: 'First Ever Spot',
+      );
+
+      await tester.pumpWidget(_appWith(db, 'first-ever-pb-session', 0));
+      await tester.pumpAndSettle();
+
+      expect(find.text('NEW PB'), findsOneWidget);
+      expect(find.textContaining('NEW PB +'), findsNothing);
+      expect(find.textContaining('PREVIOUS BEST'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await _settle(tester);
+    },
+  );
 }

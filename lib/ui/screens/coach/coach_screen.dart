@@ -27,9 +27,8 @@
 /// `_JoinButton`/"CHANGE ›": no `onTap` at all, purely decorative containers
 /// matching the mockup.
 ///
-/// Required self-identification banner (established pattern, duplicated
-/// locally per this codebase's per-screen-file convention — see
-/// `feed_screen.dart`'s `_PreviewBanner` for why it isn't shared).
+/// Required self-identification banner (`PreviewBanner`,
+/// `foundation/widgets/preview_banner.dart` — this screen's own text below).
 library;
 
 import 'package:flutter/material.dart';
@@ -45,10 +44,9 @@ import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/preview_banner.dart';
 import '../../shell/router.dart';
 
-/// See `feed_screen.dart`'s identical constant for why this is duplicated
-/// rather than shared.
 const String _kPreviewBannerText = 'Anteprima · coach in arrivo';
 
 final class CoachScreen extends ConsumerWidget {
@@ -93,7 +91,7 @@ final class CoachScreen extends ConsumerWidget {
               const SizedBox(height: 14),
               Align(
                 alignment: Alignment.centerLeft,
-                child: _PreviewBanner(colors: colors),
+                child: PreviewBanner(colors: colors, text: _kPreviewBannerText),
               ),
               const SizedBox(height: KiteSpacing.s5),
               if (pattern != null) _PatternCard(colors: colors, insight: pattern),
@@ -116,26 +114,6 @@ final class CoachScreen extends ConsumerWidget {
           onTap: () => context.push(KiteRoutes.coachChat),
         ),
       ),
-    );
-  }
-}
-
-// ── Preview banner (required self-identification) ─────────────────────────
-
-class _PreviewBanner extends StatelessWidget {
-  const _PreviewBanner({required this.colors});
-
-  final KiteColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.hairline),
-        borderRadius: BorderRadius.circular(KiteRadii.r1),
-      ),
-      child: MonoLabel(_kPreviewBannerText, color: colors.textTertiary),
     );
   }
 }

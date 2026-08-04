@@ -29,8 +29,8 @@
 ///
 /// Pushed route, not a tab (same pattern as `leaderboard_screen.dart` /
 /// `session_detail_screen.dart`): carries its own back chevron
-/// (`_BackChevron`/`_goBack`), falling back to `/home` when there's nothing
-/// to pop.
+/// (`BackChevron`, `foundation/widgets/back_chevron.dart`, + a local
+/// `_goBack`), falling back to `/home` when there's nothing to pop.
 library;
 
 import 'package:flutter/material.dart';
@@ -39,21 +39,22 @@ import 'package:go_router/go_router.dart';
 
 import '../../../data/mock/mock_data.dart';
 import '../../../data/mock/mock_providers.dart';
-import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
+import '../../foundation/widgets/back_chevron.dart';
 import '../../foundation/widgets/forecast_bars.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/preview_banner.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../foundation/widgets/wind_rose.dart';
 import '../../shell/router.dart';
 
 /// Required self-identification banner text (controller decision — same
-/// pattern as `feed_screen.dart`/`leaderboard_screen.dart`'s identical
-/// per-screen-file-private banners).
+/// literal-copy pattern as `feed_screen.dart`/`leaderboard_screen.dart`'s;
+/// the banner widget itself is `PreviewBanner`).
 const String _kPreviewBannerText = 'Anteprima · spot in arrivo';
 
 const List<String> _kDayTabLabels = ['TODAY', 'TUE', 'WED'];
@@ -134,7 +135,7 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
               const SizedBox(height: 14),
               Align(
                 alignment: Alignment.centerLeft,
-                child: _PreviewBanner(colors: colors),
+                child: PreviewBanner(colors: colors, text: _kPreviewBannerText),
               ),
               const SizedBox(height: KiteSpacing.s5),
               _NowHeroCard(colors: colors, wind: wind),
@@ -166,69 +167,6 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
                   text: spot.forecastFootnote!,
                 ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Preview banner (required self-identification) ─────────────────────────
-
-class _PreviewBanner extends StatelessWidget {
-  const _PreviewBanner({required this.colors});
-
-  final KiteColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.hairline),
-        borderRadius: BorderRadius.circular(KiteRadii.r1),
-      ),
-      child: MonoLabel(_kPreviewBannerText, color: colors.textTertiary),
-    );
-  }
-}
-
-// ── Back chevron (pushed-route affordance) ─────────────────────────────────
-
-/// Same anatomy as `leaderboard_screen.dart`/`session_detail_screen.dart`'s
-/// identical private widget — duplicated locally per this codebase's
-/// established per-screen-file convention for this exact component.
-class _BackChevron extends StatelessWidget {
-  const _BackChevron({required this.colors, required this.onTap});
-
-  final KiteColors colors;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'Back',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(
-          width: 48,
-          height: 48,
-          child: Center(
-            child: Container(
-              width: 30,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                border: Border.all(color: colors.hairlineStrong),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: KiteIcon.chevronBack(
-                color: colors.textSecondary,
-                size: 14,
-              ),
-            ),
           ),
         ),
       ),
@@ -277,7 +215,7 @@ class _Header extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _BackChevron(colors: colors, onTap: () => _goBack(context)),
+                  BackChevron(colors: colors, onTap: () => _goBack(context)),
                   const SizedBox(width: 4),
                   MonoLabel(eyebrow, color: colors.textTertiary),
                 ],

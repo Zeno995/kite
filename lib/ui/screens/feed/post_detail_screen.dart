@@ -12,9 +12,9 @@
 ///   persisted anywhere and is gone the moment this screen is popped.
 ///
 /// Required self-identification (controller decision, not itself drawn in
-/// the mockup, duplicated from `feed_screen.dart` — see that file's doc
-/// comment for why it isn't shared): the `ANTEPRIMA · COMMUNITY IN ARRIVO`
-/// banner chip.
+/// the mockup): `PreviewBanner` (`foundation/widgets/preview_banner.dart`)
+/// with the `ANTEPRIMA · COMMUNITY IN ARRIVO` text (same as
+/// `feed_screen.dart`'s).
 library;
 
 import 'package:flutter/material.dart';
@@ -26,14 +26,14 @@ import '../../../data/mock/mock_providers.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
+import '../../foundation/widgets/back_chevron.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/preview_banner.dart';
 import '../../shell/router.dart';
 
-/// See `feed_screen.dart`'s identical constant for why this is duplicated
-/// rather than shared.
 const String _kPreviewBannerText = 'Anteprima · community in arrivo';
 
 const String _kReplayToastText = 'Replay is coming with community.';
@@ -133,7 +133,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                     style: KiteText.note(color: colors.textTertiary),
                   ),
                   const SizedBox(height: KiteSpacing.s4),
-                  _BackChevron(colors: colors, onTap: () => _goBack(context)),
+                  BackChevron(colors: colors, onTap: () => _goBack(context)),
                 ],
               ),
             ),
@@ -171,7 +171,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
               const SizedBox(height: 12),
               Align(
                 alignment: Alignment.centerLeft,
-                child: _PreviewBanner(colors: colors),
+                child: PreviewBanner(colors: colors, text: _kPreviewBannerText),
               ),
               const SizedBox(height: 18),
               _RecordCard(
@@ -211,26 +211,6 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
   }
 }
 
-// ── Preview banner (required self-identification) ─────────────────────────
-
-class _PreviewBanner extends StatelessWidget {
-  const _PreviewBanner({required this.colors});
-
-  final KiteColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.hairline),
-        borderRadius: BorderRadius.circular(KiteRadii.r1),
-      ),
-      child: MonoLabel(_kPreviewBannerText, color: colors.textTertiary),
-    );
-  }
-}
-
 // ── Header ──────────────────────────────────────────────────────────────
 
 class _Header extends StatelessWidget {
@@ -250,7 +230,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        _BackChevron(colors: colors, onTap: onBack),
+        BackChevron(colors: colors, onTap: onBack),
         const SizedBox(width: 12),
         Expanded(
           child: Row(
@@ -307,41 +287,6 @@ class _Header extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _BackChevron extends StatelessWidget {
-  const _BackChevron({required this.colors, required this.onTap});
-
-  final KiteColors colors;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'Back',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(
-          width: 48,
-          height: 48,
-          child: Center(
-            child: Container(
-              width: 30,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                border: Border.all(color: colors.hairlineStrong),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: KiteIcon.chevronBack(color: colors.textSecondary, size: 14),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

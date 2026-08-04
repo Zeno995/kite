@@ -254,6 +254,32 @@ GearRollupItem _rollupFor(
   );
 }
 
+/// Total hours across only the sessions that have *at least one* gear item
+/// linked (`SessionGear`) — S10 Gear quiver's header "N H TRACKED" figure.
+/// Deliberately distinct from [ProfileStats.hoursOnWater] (every session,
+/// gear-linked or not): summing [GearRollupItem.hoursTracked] across items
+/// would double-count a session linked to more than one gear item, so this
+/// dedups by session id first, then sums each linked session's duration
+/// exactly once.
+final gearLinkedHoursProvider = Provider<double>((ref) {
+  final List<SessionGearData> links =
+      ref.watch(_sessionGearStreamProvider).valueOrNull ?? const [];
+  final List<SessionListItem> sessions =
+      ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
+  final sessionById = {for (final s in sessions) s.id: s};
+
+  final Set<String> linkedSessionIds = {
+    for (final link in links)
+      if (sessionById.containsKey(link.sessionId)) link.sessionId,
+  };
+
+  var totalDurationS = 0;
+  for (final id in linkedSessionIds) {
+    totalDurationS += sessionById[id]!.durationS;
+  }
+  return totalDurationS / 3600;
+});
+
 // ── Profile stats (10.1 Profile — PB grid) ─────────────────────────────────
 
 /// Personal bests + monte-ore aggregati su tutte le sessioni locali.

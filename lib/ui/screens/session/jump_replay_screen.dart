@@ -35,6 +35,7 @@ import 'package:go_router/go_router.dart';
 import '../../../data/session_providers.dart';
 import '../../../domain/jump.dart';
 import '../../../domain/track_point.dart';
+import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
@@ -43,11 +44,6 @@ import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../shell/router.dart';
 import 'jump_grade.dart';
-
-/// m/s → kt (1 m/s = 1.9438444924 kt) — duplicated locally per this
-/// codebase's own established convention, see `session_detail_screen.dart`'s
-/// identical constant/comment.
-const double _msToKt = 1.9438444924;
 
 final class JumpReplayScreen extends ConsumerStatefulWidget {
   const JumpReplayScreen({
@@ -326,7 +322,12 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
       widget.sessionId,
       jump,
     );
-    final bool isPb = previousBest != null && jump.heightM > previousBest;
+    // `previousBest == null` means there is no other jump anywhere to
+    // compare against — this jump is trivially the (first-ever) all-time
+    // PB, same "no prior best" edge Session Detail's `pbLabel` already
+    // treats as a genuine PB (session_detail_screen.dart's
+    // `_previousBestExcluding` == null case).
+    final bool isPb = previousBest == null || jump.heightM > previousBest;
     final double? popSpeedKt = _popSpeedKt(detail, jump);
 
     final double numeralT = _entrance.isCompleted ? 1.0 : _arcReveal.value;
@@ -499,7 +500,7 @@ double? _popSpeedKt(SessionDetail detail, Jump jump) {
         ? a
         : b,
   );
-  return nearest.speedMs * _msToKt;
+  return nearest.speedMs * kMsToKt;
 }
 
 // ── Status message ─────────────────────────────────────────────────────
@@ -654,7 +655,6 @@ class _NumeralBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final double t = revealValueT.clamp(0.0, 1.0);
     final double displayed = heightM * t;
-    final bool showPbRows = isPb && previousBest != null;
 
     return Column(
       children: [
@@ -682,26 +682,35 @@ class _NumeralBlock extends StatelessWidget {
             color: colors.textMuted,
           ),
         ),
-        if (showPbRows) ...[
+        if (isPb) ...[
           const SizedBox(height: 12),
-          Opacity(
-            opacity: pbStrikeOpacity.clamp(0.0, 1.0),
-            child: Text(
-              '${previousBest!.toStringAsFixed(2)} PREVIOUS BEST',
-              style: TextStyle(
-                fontFamily: 'IBMPlexMono',
-                fontWeight: FontWeight.w400,
-                fontSize: 11,
-                color: colors.textTertiary,
-                decoration: TextDecoration.lineThrough,
+          // First-ever PB (`previousBest == null`, nothing to compare
+          // against): plain "NEW PB" tag, no strikethrough/delta — same
+          // uniform edge-case treatment as Session Detail's `pbLabel`
+          // (session_detail_screen.dart, `New PB` with no `+Δ M` suffix
+          // when its own `_previousBestExcluding` is null).
+          if (previousBest != null) ...[
+            Opacity(
+              opacity: pbStrikeOpacity.clamp(0.0, 1.0),
+              child: Text(
+                '${previousBest!.toStringAsFixed(2)} PREVIOUS BEST',
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w400,
+                  fontSize: 11,
+                  color: colors.textTertiary,
+                  decoration: TextDecoration.lineThrough,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 8),
+            const SizedBox(height: 8),
+          ],
           Opacity(
             opacity: pbLabelOpacity.clamp(0.0, 1.0),
             child: Text(
-              'NEW PB +${(heightM - previousBest!).toStringAsFixed(2)} M',
+              previousBest == null
+                  ? 'NEW PB'
+                  : 'NEW PB +${(heightM - previousBest!).toStringAsFixed(2)} M',
               style: TextStyle(
                 fontFamily: 'IBMPlexMono',
                 fontWeight: FontWeight.w600,

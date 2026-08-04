@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/dev/dev_seed.dart';
+import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/sport.dart';
@@ -219,4 +220,57 @@ void main() {
 
     await _settle(tester);
   });
+
+  testWidgets(
+    'shows the plain "New PB" tag with no delta for a first-ever PB '
+    '(nothing to compare against)',
+    (tester) async {
+      // A completely empty DB (no dev seed, no other session anywhere) —
+      // this session's only jump is trivially the all-time best since
+      // there's nothing else to compare it against. `_previousBestExcluding`
+      // returns `null` here, and per the uniform "1d cleanup" edge-case
+      // treatment, that must render the same plain "New PB" tag Session
+      // Detail already shows (no strikethrough/delta), not omit the tag.
+      await db.sessionDao.insertFullSession(
+        summary: SessionSummary(
+          id: 'first-ever-pb-session',
+          sport: Sport.wing,
+          startedAt: DateTime(2026, 1, 1, 10),
+          durationS: 600,
+        ),
+        metrics: const SessionMetrics(
+          speed: SpeedStats(
+            maxSpeedMs: 0,
+            avgMovingSpeedMs: 0,
+            distanceM: 0,
+            movingTimeS: 0,
+          ),
+          jumps: [
+            Jump(
+              tTakeoffMs: 1000,
+              airtimeMs: 2000,
+              heightM: 5.0,
+              landingPeakG: 1.8,
+            ),
+          ],
+          maneuvers: [],
+          foil: null,
+          issues: [],
+        ),
+        cleanedTrack: const [],
+        spotName: 'First Ever Spot',
+      );
+
+      await tester.pumpWidget(_appWith(db, 'first-ever-pb-session'));
+      await tester.pumpAndSettle();
+
+      // `MonoLabel` uppercases at render time, so the mixed-case `pbLabel`
+      // ('New PB') renders as 'NEW PB' — same casing the existing "shows the
+      // NEW PB tag..." test above asserts for the with-delta case.
+      expect(find.text('NEW PB'), findsOneWidget);
+      expect(find.textContaining('NEW PB +'), findsNothing);
+
+      await _settle(tester);
+    },
+  );
 }

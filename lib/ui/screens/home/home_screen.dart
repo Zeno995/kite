@@ -24,6 +24,7 @@ import '../../../data/session_providers.dart';
 import '../../../domain/jump.dart';
 import '../../../domain/sport.dart';
 import '../../../domain/track_point.dart';
+import '../../foundation/format.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/forecast_bars.dart';
@@ -38,11 +39,6 @@ import '../../shell/router.dart';
 /// See the library doc comment — no name preference exists in the frozen
 /// prefs API yet.
 const String _riderName = 'Rider';
-
-/// m/s → nodi (1 m/s = 1.9438444924 kt) — same public conversion as
-/// `session_providers.dart`'s private constant of the same value, duplicated
-/// locally since that one isn't exported.
-const double _msToKt = 1.9438444924;
 
 final class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -59,9 +55,10 @@ final class HomeScreen extends ConsumerWidget {
     final List<SpotInfo> nearbySpots = ref.watch(nearbySpotsProvider);
 
     // REAL — last session + 30-day rollups.
-    final List<SessionListItem> sessions =
-        ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
-    final ProfileStats profile = ref.watch(profileStatsProvider);
+    final AsyncValue<List<SessionListItem>> sessionsAsync = ref.watch(
+      sessionsStreamProvider,
+    );
+    final List<SessionListItem> sessions = sessionsAsync.valueOrNull ?? const [];
     final ThirtyDayStats thirtyDay = ref.watch(thirtyDayStatsProvider);
 
     final SessionListItem? lastSession = sessions.isEmpty
@@ -73,18 +70,12 @@ final class HomeScreen extends ConsumerWidget {
     final List<TrackPoint> lastSessionTrack =
         lastSessionDetail.valueOrNull?.track ?? const [];
 
-    final List<Jump> lastJumps = lastSession?.metrics.jumps ?? const [];
-    final double? lastMaxHeight = lastJumps.isEmpty
-        ? null
-        : lastJumps.map((j) => j.heightM).reduce((a, b) => a > b ? a : b);
-    // Same double the winning jump contributed to profileStatsProvider's
-    // reduction (`jump.heightM > bestHeight`), so an exact-equality check
-    // would already work — the epsilon just guards against any future
-    // refactor that round-trips the value through JSON/formatting first.
+    // Same epsilon-equality PB check `isAllTimePbProvider` performs
+    // (data/session_providers.dart) — watching the provider directly here
+    // instead of re-deriving it inline from `lastMaxHeight`/
+    // `profile.bestHeightM`.
     final bool isPB =
-        lastMaxHeight != null &&
-        profile.bestHeightM != null &&
-        (lastMaxHeight - profile.bestHeightM!).abs() < 1e-9;
+        lastSession != null && ref.watch(isAllTimePbProvider(lastSession.id));
 
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -113,7 +104,14 @@ final class HomeScreen extends ConsumerWidget {
               _SectionHeader(
                 colors: colors,
                 title: 'Last session',
-                actionLabel: 'ALL ${sessions.length} ›',
+                // `null` until the stream's first emission lands — avoids a
+                // one-frame "ALL 0 ›" flash on a fresh app start, before the
+                // real count (possibly non-zero) is known.
+                actionLabel: sessionsAsync.when<String?>(
+                  data: (list) => 'ALL ${list.length} ›',
+                  loading: () => null,
+                  error: (_, _) => null,
+                ),
                 onTap: () => context.go(KiteRoutes.history),
               ),
               const SizedBox(height: KiteSpacing.s3),
@@ -401,14 +399,21 @@ class _HomeSpotHero extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      windowLabel,
-                      style: TextStyle(
-                        fontFamily: 'IBMPlexMono',
-                        fontWeight: FontWeight.w500,
-                        fontSize: 9.5,
-                        letterSpacing: 0.1 * 9.5,
-                        color: colors.signal,
+                    // Flexible so a longer localized label (e.g. IT strings
+                    // run ~35% longer) shrinks/ellipsizes instead of
+                    // overflowing the row alongside the fixed-width
+                    // "FULL FORECAST ›" link.
+                    Flexible(
+                      child: Text(
+                        windowLabel,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'IBMPlexMono',
+                          fontWeight: FontWeight.w500,
+                          fontSize: 9.5,
+                          letterSpacing: 0.1 * 9.5,
+                          color: colors.signal,
+                        ),
                       ),
                     ),
                     _TapLink(
@@ -646,7 +651,11 @@ class _SectionHeader extends StatelessWidget {
 
   final KiteColors colors;
   final String title;
-  final String actionLabel;
+
+  /// `null` hides the trailing link entirely — used while its count is
+  /// still unknown (see the "Last session" call site's comment) rather than
+  /// showing a momentarily-wrong value.
+  final String? actionLabel;
   final VoidCallback onTap;
 
   @override
@@ -655,7 +664,8 @@ class _SectionHeader extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         MonoLabel(title, color: colors.textTertiary),
-        _TapLink(text: actionLabel, color: colors.textTertiary, onTap: onTap),
+        if (actionLabel != null)
+          _TapLink(text: actionLabel!, color: colors.textTertiary, onTap: onTap),
       ],
     );
   }
@@ -789,7 +799,7 @@ class _LastSessionCard extends StatelessWidget {
         '$spotLabel · ${_durationLabel(session.durationS)} · '
         '${jumps.length} JUMP${jumps.length == 1 ? '' : 'S'}';
     final int foilTimeS = session.metrics.foil?.foilTimeS ?? 0;
-    final double topSpeedKt = session.metrics.speed.maxSpeedMs * _msToKt;
+    final double topSpeedKt = session.metrics.speed.maxSpeedMs * kMsToKt;
 
     return Semantics(
       button: true,
@@ -818,6 +828,7 @@ class _LastSessionCard extends StatelessWidget {
                             jumps: jumps,
                             trackColor: colors.measure,
                             jumpColor: colors.signal,
+                            gridColor: colors.hairlineSubtle,
                           ),
                         ),
                       ),
@@ -996,6 +1007,7 @@ class _SessionMapPainter extends CustomPainter {
     required this.jumps,
     required this.trackColor,
     required this.jumpColor,
+    required this.gridColor,
   });
 
   final List<TrackPoint> track;
@@ -1003,12 +1015,16 @@ class _SessionMapPainter extends CustomPainter {
   final Color trackColor;
   final Color jumpColor;
 
+  // Parity with Session Detail's `_GridPainter` (`colors.hairlineSubtle`,
+  // theme-aware) instead of a fixed white alpha invisible in light theme.
+  final Color gridColor;
+
   static const double _gridCell = 22;
 
   @override
   void paint(Canvas canvas, Size size) {
     final Paint gridPaint = Paint()
-      ..color = const Color.fromRGBO(255, 255, 255, 0.05)
+      ..color = gridColor
       ..strokeWidth = 1;
     for (double x = 0; x < size.width; x += _gridCell) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
@@ -1076,7 +1092,8 @@ class _SessionMapPainter extends CustomPainter {
       !identical(track, oldDelegate.track) ||
       !identical(jumps, oldDelegate.jumps) ||
       trackColor != oldDelegate.trackColor ||
-      jumpColor != oldDelegate.jumpColor;
+      jumpColor != oldDelegate.jumpColor ||
+      gridColor != oldDelegate.gridColor;
 }
 
 // ── 30 days (REAL) ───────────────────────────────────────────────────────

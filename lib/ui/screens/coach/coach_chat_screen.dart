@@ -25,8 +25,8 @@
 /// never persisted" convention `post_detail_screen.dart`'s comment composer
 /// documents. Gone the moment this screen is popped.
 ///
-/// Required self-identification banner (established pattern, duplicated
-/// locally per this codebase's per-screen-file convention).
+/// Required self-identification banner (`PreviewBanner`,
+/// `foundation/widgets/preview_banner.dart` — this screen's own text below).
 library;
 
 import 'package:flutter/material.dart';
@@ -37,13 +37,13 @@ import '../../../data/mock/mock_data.dart';
 import '../../../data/mock/mock_providers.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
+import '../../foundation/widgets/back_chevron.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/preview_banner.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
 
-/// See `feed_screen.dart`'s identical constant for why this is duplicated
-/// rather than shared.
 const String _kPreviewBannerText = 'Anteprima · coach in arrivo';
 
 /// Canned Coach reply for any ephemeral exchange (chip tap or free-text
@@ -139,7 +139,17 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _PreviewBanner(colors: colors),
+                    // `Align` preserved verbatim from the old local
+                    // `_PreviewBanner` (redundant under `Column`'s own
+                    // `crossAxisAlignment: start`, but kept to avoid any
+                    // layout change from this promotion).
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: PreviewBanner(
+                        colors: colors,
+                        text: _kPreviewBannerText,
+                      ),
+                    ),
                     const SizedBox(height: KiteSpacing.s4),
                     for (int i = 0; i < _messages.length; i++) ...[
                       if (i > 0) const SizedBox(height: 14),
@@ -172,29 +182,6 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
   }
 }
 
-// ── Preview banner (required self-identification) ─────────────────────────
-
-class _PreviewBanner extends StatelessWidget {
-  const _PreviewBanner({required this.colors});
-
-  final KiteColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        decoration: BoxDecoration(
-          border: Border.all(color: colors.hairline),
-          borderRadius: BorderRadius.circular(KiteRadii.r1),
-        ),
-        child: MonoLabel(_kPreviewBannerText, color: colors.textTertiary),
-      ),
-    );
-  }
-}
-
 // ── Header (back + coach icon + title + caption) ────────────────────────────
 
 class _Header extends StatelessWidget {
@@ -222,7 +209,7 @@ class _Header extends StatelessWidget {
       ),
       child: Row(
         children: [
-          _BackChevron(colors: colors, onTap: onBack),
+          BackChevron(colors: colors, onTap: onBack),
           const SizedBox(width: 12),
           KiteIcon.coach(color: colors.coach, size: 17),
           const SizedBox(width: 9),
@@ -247,44 +234,6 @@ class _Header extends StatelessWidget {
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Same anatomy as `spot_screen.dart`/`leaderboard_screen.dart`'s identical
-/// private widget — duplicated locally per this codebase's established
-/// per-screen-file convention for this exact component.
-class _BackChevron extends StatelessWidget {
-  const _BackChevron({required this.colors, required this.onTap});
-
-  final KiteColors colors;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'Back',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(
-          width: 48,
-          height: 48,
-          child: Center(
-            child: Container(
-              width: 30,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                border: Border.all(color: colors.hairlineStrong),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: KiteIcon.chevronBack(color: colors.textSecondary, size: 14),
-            ),
-          ),
-        ),
       ),
     );
   }

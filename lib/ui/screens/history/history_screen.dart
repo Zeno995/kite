@@ -38,6 +38,7 @@ import 'package:go_router/go_router.dart';
 import '../../../data/session_providers.dart';
 import '../../../domain/jump.dart';
 import '../../../domain/sport.dart';
+import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
@@ -48,21 +49,6 @@ import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/spark_arc.dart';
 import '../../shell/router.dart';
-
-const List<String> _monthAbbrevs = [
-  'JAN',
-  'FEB',
-  'MAR',
-  'APR',
-  'MAY',
-  'JUN',
-  'JUL',
-  'AUG',
-  'SEP',
-  'OCT',
-  'NOV',
-  'DEC',
-];
 
 const List<String> _monthNames = [
   'JANUARY',
@@ -286,23 +272,13 @@ String _durationLabel(int durationS) {
   return '${h}H${m.toString().padLeft(2, '0')}';
 }
 
-String _dayMonthLabel(DateTime d) => '${d.day} ${_monthAbbrevs[d.month - 1]}';
+String _dayMonthLabel(DateTime d) => '${d.day} ${kMonthAbbrevs[d.month - 1]}';
 
 String _monthYearLabel(DateTime d) => '${_monthNames[d.month - 1]} ${d.year}';
 
 List<SessionListItem> _filterFrom(List<SessionListItem> sessions, DateTime? cutoff) {
   if (cutoff == null) return sessions;
   return sessions.where((s) => !s.startedAt.isBefore(cutoff)).toList();
-}
-
-/// [months] calendar months before [from] — manual month-arithmetic (not
-/// `Duration`, months aren't a fixed length) so "6 months ago" lands on the
-/// same day-of-month rather than drifting via an approximate day count.
-DateTime _monthsAgo(DateTime from, int months) {
-  final int totalMonths = from.year * 12 + (from.month - 1) - months;
-  final int year = totalMonths ~/ 12;
-  final int month = totalMonths % 12 + 1;
-  return DateTime(year, month, from.day, from.hour, from.minute, from.second);
 }
 
 class _PeriodRange {
@@ -331,8 +307,8 @@ _PeriodRange _rangeFor(_Period period, DateTime now) {
         previousEnd: currentStart,
       );
     case _Period.season:
-      final DateTime currentStart = _monthsAgo(now, 6);
-      final DateTime previousStart = _monthsAgo(now, 12);
+      final DateTime currentStart = monthsAgo(now, 6);
+      final DateTime previousStart = monthsAgo(now, 12);
       return _PeriodRange(
         currentStart: currentStart,
         previousStart: previousStart,
@@ -794,7 +770,7 @@ class _SessionRow extends StatelessWidget {
     final String valueStr = bestHeight?.toStringAsFixed(2) ?? '—';
     final String unitCaption = !hasJumps ? 'NO JUMPS' : (isPB ? 'M · PB' : 'M');
     final String dayStr = session.startedAt.day.toString().padLeft(2, '0');
-    final String monthAbbrev = _monthAbbrevs[session.startedAt.month - 1];
+    final String monthAbbrev = kMonthAbbrevs[session.startedAt.month - 1];
     final String spotLabel = session.spotName ?? 'Unnamed spot';
     final String metaCaption =
         '${session.sport.name.toUpperCase()} · ${_durationLabel(session.durationS)}';

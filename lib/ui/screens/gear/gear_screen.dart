@@ -15,7 +15,8 @@
 ///
 /// Pushed route, not a tab (same pattern as `spot_screen.dart`/
 /// `leaderboard_screen.dart`): carries its own back chevron
-/// (`_BackChevron`/`_goBack`), falling back to `/home` when there's nothing
+/// (`foundation/widgets/back_chevron.dart`'s `BackChevron` + a local
+/// `_goBack`), falling back to `/home` when there's nothing
 /// to pop.
 ///
 /// BINDING CONTROLLER DECISION — no wind data anywhere: `Sessions` carries
@@ -54,9 +55,11 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../data/session_providers.dart';
+import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
+import '../../foundation/widgets/back_chevron.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/mono_label.dart';
@@ -70,13 +73,12 @@ void _goBack(BuildContext context) {
   }
 }
 
-/// Epsilon-equality PB check — same convention `isAllTimePbProvider` (in
-/// `session_providers.dart`) uses for a session's best jump: floating point
-/// heights are never compared with `==`.
-bool _isAllTimePb(double? itemBest, double? allTimeBest) {
-  if (itemBest == null || allTimeBest == null) return false;
-  return (itemBest - allTimeBest).abs() < 1e-9;
-}
+// Local `_isAllTimePb` promoted to foundation's `isPbHeight` (see that
+// function's doc comment — same epsilon-equality convention
+// `isAllTimePbProvider` in `session_providers.dart` uses for a session's
+// best jump; kept as a free function there rather than a provider watch
+// since this screen compares an arbitrary per-gear-item height, not one
+// specific session's).
 
 enum _Category {
   all('ALL'),
@@ -124,6 +126,7 @@ class _GearScreenState extends ConsumerState<GearScreen> {
     final KiteColors colors = context.kiteColors;
     final List<GearRollupItem> rollups = ref.watch(gearRollupProvider);
     final ProfileStats profile = ref.watch(profileStatsProvider);
+    final double gearLinkedHours = ref.watch(gearLinkedHoursProvider);
 
     final List<GearRollupItem> filtered = [
       for (final item in rollups)
@@ -157,7 +160,7 @@ class _GearScreenState extends ConsumerState<GearScreen> {
               _Header(
                 colors: colors,
                 itemCount: rollups.length,
-                hoursTracked: profile.hoursOnWater,
+                hoursTracked: gearLinkedHours,
                 onBack: () => _goBack(context),
               ),
               const SizedBox(height: KiteSpacing.s4),
@@ -240,6 +243,11 @@ class _Header extends StatelessWidget {
 
   final KiteColors colors;
   final int itemCount;
+
+  /// Hours across only the sessions that have *any* gear linked
+  /// ([gearLinkedHoursProvider]) — not [ProfileStats.hoursOnWater]'s
+  /// all-sessions total, which would over-count hours the quiver was never
+  /// actually used for (e.g. a jump-less/no-gear session).
   final double hoursTracked;
   final VoidCallback onBack;
 
@@ -248,7 +256,7 @@ class _Header extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        _BackChevron(colors: colors, onTap: onBack),
+        BackChevron(colors: colors, onTap: onBack),
         const SizedBox(width: 4),
         Expanded(
           child: Column(
@@ -271,44 +279,6 @@ class _Header extends StatelessWidget {
         ),
         _AddButton(colors: colors),
       ],
-    );
-  }
-}
-
-/// Same anatomy as `spot_screen.dart`/`leaderboard_screen.dart`'s identical
-/// private widget — duplicated locally per this codebase's established
-/// per-screen-file convention for this exact component.
-class _BackChevron extends StatelessWidget {
-  const _BackChevron({required this.colors, required this.onTap});
-
-  final KiteColors colors;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'Back',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(
-          width: 48,
-          height: 48,
-          child: Center(
-            child: Container(
-              width: 30,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                border: Border.all(color: colors.hairlineStrong),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: KiteIcon.chevronBack(color: colors.textSecondary, size: 14),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -422,7 +392,7 @@ class _FeaturedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool isPb = _isAllTimePb(item.bestHeightM, allTimeBestHeight);
+    final bool isPb = isPbHeight(item.bestHeightM, allTimeBestHeight);
 
     return Container(
       key: const ValueKey('gear-featured-card'),
@@ -614,21 +584,6 @@ class _StatCell extends StatelessWidget {
 // ── Sessions per month histogram (documented substitution — see the file
 // doc comment's "BINDING CONTROLLER DECISION") ─────────────────────────
 
-const List<String> _monthAbbrevs = [
-  'JAN',
-  'FEB',
-  'MAR',
-  'APR',
-  'MAY',
-  'JUN',
-  'JUL',
-  'AUG',
-  'SEP',
-  'OCT',
-  'NOV',
-  'DEC',
-];
-
 class _MonthBucket {
   const _MonthBucket(this.label, this.count);
 
@@ -636,29 +591,23 @@ class _MonthBucket {
   final int count;
 }
 
-/// [months] calendar months before [from] — manual month-arithmetic (not
-/// `Duration`, months aren't a fixed length), same helper shape
-/// `history_screen.dart`'s identical private `_monthsAgo` uses (duplicated
-/// locally, not shared, per this codebase's established per-screen-file
-/// convention for small pure helpers).
-DateTime _monthsAgo(DateTime from, int months) {
-  final int totalMonths = from.year * 12 + (from.month - 1) - months;
-  final int year = totalMonths ~/ 12;
-  final int month = totalMonths % 12 + 1;
-  return DateTime(year, month, 1);
-}
-
 /// 6 calendar-month buckets, oldest → newest (this month last), counting how
 /// many of [dates] fall in each — real data, no fabricated wind axis.
 List<_MonthBucket> _sessionsPerMonth(List<DateTime> dates, DateTime now) {
+  // Foundation's `monthsAgo` preserves day-of-month, which would let a
+  // month-end `now` (day 29-31) overflow into the wrong calendar month on a
+  // shorter target month (see that function's doc comment) — this bucketing
+  // only ever needs year/month, so a day-less anchor (day 1, which never
+  // overflows) is passed in instead of `now` directly.
+  final DateTime monthAnchor = DateTime(now.year, now.month);
   return [
     for (var i = 5; i >= 0; i--)
       () {
-        final DateTime m = _monthsAgo(now, i);
+        final DateTime m = monthsAgo(monthAnchor, i);
         final int count = dates
             .where((d) => d.year == m.year && d.month == m.month)
             .length;
-        return _MonthBucket(_monthAbbrevs[m.month - 1], count);
+        return _MonthBucket(kMonthAbbrevs[m.month - 1], count);
       }(),
   ];
 }
@@ -752,7 +701,7 @@ class _GearRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool isPb = _isAllTimePb(item.bestHeightM, allTimeBestHeight);
+    final bool isPb = isPbHeight(item.bestHeightM, allTimeBestHeight);
     // Task rule: "trailing best-height (amber if all-time PB) or usage %
     // for foils/boards" — foils/boards trail on foil-ratio usage, every
     // other kind (wing/kite) trails on its best recorded jump height.
@@ -957,7 +906,7 @@ class _RecommendationFootnote extends StatelessWidget {
 
     GearRollupItem? pbItem;
     for (final item in rollups) {
-      if (_isAllTimePb(item.bestHeightM, allTimeBestHeight)) {
+      if (isPbHeight(item.bestHeightM, allTimeBestHeight)) {
         pbItem = item;
         break;
       }

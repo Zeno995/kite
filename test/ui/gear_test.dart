@@ -234,6 +234,36 @@ void main() {
     await _settle(tester);
   });
 
+  testWidgets(
+    'header "N H TRACKED" counts only sessions with a gear link, not the '
+    'profile-wide total',
+    (tester) async {
+      await seedQuiver();
+      // A 4th session, deliberately left unlinked to any gear item (unlike
+      // every session `seedQuiver()` inserts). Profile-wide total hours
+      // would be (8460+10920+6480+3600)/3600 = 8.18h → rounds to 8; the
+      // gear-linked figure must exclude this session's hour and still read
+      // 7 ((8460+10920+6480)/3600 = 7.18h → rounds to 7) — the pre-fix
+      // header used `profileStatsProvider.hoursOnWater` (the profile-wide
+      // total) and would have shown 8 here.
+      await _insertSession(
+        db,
+        id: 'unlinked-session',
+        sport: Sport.wing,
+        startedAt: now.subtract(const Duration(days: 10)),
+        durationS: 3600,
+      );
+
+      await tester.pumpWidget(_appWith(db));
+      await tester.pumpAndSettle();
+
+      expect(find.text('3 ITEMS · 7 H TRACKED'), findsOneWidget);
+      expect(find.text('3 ITEMS · 8 H TRACKED'), findsNothing);
+
+      await _settle(tester);
+    },
+  );
+
   testWidgets('empty state renders when there is no gear at all', (
     tester,
   ) async {

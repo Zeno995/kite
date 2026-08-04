@@ -14,10 +14,10 @@
 /// never wraps it in a bottom tab bar — that alone resolves the mockup's own
 /// flagged inconsistency (ui-spec §3 6.1: "tab bar (FEED shown active —
 /// likely a mockup inconsistency, see §4)"). This screen carries its own
-/// back chevron instead (`_BackChevron`/`_goBack`, same pattern as
-/// `session_detail_screen.dart`/`post_detail_screen.dart`), falling back to
-/// `/home` when there's nothing to pop — consistent with this being reached
-/// from either Feed or Home context rather than one fixed parent.
+/// back chevron instead (`BackChevron`, `foundation/widgets/back_chevron.
+/// dart`, + a local `_goBack`), falling back to `/home` when there's nothing
+/// to pop — consistent with this being reached from either Feed or Home
+/// context rather than one fixed parent.
 ///
 /// Metric chip row (HEIGHT/AIRTIME/SPEED/PUMP/FOIL TIME) and period
 /// segmented (WEEK/MONTH/SEASON) are both **visual-only** state per the task
@@ -26,10 +26,8 @@
 /// is no per-metric or per-period mock data to switch to.
 ///
 /// Required self-identification (controller decision, not itself drawn in
-/// the mockup, same pattern as `feed_screen.dart`'s `_PreviewBanner` — that
-/// class is file-private so it's replicated minimally here rather than
-/// imported/shared, per the task brief): an `ANTEPRIMA · LEADERBOARD IN
-/// ARRIVO` mono chip up top.
+/// the mockup): `PreviewBanner` (`foundation/widgets/preview_banner.dart`)
+/// with this screen's own `ANTEPRIMA · LEADERBOARD IN ARRIVO` text.
 library;
 
 import 'package:flutter/material.dart';
@@ -42,16 +40,14 @@ import '../../../domain/sport.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
+import '../../foundation/widgets/back_chevron.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
-import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/preview_banner.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
 
-/// See `feed_screen.dart`'s identical constant/doc comment for why this is
-/// duplicated rather than shared — kept feature-specific ("leaderboard" not
-/// "community") so the banner still names the actual mock surface.
 const String _kPreviewBannerText = 'Anteprima · leaderboard in arrivo';
 
 void _goBack(BuildContext context) {
@@ -122,7 +118,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
             children: [
               Row(
                 children: [
-                  _BackChevron(colors: colors, onTap: () => _goBack(context)),
+                  BackChevron(colors: colors, onTap: () => _goBack(context)),
                   const SizedBox(width: 12),
                   Text('Leaderboards', style: KiteText.titleLg(color: colors.textPrimary)),
                 ],
@@ -130,7 +126,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
               const SizedBox(height: 14),
               Align(
                 alignment: Alignment.centerLeft,
-                child: _PreviewBanner(colors: colors),
+                child: PreviewBanner(colors: colors, text: _kPreviewBannerText),
               ),
               const SizedBox(height: 16),
               _SpotSelectorRow(colors: colors, spotName: homeSpotName),
@@ -157,67 +153,6 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
               const SizedBox(height: 16),
               ToleranceNote(colors: colors, headline: null, body: footnote),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Preview banner (required self-identification) ─────────────────────────
-
-class _PreviewBanner extends StatelessWidget {
-  const _PreviewBanner({required this.colors});
-
-  final KiteColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.hairline),
-        borderRadius: BorderRadius.circular(KiteRadii.r1),
-      ),
-      child: MonoLabel(_kPreviewBannerText, color: colors.textTertiary),
-    );
-  }
-}
-
-// ── Back chevron (pushed-route affordance) ─────────────────────────────────
-
-/// Same anatomy as `session_detail_screen.dart`/`post_detail_screen.dart`'s
-/// identical private widget — duplicated locally rather than shared/exported
-/// from a frozen foundation file, matching this codebase's established
-/// per-screen-file convention for this exact component.
-class _BackChevron extends StatelessWidget {
-  const _BackChevron({required this.colors, required this.onTap});
-
-  final KiteColors colors;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'Back',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(
-          width: 48,
-          height: 48,
-          child: Center(
-            child: Container(
-              width: 30,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                border: Border.all(color: colors.hairlineStrong),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: KiteIcon.chevronBack(color: colors.textSecondary, size: 14),
-            ),
           ),
         ),
       ),
