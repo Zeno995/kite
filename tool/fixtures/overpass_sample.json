@@ -1,0 +1,49 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API 0.7.62.1 084b4234",
+  "osm3s": {
+    "timestamp_osm_base": "2026-08-01T10:00:00Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+    {
+      "type": "node",
+      "id": 2547891023,
+      "lat": 45.4368,
+      "lon": 12.3155,
+      "tags": {
+        "sport": "kitesurfing",
+        "name": "Spiaggia di Jesolo"
+      }
+    },
+    {
+      "type": "way",
+      "id": 389012456,
+      "bounds": {
+        "minlat": 38.9701,
+        "minlon": 1.4288,
+        "maxlat": 38.9812,
+        "maxlon": 1.4390
+      },
+      "center": {
+        "lat": 38.9765,
+        "lon": 1.4321
+      },
+      "nodes": [4501122334, 4501122335, 4501122336],
+      "tags": {
+        "sport": "kitesurfing",
+        "name": "Playa de Levante",
+        "addr:country": "ES"
+      }
+    },
+    {
+      "type": "node",
+      "id": 5501234987,
+      "lat": 43.6532,
+      "lon": 10.2451,
+      "tags": {
+        "sport": "kitesurfing"
+      }
+    }
+  ]
+}
