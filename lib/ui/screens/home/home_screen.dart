@@ -4,10 +4,13 @@
 ///
 /// MIXED per ui-spec §3 2.1: LAST SESSION and 30 DAYS are REAL, sourced
 /// from `sessionsStreamProvider`/`profileStatsProvider`/
-/// `thirtyDayStatsProvider` in `data/session_providers.dart`; the two
-/// secondary spot tiles stay MOCK (`data/mock/mock_providers.dart`) — T11's
-/// own scope is explicitly "hero vento" only, see that task's brief. The
-/// home-spot hero itself is REAL as of T11: wind/forecast via
+/// `thirtyDayStatsProvider` in `data/session_providers.dart`. The two mock
+/// secondary spot tiles (fake wind, no marker, navigating to a non-uuid mock
+/// id that `spotInfoRealProvider` can never resolve — "Spot non trovato"
+/// dead-end) were removed in the fase 2 final fix wave rather than wired to
+/// real data (no "nearby spots" backend exists yet); only the decorative
+/// "+ aggiungi spot" placeholder remains. The home-spot hero itself is REAL
+/// as of T11: wind/forecast via
 /// `data/community/weather_providers.dart`'s `weatherProvider`, the spot's
 /// own name via `data/community/spot_repository.dart`'s
 /// `spotInfoRealProvider`, both keyed off `homeSpotIdProvider` (the
@@ -25,9 +28,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../data/community/spot_repository.dart';
 import '../../../data/community/weather_providers.dart';
-import '../../../data/mock/mock_data.dart';
-import '../../../data/mock/mock_providers.dart';
 import '../../../data/session_providers.dart';
+import '../../../domain/community_models.dart';
 import '../../../domain/jump.dart';
 import '../../../domain/sport.dart';
 import '../../../domain/track_point.dart';
@@ -72,9 +74,6 @@ final class HomeScreen extends ConsumerWidget {
         : ref.watch(weatherProvider(homeSpotId));
     final SpotInfo? homeSpot = homeSpotAsync.valueOrNull;
     final WeatherSnapshot? weather = weatherAsync.valueOrNull;
-
-    // MOCK — secondary spot tiles only (T11 scope: hero vento only).
-    final List<SpotInfo> nearbySpots = ref.watch(nearbySpotsProvider);
 
     // REAL — last session + 30-day rollups.
     final AsyncValue<List<SessionListItem>> sessionsAsync = ref.watch(
@@ -127,7 +126,7 @@ final class HomeScreen extends ConsumerWidget {
                 },
               ),
               const SizedBox(height: KiteSpacing.s3),
-              _SecondarySpotsRow(colors: colors, spots: nearbySpots),
+              _SecondarySpotsRow(colors: colors),
               const SizedBox(height: KiteSpacing.s6),
               _SectionHeader(
                 colors: colors,
@@ -475,118 +474,22 @@ class _HomeSpotHero extends StatelessWidget {
   }
 }
 
-// ── Secondary spot tiles (MOCK) ─────────────────────────────────────────
+// ── Secondary spot tiles ─────────────────────────────────────────────────
 
+/// Fix wave (fase 2 final review, Important 3): used to render two MOCK
+/// tiles with fabricated wind numbers and no map marker, navigating to a
+/// non-uuid mock spot id `spotInfoRealProvider` can never resolve ("Spot non
+/// trovato" dead-end) — removed rather than backed by real data, since no
+/// "nearby spots" query exists server-side yet. Only the real, decorative
+/// "+ aggiungi spot" placeholder remains.
 class _SecondarySpotsRow extends StatelessWidget {
-  const _SecondarySpotsRow({required this.colors, required this.spots});
+  const _SecondarySpotsRow({required this.colors});
 
   final KiteColors colors;
-  final List<SpotInfo> spots;
 
   @override
   Widget build(BuildContext context) {
-    final List<SpotInfo> secondary = spots
-        .where((s) => !s.isHomeSpot)
-        .take(2)
-        .toList();
-    return Row(
-      children: [
-        for (int i = 0; i < secondary.length; i++) ...[
-          if (i > 0) const SizedBox(width: 10),
-          Expanded(child: _SecondarySpotTile(colors: colors, spot: secondary[i])),
-        ],
-        const SizedBox(width: 10),
-        _AddSpotTile(colors: colors),
-      ],
-    );
-  }
-}
-
-/// ui-spec §3 2.1's mockup abbreviates this tile's sample spot name to
-/// `Punta S. Teodoro` (it doesn't fit the tile at full width) — a
-/// display-only transform local to this tile, not a change to
-/// `SpotInfo.name` itself (which stays `Punta San Teodoro`, as onboarding's
-/// nearby-spot list and elsewhere still need the full name). Only
-/// abbreviates the exact `Punta San Teodoro` mock name; any other spot name
-/// renders unabbreviated.
-String _abbreviatedTileName(String name) {
-  const String full = 'Punta San Teodoro';
-  const String abbreviated = 'Punta S. Teodoro';
-  return name == full ? abbreviated : name;
-}
-
-class _SecondarySpotTile extends StatelessWidget {
-  const _SecondarySpotTile({required this.colors, required this.spot});
-
-  final KiteColors colors;
-  final SpotInfo spot;
-
-  @override
-  Widget build(BuildContext context) {
-    final int windKt = spot.liveWindKt ?? 0;
-    final bool isLowWind = windKt < 10;
-    return Semantics(
-      button: true,
-      label: spot.name,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        // ui-spec S2 task rule: spot tiles all navigate to the one built
-        // Spot page (/spot/lo-stagnone), not their own per-spot id — Spot
-        // 7.1 only has real content wired for the home spot today.
-        // push, not go — keeps Home on the stack so back from Spot
-        // returns here.
-        onTap: () => context.push(KiteRoutes.spot(mockSpotLoStagnone.id)),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-          decoration: BoxDecoration(
-            border: Border.all(color: colors.hairline),
-            borderRadius: BorderRadius.circular(KiteRadii.r2),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _abbreviatedTileName(spot.name),
-                style: TextStyle(
-                  fontFamily: 'Archivo',
-                  fontWeight: FontWeight.w600,
-                  fontSize: 11.5,
-                  color: colors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    '$windKt',
-                    style: TextStyle(
-                      fontFamily: 'IBMPlexMono',
-                      fontWeight: FontWeight.w600,
-                      fontSize: 20,
-                      color: isLowWind ? colors.textTertiary : colors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'KT',
-                    style: TextStyle(
-                      fontFamily: 'IBMPlexMono',
-                      fontWeight: FontWeight.w400,
-                      fontSize: 9,
-                      color: colors.textTertiary,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    return Row(children: [_AddSpotTile(colors: colors)]);
   }
 }
 

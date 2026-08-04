@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -68,4 +70,30 @@ final syncServiceProvider = Provider<SyncService?>((ref) {
     api: api,
     currentUserId: () => ref.read(authUserProvider).valueOrNull?.id,
   );
+});
+
+/// Fix wave (fase 2 final review, Important 2): a [SyncService] paused by a
+/// 401 (`SyncAuthException` — e.g. an expired/expunged session mid-drain)
+/// previously stayed paused forever even past a fresh sign-in — nothing in
+/// production ever called [SyncService.resumeAfterAuth]. This listens on
+/// [authUserProvider] the same way `profile_repository.dart`'s
+/// `profileBootstrapProvider` does (a plain, non-autoDispose [Provider] read
+/// once via `main.dart`'s post-frame callback so the `ref.listen` below
+/// stays registered for the container's whole lifetime) and fires on
+/// *every* successful sign-in it observes — not only the very first one,
+/// and not only the one triggered from the login sheet — so a worker paused
+/// mid-session resumes and re-drains on the very next login, instead of
+/// sitting at "In coda…" until the app happens to restart.
+final syncResumeProvider = Provider<void>((ref) {
+  ref.listen<AsyncValue<User?>>(authUserProvider, (AsyncValue<User?>? previous, AsyncValue<User?> next) {
+    final User? user = next.valueOrNull;
+    if (user == null) return;
+    final SyncService? sync = ref.read(syncServiceProvider);
+    if (sync == null) return;
+    sync.resumeAfterAuth();
+    // Fire-and-forget, same "kick the drain, don't block the caller" spirit
+    // as every other drain trigger (`SyncService._kick`, `main.dart`'s own
+    // `_kickSync`) — the outbox drains in the background.
+    unawaited(sync.drainOnce());
+  });
 });

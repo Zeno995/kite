@@ -183,6 +183,25 @@ void main() {
     });
   });
 
+  testWidgets(
+    'secondary spot row: mock tiles are gone (fase 2 final fix, Important 3 — '
+    'fake wind + dead-end nav to a non-uuid mock id), "+ aggiungi spot" stays',
+    (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(_appWith(db, prefs));
+      await tester.pumpAndSettle();
+
+      // The two removed mock tiles' names/abbreviations never render.
+      expect(find.text('Punta S. Teodoro'), findsNothing);
+      expect(find.text('Punta San Teodoro'), findsNothing);
+      expect(find.text('Torre Sibiliana'), findsNothing);
+      // The real, decorative add-spot placeholder is still there.
+      expect(find.text('+'), findsOneWidget);
+
+      await _settle(tester);
+    },
+  );
+
   testWidgets('renders last session hero 8.42 with a PB tag from seeded data', (tester) async {
     // dev-seed-wing-pb (lib/dev/dev_seed.dart) is the most recent seeded
     // session (1 day ago) *and* the all-time-best height (8.42 M) across

@@ -75,6 +75,10 @@ class _KiteAppState extends ConsumerState<KiteApp> with WidgetsBindingObserver {
       // internal `ref.listen` stays alive (same "read once to keep it
       // alive" technique this uses for `syncServiceProvider` just above).
       ref.read(profileBootstrapProvider);
+      // Same technique, for `syncResumeProvider` (fix wave, Important 2) —
+      // resumes an auth-paused `SyncService` and kicks its drain on every
+      // successful sign-in, not only app start/resume.
+      ref.read(syncResumeProvider);
     });
   }
 

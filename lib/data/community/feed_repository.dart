@@ -151,11 +151,28 @@ class FeedValidationException implements Exception {
 }
 
 /// Contract's exact embed shape: `profiles!inner(...)` (a post's author must
-/// exist), `session_metrics(*)`/`spots(name)` optional to-one, `reactions
+/// exist), `session_metrics(...)`/`spots(name)` optional to-one, `reactions
 /// (count)`/`comments(count)` aggregate embeds.
+///
+/// Fix wave (fase 2 final review, Critical 1 + Important 1) —
+/// verified live against the real project:
+///
+/// - `profiles!inner(...)` alone is ambiguous once `reactions` also carries
+///   its own FK to `profiles` — PostgREST can no longer pick a single
+///   relationship between `sessions` and `profiles` and answers every query
+///   with `HTTP 300 PGRST201`, so the feed never loads against the real
+///   server. `!sessions_user_id_fkey` pins the embed to the one path that
+///   means "this session's author" (Postgres' default constraint name for
+///   `sessions.user_id references profiles(id)`).
+/// - `session_metrics(*)` pulled the jsonb `metrics` blob (2-10KB/post) on
+///   every feed row despite [FeedRepository._parsePost] never reading it —
+///   pure wasted egress on the free tier. Replaced with the explicit column
+///   list `_parsePost` actually reads (`max_jump_m`, `max_speed_kn`,
+///   `jump_count`, `foil_time_s`).
 const String _kFeedSelect =
-    '*,profiles!inner(username,display_name,avatar_url),'
-    'session_metrics(*),spots(name),reactions(count),comments(count)';
+    '*,profiles!sessions_user_id_fkey!inner(username,display_name,avatar_url),'
+    'session_metrics(max_jump_m,max_speed_kn,jump_count,foil_time_s),'
+    'spots(name),reactions(count),comments(count)';
 
 /// The one real [FeedApi] implementation — every method a thin wrapper
 /// around a `supabase_flutter` REST call.

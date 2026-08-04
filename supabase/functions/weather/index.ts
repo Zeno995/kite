@@ -41,11 +41,19 @@ Deno.serve(async (req: Request) => {
   }
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
-  const { data: cached } = await supabase
+  const { data: cached, error: selectError } = await supabase
     .from('weather_cache')
     .select('payload, fetched_at')
     .eq('cache_key', key)
     .maybeSingle();
+
+  if (selectError) {
+    // Cache best-effort, stesso spirito dell'upsert qui sotto: una lettura
+    // rotta non deve bloccare la risposta (si continua verso Open-Meteo),
+    // ma prima la logghiamo — altrimenti la cache si disattiva di fatto in
+    // silenzio, zero segnale nei log (fix minor #6).
+    console.error('weather_cache select failed', selectError);
+  }
 
   if (cached && isFresh(cached.fetched_at)) {
     return jsonResponse({ ...(cached.payload as NormalizedPayload), cached: true }, 200);
