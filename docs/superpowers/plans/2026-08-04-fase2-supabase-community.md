@@ -483,9 +483,10 @@ create policy banned_words_none on public.banned_words for select to authenticat
 - `sync_api.dart` (interfaccia pura, testabile):
   ```dart
   abstract interface class SyncApi {
-    Future<void> upsertSession(RemoteSession s);            // POST sessions on_conflict=id merge
-    Future<void> upsertMetrics(RemoteMetrics m);            // POST session_metrics on_conflict=session_id
-    Future<void> replaceSessionGear(String sessionId, List<String> gearIds);
+    Future<void> upsertSession(RemoteSession s);            // POST sessions on_conflict=id, Prefer: resolution=ignore-duplicates (insert-or-ignore: le sessioni sono immutabili, il server NON ha policy update — modifiche solo via rpc update_session_meta)
+    Future<void> upsertMetrics(RemoteMetrics m);            // POST session_metrics on_conflict=session_id, Prefer: resolution=ignore-duplicates
+    Future<void> upsertGear(List<RemoteGear> items);        // POST gear on_conflict=id ignore-duplicates (id/kind/name/size_label/user_id locali)
+    Future<void> replaceSessionGear(String sessionId, List<String> gearIds); // DELETE where session_id + insert (policy delete dedicata lato server); nel worker upsertGear viene SEMPRE prima
     Future<String> uploadTrack(String sessionId, String userId, List<int> gzipBytes); // → track_ref
     Future<void> updateSessionMeta({required String sessionId, String? notes, int? feeling,
       required String visibility, required DateTime clientUpdatedAt});  // rpc update_session_meta
