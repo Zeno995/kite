@@ -1,54 +1,61 @@
-/// S7 Leaderboard (ui-spec §3 6.1). Rewritten in place by the S7
-/// screen-agent; class name below is frozen (referenced by `router.dart`,
+/// S7 Leaderboard (ui-spec §3 6.1). Real data as of T11 —
+/// `rpc('get_leaderboard')`/`rpc('get_my_rank')` via `data/community/
+/// leaderboard_providers.dart` (T5's already-deployed matview-backed
+/// functions). Class name below is frozen (referenced by `router.dart`,
 /// route `/leaderboard`).
 ///
-/// MOCK per ui-spec §3 6.1's own classification — no leaderboard backend
-/// exists. Every value comes from `data/mock/mock_providers.dart`'s
-/// `leaderboardEntriesProvider`/`leaderboardFootnoteProvider`, both of which
-/// already carried the exact sample rows/copy this screen needs (ranks 1-3 +
-/// 12-14, the "You" delta caption, the verbatim tolerance footnote) — no new
-/// mock model fields were needed.
+/// Metric chip row: `HEIGHT/AIRTIME/SPEED/DISTANCE/FOIL TIME` — `DISTANCE`
+/// replaces the mockup's decorative `PUMP` chip (see `leaderboard_providers.
+/// dart`'s `LeaderboardMetric` doc comment: no pump-rate column exists
+/// server-side). Period segmented: `WEEK/MONTH/ALL` — `ALL` replaces the
+/// mockup's decorative `SEASON` (no `'season'` value server-side). Both
+/// selectors now genuinely re-query the server on every tap, unlike the
+/// mock's visual-only switch.
+///
+/// This screen has no sport selector — `get_leaderboard`/`get_my_rank`
+/// require a single `'kite'`/`'wing'`, so every row here is scoped to the
+/// rider's own declared sport (`leaderboard_providers.dart`'s
+/// `leaderboardSportProvider`), a deliberate T11 scope decision (see that
+/// provider's doc comment), not an oversight.
 ///
 /// Pushed route, not a tab: `router.dart` mounts `/leaderboard` as a
 /// top-level `GoRoute` outside the 5-tab `StatefulShellRoute`, so `AppShell`
-/// never wraps it in a bottom tab bar — that alone resolves the mockup's own
-/// flagged inconsistency (ui-spec §3 6.1: "tab bar (FEED shown active —
-/// likely a mockup inconsistency, see §4)"). This screen carries its own
-/// back chevron instead (`BackChevron`, `foundation/widgets/back_chevron.
-/// dart`, + a local `_goBack`), falling back to `/home` when there's nothing
-/// to pop — consistent with this being reached from either Feed or Home
-/// context rather than one fixed parent.
+/// never wraps it in a bottom tab bar. This screen carries its own back
+/// chevron instead (`BackChevron`), falling back to `/home` when there's
+/// nothing to pop.
 ///
-/// Metric chip row (HEIGHT/AIRTIME/SPEED/PUMP/FOIL TIME) and period
-/// segmented (WEEK/MONTH/SEASON) are both **visual-only** state per the task
-/// brief: `leaderboardEntriesProvider`'s fixed sample list is always the
-/// HEIGHT/Lo Stagnone set regardless of which chip/segment is active — there
-/// is no per-metric or per-period mock data to switch to.
-///
-/// Required self-identification (controller decision, not itself drawn in
-/// the mockup): `PreviewBanner` (`foundation/widgets/preview_banner.dart`)
-/// with this screen's own `ANTEPRIMA · LEADERBOARD IN ARRIVO` text.
+/// No `PreviewBanner` any more — this screen graduated out of ui-spec §3
+/// 6.1's MOCK classification (T11 contract: "ANTEPRIMA via da leaderboard e
+/// spot").
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../data/mock/mock_data.dart';
-import '../../../data/mock/mock_providers.dart';
+import '../../../data/community/leaderboard_providers.dart';
+import '../../../data/remote/supabase_providers.dart';
+import '../../../domain/community_models.dart';
 import '../../../domain/sport.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
+import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
-import '../../foundation/widgets/preview_banner.dart';
+import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
 
-const String _kPreviewBannerText = 'Anteprima · leaderboard in arrivo';
+/// Verbatim T11 footnote copy, replacing the mock's "watch-measured only"
+/// tolerance note (that one describes the watch-side measurement tolerance
+/// — irrelevant now the ranking itself comes straight from published server
+/// rows).
+const String _kFootnote = 'Solo sessioni pubbliche · aggiornata ogni ora';
+
+const String _kOfflineNote = 'Serve una connessione per la classifica.';
 
 void _goBack(BuildContext context) {
   if (context.canPop()) {
@@ -66,42 +73,35 @@ final class LeaderboardScreen extends ConsumerStatefulWidget {
 }
 
 class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
-  static const List<String> _metricLabels = [
-    'HEIGHT',
-    'AIRTIME',
-    'SPEED',
-    'PUMP',
-    'FOIL TIME',
-  ];
-  static const List<String> _periodLabels = ['WEEK', 'MONTH', 'SEASON'];
-
-  /// 0 = HEIGHT, matching the mockup's filled chip and the only sample data
-  /// set that actually exists (see class doc comment — visual only).
+  /// 0 = HEIGHT, matching the mockup's filled chip.
   int _metricIndex = 0;
 
-  /// 1 = MONTH, matching the mockup's active segment (visual only).
+  /// 1 = MONTH, matching the mockup's active segment.
   int _periodIndex = 1;
 
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = context.kiteColors;
-    final List<LeaderboardEntry> entries = ref.watch(leaderboardEntriesProvider);
-    final String footnote = ref.watch(leaderboardFootnoteProvider);
-    final String homeSpotName = ref.watch(homeSpotInfoProvider).name;
+    final LeaderboardMetric metric = LeaderboardMetric.values[_metricIndex];
+    final LeaderboardPeriod period = LeaderboardPeriod.values[_periodIndex];
 
-    final List<LeaderboardEntry> topThree =
-        entries.where((e) => !e.isYou && e.rank <= 3).toList()
-          ..sort((a, b) => a.rank.compareTo(b.rank));
-    final List<LeaderboardEntry> gapEntries =
-        entries.where((e) => !e.isYou && e.rank > 3).toList()
-          ..sort((a, b) => a.rank.compareTo(b.rank));
-    LeaderboardEntry? youEntry;
-    for (final e in entries) {
-      if (e.isYou) {
-        youEntry = e;
-        break;
-      }
-    }
+    // `leaderboardRepositoryProvider` (not `supabaseClientProvider` directly)
+    // — same reasoning `feed_providers.dart`/`post_detail_screen.dart`
+    // document: widget tests force the "online" state via a single
+    // repository override, no real `SupabaseClient` needed.
+    final bool offline = ref.watch(leaderboardRepositoryProvider) == null;
+    final bool signedIn = ref.watch(isSignedInProvider);
+    final AsyncValue<LeaderboardPage> pageAsync = ref.watch(
+      leaderboardProvider(LeaderboardQuery(period: period, metric: metric)),
+    );
+    final LeaderboardPage page =
+        pageAsync.valueOrNull ?? const LeaderboardPage(entries: [], you: null);
+    final AsyncValue<String> spotNameAsync = ref.watch(leaderboardSpotNameProvider);
+
+    final List<LeaderboardEntry> topThree = page.entries.where((e) => e.rank <= 3).toList()
+      ..sort((a, b) => a.rank.compareTo(b.rank));
+    final List<LeaderboardEntry> rest = page.entries.where((e) => e.rank > 3).toList()
+      ..sort((a, b) => a.rank.compareTo(b.rank));
 
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -123,35 +123,33 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                   Text('Leaderboards', style: KiteText.titleLg(color: colors.textPrimary)),
                 ],
               ),
-              const SizedBox(height: 14),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: PreviewBanner(colors: colors, text: _kPreviewBannerText),
-              ),
-              const SizedBox(height: 16),
-              _SpotSelectorRow(colors: colors, spotName: homeSpotName),
+              const SizedBox(height: 20),
+              _SpotSelectorRow(colors: colors, spotName: spotNameAsync.valueOrNull ?? '—'),
               const SizedBox(height: 12),
               KiteFilterRow(
                 colors: colors,
-                labels: _metricLabels,
+                labels: [for (final m in LeaderboardMetric.values) m.label],
                 selectedIndex: _metricIndex,
                 onChanged: (int i) => setState(() => _metricIndex = i),
               ),
               const SizedBox(height: 12),
               KiteSegmentedControl(
                 colors: colors,
-                labels: _periodLabels,
+                labels: [for (final p in LeaderboardPeriod.values) p.label],
                 selectedIndex: _periodIndex,
                 onChanged: (int i) => setState(() => _periodIndex = i),
               ),
-              if (youEntry != null) ...[
-                const SizedBox(height: 20),
-                _YouCard(colors: colors, entry: youEntry),
-              ],
+              const SizedBox(height: 20),
+              if (offline)
+                _OfflineCard(colors: colors)
+              else if (!signedIn)
+                _SignInCard(colors: colors)
+              else if (page.you != null)
+                _YouCard(colors: colors, entry: page.you!, unitLabel: metric.unitLabel),
               const SizedBox(height: 16),
-              _RankedList(colors: colors, topThree: topThree, gapEntries: gapEntries),
+              _RankedList(colors: colors, topThree: topThree, rest: rest),
               const SizedBox(height: 16),
-              ToleranceNote(colors: colors, headline: null, body: footnote),
+              ToleranceNote(colors: colors, headline: null, body: _kFootnote),
             ],
           ),
         ),
@@ -160,13 +158,9 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
   }
 }
 
-// ── Spot selector row (visual only) ─────────────────────────────────────────
+// ── Spot selector row (visual only — spot switching itself out of scope,
+// see spot_repository.dart's own "no geolocation dependency" note) ────────
 
-/// ui-spec §3 6.1: `"Lo Stagnone" + "CHANGE ›"` — task rule: visual only,
-/// there is no spot picker to send it to yet (same "decorative, no route"
-/// convention `home_screen.dart`'s `_AddSpotTile` documents for the same
-/// reason). Reads the spot name off `homeSpotInfoProvider` instead of
-/// hardcoding the sample string a second time in this file.
 class _SpotSelectorRow extends StatelessWidget {
   const _SpotSelectorRow({required this.colors, required this.spotName});
 
@@ -185,16 +179,18 @@ class _SpotSelectorRow extends StatelessWidget {
         children: [
           KiteIcon.spot(color: colors.textTertiary, size: 17),
           const SizedBox(width: 10),
-          Text(
-            spotName,
-            style: TextStyle(
-              fontFamily: 'Archivo',
-              fontWeight: FontWeight.w600,
-              fontSize: 13,
-              color: colors.textPrimary,
+          Expanded(
+            child: Text(
+              spotName,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'Archivo',
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+                color: colors.textPrimary,
+              ),
             ),
           ),
-          const Spacer(),
           Text(
             'CHANGE ›',
             style: TextStyle(
@@ -210,19 +206,68 @@ class _SpotSelectorRow extends StatelessWidget {
   }
 }
 
+// ── Offline / sign-in states (replace the promoted You card) ──────────────
+
+class _OfflineCard extends StatelessWidget {
+  const _OfflineCard({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return KiteCard(
+      colors: colors,
+      child: Text(_kOfflineNote, style: KiteText.note(color: colors.textTertiary)),
+    );
+  }
+}
+
+/// Signed-out state — a CTA in place of the promoted You card, never
+/// fabricated rank/value numbers (global-constraints.md's data-honesty
+/// rule). Tapping opens the shared [ensureSignedIn] sheet; on a completed
+/// sign-in, `leaderboardProvider` re-runs on its own (it watches
+/// `authUserProvider`) and this card is replaced by the real You card.
+class _SignInCard extends ConsumerWidget {
+  const _SignInCard({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return KiteCard(
+      colors: colors,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Accedi per vedere la tua posizione in classifica.',
+            style: KiteText.note(color: colors.textSecondary),
+          ),
+          const SizedBox(height: KiteSpacing.s3),
+          KiteOutlineButton(
+            colors: colors,
+            label: 'Accedi',
+            onPressed: () => ensureSignedIn(context, ref),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // ── Promoted "You" card ─────────────────────────────────────────────────────
 
-/// ui-spec §2 "Leaderboard row": "The current user's row is visually
-/// promoted into its own card above the list ... even when their rank (14)
-/// is far outside the visible top-3..13 range." Amber border + amber rank
+/// ui-spec §2 "Leaderboard row": the current user's row is visually
+/// promoted into its own card above the list. Amber border + amber rank
 /// numeral + amber delta caption are this screen's one permitted "signal"
-/// family (task rule) — the value itself stays `text.primary`, matching the
-/// mockup's literal styling (line ~483: no colour on the `8.42` div).
+/// family — the value itself stays `text.primary`.
 class _YouCard extends StatelessWidget {
-  const _YouCard({required this.colors, required this.entry});
+  const _YouCard({required this.colors, required this.entry, required this.unitLabel});
 
   final KiteColors colors;
   final LeaderboardEntry entry;
+  final String unitLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -299,7 +344,7 @@ class _YouCard extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                'M',
+                unitLabel,
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,
@@ -315,32 +360,32 @@ class _YouCard extends StatelessWidget {
   }
 }
 
-// ── Ranked list (top 3 · gap divider · 12-13) ───────────────────────────────
+// ── Ranked list (top 3 · optional gap divider · rest) ───────────────────────
 
-/// ui-spec §3 6.1: "ranked list (top 3 amber rank numerals, then a
-/// truncated jump to ranks 12–13 near the user, grey rank numerals)". The
-/// mockup itself just juxtaposes rank-3's row directly against rank-12's —
-/// the mono `"· · ·"` divider row between them is a task-brief addition (not
-/// itself drawn) making that rank truncation legible as a deliberate gap
-/// rather than a missing-data bug.
+/// ui-spec §3 6.1: "ranked list (top 3 amber rank numerals ...)". The
+/// mono `"· · ·"` divider only renders when [rest] genuinely skips ranks
+/// (real data is a contiguous 1..N list by construction, so this only ever
+/// fires against non-contiguous test/edge-case data — never a fabricated
+/// gap over data that's actually adjacent).
 class _RankedList extends StatelessWidget {
-  const _RankedList({
-    required this.colors,
-    required this.topThree,
-    required this.gapEntries,
-  });
+  const _RankedList({required this.colors, required this.topThree, required this.rest});
 
   final KiteColors colors;
   final List<LeaderboardEntry> topThree;
-  final List<LeaderboardEntry> gapEntries;
+  final List<LeaderboardEntry> rest;
 
   @override
   Widget build(BuildContext context) {
+    final bool genuineGap =
+        topThree.isNotEmpty && rest.isNotEmpty && (rest.first.rank - topThree.last.rank) > 1;
+
     final List<Widget> rows = [
       for (final entry in topThree) _RankedRow(colors: colors, entry: entry, isTopThree: true),
-      if (topThree.isNotEmpty && gapEntries.isNotEmpty) _GapDivider(colors: colors),
-      for (final entry in gapEntries) _RankedRow(colors: colors, entry: entry, isTopThree: false),
+      if (genuineGap) _GapDivider(colors: colors),
+      for (final entry in rest) _RankedRow(colors: colors, entry: entry, isTopThree: false),
     ];
+
+    if (rows.isEmpty) return const SizedBox.shrink();
 
     final List<Widget> withDividers = [];
     for (var i = 0; i < rows.length; i++) {
@@ -386,11 +431,7 @@ class _GapDivider extends StatelessWidget {
 }
 
 class _RankedRow extends StatelessWidget {
-  const _RankedRow({
-    required this.colors,
-    required this.entry,
-    required this.isTopThree,
-  });
+  const _RankedRow({required this.colors, required this.entry, required this.isTopThree});
 
   final KiteColors colors;
   final LeaderboardEntry entry;
@@ -399,6 +440,13 @@ class _RankedRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool isWing = entry.sport == Sport.wing;
+    // `jumpsCount` is `null` for every real entry (no such column
+    // server-side) — the caption drops the "N JUMPS" segment entirely
+    // rather than showing a fabricated or confusing dash there.
+    final String metaCaption = entry.jumpsCount != null
+        ? '${entry.sport.name.toUpperCase()} · ${entry.jumpsCount} JUMPS'
+        : entry.sport.name.toUpperCase();
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Row(
@@ -438,7 +486,7 @@ class _RankedRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${entry.sport.name.toUpperCase()} · ${entry.jumpsCount} JUMPS',
+                  metaCaption,
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,

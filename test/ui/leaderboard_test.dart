@@ -1,36 +1,127 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/data/community/leaderboard_providers.dart';
+import 'package:kite/data/providers.dart';
+import 'package:kite/data/remote/auth_repository.dart';
+import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/widgets/kite_chips.dart';
 import 'package:kite/ui/screens/leaderboard/leaderboard_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Pure MOCK (ui-spec §3 6.1) — every value comes from
-/// `data/mock/mock_providers.dart`'s `Provider`s, none of which touch the
-/// DB, so (same reasoning as `feed_test.dart`) a bare `ProviderScope` is
-/// enough, no `kiteDbProvider` override and no go_router ancestor needed:
-/// `context.pop`/`context.go` only run inside the back chevron's `onTap`,
-/// never during build, and none of these tests tap it.
-Widget _wrap(Widget child) {
-  return ProviderScope(child: MaterialApp(theme: kiteDarkTheme, home: child));
+/// Fake [LeaderboardApi] — no network, same technique
+/// `test/data/leaderboard_providers_test.dart`'s own fake uses.
+class _FakeLeaderboardApi implements LeaderboardApi {
+  final List<Map<String, dynamic>> rows = [];
+  Map<String, dynamic>? myRankRow;
+  final List<String> callLog = [];
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchLeaderboard({
+    required String period,
+    required String sport,
+    required String metric,
+    String? spotId,
+    int limit = 50,
+  }) async {
+    callLog.add('fetchLeaderboard:$period:$sport:$metric');
+    final List<Map<String, dynamic>> sorted = List.of(rows)
+      ..sort((a, b) => (a['rank'] as int).compareTo(b['rank'] as int));
+    return sorted;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fetchMyRank({
+    required String period,
+    required String sport,
+    required String metric,
+    String? spotId,
+  }) async {
+    callLog.add('fetchMyRank:$period:$sport:$metric');
+    return myRankRow;
+  }
+}
+
+Map<String, dynamic> _row({
+  required int rank,
+  required String userId,
+  required String displayName,
+  required double value,
+}) => {'rank': rank, 'user_id': userId, 'username': null, 'display_name': displayName, 'value': value};
+
+/// Signed-in [AuthClient] fixture — same technique `test/ui/feed_test.dart`
+/// uses.
+class _FakeAuthClient implements AuthClient {
+  _FakeAuthClient(this._user);
+
+  final User _user;
+
+  @override
+  User? get currentUser => _user;
+
+  @override
+  Stream<AuthState> get onAuthStateChange => Stream.value(
+    AuthState(AuthChangeEvent.signedIn, Session(accessToken: 'test-token', tokenType: 'bearer', user: _user)),
+  );
+
+  @override
+  Future<AuthResponse> signInWithIdToken({required OAuthProvider provider, required String idToken, String? nonce}) =>
+      throw UnimplementedError('not exercised by these tests');
+
+  @override
+  Future<void> signOut() async {}
+}
+
+User _fakeUser(String id) =>
+    User(id: id, appMetadata: const {}, userMetadata: const {}, aud: 'authenticated', createdAt: '2026-08-04T00:00:00.000Z');
+
+Future<KitePreferences> _freshPrefs({String? sport}) async {
+  SharedPreferences.setMockInitialValues(sport == null ? {} : {'pref_sport': sport});
+  return KitePreferences(await SharedPreferences.getInstance());
+}
+
+Widget _wrap(KitePreferences prefs, {List<Override> overrides = const []}) {
+  return ProviderScope(
+    overrides: [preferencesProvider.overrideWithValue(prefs), ...overrides],
+    child: MaterialApp(theme: kiteDarkTheme, home: const LeaderboardScreen()),
+  );
 }
 
 void main() {
-  group('LeaderboardScreen (ui-spec §3 6.1)', () {
-    testWidgets(
-      'renders the promoted You card — rank 14, delta caption, value 8.42',
-      (tester) async {
-        await tester.pumpWidget(_wrap(const LeaderboardScreen()));
-        await tester.pumpAndSettle();
+  group('LeaderboardScreen (ui-spec §3 6.1) — offline/empty', () {
+    testWidgets('leaderboardRepositoryProvider null: shows the offline note, no crash', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(_wrap(prefs));
+      await tester.pumpAndSettle();
 
-        expect(find.text('14'), findsOneWidget);
-        expect(find.text('▲3 THIS WEEK · 0.4 M FROM #13'), findsOneWidget);
-        expect(find.text('8.42'), findsOneWidget);
-      },
-    );
+      expect(find.textContaining('Serve una connessione per la classifica'), findsOneWidget);
+    });
+  });
 
-    testWidgets('renders the top-3 names and values', (tester) async {
-      await tester.pumpWidget(_wrap(const LeaderboardScreen()));
+  group('LeaderboardScreen (ui-spec §3 6.1) — real data', () {
+    List<Override> repoOverride(_FakeLeaderboardApi api) => [
+      leaderboardRepositoryProvider.overrideWithValue(LeaderboardRepository(api)),
+    ];
+
+    Widget wrapOnline(KitePreferences prefs, _FakeLeaderboardApi api, {List<Override> extra = const []}) {
+      return ProviderScope(
+        overrides: [preferencesProvider.overrideWithValue(prefs), ...repoOverride(api), ...extra],
+        child: MaterialApp(theme: kiteDarkTheme, home: const LeaderboardScreen()),
+      );
+    }
+
+    testWidgets('renders the ranked list in ascending rank order (top 3 amber, rest below)', (tester) async {
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi()
+        ..rows.addAll([
+          _row(rank: 2, userId: 'u2', displayName: 'Sofia Marino', value: 13.20),
+          _row(rank: 1, userId: 'u1', displayName: 'Andrea Bianco', value: 14.80),
+          _row(rank: 3, userId: 'u3', displayName: 'Kim Larsen', value: 12.95),
+        ]);
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
       await tester.pumpAndSettle();
 
       expect(find.text('Andrea Bianco'), findsOneWidget);
@@ -39,81 +130,167 @@ void main() {
       expect(find.text('13.20'), findsOneWidget);
       expect(find.text('Kim Larsen'), findsOneWidget);
       expect(find.text('12.95'), findsOneWidget);
+
+      // Top-3 rows render in ascending order top-to-bottom.
+      final double andreaY = tester.getTopLeft(find.text('Andrea Bianco')).dy;
+      final double sofiaY = tester.getTopLeft(find.text('Sofia Marino')).dy;
+      final double kimY = tester.getTopLeft(find.text('Kim Larsen')).dy;
+      expect(andreaY, lessThan(sofiaY));
+      expect(sofiaY, lessThan(kimY));
     });
 
-    testWidgets('renders ranks 12-13 past the truncation divider', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrap(const LeaderboardScreen()));
+    testWidgets('a genuine rank gap renders the "· · ·" divider; contiguous ranks never do', (tester) async {
+      final _FakeLeaderboardApi contiguous = _FakeLeaderboardApi()
+        ..rows.addAll([
+          _row(rank: 1, userId: 'u1', displayName: 'A', value: 10),
+          _row(rank: 2, userId: 'u2', displayName: 'B', value: 9),
+          _row(rank: 3, userId: 'u3', displayName: 'C', value: 8),
+          _row(rank: 4, userId: 'u4', displayName: 'D', value: 7),
+        ]);
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(wrapOnline(prefs, contiguous));
       await tester.pumpAndSettle();
+      expect(find.text('· · ·'), findsNothing);
 
-      expect(find.text('Giulia Rossi'), findsOneWidget);
-      expect(find.text('9.10'), findsOneWidget);
-      expect(find.text('Marco Fadda'), findsOneWidget);
-      expect(find.text('8.85'), findsOneWidget);
+      final _FakeLeaderboardApi gapped = _FakeLeaderboardApi()
+        ..rows.addAll([
+          _row(rank: 1, userId: 'u1', displayName: 'A', value: 10),
+          _row(rank: 2, userId: 'u2', displayName: 'B', value: 9),
+          _row(rank: 3, userId: 'u3', displayName: 'C', value: 8),
+          _row(rank: 12, userId: 'u12', displayName: 'Giulia Rossi', value: 3),
+        ]);
+      await tester.pumpWidget(wrapOnline(prefs, gapped));
+      await tester.pumpAndSettle();
       expect(find.text('· · ·'), findsOneWidget);
     });
 
-    testWidgets('renders the verbatim tolerance footnote', (tester) async {
-      await tester.pumpWidget(_wrap(const LeaderboardScreen()));
+    testWidgets('signed out: shows the sign-in CTA instead of a fabricated You card', (tester) async {
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi()..myRankRow = {'rank': 14, 'value': 8.42};
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
       await tester.pumpAndSettle();
 
-      expect(
-        find.textContaining(
-          "Watch-measured only. Sensor-assisted entries are listed "
-          "separately — we don't mix tolerances.",
+      // KiteOutlineButton uppercases its label (KiteText.uppercase).
+      expect(find.text('ACCEDI'), findsOneWidget);
+      expect(find.textContaining('Accedi per vedere la tua posizione'), findsOneWidget);
+      // Never calls get_my_rank while signed out, and never shows a You row.
+      expect(api.callLog.any((c) => c.startsWith('fetchMyRank')), isFalse);
+      expect(find.text('8.42'), findsNothing);
+    });
+
+    testWidgets('signed in: renders the real promoted You card (rank/value from get_my_rank)', (tester) async {
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi()..myRankRow = {'rank': 14, 'value': 8.42};
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(
+        wrapOnline(
+          prefs,
+          api,
+          extra: [
+            authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient(_fakeUser('me')))),
+          ],
         ),
-        findsOneWidget,
       );
-    });
-
-    testWidgets('shows the required ANTEPRIMA mock-preview banner', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrap(const LeaderboardScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('ANTEPRIMA · LEADERBOARD IN ARRIVO'), findsOneWidget);
+      expect(find.text('You'), findsOneWidget);
+      expect(find.text('14'), findsOneWidget);
+      expect(find.text('8.42'), findsOneWidget);
+      expect(find.text('ACCEDI'), findsNothing);
     });
 
-    testWidgets('metric chip switching updates the active chip state', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrap(const LeaderboardScreen()));
+    testWidgets('the signed-in user never appears twice (own row filtered from the ranked list)', (tester) async {
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi()
+        ..rows.addAll([
+          _row(rank: 1, userId: 'other', displayName: 'Andrea Bianco', value: 14.80),
+          _row(rank: 5, userId: 'me', displayName: 'My Real Name', value: 10),
+        ])
+        ..myRankRow = {'rank': 5, 'value': 10};
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(
+        wrapOnline(
+          prefs,
+          api,
+          extra: [
+            authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient(_fakeUser('me')))),
+          ],
+        ),
+      );
       await tester.pumpAndSettle();
 
-      KiteChip chipByLabel(String label) => tester
-          .widgetList<KiteChip>(find.byType(KiteChip))
-          .firstWhere((c) => c.label == label);
+      expect(find.text('You'), findsOneWidget);
+      expect(find.text('My Real Name'), findsNothing);
+    });
+
+    testWidgets('metric chip switching re-queries the server with the new metric', (tester) async {
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi()
+        ..rows.add(_row(rank: 1, userId: 'u1', displayName: 'Andrea Bianco', value: 14.80));
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
+      await tester.pumpAndSettle();
+
+      KiteChip chipByLabel(String label) =>
+          tester.widgetList<KiteChip>(find.byType(KiteChip)).firstWhere((c) => c.label == label);
 
       expect(chipByLabel('HEIGHT').selected, isTrue);
-      expect(chipByLabel('AIRTIME').selected, isFalse);
+      expect(chipByLabel('DISTANCE').selected, isFalse);
 
-      await tester.tap(find.text('AIRTIME'));
-      await tester.pump();
-
-      expect(chipByLabel('HEIGHT').selected, isFalse);
-      expect(chipByLabel('AIRTIME').selected, isTrue);
-
-      // The underlying sample data never changes — switching chips is
-      // visual-only (task rule): the HEIGHT-set top-3 values are still on
-      // screen after switching to AIRTIME.
-      expect(find.text('14.80'), findsOneWidget);
-    });
-
-    testWidgets('period segmented control updates the active segment', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrap(const LeaderboardScreen()));
+      await tester.tap(find.text('DISTANCE'));
       await tester.pumpAndSettle();
 
-      // MONTH is pre-selected (mockup default) — tapping WEEK moves the
-      // active segment without touching the sample data.
-      expect(find.text('WEEK'), findsOneWidget);
-      await tester.tap(find.text('WEEK'));
-      await tester.pump();
+      expect(chipByLabel('HEIGHT').selected, isFalse);
+      expect(chipByLabel('DISTANCE').selected, isTrue);
+      expect(api.callLog.any((c) => c.contains(':distance_m')), isTrue);
+    });
 
-      expect(find.text('8.42'), findsOneWidget);
+    testWidgets('period segmented control re-queries the server with the new period', (tester) async {
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi();
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
+      await tester.pumpAndSettle();
+
+      expect(api.callLog.any((c) => c.contains('fetchLeaderboard:month:')), isTrue);
+
+      await tester.tap(find.text('WEEK'));
+      await tester.pumpAndSettle();
+
+      expect(api.callLog.any((c) => c.contains('fetchLeaderboard:week:')), isTrue);
+    });
+
+    testWidgets('scopes the query to the declared sport (kite/wing), no sport selector on this screen', (
+      tester,
+    ) async {
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi();
+      final KitePreferences prefs = await _freshPrefs(sport: 'kite');
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
+      await tester.pumpAndSettle();
+
+      expect(api.callLog.any((c) => c.contains(':kite:')), isTrue);
+    });
+
+    testWidgets('renders the verbatim T11 footnote', (tester) async {
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi();
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Solo sessioni pubbliche · aggiornata ogni ora'), findsOneWidget);
+    });
+
+    testWidgets('no ANTEPRIMA mock-preview banner — this screen graduated to real data', (tester) async {
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi();
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('ANTEPRIMA'), findsNothing);
     });
   });
 }

@@ -12,14 +12,17 @@
 /// booleans stay purely local UI state: the real iOS permission requests
 /// happen in the native layer already (per the S1 task brief), this screen
 /// only needs to show and let the user shape their stated intent in-flow.
+///
+/// Step 3 (home spot) is real search as of T11 — no more pre-selected mock
+/// default: [_homeSpotId] starts `null` and only [prefs.setHomeSpot] gets
+/// called at all if the user actually picked a search result (T11 contract:
+/// "si può proseguire senza spot", via SKIP).
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../data/mock/mock_data.dart';
-import '../../../data/mock/mock_providers.dart';
 import '../../../data/providers.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../shell/router.dart';
@@ -49,9 +52,10 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   /// pre-selected").
   String _level = 'intermediate';
 
-  /// Pre-selected per ui-spec §3 1.3 sample values (Lo Stagnone is "the
-  /// pre-selected default", amber-highlighted).
-  String _homeSpotId = mockSpotLoStagnone.id;
+  /// `null` — nothing picked yet (T11: real search replaces the old
+  /// pre-selected mock "nearby" default; the user searches and picks, or
+  /// SKIPs entirely).
+  String? _homeSpotId;
 
   /// Required for reliability (ui-spec §3 1.4) — not user-toggleable, so
   /// this never changes; kept `final` rather than mutable `State` field.
@@ -66,7 +70,10 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     final KitePreferences prefs = ref.read(preferencesProvider);
     await prefs.setSport(_sport);
     await prefs.setLevel(_level);
-    await prefs.setHomeSpot(_homeSpotId);
+    // `null` — the user SKIPped step 3 without picking a search result —
+    // leaves the pref unset entirely, never writes a placeholder id.
+    final String? homeSpotId = _homeSpotId;
+    if (homeSpotId != null) await prefs.setHomeSpot(homeSpotId);
     await prefs.setOnboardingDone(true);
     if (!mounted) return;
     context.go(KiteRoutes.home);
@@ -93,10 +100,8 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
           onBack: _back,
         );
       case 3:
-        final List<SpotInfo> spots = ref.watch(nearbySpotsProvider);
         return HomeSpotStep(
           colors: colors,
-          spots: spots,
           selectedSpotId: _homeSpotId,
           onSelect: (String v) => setState(() => _homeSpotId = v),
           onContinue: _next,

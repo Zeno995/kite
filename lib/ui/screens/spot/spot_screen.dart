@@ -1,44 +1,39 @@
-/// S8 Spot page (ui-spec §3 7.1). Rewritten in place by the S8 screen-agent;
-/// class name + constructor signature below are frozen (referenced by
-/// `router.dart`, route `/spot/:id`).
+/// S8 Spot page (ui-spec §3 7.1). Real data as of T11 — [SpotInfo] via
+/// `data/community/spot_repository.dart`'s `spotInfoRealProvider`, wind/
+/// forecast via `data/community/weather_providers.dart`'s `weatherProvider`
+/// (the already-deployed `weather` Edge Function). Class name + constructor
+/// signature below are frozen (referenced by `router.dart`, route
+/// `/spot/:id`).
 ///
-/// MOCK per ui-spec §3 7.1's own classification — forecast integration
-/// (ICON-EU) and the community group/live-session-median data are both fase
-/// 2/3, no backend exists. Every value comes from
-/// `data/mock/mock_providers.dart`'s `spotInfoProvider(id)` /
-/// `homeSpotInfoProvider` (fallback for an unknown id).
-///
-/// Additive mock data (`data/mock/mock_data.dart`, per the task brief):
-/// `SpotInfo` only carried a single (TODAY) `forecast` list before this
-/// screen — `forecastTue`/`forecastWed` were added so the TODAY/TUE/WED
-/// day-tabs have something distinct to switch to (no exact sample values
-/// exist for TUE/WED in the spec, so those two are plausible-but-invented
-/// profiles, documented as such at the declaration site). `todaySessions`
-/// (reusing `FeedPost`'s shape) was added for the "TODAY AT THIS SPOT" mini
-/// list — row 1 (Marco Fadda) reuses the existing Feed sample verbatim, row
-/// 2 (Giulia Rossi) is new but matches ui-spec's exact `WING · 22:40 FOIL ·
-/// 5.60 M` sample for that row.
+/// No `PreviewBanner` any more (T11: "ANTEPRIMA via da leaderboard e
+/// spot"). Community/group data (local group row, "TODAY AT THIS SPOT" mini
+/// list, ★ SAVED) has no backend in fase 2 — [SpotInfo]'s corresponding
+/// fields simply stay at their default (`null`/`false`/empty) for every real
+/// spot, so those sections render nothing rather than a fabricated value
+/// (`_GroupRow` was already null-guarded; the "TODAY AT THIS SPOT" section
+/// is now guarded the same way). The "BEST TIME TO GO" A+-grade callout is
+/// mock-only for the same reason (no grading model exists server-side) —
+/// [SpotInfo.bestWindowGrade] stays `null` for real spots, so
+/// `_ForecastCard` never renders that callout; the forecast bars' own
+/// amber best-window highlighting (driven by [HourlyForecast.isBestWindow],
+/// computed via `domain/weather_utils.dart`'s `bestWindow`) is the real
+/// substitute.
 ///
 /// "One amber" (task rule): amber is reserved on this screen for the NOW /
-/// forecast family (hero numeral, forecast bars' best-window fill, the
-/// BEST TIME TO GO callout + A+ grade, the ★ SAVED badge). The mockup's own
-/// markup also colours the top "TODAY AT THIS SPOT" row's height value
-/// (`7.90`) amber — reproduced here as `text.primary` instead, matching this
-/// codebase's established precedent for the same conflict (see
-/// `feed_screen.dart`'s `_HeroRecordInline` doc comment).
+/// forecast family (hero numeral, forecast bars' best-window fill).
 ///
-/// Pushed route, not a tab (same pattern as `leaderboard_screen.dart` /
-/// `session_detail_screen.dart`): carries its own back chevron
-/// (`BackChevron`, `foundation/widgets/back_chevron.dart`, + a local
-/// `_goBack`), falling back to `/home` when there's nothing to pop.
+/// Pushed route, not a tab: carries its own back chevron (`BackChevron`),
+/// falling back to `/home` when there's nothing to pop.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../data/mock/mock_data.dart';
-import '../../../data/mock/mock_providers.dart';
+import '../../../data/community/spot_repository.dart';
+import '../../../data/community/weather_providers.dart';
+import '../../../domain/community_models.dart';
+import '../../../domain/weather_utils.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
@@ -47,22 +42,23 @@ import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/mono_label.dart';
-import '../../foundation/widgets/preview_banner.dart';
-import '../../foundation/widgets/tolerance_note.dart';
 import '../../foundation/widgets/wind_rose.dart';
 import '../../shell/router.dart';
 
-/// Required self-identification banner text (controller decision — same
-/// literal-copy pattern as `feed_screen.dart`/`leaderboard_screen.dart`'s;
-/// the banner widget itself is `PreviewBanner`).
-const String _kPreviewBannerText = 'Anteprima · spot in arrivo';
-
 const List<String> _kDayTabLabels = ['TODAY', 'TUE', 'WED'];
 
+const String _kOfflineText = 'Serve una connessione per questo spot.';
+const String _kNotFoundText = 'Spot non trovato.';
+const String _kNoWeatherCaption = 'Meteo non disponibile';
+
+/// Verbatim ODbL attribution (T11 contract) — replaces the mock's
+/// "ICON-EU + local station" forecast-provenance footnote, which described a
+/// forecast source this screen no longer uses.
+const String _kAttributionText = 'Spot data © OpenStreetMap contributors (ODbL)';
+
 /// 16-point compass → degrees, 0 = N clockwise. Duplicated locally from
-/// `home_screen.dart`'s identical private table — that one isn't exported,
-/// and only `dirLabel` (not `dirDeg`) is guaranteed non-null across every
-/// `WindNow` instance, so both screens need their own fallback lookup.
+/// `home_screen.dart`'s identical private table — see that file's own doc
+/// comment for why both screens keep their own copy.
 const Map<String, double> _kCompass = {
   'N': 0,
   'NNE': 22.5,
@@ -100,94 +96,122 @@ final class SpotScreen extends ConsumerStatefulWidget {
 }
 
 class _SpotScreenState extends ConsumerState<SpotScreen> {
-  /// 0 = TODAY (mockup default) — visual/data switch, matching TODAY's
-  /// segment being the mockup's filled/active one.
+  /// 0 = TODAY (mockup default).
   int _dayIndex = 0;
 
-  @override
-  Widget build(BuildContext context) {
-    final KiteColors colors = context.kiteColors;
-    final SpotInfo? found = ref.watch(spotInfoProvider(widget.spotId));
-    final SpotInfo spot = found ?? ref.watch(homeSpotInfoProvider);
-    final WindNow wind = spot.now ?? mockSpotWindNow;
-
-    final List<List<HourlyForecast>> dayForecasts = [
-      spot.forecast,
-      spot.forecastTue,
-      spot.forecastWed,
-    ];
-    final List<HourlyForecast> activeForecast = dayForecasts[_dayIndex];
-
+  Scaffold _statusScaffold(KiteColors colors, String message) {
     return Scaffold(
       backgroundColor: colors.bgInk,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-            KiteSpacing.s5,
-            KiteSpacing.s3,
-            KiteSpacing.s5,
-            KiteSpacing.s8,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Header(colors: colors, spot: spot),
-              const SizedBox(height: 14),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: PreviewBanner(colors: colors, text: _kPreviewBannerText),
-              ),
-              const SizedBox(height: KiteSpacing.s5),
-              _NowHeroCard(colors: colors, wind: wind),
-              const SizedBox(height: KiteSpacing.s3),
-              _ForecastCard(
-                colors: colors,
-                spot: spot,
-                forecast: activeForecast,
-                dayIndex: _dayIndex,
-                onDayChanged: (int i) => setState(() => _dayIndex = i),
-              ),
-              const SizedBox(height: KiteSpacing.s4),
-              _GroupRow(colors: colors, spot: spot),
-              const SizedBox(height: KiteSpacing.s6),
-              _SectionHeader(
-                colors: colors,
-                title: 'Today at this spot',
-                onTap: () => context.go(KiteRoutes.history),
-              ),
-              const SizedBox(height: KiteSpacing.s3),
-              for (int i = 0; i < spot.todaySessions.length; i++) ...[
-                if (i > 0) const SizedBox(height: 8),
-                _SpotSessionRow(colors: colors, session: spot.todaySessions[i]),
-              ],
-              const SizedBox(height: KiteSpacing.s3),
-              if (spot.forecastFootnote != null)
-                ToleranceNote.inline(
-                  colors: colors,
-                  text: spot.forecastFootnote!,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(KiteSpacing.s5),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: KiteText.note(color: colors.textTertiary),
                 ),
-            ],
+                const SizedBox(height: KiteSpacing.s4),
+                BackChevron(colors: colors, onTap: () => _goBack(context)),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) {
+    final KiteColors colors = context.kiteColors;
+
+    // `spotRepositoryProvider` (not `supabaseClientProvider` directly) —
+    // same reasoning `feed_providers.dart`/`post_detail_screen.dart`
+    // document: widget tests force the "online" state via a single
+    // repository override, no real `SupabaseClient` needed.
+    final bool offline = ref.watch(spotRepositoryProvider) == null;
+    if (offline) return _statusScaffold(colors, _kOfflineText);
+
+    final AsyncValue<SpotInfo?> spotAsync = ref.watch(spotInfoRealProvider(widget.spotId));
+
+    return spotAsync.when(
+      loading: () => Scaffold(
+        backgroundColor: colors.bgInk,
+        body: SafeArea(child: Center(child: CircularProgressIndicator(color: colors.signal))),
+      ),
+      error: (Object error, StackTrace stack) => _statusScaffold(colors, _kNotFoundText),
+      data: (SpotInfo? spot) {
+        if (spot == null) return _statusScaffold(colors, _kNotFoundText);
+
+        final AsyncValue<WeatherSnapshot?> weatherAsync = ref.watch(weatherProvider(widget.spotId));
+        final WeatherSnapshot? weather = weatherAsync.valueOrNull;
+        final List<List<HourlyForecast>> dayForecasts = weather == null
+            ? const [<HourlyForecast>[], <HourlyForecast>[], <HourlyForecast>[]]
+            : [weather.hourly, weather.hourlyTue, weather.hourlyWed];
+        final List<HourlyForecast> activeForecast = dayForecasts[_dayIndex];
+
+        return Scaffold(
+          backgroundColor: colors.bgInk,
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(
+                KiteSpacing.s5,
+                KiteSpacing.s3,
+                KiteSpacing.s5,
+                KiteSpacing.s8,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _Header(colors: colors, spot: spot),
+                  const SizedBox(height: KiteSpacing.s5),
+                  _NowHeroCard(colors: colors, wind: weather?.now),
+                  const SizedBox(height: KiteSpacing.s3),
+                  _ForecastCard(
+                    colors: colors,
+                    forecast: activeForecast,
+                    dayIndex: _dayIndex,
+                    onDayChanged: (int i) => setState(() => _dayIndex = i),
+                  ),
+                  const SizedBox(height: KiteSpacing.s4),
+                  _GroupRow(colors: colors, spot: spot),
+                  if (spot.todaySessions.isNotEmpty) ...[
+                    const SizedBox(height: KiteSpacing.s6),
+                    _SectionHeader(
+                      colors: colors,
+                      title: 'Today at this spot',
+                      onTap: () => context.go(KiteRoutes.history),
+                    ),
+                    const SizedBox(height: KiteSpacing.s3),
+                    for (int i = 0; i < spot.todaySessions.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      _SpotSessionRow(colors: colors, session: spot.todaySessions[i]),
+                    ],
+                  ],
+                  const SizedBox(height: KiteSpacing.s5),
+                  Text(
+                    _kAttributionText,
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w400,
+                      fontSize: 9.5,
+                      color: colors.textTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
-// ── Header (back + HOME SPOT + title + caption + ★ SAVED) ──────────────────
-
-/// ui-spec §3 8.1's header caption mockup literal reads `MARSALA, SICILIA`
-/// (region name), but the shared `SpotInfo.cityRegion` field carries
-/// `'Marsala, IT'` (country code) — that's onboarding step 3's own sample
-/// row literal (ui-spec's onboarding caption), so it can't simply be
-/// changed without breaking that screen's fidelity. This is a spot-screen
-/// -local display override keyed by spot id, used only for this header's
-/// caption; the underlying `SpotInfo.cityRegion` data (and onboarding's use
-/// of it) is untouched.
-String _headerCityRegion(SpotInfo spot) {
-  if (spot.id == mockSpotLoStagnone.id) return 'Marsala, Sicilia';
-  return spot.cityRegion;
-}
+// ── Header (back + HOME SPOT + title + caption) ─────────────────────────
 
 class _Header extends StatelessWidget {
   const _Header({required this.colors, required this.spot});
@@ -199,7 +223,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final String eyebrow = spot.isHomeSpot ? 'HOME SPOT' : 'SPOT';
     final List<String> captionParts = [
-      _headerCityRegion(spot).toUpperCase(),
+      spot.cityRegion.toUpperCase(),
       if (spot.flatDescriptor != null) spot.flatDescriptor!,
       if (spot.bestDir != null) spot.bestDir!,
     ];
@@ -221,10 +245,7 @@ class _Header extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              Text(
-                spot.name,
-                style: KiteText.titleLg(color: colors.textPrimary),
-              ),
+              Text(spot.name, style: KiteText.titleLg(color: colors.textPrimary)),
               const SizedBox(height: 6),
               Text(
                 captionParts.join(' · '),
@@ -276,23 +297,26 @@ class _SavedBadge extends StatelessWidget {
 
 // ── NOW hero card (amber — "one amber" family) ─────────────────────────────
 
+/// `wind == null` — offline weather fetch, no data yet, or the upstream
+/// request failed — renders the honest "—" placeholder (T11 contract: never
+/// a fabricated wind number).
 class _NowHeroCard extends StatelessWidget {
   const _NowHeroCard({required this.colors, required this.wind});
 
   final KiteColors colors;
-  final WindNow wind;
+  final WindNow? wind;
 
   @override
   Widget build(BuildContext context) {
-    final String caption = [
-      'GUST ${wind.gustKt}',
-      if (wind.dirDeg != null)
-        '${wind.dirLabel} ${wind.dirDeg}°'
-      else
-        wind.dirLabel,
-      if (wind.tempC != null) '${wind.tempC}°C',
-      if (wind.tideM != null) '${wind.tideM} M TIDE',
-    ].join(' · ');
+    final WindNow? w = wind;
+    final String caption = w == null
+        ? _kNoWeatherCaption
+        : [
+            'GUST ${w.gustKt}',
+            if (w.dirDeg != null) '${w.dirLabel} ${w.dirDeg}°' else w.dirLabel,
+            if (w.tempC != null) '${w.tempC}°C',
+            if (w.tideM != null) '${w.tideM} M TIDE',
+          ].join(' · ');
 
     return KiteCard(
       colors: colors,
@@ -312,7 +336,7 @@ class _NowHeroCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      '${wind.speedKt}',
+                      w == null ? '—' : '${w.speedKt}',
                       style: TextStyle(
                         fontFamily: 'IBMPlexMono',
                         fontWeight: FontWeight.w600,
@@ -322,19 +346,21 @@ class _NowHeroCard extends StatelessWidget {
                         color: colors.textPrimary,
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(
-                        'KT',
-                        style: TextStyle(
-                          fontFamily: 'IBMPlexMono',
-                          fontWeight: FontWeight.w500,
-                          fontSize: 12,
-                          color: colors.textMuted,
+                    if (w != null) ...[
+                      const SizedBox(width: 6),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(
+                          'KT',
+                          style: TextStyle(
+                            fontFamily: 'IBMPlexMono',
+                            fontWeight: FontWeight.w500,
+                            fontSize: 12,
+                            color: colors.textMuted,
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 9),
@@ -352,8 +378,7 @@ class _NowHeroCard extends StatelessWidget {
           ),
           WindRose(
             colors: colors,
-            directionDegrees:
-                wind.dirDeg?.toDouble() ?? _kCompass[wind.dirLabel] ?? 0,
+            directionDegrees: w?.dirDeg?.toDouble() ?? (w != null ? (_kCompass[w.dirLabel] ?? 0) : 0),
             size: 58,
           ),
         ],
@@ -362,28 +387,24 @@ class _NowHeroCard extends StatelessWidget {
   }
 }
 
-// ── Hourly forecast card (bg.map plate, day tabs, best-window callout) ─────
+// ── Hourly forecast card (bg.map plate, day tabs) ───────────────────────
 
 class _ForecastCard extends StatelessWidget {
   const _ForecastCard({
     required this.colors,
-    required this.spot,
     required this.forecast,
     required this.dayIndex,
     required this.onDayChanged,
   });
 
   final KiteColors colors;
-  final SpotInfo spot;
   final List<HourlyForecast> forecast;
   final int dayIndex;
   final ValueChanged<int> onDayChanged;
 
   @override
   Widget build(BuildContext context) {
-    final int maxKt = forecast
-        .map((h) => h.windKt)
-        .fold(0, (a, b) => a > b ? a : b);
+    final int maxKt = forecast.map((h) => h.windKt).fold(0, (a, b) => a > b ? a : b);
     final List<double> normalized = [
       for (final h in forecast) maxKt == 0 ? 0.0 : h.windKt / maxKt,
     ];
@@ -392,11 +413,17 @@ class _ForecastCard extends StatelessWidget {
         if (forecast[i].isBestWindow) i,
     };
     // Every 3rd hour, matching the mockup's sparser (~4-label) axis instead
-    // of crowding all 12 hour labels under 12 thin bars.
+    // of crowding all hour labels under thin bars.
     final List<String> hourLabels = [
-      for (int i = 0; i < forecast.length; i += 3)
-        forecast[i].hourLabel.split(':').first,
+      for (int i = 0; i < forecast.length; i += 3) forecast[i].hourLabel.split(':').first,
     ];
+    // Real "best window" label (T11 contract) — the mock's A+-graded "Best
+    // Time To Go" callout doesn't apply to real data (no grading model
+    // exists server-side, see this file's own library doc comment), but the
+    // window itself is still real: `ForecastBars`' own optional pill under
+    // the bars carries the identical `BEST WINDOW HH–HH` wording
+    // `home_screen.dart`'s hero uses for the same computed window.
+    final BestWindowResult? best = bestWindow(forecast);
 
     return Container(
       padding: const EdgeInsets.all(KiteSpacing.s4),
@@ -408,10 +435,7 @@ class _ForecastCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MonoLabel(
-            '${_kDayTabLabels[dayIndex]} · KT',
-            color: colors.textTertiary,
-          ),
+          MonoLabel('${_kDayTabLabels[dayIndex]} · KT', color: colors.textTertiary),
           const SizedBox(height: 12),
           KiteSegmentedControl(
             colors: colors,
@@ -420,85 +444,27 @@ class _ForecastCard extends StatelessWidget {
             onChanged: onDayChanged,
           ),
           const SizedBox(height: 16),
-          ForecastBars(
-            colors: colors,
-            values: normalized,
-            bestWindow: bestIdx,
-            hourLabels: hourLabels,
-            height: 76,
-          ),
-          if (spot.bestWindowLabel != null && spot.bestWindowGrade != null) ...[
-            const SizedBox(height: 14),
-            _BestTimeToGoRow(
+          if (forecast.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(_kNoWeatherCaption, style: KiteText.note(color: colors.textTertiary)),
+            )
+          else
+            ForecastBars(
               colors: colors,
-              label: spot.bestWindowLabel!,
-              grade: spot.bestWindowGrade!,
+              values: normalized,
+              bestWindow: bestIdx,
+              hourLabels: hourLabels,
+              bestWindowLabel: best?.label,
+              height: 76,
             ),
-          ],
         ],
       ),
     );
   }
 }
 
-class _BestTimeToGoRow extends StatelessWidget {
-  const _BestTimeToGoRow({
-    required this.colors,
-    required this.label,
-    required this.grade,
-  });
-
-  final KiteColors colors;
-  final String label;
-  final String grade;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.signal.withValues(alpha: 0.4)),
-        borderRadius: BorderRadius.circular(KiteRadii.r2),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                MonoLabel('Best time to go', color: colors.signal),
-                const SizedBox(height: 7),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontFamily: 'IBMPlexMono',
-                    fontWeight: FontWeight.w400,
-                    fontSize: 10.5,
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Text(
-            grade,
-            style: TextStyle(
-              fontFamily: 'IBMPlexMono',
-              fontWeight: FontWeight.w600,
-              fontSize: 20,
-              color: colors.signal,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Local group row ──────────────────────────────────────────────────────
+// ── Local group row (no backend in fase 2 — hidden unless populated) ──────
 
 class _GroupRow extends StatelessWidget {
   const _GroupRow({required this.colors, required this.spot});
@@ -562,23 +528,15 @@ class _GroupRow extends StatelessWidget {
   }
 }
 
-/// 4 overlapping 28px avatar circles ending in a `+8` overflow chip — ui-spec
-/// §3 7.1's "stacked avatars incl. +8 overflow chip". No member-name data
-/// exists in the mock model (`SpotInfo` only carries a member *count*), so
-/// (same reasoning as `feed_screen.dart`'s `_PresenceStrip`/`_AvatarStack`)
-/// these reproduce the mockup's literal blank decorative circles rather than
-/// fabricating rider identities to letter.
+/// 4 overlapping 28px avatar circles ending in a `+8` overflow chip. No
+/// member-name data exists in the model, so these reproduce the mockup's
+/// literal blank decorative circles rather than fabricating rider
+/// identities.
 class _GroupAvatarStack extends StatelessWidget {
   const _GroupAvatarStack({required this.overflowLabel});
 
   final String overflowLabel;
 
-  /// Decorative avatar-stack placeholder fills — same literal mockup hexes
-  /// `feed_screen.dart`'s `_PresenceStrip` documents (ui-spec §1.1: "one
-  /// avatar-stack placeholder fill" / "a light-mode `measure` token bleeding
-  /// into a dark composition ... decorative, not semantic") — duplicated
-  /// locally rather than shared, per this codebase's established
-  /// per-screen-file convention for small fixed constants.
   static const Color _avatar2 = Color(0xFF0E7C88);
   static const Color _avatar3 = Color(0xFF2B3A42);
 
@@ -594,14 +552,8 @@ class _GroupAvatarStack extends StatelessWidget {
       child: Stack(
         children: [
           _AvatarDot(color: colors.bgRaised, borderColor: colors.bgInk),
-          Positioned(
-            left: _step,
-            child: _AvatarDot(color: _avatar2, borderColor: colors.bgInk),
-          ),
-          Positioned(
-            left: _step * 2,
-            child: _AvatarDot(color: _avatar3, borderColor: colors.bgInk),
-          ),
+          Positioned(left: _step, child: _AvatarDot(color: _avatar2, borderColor: colors.bgInk)),
+          Positioned(left: _step * 2, child: _AvatarDot(color: _avatar3, borderColor: colors.bgInk)),
           Positioned(
             left: _step * 3,
             child: _AvatarDot(
@@ -618,12 +570,7 @@ class _GroupAvatarStack extends StatelessWidget {
 }
 
 class _AvatarDot extends StatelessWidget {
-  const _AvatarDot({
-    required this.color,
-    required this.borderColor,
-    this.label,
-    this.labelColor,
-  });
+  const _AvatarDot({required this.color, required this.borderColor, this.label, this.labelColor});
 
   final Color color;
   final Color borderColor;
@@ -656,10 +603,8 @@ class _AvatarDot extends StatelessWidget {
   }
 }
 
-/// Visual-only outline pill (ui-spec §3 7.1 task rule: "JOIN outline button
-/// (visual only)") — no route/state to wire it to yet, matching
-/// `home_screen.dart`'s identical "decorative, no route" convention for
-/// `_AddSpotTile`/the spot selector "CHANGE ›" in `leaderboard_screen.dart`.
+/// Visual-only outline pill — no route/state to wire it to yet (no
+/// group-membership backend in fase 2).
 class _JoinButton extends StatelessWidget {
   const _JoinButton({required this.colors});
 
@@ -690,11 +635,7 @@ class _JoinButton extends StatelessWidget {
 // ── Section header ("TODAY AT THIS SPOT" + "ALL ›") ─────────────────────────
 
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({
-    required this.colors,
-    required this.title,
-    required this.onTap,
-  });
+  const _SectionHeader({required this.colors, required this.title, required this.onTap});
 
   final KiteColors colors;
   final String title;
@@ -744,8 +685,7 @@ class _SpotSessionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String metaCaption =
-        '${session.sport.name.toUpperCase()} · ${session.foilTimeLabel ?? '—'} FOIL';
+    final String metaCaption = '${session.sport.name.toUpperCase()} · ${session.foilTimeLabel ?? '—'} FOIL';
     final String valueStr = session.heightM?.toStringAsFixed(2) ?? '—';
 
     return Container(
@@ -760,10 +700,7 @@ class _SpotSessionRow extends StatelessWidget {
           Container(
             width: 30,
             height: 30,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: colors.bgRaised,
-            ),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: colors.bgRaised),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -799,9 +736,6 @@ class _SpotSessionRow extends StatelessWidget {
               fontFamily: 'IBMPlexMono',
               fontWeight: FontWeight.w600,
               fontSize: 16,
-              // "One amber" rule (this file's own doc comment): the mockup
-              // colours this amber, kept `text.primary` instead so the
-              // screen's one signal stays the NOW/forecast family.
               color: colors.textPrimary,
             ),
           ),

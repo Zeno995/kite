@@ -1,24 +1,37 @@
-/// 1.3 Home spot (ui-spec §3 1.3) — "nearby first, typing last resort".
-/// Skippable. The search field is purely visual (disabled-looking, no real
-/// search — spot directory search isn't implemented); selecting one of the
-/// nearby rows just highlights it, "SET AS HOME SPOT" is the one primary
-/// action that both picks the spot and advances.
+/// 1.3 Home spot (ui-spec §3 1.3) — "nearby first, typing last resort" in
+/// the original mockup; as of T11 there is no "nearby" list at all (no
+/// geolocation dependency in this task, see `spot_repository.dart`'s own
+/// doc comment — that arrives with the field test phase) so the search
+/// field is the *only* path: real `ilike` search on `spots.name`, debounced
+/// 300ms. Skippable — a rider can finish onboarding with no home spot set
+/// at all via SKIP; the primary "SET AS HOME SPOT" button stays disabled
+/// until a search result is actually selected (there's nothing to "set" as
+/// home spot otherwise).
 library;
 
-import 'package:flutter/material.dart';
+import 'dart:async';
 
-import '../../../data/mock/mock_data.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../data/community/spot_repository.dart';
+import '../../../domain/community_models.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/mono_label.dart';
 import 'onboarding_common.dart';
 
-class HomeSpotStep extends StatelessWidget {
+const Duration _kSearchDebounce = Duration(milliseconds: 300);
+
+const String _kOfflineMessage = 'Serve una connessione per cercare uno spot.';
+const String _kEmptyPromptMessage = 'Cerca uno spot per nome.';
+const String _kNoResultsMessage = 'Nessuno spot trovato.';
+
+class HomeSpotStep extends ConsumerStatefulWidget {
   const HomeSpotStep({
     super.key,
     required this.colors,
-    required this.spots,
     required this.selectedSpotId,
     required this.onSelect,
     required this.onContinue,
@@ -28,71 +41,123 @@ class HomeSpotStep extends StatelessWidget {
 
   final KiteColors colors;
 
-  /// From `nearbySpotsProvider` (`lib/data/mock/mock_providers.dart`) —
-  /// already the exact spec sample rows (Lo Stagnone/Punta San
-  /// Teodoro/Torre Sibiliana), so this screen doesn't hand-roll any spot
-  /// data of its own.
-  final List<SpotInfo> spots;
-  final String selectedSpotId;
+  /// `null` — nothing picked yet — keeps "SET AS HOME SPOT" disabled; the
+  /// user proceeds via SKIP instead.
+  final String? selectedSpotId;
   final ValueChanged<String> onSelect;
   final VoidCallback onContinue;
   final VoidCallback onSkip;
   final VoidCallback onBack;
 
   @override
+  ConsumerState<HomeSpotStep> createState() => _HomeSpotStepState();
+}
+
+class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
+  final TextEditingController _controller = TextEditingController();
+  Timer? _debounce;
+
+  /// The debounced query — only this (never the raw controller text) drives
+  /// [spotSearchProvider], so a fast typist never fires a request per
+  /// keystroke.
+  String _query = '';
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(_kSearchDebounce, () {
+      if (mounted) setState(() => _query = value.trim());
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    // `spotRepositoryProvider` (not `supabaseClientProvider` directly) —
+    // same reasoning `feed_providers.dart`/`post_detail_screen.dart`
+    // document: widget tests force the "online" state via a single
+    // repository override, no real `SupabaseClient` needed.
+    final bool offline = ref.watch(spotRepositoryProvider) == null;
+    final AsyncValue<List<SpotInfo>> resultsAsync = (_query.isEmpty || offline)
+        ? const AsyncValue.data(<SpotInfo>[])
+        : ref.watch(spotSearchProvider(_query));
+    final List<SpotInfo> results = resultsAsync.valueOrNull ?? const [];
+
+    final String statusMessage = offline
+        ? _kOfflineMessage
+        : _query.isEmpty
+        ? _kEmptyPromptMessage
+        : (results.isEmpty && !resultsAsync.isLoading)
+        ? _kNoResultsMessage
+        : '';
+
     return OnboardingScaffold(
-      colors: colors,
+      colors: widget.colors,
       step: 3,
-      onBack: onBack,
-      onSkip: onSkip,
+      onBack: widget.onBack,
+      onSkip: widget.onSkip,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Your home spot',
-            style: onboardingH1(color: colors.textPrimary),
-          ),
+          Text('Your home spot', style: onboardingH1(color: widget.colors.textPrimary)),
           const SizedBox(height: KiteSpacing.s3),
           Text(
-            'Pinned to your dashboard with live wind and the best window '
-            'today.',
-            style: onboardingBody(color: colors.textMuted),
+            'Pinned to your dashboard with live wind and the best window today.',
+            style: onboardingBody(color: widget.colors.textMuted),
           ),
           const SizedBox(height: KiteSpacing.s6),
-          _SearchFieldVisual(colors: colors),
+          _SearchField(colors: widget.colors, controller: _controller, onChanged: _onChanged),
           const SizedBox(height: KiteSpacing.s6 - 2),
-          MonoLabel('Near you', color: colors.textTertiary),
-          const SizedBox(height: KiteSpacing.s3),
-          for (int i = 0; i < spots.length; i++) ...[
-            _SpotRow(
-              colors: colors,
-              spot: spots[i],
-              selected: spots[i].id == selectedSpotId,
-              onTap: () => onSelect(spots[i].id),
-            ),
-            if (i < spots.length - 1) const SizedBox(height: KiteSpacing.s2 + 1),
+          if (statusMessage.isNotEmpty)
+            Text(
+              statusMessage,
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w400,
+                fontSize: 11,
+                color: widget.colors.textTertiary,
+              ),
+            )
+          else ...[
+            MonoLabel('Results', color: widget.colors.textTertiary),
+            const SizedBox(height: KiteSpacing.s3),
+            for (int i = 0; i < results.length; i++) ...[
+              _SpotRow(
+                colors: widget.colors,
+                spot: results[i],
+                selected: results[i].id == widget.selectedSpotId,
+                onTap: () => widget.onSelect(results[i].id),
+              ),
+              if (i < results.length - 1) const SizedBox(height: KiteSpacing.s2 + 1),
+            ],
           ],
         ],
       ),
       footer: KitePrimaryButton(
-        colors: colors,
+        colors: widget.colors,
         label: 'Set as home spot',
-        onPressed: onContinue,
+        onPressed: widget.selectedSpotId == null ? null : widget.onContinue,
       ),
     );
   }
 }
 
-class _SearchFieldVisual extends StatelessWidget {
-  const _SearchFieldVisual({required this.colors});
+class _SearchField extends StatelessWidget {
+  const _SearchField({required this.colors, required this.controller, required this.onChanged});
 
   final KiteColors colors;
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: Border.all(color: colors.hairline),
         borderRadius: BorderRadius.circular(KiteRadii.r2),
@@ -101,13 +166,27 @@ class _SearchFieldVisual extends StatelessWidget {
         children: [
           KiteIcon.search(color: colors.textTertiary, size: 18),
           const SizedBox(width: KiteSpacing.s3),
-          Text(
-            'Search 12,400 spots',
-            style: TextStyle(
-              fontFamily: 'Archivo',
-              fontWeight: FontWeight.w400,
-              fontSize: 13.5,
-              color: colors.textTertiary,
+          Expanded(
+            child: TextField(
+              controller: controller,
+              onChanged: onChanged,
+              style: TextStyle(
+                fontFamily: 'Archivo',
+                fontWeight: FontWeight.w400,
+                fontSize: 13.5,
+                color: colors.textPrimary,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                hintText: 'Search spots by name',
+                hintStyle: TextStyle(
+                  fontFamily: 'Archivo',
+                  fontWeight: FontWeight.w400,
+                  fontSize: 13.5,
+                  color: colors.textTertiary,
+                ),
+              ),
             ),
           ),
         ],
@@ -117,34 +196,15 @@ class _SearchFieldVisual extends StatelessWidget {
 }
 
 class _SpotRow extends StatelessWidget {
-  const _SpotRow({
-    required this.colors,
-    required this.spot,
-    required this.selected,
-    required this.onTap,
-  });
+  const _SpotRow({required this.colors, required this.spot, required this.selected, required this.onTap});
 
   final KiteColors colors;
   final SpotInfo spot;
   final bool selected;
   final VoidCallback onTap;
 
-  String get _distanceLabel {
-    final double? km = spot.distanceKm;
-    if (km == null) return '—';
-    return km == km.roundToDouble()
-        ? '${km.round()} KM'
-        : '${km.toStringAsFixed(1)} KM';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final int windKt = spot.liveWindKt ?? 0;
-    final bool isLowWind = windKt < 10;
-    final Color ktColor = selected
-        ? colors.signal
-        : (isLowWind ? colors.textTertiary : colors.textPrimary);
-
     return OnboardingSelectableCard(
       colors: colors,
       selected: selected,
@@ -153,10 +213,7 @@ class _SpotRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
       child: Row(
         children: [
-          KiteIcon.spot(
-            color: selected ? colors.signal : colors.textTertiary,
-            size: 20,
-          ),
+          KiteIcon.spot(color: selected ? colors.signal : colors.textTertiary, size: 20),
           const SizedBox(width: 13),
           Expanded(
             child: Column(
@@ -173,8 +230,7 @@ class _SpotRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${spot.cityRegion.toUpperCase()} · $_distanceLabel · '
-                  '${spot.riderCount ?? 0} RIDERS',
+                  spot.cityRegion.toUpperCase(),
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
@@ -184,31 +240,6 @@ class _SpotRow extends StatelessWidget {
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: KiteSpacing.s2),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '$windKt',
-                style: TextStyle(
-                  fontFamily: 'IBMPlexMono',
-                  fontWeight: FontWeight.w600,
-                  fontSize: 17,
-                  color: ktColor,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'KT NOW',
-                style: TextStyle(
-                  fontFamily: 'IBMPlexMono',
-                  fontWeight: FontWeight.w400,
-                  fontSize: 8.5,
-                  color: colors.textTertiary,
-                ),
-              ),
-            ],
           ),
         ],
       ),

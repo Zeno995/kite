@@ -2,11 +2,16 @@
 /// in place by the S2 screen-agent; class name below is frozen (referenced
 /// by `router.dart`).
 ///
-/// MIXED per ui-spec §3 2.1: the live wind hero, its forecast strip and the
-/// two secondary spot tiles are MOCK (`data/mock/mock_providers.dart` — no
-/// forecast API exists yet); LAST SESSION and 30 DAYS are REAL, sourced from
-/// `sessionsStreamProvider`/`profileStatsProvider`/`thirtyDayStatsProvider`
-/// in `data/session_providers.dart`.
+/// MIXED per ui-spec §3 2.1: LAST SESSION and 30 DAYS are REAL, sourced
+/// from `sessionsStreamProvider`/`profileStatsProvider`/
+/// `thirtyDayStatsProvider` in `data/session_providers.dart`; the two
+/// secondary spot tiles stay MOCK (`data/mock/mock_providers.dart`) — T11's
+/// own scope is explicitly "hero vento" only, see that task's brief. The
+/// home-spot hero itself is REAL as of T11: wind/forecast via
+/// `data/community/weather_providers.dart`'s `weatherProvider`, the spot's
+/// own name via `data/community/spot_repository.dart`'s
+/// `spotInfoRealProvider`, both keyed off `homeSpotIdProvider` (the
+/// uuid-validated `KitePreferences.homeSpot`).
 ///
 /// Header name: ui-spec's sample greets "Luca", but the frozen
 /// `KitePreferences` (`data/providers.dart`) has no name/display-name field
@@ -18,6 +23,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../data/community/spot_repository.dart';
+import '../../../data/community/weather_providers.dart';
 import '../../../data/mock/mock_data.dart';
 import '../../../data/mock/mock_providers.dart';
 import '../../../data/session_providers.dart';
@@ -32,13 +39,17 @@ import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
-import '../../foundation/widgets/tolerance_note.dart';
 import '../../foundation/widgets/wind_rose.dart';
 import '../../shell/router.dart';
 
 /// See the library doc comment — no name preference exists in the frozen
 /// prefs API yet.
 const String _riderName = 'Rider';
+
+/// T11 data-honesty fallback (global-constraints.md) — no homeSpot set, or a
+/// homeSpot set but weather unavailable (offline, upstream failure): the
+/// hero shows this instead of a fabricated number.
+const String _kNoWeatherCaption = 'Meteo non disponibile';
 
 final class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -48,10 +59,21 @@ final class HomeScreen extends ConsumerWidget {
     final KiteColors colors = context.kiteColors;
     final DateTime now = DateTime.now();
 
-    // MOCK — live conditions (ui-spec §3 2.1 classification).
-    final WindNow wind = ref.watch(windNowProvider);
-    final List<HourlyForecast> forecast = ref.watch(hourlyForecastProvider);
-    final SpotInfo homeSpot = ref.watch(homeSpotInfoProvider);
+    // REAL — home-spot hero (T11). `null` homeSpotId (unset, or a legacy
+    // non-uuid mock pref) short-circuits both watches to a constant
+    // `AsyncData(null)` rather than creating a family provider instance
+    // keyed on garbage input.
+    final String? homeSpotId = ref.watch(homeSpotIdProvider);
+    final AsyncValue<SpotInfo?> homeSpotAsync = homeSpotId == null
+        ? const AsyncValue.data(null)
+        : ref.watch(spotInfoRealProvider(homeSpotId));
+    final AsyncValue<WeatherSnapshot?> weatherAsync = homeSpotId == null
+        ? const AsyncValue.data(null)
+        : ref.watch(weatherProvider(homeSpotId));
+    final SpotInfo? homeSpot = homeSpotAsync.valueOrNull;
+    final WeatherSnapshot? weather = weatherAsync.valueOrNull;
+
+    // MOCK — secondary spot tiles only (T11 scope: hero vento only).
     final List<SpotInfo> nearbySpots = ref.watch(nearbySpotsProvider);
 
     // REAL — last session + 30-day rollups.
@@ -94,9 +116,15 @@ final class HomeScreen extends ConsumerWidget {
               const SizedBox(height: KiteSpacing.s5),
               _HomeSpotHero(
                 colors: colors,
-                spot: homeSpot,
-                wind: wind,
-                forecast: forecast,
+                homeSpot: homeSpot,
+                weather: weather,
+                onFullForecastTap: () {
+                  // push, not go — keeps Home on the stack so back from
+                  // Spot returns here. No-op when no real home spot is set
+                  // (nothing to open) rather than navigating to a stale
+                  // mock id.
+                  if (homeSpotId != null) context.push(KiteRoutes.spot(homeSpotId));
+                },
               ),
               const SizedBox(height: KiteSpacing.s3),
               _SecondarySpotsRow(colors: colors, spots: nearbySpots),
@@ -242,24 +270,32 @@ class _Header extends StatelessWidget {
   }
 }
 
-// ── Home spot hero (MOCK — live wind + forecast) ───────────────────────────
+// ── Home spot hero (REAL as of T11 — live wind + forecast) ─────────────────
 
+/// `homeSpot`/`weather` both `null` when: no real home spot is configured
+/// (unset, or a legacy non-uuid mock pref), the app is offline, or the
+/// weather fetch failed — every one of those renders the same honest
+/// placeholder (T11 contract: "senza homeSpot o senza dato → '—' e caption
+/// 'Meteo non disponibile'"), never a fabricated number. When both resolve,
+/// the eyebrow reads plain "HOME SPOT" (the mock's "· DEMO" qualifier and
+/// its ANTEPRIMA-family inline note both drop — this hero graduated out of
+/// ui-spec §3 2.1's MOCK classification).
 class _HomeSpotHero extends StatelessWidget {
   const _HomeSpotHero({
     required this.colors,
-    required this.spot,
-    required this.wind,
-    required this.forecast,
+    required this.homeSpot,
+    required this.weather,
+    required this.onFullForecastTap,
   });
 
   final KiteColors colors;
-  final SpotInfo spot;
-  final WindNow wind;
-  final List<HourlyForecast> forecast;
+  final SpotInfo? homeSpot;
+  final WeatherSnapshot? weather;
+  final VoidCallback onFullForecastTap;
 
   /// 16-point compass → degrees, 0 = N clockwise — [WindNow.dirLabel] only
-  /// carries the sigla (`SSE`) on Home, not degrees (`WindNow.dirDeg` is
-  /// documented `null` there), so [WindRose] needs this local lookup.
+  /// carries the sigla (`SSE`) on Home, not degrees, so [WindRose] needs
+  /// this local lookup.
   static const Map<String, double> _compass = {
     'N': 0,
     'NNE': 22.5,
@@ -281,13 +317,14 @@ class _HomeSpotHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final WindNow? wind = weather?.now;
+    final List<HourlyForecast> forecast = weather?.hourly ?? const [];
+
     final List<int> bestIdx = [
       for (int i = 0; i < forecast.length; i++)
         if (forecast[i].isBestWindow) i,
     ];
-    final int maxKt = forecast
-        .map((h) => h.windKt)
-        .fold(0, (a, b) => a > b ? a : b);
+    final int maxKt = forecast.map((h) => h.windKt).fold(0, (a, b) => a > b ? a : b);
     final List<double> normalized = [
       for (final h in forecast) maxKt == 0 ? 0.0 : h.windKt / maxKt,
     ];
@@ -313,16 +350,10 @@ class _HomeSpotHero extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // "· DEMO", not "· LIVE" — the wind/forecast values
-                      // below are MOCK data (no forecast API exists yet, see
-                      // this file's library doc comment); every other mock
-                      // surface in the app self-identifies with an ANTEPRIMA
-                      // note, this hero must too rather than implying a real
-                      // live reading.
-                      MonoLabel('Home spot · demo', color: colors.signal),
+                      MonoLabel('Home spot', color: colors.signal),
                       const SizedBox(height: 11),
                       Text(
-                        spot.name,
+                        homeSpot?.name ?? '—',
                         style: TextStyle(
                           fontFamily: 'Archivo',
                           fontWeight: FontWeight.w600,
@@ -335,7 +366,7 @@ class _HomeSpotHero extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Text(
-                            '${wind.speedKt}',
+                            wind == null ? '—' : '${wind.speedKt}',
                             style: TextStyle(
                               fontFamily: 'IBMPlexMono',
                               fontWeight: FontWeight.w600,
@@ -345,24 +376,28 @@ class _HomeSpotHero extends StatelessWidget {
                               color: colors.textPrimary,
                             ),
                           ),
-                          const SizedBox(width: 5),
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Text(
-                              'KT',
-                              style: TextStyle(
-                                fontFamily: 'IBMPlexMono',
-                                fontWeight: FontWeight.w500,
-                                fontSize: 12,
-                                color: colors.textMuted,
+                          if (wind != null) ...[
+                            const SizedBox(width: 5),
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Text(
+                                'KT',
+                                style: TextStyle(
+                                  fontFamily: 'IBMPlexMono',
+                                  fontWeight: FontWeight.w500,
+                                  fontSize: 12,
+                                  color: colors.textMuted,
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                           const SizedBox(width: 8),
                           Padding(
                             padding: const EdgeInsets.only(bottom: 6),
                             child: Text(
-                              'GUST ${wind.gustKt} · ${wind.dirLabel}',
+                              wind == null
+                                  ? _kNoWeatherCaption
+                                  : 'GUST ${wind.gustKt} · ${wind.dirLabel}',
                               style: TextStyle(
                                 fontFamily: 'IBMPlexMono',
                                 fontWeight: FontWeight.w400,
@@ -378,67 +413,62 @@ class _HomeSpotHero extends StatelessWidget {
                 ),
                 WindRose(
                   colors: colors,
-                  directionDegrees: _compass[wind.dirLabel] ?? 0,
+                  directionDegrees: wind == null ? 0 : (_compass[wind.dirLabel] ?? 0),
                   size: 56,
                 ),
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ForecastBars(
-                  colors: colors,
-                  values: normalized,
-                  bestWindow: bestIdx.toSet(),
-                  height: 40,
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    // Flexible so a longer localized label (e.g. IT strings
-                    // run ~35% longer) shrinks/ellipsizes instead of
-                    // overflowing the row alongside the fixed-width
-                    // "FULL FORECAST ›" link.
-                    Flexible(
-                      child: Text(
-                        windowLabel,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'IBMPlexMono',
-                          fontWeight: FontWeight.w500,
-                          fontSize: 9.5,
-                          letterSpacing: 0.1 * 9.5,
-                          color: colors.signal,
+          if (forecast.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ForecastBars(colors: colors, values: normalized, bestWindow: bestIdx.toSet(), height: 40),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      // Flexible so a longer localized label (e.g. IT
+                      // strings run ~35% longer) shrinks/ellipsizes instead
+                      // of overflowing the row alongside the fixed-width
+                      // "FULL FORECAST ›" link.
+                      Flexible(
+                        child: Text(
+                          windowLabel,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'IBMPlexMono',
+                            fontWeight: FontWeight.w500,
+                            fontSize: 9.5,
+                            letterSpacing: 0.1 * 9.5,
+                            color: colors.signal,
+                          ),
                         ),
                       ),
-                    ),
-                    _TapLink(
-                      text: 'FULL FORECAST ›',
-                      color: colors.textTertiary,
-                      // push, not go — keeps Home on the stack so back
-                      // from Spot returns here.
-                      onTap: () =>
-                          context.push(KiteRoutes.spot(mockSpotLoStagnone.id)),
-                    ),
-                  ],
+                      _TapLink(
+                        text: 'FULL FORECAST ›',
+                        color: colors.textTertiary,
+                        onTap: onFullForecastTap,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: _TapLink(
+                  text: 'FULL FORECAST ›',
+                  color: colors.textTertiary,
+                  onTap: onFullForecastTap,
                 ),
-                const SizedBox(height: 8),
-                // Required self-identification (same "ANTEPRIMA" family the
-                // rest of the app's mock surfaces carry) — a small mono note
-                // under the forecast strip rather than a boxed banner, since
-                // this sits inside the hero card itself, not a full-screen
-                // top area.
-                ToleranceNote.inline(
-                  colors: colors,
-                  text: 'Anteprima · vento e previsioni: dati demo, non live.',
-                ),
-              ],
+              ),
             ),
-          ),
         ],
       ),
     );

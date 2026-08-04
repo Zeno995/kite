@@ -2,11 +2,41 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/ui/foundation/widgets/kite_toggle.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+const String _kSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
+
+/// Fake [SpotApi] — no network, same technique
+/// `test/data/spot_repository_test.dart`'s own fake uses. `callLog` tracks
+/// every `searchByName` call (query text + call count) so the debounce test
+/// can assert exactly one request fires per pause, not one per keystroke.
+class _FakeSpotApi implements SpotApi {
+  final List<Map<String, dynamic>> rows = [];
+  final List<String> callLog = [];
+
+  @override
+  Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async {
+    callLog.add('searchByName:$query');
+    final String needle = query.toLowerCase();
+    return [
+      for (final row in rows)
+        if ((row['name'] as String).toLowerCase().contains(needle)) row,
+    ];
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fetchById(String id) async {
+    for (final row in rows) {
+      if (row['id'] == id) return row;
+    }
+    return null;
+  }
+}
 
 /// Same harness as `router_test.dart`: `kiteDbProvider` is now overridden
 /// too — S2 made `HomeScreen` (where onboarding lands on completion) real,
@@ -15,15 +45,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// reach stays DB-free. A fresh in-memory DB (no dev seed) is enough: the
 /// one test here that reaches Home only asserts on its always-present
 /// greeting header, not on session data.
-Widget _appWith(KitePreferences prefs, KiteDb db) {
+Widget _appWith(KitePreferences prefs, KiteDb db, {List<Override> extraOverrides = const []}) {
   return ProviderScope(
     overrides: [
       preferencesProvider.overrideWithValue(prefs),
       kiteDbProvider.overrideWithValue(db),
+      ...extraOverrides,
     ],
     child: Consumer(
-      builder: (context, ref, _) =>
-          MaterialApp.router(routerConfig: ref.watch(routerProvider)),
+      builder: (context, ref, _) => MaterialApp.router(routerConfig: ref.watch(routerProvider)),
     ),
   );
 }
@@ -131,9 +161,139 @@ void main() {
     expect(find.text('SKIP'), findsNothing);
   });
 
-  testWidgets('permissions step renders 3 toggles, location locked on', (
-    tester,
-  ) async {
+  group('Step 3 home spot (ui-spec §3 1.3) — real search as of T11', () {
+    testWidgets('nothing typed yet: prompts to search, SET AS HOME SPOT stays disabled', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(
+        _appWith(
+          prefs,
+          _freshDb(),
+          extraOverrides: [spotRepositoryProvider.overrideWithValue(SpotRepository(_FakeSpotApi()))],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CONTINUE')); // 1 -> 2
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SKIP')); // 2 -> 3
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cerca uno spot per nome.'), findsOneWidget);
+      final ElevatedButton button = tester.widget(find.byType(ElevatedButton));
+      expect(button.onPressed, isNull);
+    });
+
+    testWidgets('offline (no spotRepositoryProvider): shows the dedicated offline copy, not "no results"', (
+      tester,
+    ) async {
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(_appWith(prefs, _freshDb()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CONTINUE'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SKIP'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'stagnone');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Serve una connessione per cercare uno spot'), findsOneWidget);
+    });
+
+    testWidgets('the search field debounces 300ms — one request per pause, not per keystroke', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _FakeSpotApi spotApi = _FakeSpotApi()
+        ..rows.add({'id': _kSpotUuid, 'name': 'Lo Stagnone', 'lat': 37.86, 'lon': 12.46, 'country': 'IT'});
+
+      await tester.pumpWidget(
+        _appWith(
+          prefs,
+          _freshDb(),
+          extraOverrides: [spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi))],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CONTINUE'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SKIP'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'stag');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(spotApi.callLog, isEmpty, reason: 'still well within the 300ms debounce window');
+
+      // A second keystroke inside the window resets the timer — the first
+      // (now-stale) query must never fire.
+      await tester.enterText(find.byType(TextField), 'stagnone');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(spotApi.callLog, isEmpty, reason: 'the 2nd keystroke reset the debounce timer');
+
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+
+      expect(spotApi.callLog, ['searchByName:stagnone']);
+      expect(find.text('Lo Stagnone'), findsOneWidget);
+    });
+
+    testWidgets('a real search result can be selected, enabling SET AS HOME SPOT', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _FakeSpotApi spotApi = _FakeSpotApi()
+        ..rows.add({'id': _kSpotUuid, 'name': 'Lo Stagnone', 'lat': 37.86, 'lon': 12.46, 'country': 'IT'});
+
+      await tester.pumpWidget(
+        _appWith(
+          prefs,
+          _freshDb(),
+          extraOverrides: [spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi))],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CONTINUE'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SKIP'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'stagnone');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lo Stagnone'), findsOneWidget);
+      final ElevatedButton disabled = tester.widget(find.byType(ElevatedButton));
+      expect(disabled.onPressed, isNull);
+
+      await tester.tap(find.text('Lo Stagnone'));
+      await tester.pumpAndSettle();
+
+      final ElevatedButton enabled = tester.widget(find.byType(ElevatedButton));
+      expect(enabled.onPressed, isNotNull);
+    });
+
+    testWidgets('a query with no matches shows the honest "no results" message', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _FakeSpotApi spotApi = _FakeSpotApi();
+
+      await tester.pumpWidget(
+        _appWith(
+          prefs,
+          _freshDb(),
+          extraOverrides: [spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi))],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CONTINUE'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SKIP'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'nowhere');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nessuno spot trovato.'), findsOneWidget);
+    });
+  });
+
+  testWidgets('permissions step renders 3 toggles, location locked on', (tester) async {
     final KitePreferences prefs = await _freshPrefs();
     await tester.pumpWidget(_appWith(prefs, _freshDb()));
     await tester.pumpAndSettle();
@@ -142,7 +302,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('SKIP')); // 2 -> 3
     await tester.pumpAndSettle();
-    await tester.tap(find.text('SET AS HOME SPOT')); // 3 -> 4
+    await tester.tap(find.text('SKIP')); // 3 -> 4 — no spot selected, proceeds via SKIP
     await tester.pumpAndSettle();
 
     final List<KiteToggle> toggles = tester
@@ -168,11 +328,44 @@ void main() {
   });
 
   testWidgets(
-    'completing all 4 steps sets onboardingDone + preferences and lands on '
-    'the home shell',
+    'completing onboarding via SKIP on step 3 leaves the home spot pref unset '
+    '(T11: "si può proseguire senza spot")',
     (tester) async {
       final KitePreferences prefs = await _freshPrefs();
       await tester.pumpWidget(_appWith(prefs, _freshDb()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('CONTINUE')); // 1 -> 2
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SKIP')); // 2 -> 3
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SKIP')); // 3 -> 4, no spot picked
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('START RIDING'));
+      await tester.pumpAndSettle();
+
+      expect(prefs.onboardingDone, isTrue);
+      expect(prefs.homeSpot, isNull);
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'completing all 4 steps with a searched home spot sets onboardingDone + '
+    'preferences (real uuid) and lands on the home shell',
+    (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _FakeSpotApi spotApi = _FakeSpotApi()
+        ..rows.add({'id': _kSpotUuid, 'name': 'Lo Stagnone', 'lat': 37.86, 'lon': 12.46, 'country': 'IT'});
+
+      await tester.pumpWidget(
+        _appWith(
+          prefs,
+          _freshDb(),
+          extraOverrides: [spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi))],
+        ),
+      );
       await tester.pumpAndSettle();
 
       // Step 1 — Wingfoil ships pre-selected.
@@ -186,8 +379,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Your home spot'), findsOneWidget);
 
-      // Step 3 — Lo Stagnone ships pre-selected as the default home spot.
-      expect(find.text('Lo Stagnone'), findsOneWidget);
+      // Step 3 — search, select, then set.
+      await tester.enterText(find.byType(TextField), 'stagnone');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lo Stagnone'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('SET AS HOME SPOT'));
       await tester.pumpAndSettle();
       expect(find.text('Three permissions, three reasons'), findsOneWidget);
@@ -199,7 +396,7 @@ void main() {
       expect(prefs.onboardingDone, isTrue);
       expect(prefs.sport, 'wing');
       expect(prefs.level, 'intermediate');
-      expect(prefs.homeSpot, 'lo-stagnone');
+      expect(prefs.homeSpot, _kSpotUuid);
 
       // The router's own redirect (onboardingDone == true) now lands us
       // inside the tab shell — Home is real now (ui-spec §3 2.1), same

@@ -4,6 +4,8 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/data/community/spot_repository.dart';
+import 'package:kite/data/community/weather_providers.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/session_providers.dart';
@@ -12,16 +14,60 @@ import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/home/home_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Only `kiteDbProvider` needs overriding — Home has no dependency on
-/// `sessionRepositoryProvider` (that's the watch-ingest path, not read). No
-/// `go_router` ancestor either: none of these tests tap a nav link/card, and
-/// `context.go(...)` calls only run inside `onTap` closures, never during
-/// build.
-Widget _appWith(KiteDb db) {
+const String _kHomeSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
+
+/// Fake [SpotApi]/[WeatherApi] — no network, same technique
+/// `test/data/spot_repository_test.dart`/`test/data/weather_providers_test.
+/// dart`'s own fakes use for [SpotRepository]/[WeatherRepository].
+class _FakeSpotApi implements SpotApi {
+  _FakeSpotApi(this.row);
+
+  final Map<String, dynamic>? row;
+
+  @override
+  Future<Map<String, dynamic>?> fetchById(String id) async => id == row?['id'] ? row : null;
+
+  @override
+  Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async => const [];
+}
+
+class _FakeWeatherApi implements WeatherApi {
+  _FakeWeatherApi(this.hourly);
+
+  final List<Map<String, dynamic>> hourly;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchHourly({required double lat, required double lon}) async => hourly;
+}
+
+Map<String, dynamic> _hourAtLocal(DateTime local, {double windKn = 22, double gustKn = 27, double dirDeg = 157}) => {
+  'time': local.toUtc().toIso8601String(),
+  'windKn': windKn,
+  'gustKn': gustKn,
+  'dirDeg': dirDeg,
+};
+
+/// Only `kiteDbProvider`/`preferencesProvider` need overriding by default —
+/// Home has no dependency on `sessionRepositoryProvider` (that's the
+/// watch-ingest path, not read). No `go_router` ancestor either: none of
+/// these tests tap a nav link/card, and `context.go(...)`/`context.push(...)`
+/// calls only run inside `onTap` closures, never during build.
+Widget _appWith(KiteDb db, KitePreferences prefs, {List<Override> extraOverrides = const []}) {
   return ProviderScope(
-    overrides: [kiteDbProvider.overrideWithValue(db)],
+    overrides: [
+      kiteDbProvider.overrideWithValue(db),
+      preferencesProvider.overrideWithValue(prefs),
+      ...extraOverrides,
+    ],
     child: MaterialApp(theme: kiteDarkTheme, home: const HomeScreen()),
   );
+}
+
+/// `homeSpot: null` (default) — the hero's own no-data honesty path; pass a
+/// real uuid to exercise the "home spot configured" paths.
+Future<KitePreferences> _freshPrefs({String? homeSpot}) async {
+  SharedPreferences.setMockInitialValues(homeSpot == null ? {} : {'pref_home_spot': homeSpot});
+  return KitePreferences(await SharedPreferences.getInstance());
 }
 
 /// `HomeScreen` holds a live `sessionsStreamProvider` subscription (Drift's
@@ -56,51 +102,95 @@ void main() {
     await db.close();
   });
 
-  testWidgets('renders the live wind hero (22 KT) + gust caption', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_appWith(db));
-    await tester.pumpAndSettle();
-
-    // ui-spec §3 2.1 sample: `22 KT`, `GUST 27 · SSE` — mock
-    // `windNowProvider` (data/mock/mock_providers.dart).
-    expect(find.text('22'), findsOneWidget);
-    expect(find.text('GUST 27 · SSE'), findsOneWidget);
-    expect(find.text('Lo Stagnone'), findsOneWidget);
-
-    await _settle(tester);
-  });
-
-  testWidgets(
-    'wind hero self-identifies as DEMO mock data, never claims LIVE',
-    (tester) async {
-      await tester.pumpWidget(_appWith(db));
+  group('Home spot hero (ui-spec §3 2.1) — real data as of T11', () {
+    testWidgets('no home spot set: shows the honest "—" placeholder, never a fabricated number', (
+      tester,
+    ) async {
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(_appWith(db, prefs));
       await tester.pumpAndSettle();
 
-      // The wind/forecast values are MOCK (no forecast API exists yet) —
-      // the eyebrow label must say so rather than implying a real live
-      // reading, matching every other mock surface's ANTEPRIMA
-      // self-identification.
-      expect(find.text('HOME SPOT · DEMO'), findsOneWidget);
-      expect(find.text('HOME SPOT · LIVE'), findsNothing);
-      expect(
-        find.textContaining('dati demo, non live'),
-        findsOneWidget,
-      );
+      expect(find.text('HOME SPOT'), findsOneWidget);
+      expect(find.text('HOME SPOT · DEMO'), findsNothing);
+      expect(find.textContaining('Meteo non disponibile'), findsOneWidget);
+      // The numeral itself reads '—', not a mock '22'.
+      expect(find.text('22'), findsNothing);
 
       await _settle(tester);
-    },
-  );
+    });
 
-  testWidgets('renders last session hero 8.42 with a PB tag from seeded data', (
-    tester,
-  ) async {
+    testWidgets('home spot set but weather unavailable (offline): same honest fallback', (tester) async {
+      final KitePreferences prefs = await _freshPrefs(homeSpot: _kHomeSpotUuid);
+      await tester.pumpWidget(_appWith(db, prefs));
+      await tester.pumpAndSettle();
+
+      expect(find.text('HOME SPOT'), findsOneWidget);
+      expect(find.textContaining('Meteo non disponibile'), findsOneWidget);
+
+      await _settle(tester);
+    });
+
+    testWidgets('a legacy non-uuid homeSpot pref is treated as unset, not queried', (tester) async {
+      final KitePreferences prefs = await _freshPrefs(homeSpot: 'lo-stagnone');
+      await tester.pumpWidget(_appWith(db, prefs));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Meteo non disponibile'), findsOneWidget);
+
+      await _settle(tester);
+    });
+
+    testWidgets('real home spot + real weather: renders live numbers, no DEMO label, no anteprima note', (
+      tester,
+    ) async {
+      final KitePreferences prefs = await _freshPrefs(homeSpot: _kHomeSpotUuid);
+      final DateTime fixedNow = DateTime(2026, 8, 4, 12);
+      final _FakeSpotApi spotApi = _FakeSpotApi({
+        'id': _kHomeSpotUuid,
+        'name': 'Lo Stagnone',
+        'lat': 37.86,
+        'lon': 12.46,
+        'country': 'IT',
+      });
+      final _FakeWeatherApi weatherApi = _FakeWeatherApi([
+        _hourAtLocal(DateTime(2026, 8, 4, 11), windKn: 20, gustKn: 25, dirDeg: 150),
+        _hourAtLocal(DateTime(2026, 8, 4, 12), windKn: 22, gustKn: 27, dirDeg: 157),
+      ]);
+
+      await tester.pumpWidget(
+        _appWith(
+          db,
+          prefs,
+          extraOverrides: [
+            spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi)),
+            weatherRepositoryProvider.overrideWithValue(
+              WeatherRepository(weatherApi, SpotRepository(spotApi), now: () => fixedNow),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lo Stagnone'), findsOneWidget);
+      expect(find.text('22'), findsOneWidget);
+      expect(find.text('GUST 27 · SSE'), findsOneWidget);
+      expect(find.text('HOME SPOT'), findsOneWidget);
+      expect(find.text('HOME SPOT · DEMO'), findsNothing);
+      expect(find.textContaining('dati demo, non live'), findsNothing);
+      expect(find.textContaining('Meteo non disponibile'), findsNothing);
+
+      await _settle(tester);
+    });
+  });
+
+  testWidgets('renders last session hero 8.42 with a PB tag from seeded data', (tester) async {
     // dev-seed-wing-pb (lib/dev/dev_seed.dart) is the most recent seeded
     // session (1 day ago) *and* the all-time-best height (8.42 M) across
     // all 4 seeded sessions — exactly ui-spec §3 2.1's sample last-session
     // card, so no ad-hoc fixture is needed to exercise the PB path.
     await seedDevDataIfEmpty(db);
-    await tester.pumpWidget(_appWith(db));
+    final KitePreferences prefs = await _freshPrefs();
+    await tester.pumpWidget(_appWith(db, prefs));
     await tester.pumpAndSettle();
 
     expect(find.text('8.42'), findsOneWidget);
@@ -112,7 +202,8 @@ void main() {
 
   testWidgets('renders the 30-day tile row', (tester) async {
     await seedDevDataIfEmpty(db);
-    await tester.pumpWidget(_appWith(db));
+    final KitePreferences prefs = await _freshPrefs();
+    await tester.pumpWidget(_appWith(db, prefs));
     await tester.pumpAndSettle();
 
     // All 4 seed sessions land within the last ~8 days, so the tile row is
@@ -125,17 +216,13 @@ void main() {
     await _settle(tester);
   });
 
-  testWidgets('shows the quiet empty-state placeholder with no sessions', (
-    tester,
-  ) async {
+  testWidgets('shows the quiet empty-state placeholder with no sessions', (tester) async {
     // No seed call — fresh, empty in-memory DB.
-    await tester.pumpWidget(_appWith(db));
+    final KitePreferences prefs = await _freshPrefs();
+    await tester.pumpWidget(_appWith(db, prefs));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('No sessions yet — your first ride will land here'),
-      findsOneWidget,
-    );
+    expect(find.text('No sessions yet — your first ride will land here'), findsOneWidget);
     expect(find.text('ALL 0 ›'), findsOneWidget);
     // 30-day tiles still render (all zeros), not hidden alongside the
     // last-session empty state.
@@ -155,15 +242,10 @@ void main() {
       // control over exactly when (if ever) the first emission lands.
       final controller = StreamController<List<SessionListItem>>();
       addTearDown(controller.close);
+      final KitePreferences prefs = await _freshPrefs();
 
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            kiteDbProvider.overrideWithValue(db),
-            sessionsStreamProvider.overrideWith((ref) => controller.stream),
-          ],
-          child: MaterialApp(theme: kiteDarkTheme, home: const HomeScreen()),
-        ),
+        _appWith(db, prefs, extraOverrides: [sessionsStreamProvider.overrideWith((ref) => controller.stream)]),
       );
       await tester.pump();
 

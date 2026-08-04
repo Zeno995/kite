@@ -1,0 +1,135 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/data/community/spot_repository.dart';
+import 'package:kite/domain/community_models.dart';
+
+/// Fake [SpotApi] — no network, matching `spots` table columns
+/// (`id,name,lat,lon,country`) verbatim, same technique
+/// `test/data/feed_repository_test.dart`'s `FakeFeedApi` uses for [FeedApi].
+class FakeSpotApi implements SpotApi {
+  final List<Map<String, dynamic>> rows = [];
+  final List<String> callLog = [];
+
+  @override
+  Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async {
+    callLog.add('searchByName:$query');
+    final String needle = query.toLowerCase();
+    return [
+      for (final row in rows)
+        if ((row['name'] as String).toLowerCase().contains(needle)) row,
+    ].take(limit).toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fetchById(String id) async {
+    callLog.add('fetchById:$id');
+    for (final row in rows) {
+      if (row['id'] == id) return row;
+    }
+    return null;
+  }
+}
+
+Map<String, dynamic> _row({
+  required String id,
+  required String name,
+  double lat = 37.86,
+  double lon = 12.46,
+  String? country,
+}) => {'id': id, 'name': name, 'lat': lat, 'lon': lon, 'country': country};
+
+void main() {
+  group('validHomeSpotId', () {
+    test('accepts a real uuid', () {
+      expect(validHomeSpotId('550e8400-e29b-41d4-a716-446655440000'), '550e8400-e29b-41d4-a716-446655440000');
+    });
+
+    test('rejects a legacy mock id (non-uuid) as unset', () {
+      expect(validHomeSpotId('lo-stagnone'), isNull);
+    });
+
+    test('null in -> null out', () {
+      expect(validHomeSpotId(null), isNull);
+    });
+  });
+
+  group('SpotRepository.searchByName', () {
+    test('empty/whitespace query never hits the network', () async {
+      final FakeSpotApi api = FakeSpotApi()..rows.add(_row(id: '1', name: 'Lo Stagnone'));
+      final SpotRepository repo = SpotRepository(api);
+
+      expect(await repo.searchByName(''), isEmpty);
+      expect(await repo.searchByName('   '), isEmpty);
+      expect(api.callLog, isEmpty);
+    });
+
+    test('trims the query and maps rows to SpotInfo', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..rows.add(_row(id: '1', name: 'Lo Stagnone', country: 'IT'));
+      final SpotRepository repo = SpotRepository(api);
+
+      final List<SpotInfo> results = await repo.searchByName('  stagnone  ');
+
+      expect(api.callLog, ['searchByName:stagnone']);
+      expect(results, hasLength(1));
+      expect(results.single.id, '1');
+      expect(results.single.name, 'Lo Stagnone');
+      expect(results.single.cityRegion, 'IT');
+    });
+
+    test('a null/blank country maps to the honest "—" fallback, never a fabricated string', () async {
+      final FakeSpotApi api = FakeSpotApi()..rows.add(_row(id: '1', name: 'No Country Spot'));
+      final SpotRepository repo = SpotRepository(api);
+
+      final List<SpotInfo> results = await repo.searchByName('no country');
+
+      expect(results.single.cityRegion, '—');
+    });
+
+    test('marks the row matching homeSpotId as isHomeSpot', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..rows.add(_row(id: '1', name: 'Lo Stagnone'))
+        ..rows.add(_row(id: '2', name: 'Lo Stagnone Bis'));
+      final SpotRepository repo = SpotRepository(api);
+
+      final List<SpotInfo> results = await repo.searchByName('lo stagnone', homeSpotId: '2');
+
+      expect(results.firstWhere((s) => s.id == '1').isHomeSpot, isFalse);
+      expect(results.firstWhere((s) => s.id == '2').isHomeSpot, isTrue);
+    });
+  });
+
+  group('SpotRepository.fetchById', () {
+    test('null for an unknown id', () async {
+      final SpotRepository repo = SpotRepository(FakeSpotApi());
+      expect(await repo.fetchById('does-not-exist'), isNull);
+    });
+
+    test('resolves a known id', () async {
+      final FakeSpotApi api = FakeSpotApi()..rows.add(_row(id: '1', name: 'Lo Stagnone', country: 'IT'));
+      final SpotRepository repo = SpotRepository(api);
+
+      final SpotInfo? spot = await repo.fetchById('1');
+
+      expect(spot, isNotNull);
+      expect(spot!.name, 'Lo Stagnone');
+    });
+  });
+
+  group('SpotRepository.coordinatesFor', () {
+    test('null for an unknown id', () async {
+      final SpotRepository repo = SpotRepository(FakeSpotApi());
+      expect(await repo.coordinatesFor('does-not-exist'), isNull);
+    });
+
+    test('resolves lat/lon for a known id', () async {
+      final FakeSpotApi api = FakeSpotApi()..rows.add(_row(id: '1', name: 'Lo Stagnone', lat: 37.86, lon: 12.46));
+      final SpotRepository repo = SpotRepository(api);
+
+      final SpotCoordinates? coords = await repo.coordinatesFor('1');
+
+      expect(coords, isNotNull);
+      expect(coords!.lat, 37.86);
+      expect(coords.lon, 12.46);
+    });
+  });
+}

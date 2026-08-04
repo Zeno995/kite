@@ -14,39 +14,18 @@ library;
 import '../../domain/community_models.dart';
 import '../../domain/sport.dart';
 
-// `FeedPost`/`Comment` (community feed models, ui-spec §3 5.1/5.2) moved to
-// `domain/community_models.dart` (T10) so the real Supabase-backed feed can
-// share them — re-exported here so every existing mock call site
-// (`mock_providers.dart`, `spot_screen.dart`'s `SpotInfo.todaySessions`,
-// this file's own sample instances below) keeps working unchanged.
-export '../../domain/community_models.dart' show Comment, FeedPost;
+// `FeedPost`/`Comment` (community feed models, ui-spec §3 5.1/5.2, T10) and
+// `WindNow`/`HourlyForecast`/`SpotInfo`/`LeaderboardEntry` (weather/spot/
+// leaderboard models, ui-spec §3 1.3/2.1/6.1/7.1, T11) moved to
+// `domain/community_models.dart` so the real Supabase-backed
+// feed/weather/leaderboard/spot code can share them — re-exported here so
+// every existing mock call site (`mock_providers.dart`, this file's own
+// sample instances below, every S1/S2/S7/S8 screen that hasn't migrated to
+// real data) keeps working unchanged.
+export '../../domain/community_models.dart'
+    show Comment, FeedPost, HourlyForecast, LeaderboardEntry, SpotInfo, WindNow;
 
 // ── 2.1 Home / 7.1 Spot — meteo live ───────────────────────────────────────
-
-/// Condizioni vento "adesso" — Home hero (2.1) e Spot hero (7.1).
-class WindNow {
-  const WindNow({
-    required this.speedKt,
-    required this.gustKt,
-    required this.dirLabel,
-    this.dirDeg,
-    this.tempC,
-    this.tideM,
-  });
-
-  final int speedKt;
-  final int gustKt;
-  final String dirLabel;
-
-  /// `null` per Home (la spec non dà i gradi lì, solo la sigla `SSE`).
-  final int? dirDeg;
-
-  /// Solo Spot 7.1 (`28°C`).
-  final int? tempC;
-
-  /// Solo Spot 7.1 (`1.2 M TIDE`).
-  final double? tideM;
-}
 
 /// Home 2.1: `22 KT`, `GUST 27 · SSE`.
 const WindNow mockHomeWindNow = WindNow(
@@ -64,19 +43,6 @@ const WindNow mockSpotWindNow = WindNow(
   tempC: 28,
   tideM: 1.2,
 );
-
-/// Un'ora della barra forecast (Home strip + Spot 7.1 TODAY/TUE/WED).
-class HourlyForecast {
-  const HourlyForecast({
-    required this.hourLabel,
-    required this.windKt,
-    required this.isBestWindow,
-  });
-
-  final String hourLabel;
-  final int windKt;
-  final bool isBestWindow;
-}
 
 /// 12 barre orarie coerenti con la pillola "BEST 15:00–18:00 · 20–26 KT"
 /// (ui-spec 2.1/7.1): i valori dentro la finestra 15–18 sono nel range
@@ -144,82 +110,6 @@ const String mockSpotBestWindowLabel = '15:00–18:00 · 20–26 KT · SSE STEAD
 const String mockSpotBestWindowGrade = 'A+';
 
 // ── 1.3 Onboarding / 2.1 Home / 7.1 Spot — spot directory ──────────────────
-
-/// Uno spot nella directory mock (onboarding "nearby", Home secondary tiles,
-/// pagina Spot 7.1 completa). Campi non pertinenti a un dato contesto
-/// restano `null` piuttosto che inventare un valore.
-class SpotInfo {
-  const SpotInfo({
-    required this.id,
-    required this.name,
-    required this.cityRegion,
-    this.distanceKm,
-    this.riderCount,
-    this.liveWindKt,
-    this.isHomeSpot = false,
-    this.isSaved = false,
-    this.flatDescriptor,
-    this.bestDir,
-    this.now,
-    this.forecast = const [],
-    this.bestWindowLabel,
-    this.bestWindowGrade,
-    this.groupName,
-    this.memberCount,
-    this.onWaterCount,
-    this.forecastFootnote,
-    this.forecastTue = const [],
-    this.forecastWed = const [],
-    this.todaySessions = const [],
-  });
-
-  final String id;
-  final String name;
-
-  /// `'Marsala, IT'` — onboarding 1.3 / spot 7.1 caption.
-  final String cityRegion;
-
-  /// Onboarding 1.3 nearby-spot list (`4.2 KM`).
-  final double? distanceKm;
-
-  /// Onboarding 1.3 (`840 RIDERS`) — riusato come `memberCount` su Spot 7.1.
-  final int? riderCount;
-
-  /// Onboarding 1.3 / Home secondary tiles (`22 KT NOW`).
-  final int? liveWindKt;
-  final bool isHomeSpot;
-
-  /// Spot 7.1 `★ SAVED` badge.
-  final bool isSaved;
-
-  /// Spot 7.1 caption (`FLAT`).
-  final String? flatDescriptor;
-
-  /// Spot 7.1 caption (`SSE BEST`).
-  final String? bestDir;
-  final WindNow? now;
-  final List<HourlyForecast> forecast;
-  final String? bestWindowLabel;
-  final String? bestWindowGrade;
-
-  /// Spot 7.1 local group (`Stagnone Riders`).
-  final String? groupName;
-  final int? memberCount;
-  final int? onWaterCount;
-  final String? forecastFootnote;
-
-  /// Spot 7.1 TUE/WED day-tabs — additive fields (only [forecast]/TODAY
-  /// existed before S8's day-tab switcher). See
-  /// [mockHourlyForecastTue]/[mockHourlyForecastWed]'s doc comments.
-  final List<HourlyForecast> forecastTue;
-  final List<HourlyForecast> forecastWed;
-
-  /// Spot 7.1 "TODAY AT THIS SPOT" mini session list — reuses [FeedPost]'s
-  /// shape (rider, sport, foil time, height) rather than a new class, since
-  /// it already carries every field that list needs. See
-  /// [mockSpotTodaySessions]'s doc comment.
-  final List<FeedPost> todaySessions;
-}
 
 /// Onboarding 1.3 sample rows, esatti: Lo Stagnone (pre-selezionato,
 /// amber-highlighted) · Marsala IT · 4.2 KM · 840 RIDERS · 22 KT NOW.
@@ -392,30 +282,6 @@ const List<Comment> mockPostComments = [
 ];
 
 // ── 6.1 Leaderboard ─────────────────────────────────────────────────────────
-
-/// Una riga classifica — `isYou` promuove la riga a card separata in cima
-/// (ui-spec §2 "Leaderboard row").
-class LeaderboardEntry {
-  const LeaderboardEntry({
-    required this.rank,
-    required this.name,
-    required this.sport,
-    required this.jumpsCount,
-    required this.valueM,
-    this.isYou = false,
-    this.weekDeltaLabel,
-  });
-
-  final int rank;
-  final String name;
-  final Sport sport;
-  final int jumpsCount;
-  final double valueM;
-  final bool isYou;
-
-  /// Solo la riga "You": `▲3 THIS WEEK · 0.4 M FROM #13`.
-  final String? weekDeltaLabel;
-}
 
 /// Leaderboard 6.1, valori esatti (spot Lo Stagnone, metrica HEIGHT, ranghi
 /// 1-3 + 12-14): #1 Andrea Bianco KITE 12 jumps 14.80 · #2 Sofia Marino KITE
