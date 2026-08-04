@@ -1485,23 +1485,34 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
   }
 
   Future<void> _publish() async {
-    // Gate first (T9 contract): a signed-out tap opens the login sheet
-    // (`ensureSignedIn`, T8) instead of failing later inside the worker.
-    // Also covers "backend not configured" — that sheet shows the offline
-    // explainer and returns `false`, so `syncServiceProvider` (`null` in
-    // that case) is never even read below.
-    final bool signedIn = await ensureSignedIn(context, ref);
-    if (!signedIn || !mounted) return;
-
-    final SyncService? sync = ref.read(syncServiceProvider);
-    if (sync == null) return;
-
+    // Set before any `await` (fix round 1, Finding 1 — concausa UI): the
+    // button reads `_submitting` at build time, so flipping it here first,
+    // synchronously, disables it as soon as the next frame lands instead of
+    // only after `ensureSignedIn`'s own await chain — narrows the window for
+    // a second tap to re-enter this method while the first is still in
+    // flight. `SyncService.publishSession`'s own transaction is what
+    // actually guarantees correctness against a genuine race; this is
+    // defense-in-depth on the UI side, not the fix itself.
     setState(() => _submitting = true);
-    await sync.publishSession(
-      widget.sessionId,
-      _kVisibilityValues[_segmentIndex],
-    );
-    if (mounted) setState(() => _submitting = false);
+    try {
+      // Gate first (T9 contract): a signed-out tap opens the login sheet
+      // (`ensureSignedIn`, T8) instead of failing later inside the worker.
+      // Also covers "backend not configured" — that sheet shows the offline
+      // explainer and returns `false`, so `syncServiceProvider` (`null` in
+      // that case) is never even read below.
+      final bool signedIn = await ensureSignedIn(context, ref);
+      if (!signedIn || !mounted) return;
+
+      final SyncService? sync = ref.read(syncServiceProvider);
+      if (sync == null) return;
+
+      await sync.publishSession(
+        widget.sessionId,
+        _kVisibilityValues[_segmentIndex],
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override

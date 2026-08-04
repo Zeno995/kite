@@ -29,6 +29,13 @@ class FakeSyncApi implements SyncApi {
 
   final Map<String, Object> _failNext = {};
 
+  /// Called at the very start of [uploadTrack], before anything else —
+  /// lets a test run arbitrary code (e.g. enqueue a *second* publish)
+  /// synchronously from inside a `drainOnce()` call that's already in
+  /// progress, to exercise the "kick lands mid-drain" path (fix round 1,
+  /// Finding 2) without any real timer/external trigger.
+  Future<void> Function(String sessionId)? onUploadTrack;
+
   /// The next call to [method] throws [error] instead of succeeding; every
   /// call after that (including a retry of the same entry) behaves
   /// normally.
@@ -77,6 +84,7 @@ class FakeSyncApi implements SyncApi {
     List<int> gzipBytes,
   ) async {
     uploadTrackCalls.add(sessionId);
+    if (onUploadTrack != null) await onUploadTrack!(sessionId);
     _maybeThrow('uploadTrack');
     final String path = '$userId/$sessionId.json.gz';
     uploadedTracks[path] = gzipBytes;
@@ -139,6 +147,21 @@ void main() {
       metrics: analyzed.metrics,
       cleanedTrack: analyzed.cleanedTrack,
       spotName: 'Talamone',
+    );
+    return s.payload.summary.id;
+  }
+
+  /// Second, distinct session id (`synth-wing-1`) — needed by tests that
+  /// exercise two sessions in flight at once (`seedSession`'s
+  /// `synth-kite-1` is fixed, so a single-session test can't use it twice).
+  Future<String> seedWingSession() async {
+    final SynthSession s = buildWingSession();
+    final analyzed = analyzeSession(s.payload);
+    await db.sessionDao.insertFullSession(
+      summary: s.payload.summary,
+      metrics: analyzed.metrics,
+      cleanedTrack: analyzed.cleanedTrack,
+      spotName: 'Lo Stagnone',
     );
     return s.payload.summary.id;
   }
@@ -327,6 +350,82 @@ void main() {
         await outboxDao.dueEntries(DateTime.now().add(const Duration(days: 1))),
         isEmpty,
       );
+    },
+  );
+
+  test(
+    'two genuinely concurrent publishSession calls for the same session '
+    'produce exactly one outbox entry, and the first call wins the '
+    'visibility (fix round 1, Finding 1 — TOCTOU race)',
+    () async {
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      final SyncService service = SyncService(
+        db: db,
+        api: fake,
+        currentUserId: () => 'user-1',
+        autoDrain: false,
+      );
+
+      // Neither call is awaited before the other starts — both run their
+      // `sessionById` read before either has written, unless
+      // `db.transaction()` genuinely serializes them (drift queues
+      // transactions on the same connection). Before the fix this raced:
+      // both passed the "not already queued" check and both enqueued.
+      final Future<void> first = service.publishSession(id, 'public');
+      final Future<void> second = service.publishSession(id, 'followers');
+      await Future.wait([first, second]);
+
+      final OutboxDao outboxDao = OutboxDao(db);
+      final List<SyncOutboxData> due = await outboxDao.dueEntries(
+        DateTime.now().add(const Duration(days: 1)),
+      );
+      expect(due.where((e) => e.refId == id && e.kind == 'publish_session'), hasLength(1));
+
+      // First call wins — not "whichever write happened to land last".
+      expect((await db.sessionDao.sessionById(id))!.visibility, 'public');
+
+      await service.drainOnce();
+      // A single publish went out, not two.
+      expect(fake.uploadTrackCalls, [id]);
+      expect(fake.sessions[id]!.visibility, 'public');
+    },
+  );
+
+  test(
+    'an enqueue that lands while drainOnce is already running gets drained '
+    'in the same call — no external trigger needed (fix round 1, Finding 2)',
+    () async {
+      final String idA = await seedSession();
+      final String idB = await seedWingSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      late SyncService service;
+      var triggered = false;
+      // Fires while `_publish(idA)` is mid-flight, i.e. while `_draining`
+      // is already `true` — this call's own `_kick()` must defer via
+      // `_kickPending` rather than either no-op silently or start a second
+      // overlapping drain.
+      fake.onUploadTrack = (String sessionId) async {
+        if (sessionId == idA && !triggered) {
+          triggered = true;
+          await service.publishSession(idB, 'public');
+        }
+      };
+      service = SyncService(
+        db: db,
+        api: fake,
+        currentUserId: () => 'user-1',
+        autoDrain: false,
+      );
+
+      await service.publishSession(idA, 'public');
+      await service.drainOnce(); // the ONE external call this test makes
+
+      expect((await db.sessionDao.sessionById(idA))!.syncStatus, 'synced');
+      // idB was enqueued mid-drain and still got synced within this same
+      // drainOnce() — proof the pending kick was honored, not dropped.
+      expect((await db.sessionDao.sessionById(idB))!.syncStatus, 'synced');
+      expect(fake.uploadTrackCalls, [idA, idB]);
     },
   );
 

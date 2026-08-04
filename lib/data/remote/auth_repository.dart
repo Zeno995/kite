@@ -81,7 +81,7 @@ class AuthRepositoryException implements Exception {
 /// Charset lifted from Supabase's own Sign in with Apple + Flutter guide —
 /// alphanumeric plus `-._`, all URL-safe, no padding concerns.
 const String _nonceCharset =
-    '0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._';
+    '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-._';
 
 /// Cryptographically random raw nonce (`dart:math`'s `Random.secure`).
 /// Exposed (not private) so a unit test can assert `generateRawNonce() !=`

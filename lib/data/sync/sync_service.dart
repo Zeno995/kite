@@ -70,6 +70,15 @@ class SyncService {
   bool _authPaused = false;
   bool _draining = false;
 
+  /// Set by [_kick] when an enqueue happens *while [drainOnce] is already
+  /// running* (fix round 1, Finding 2) — [drainOnce] checks this after each
+  /// pass and loops again instead of losing the kick, so an entry queued
+  /// mid-drain (e.g. from inside a [SyncApi] call, or a second screen
+  /// publishing while the first is still uploading) is drained in the same
+  /// [drainOnce] call rather than sitting at "In coda…" until the next
+  /// external trigger.
+  bool _kickPending = false;
+
   /// `true` once a [SyncAuthException] has paused the worker — [drainOnce]
   /// is a no-op while this holds. Exposed for tests/UI to observe.
   bool get authPaused => _authPaused;
@@ -82,35 +91,46 @@ class SyncService {
   }
 
   /// First publish of a session: flips it local `queued`, enqueues a
-  /// `publish_session` outbox entry, kicks the worker. Idempotent —
-  /// re-calling this on a session that's already queued or already synced
-  /// is a no-op (no duplicate outbox entry, no re-upload of an already-
-  /// synced session's immutable metrics/track — spec §4.2).
+  /// `publish_session` outbox entry, kicks the worker. Idempotent — even
+  /// against two genuinely concurrent calls for the same [id] (fix round 1,
+  /// Finding 1: the read-check-write-enqueue sequence used to run
+  /// unsynchronized, so two overlapping calls could both pass the "not
+  /// already queued" check before either had written — two outbox entries,
+  /// and whichever call's write landed last silently won the visibility).
+  /// The whole sequence now runs inside a single [KiteDb.transaction]: drift
+  /// serializes transactions on the same connection, so a second concurrent
+  /// call's transaction body only starts once the first has committed — by
+  /// then the row is already `queued`, and the second call's own read
+  /// inside its transaction sees that and no-ops. "First call wins" holds
+  /// unconditionally, not just for sequential (`await`ed one after another)
+  /// callers.
   Future<void> publishSession(String id, String visibility) async {
-    final SessionRow? row = await db.sessionDao.sessionById(id);
-    if (row == null) return;
-    if (row.syncStatus == 'synced' || row.syncStatus == 'queued') {
-      return;
-    }
+    var didEnqueue = false;
+    await db.transaction(() async {
+      final SessionRow? row = await db.sessionDao.sessionById(id);
+      if (row == null) return;
+      if (row.syncStatus == 'synced' || row.syncStatus == 'queued') {
+        return;
+      }
 
-    final DateTime now = _now();
-    await (db.update(db.sessions)..where((t) => t.id.equals(id))).write(
-      SessionsCompanion(
-        visibility: Value(visibility),
-        clientUpdatedAt: Value(now),
-        publishedAt: Value(row.publishedAt ?? now),
-        syncStatus: const Value('queued'),
-      ),
-    );
+      final DateTime now = _now();
+      await (db.update(db.sessions)..where((t) => t.id.equals(id))).write(
+        SessionsCompanion(
+          visibility: Value(visibility),
+          clientUpdatedAt: Value(now),
+          publishedAt: Value(row.publishedAt ?? now),
+          syncStatus: const Value('queued'),
+        ),
+      );
 
-    final SyncOutboxData? pending = await _outboxDao.pendingFor(
-      kind: _kKindPublishSession,
-      refId: id,
-    );
-    if (pending == null) {
+      // No separate `pendingFor` de-dup check needed anymore — the
+      // transaction above already guarantees only the winning call ever
+      // observes `syncStatus` outside `queued`/`synced`, so this branch of
+      // this transaction can only ever run once per session.
       await _outboxDao.enqueue(kind: _kKindPublishSession, refId: id, now: now);
-    }
-    _kick();
+      didEnqueue = true;
+    });
+    if (didEnqueue) _kick();
   }
 
   /// Metadata edit (notes/feeling/visibility). A never-published session
@@ -143,27 +163,48 @@ class SyncService {
     _kick();
   }
 
+  /// If a drain is already running (however it was started — an explicit
+  /// test/lifecycle call *or* a previous [_kick]), this enqueue must not be
+  /// lost: [_draining] is checked *before* [autoDrain], so [_kickPending]
+  /// gets set even when `autoDrain: false` — the already-running
+  /// [drainOnce] call (which the caller, e.g. a test, is already awaiting)
+  /// picks it up on its next pass, no *new* background work is started
+  /// either way. Only when nothing is currently draining does [autoDrain]
+  /// decide whether to kick off a new one.
   void _kick() {
+    if (_draining) {
+      _kickPending = true;
+      return;
+    }
     if (!autoDrain) return;
     unawaited(drainOnce());
   }
 
-  /// Drains every currently-due outbox entry once, in FIFO order, stopping
-  /// early if a [SyncAuthException] pauses the worker mid-pass. Re-entrancy
+  /// Drains every currently-due outbox entry, in FIFO order, stopping early
+  /// if a [SyncAuthException] pauses the worker mid-pass. Re-entrancy
   /// guarded (a kicked background drain and an explicit test/lifecycle call
-  /// landing at the same time run one pass, not two overlapping ones).
+  /// landing at the same time run one pass, not two overlapping ones) —
+  /// but that one pass loops internally (fix round 1, Finding 2) as long as
+  /// [_kickPending] keeps getting set by an enqueue landing *during* this
+  /// call, so nothing queued while this is running has to wait for a
+  /// separate external trigger.
   Future<void> drainOnce() async {
     if (_draining || _authPaused) return;
     _draining = true;
     try {
-      final DateTime now = _now();
-      final List<SyncOutboxData> entries = await _outboxDao.dueEntries(now);
-      for (final SyncOutboxData entry in entries) {
-        if (_authPaused) break;
-        await _processEntry(entry);
+      while (true) {
+        final DateTime now = _now();
+        final List<SyncOutboxData> entries = await _outboxDao.dueEntries(now);
+        for (final SyncOutboxData entry in entries) {
+          if (_authPaused) break;
+          await _processEntry(entry);
+        }
+        if (_authPaused || !_kickPending) break;
+        _kickPending = false;
       }
     } finally {
       _draining = false;
+      _kickPending = false;
     }
   }
 
