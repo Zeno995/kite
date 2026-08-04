@@ -39,6 +39,9 @@ class KitePreferences {
   static const String _kHomeSpot = 'pref_home_spot';
   static const String _kUnits = 'pref_units';
   static const String _kLocale = 'pref_locale';
+  static const String _kDisplayName = 'pref_display_name';
+  static const String _kPermHealth = 'pref_perm_health';
+  static const String _kPermLocation = 'pref_perm_location';
 
   /// Gate iniziale del router: `false` finché l'onboarding (S1) non chiama
   /// [setOnboardingDone].
@@ -67,6 +70,25 @@ class KitePreferences {
   /// Override lingua esplicito (`'it'`/`'en'`); `null` = segue il sistema.
   String? get locale => _prefs.getString(_kLocale);
   Future<void> setLocale(String value) => _prefs.setString(_kLocale, value);
+
+  /// Nome visualizzato scelto in onboarding/profilo, usato dalla community
+  /// (feed, leaderboard) una volta pubblicata la prima sessione. `null`
+  /// finché l'utente non lo imposta.
+  String? get displayName => _prefs.getString(_kDisplayName);
+  Future<void> setDisplayName(String value) =>
+      _prefs.setString(_kDisplayName, value);
+
+  /// Permesso HealthKit concesso dall'utente in onboarding (toggle, non lo
+  /// stato reale del sistema operativo). Default `false`.
+  bool get permHealth => _prefs.getBool(_kPermHealth) ?? false;
+  Future<void> setPermHealth(bool value) =>
+      _prefs.setBool(_kPermHealth, value);
+
+  /// Permesso di localizzazione concesso dall'utente in onboarding (toggle,
+  /// non lo stato reale del sistema operativo). Default `false`.
+  bool get permLocation => _prefs.getBool(_kPermLocation) ?? false;
+  Future<void> setPermLocation(bool value) =>
+      _prefs.setBool(_kPermLocation, value);
 }
 
 /// Iniettato da `main()` con l'istanza `SharedPreferences` già caricata
