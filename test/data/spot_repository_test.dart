@@ -132,4 +132,97 @@ void main() {
       expect(coords.lon, 12.46);
     });
   });
+
+  group('SpotGroupRepository (T12)', () {
+    test('fetch returns null when no group exists yet for the spot', () async {
+      final SpotGroupRepository repo = SpotGroupRepository(_FakeSpotGroupApi());
+      expect(await repo.fetch('spot-1', userId: 'u1'), isNull);
+    });
+
+    test('join creates a group (first join) — RPC returns its id', () async {
+      final _FakeSpotGroupApi api = _FakeSpotGroupApi();
+      final SpotGroupRepository repo = SpotGroupRepository(api);
+
+      final String groupId = await repo.join('spot-1');
+
+      expect(groupId, isNotEmpty);
+      expect(api.groupsBySpot['spot-1'], groupId);
+      expect(api.callLog, ['joinGroup:spot-1']);
+    });
+
+    test('fetch reports the real member count and the caller\'s membership', () async {
+      final _FakeSpotGroupApi api = _FakeSpotGroupApi();
+      final String groupId = await api.joinGroup('spot-1'); // creator
+      api.members[groupId]!.add('other-user');
+
+      final SpotGroupRepository repo = SpotGroupRepository(api);
+      final SpotGroupInfo? asCreator = await repo.fetch('spot-1', userId: 'creator');
+      final SpotGroupInfo? asStranger = await repo.fetch('spot-1', userId: 'someone-else');
+      final SpotGroupInfo? signedOut = await repo.fetch('spot-1');
+
+      expect(asCreator!.memberCount, 2);
+      expect(asCreator.isMember, isTrue);
+      expect(asStranger!.isMember, isFalse);
+      // Signed out (no userId) never even runs a membership lookup, always
+      // isMember: false.
+      expect(signedOut!.isMember, isFalse);
+    });
+
+    test('leave removes the caller from the group', () async {
+      final _FakeSpotGroupApi api = _FakeSpotGroupApi();
+      final String groupId = await api.joinGroup('spot-1');
+      final SpotGroupRepository repo = SpotGroupRepository(api);
+
+      expect((await repo.fetch('spot-1', userId: 'creator'))!.isMember, isTrue);
+
+      await repo.leave(groupId: groupId, userId: 'creator');
+
+      expect((await repo.fetch('spot-1', userId: 'creator'))!.isMember, isFalse);
+      expect((await repo.fetch('spot-1', userId: 'creator'))!.memberCount, 0);
+    });
+  });
+}
+
+/// Fake [SpotGroupApi] — no network, mirrors `spot_groups`/`group_members`'
+/// own semantics closely enough for [SpotGroupRepository]'s own logic to be
+/// exercised honestly (first join creates a group id, member count is a
+/// live tally, `isMember` is a real membership lookup).
+class _FakeSpotGroupApi implements SpotGroupApi {
+  final Map<String, String> groupsBySpot = {}; // spotId -> groupId
+  final Map<String, Set<String>> members = {}; // groupId -> userIds
+  final List<String> callLog = [];
+  int _nextId = 1;
+
+  @override
+  Future<Map<String, dynamic>?> fetchGroupBySpot(String spotId) async {
+    final String? groupId = groupsBySpot[spotId];
+    return groupId == null ? null : {'id': groupId};
+  }
+
+  @override
+  Future<int> countMembers(String groupId) async => members[groupId]?.length ?? 0;
+
+  @override
+  Future<bool> isMember({required String groupId, required String userId}) async {
+    return members[groupId]?.contains(userId) ?? false;
+  }
+
+  @override
+  Future<String> joinGroup(String spotId) async {
+    callLog.add('joinGroup:$spotId');
+    final String? existing = groupsBySpot[spotId];
+    if (existing != null) {
+      (members[existing] ??= {}).add('joiner');
+      return existing;
+    }
+    final String groupId = 'group-${_nextId++}';
+    groupsBySpot[spotId] = groupId;
+    members[groupId] = {'creator'};
+    return groupId;
+  }
+
+  @override
+  Future<void> leaveGroup({required String groupId, required String userId}) async {
+    members[groupId]?.remove(userId);
+  }
 }

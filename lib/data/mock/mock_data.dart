@@ -181,6 +181,7 @@ final Map<String, SpotInfo> mockSpotsById = {
 /// caption IT · `△42 / ◻7 / ⤴`.
 const FeedPost mockFeedPostMarco = FeedPost(
   id: 'feed-marco-1',
+  authorId: 'mock-user-marco',
   authorName: 'Marco Fadda',
   sport: Sport.wing,
   spotName: 'Lo Stagnone',
@@ -200,6 +201,7 @@ const FeedPost mockFeedPostMarco = FeedPost(
 /// `34.2 KT TOP`, `2H04 RIDING` · `▲168 / ◻34 / ⤴`.
 const FeedPost mockFeedPostSofia = FeedPost(
   id: 'feed-sofia-1',
+  authorId: 'mock-user-sofia',
   authorName: 'Sofia Marino',
   sport: Sport.kite,
   spotName: 'Lo Stagnone',
@@ -224,6 +226,7 @@ const List<FeedPost> mockFeedPosts = [mockFeedPostMarco, mockFeedPostSofia];
 /// placeholder/zero values rather than fabricated ones.
 const FeedPost mockSpotSessionGiulia = FeedPost(
   id: 'spot-session-giulia',
+  authorId: 'mock-user-giulia',
   authorName: 'Giulia Rossi',
   sport: Sport.wing,
   spotName: 'Lo Stagnone',
@@ -260,6 +263,7 @@ const ({int riderCount, String spotName}) mockFeedPresence = (
 const List<Comment> mockPostComments = [
   Comment(
     id: 'comment-1',
+    authorId: 'mock-user-luca',
     authorName: 'Luca Ferrari',
     isAuthor: false,
     timeAgoLabel: '4H AGO',
@@ -267,6 +271,7 @@ const List<Comment> mockPostComments = [
   ),
   Comment(
     id: 'comment-2',
+    authorId: 'mock-user-sofia',
     authorName: 'Sofia Marino',
     isAuthor: true,
     timeAgoLabel: '3H AGO',
@@ -274,6 +279,7 @@ const List<Comment> mockPostComments = [
   ),
   Comment(
     id: 'comment-3',
+    authorId: 'mock-user-kim',
     authorName: 'Kim Larsen',
     isAuthor: false,
     timeAgoLabel: '2H AGO',

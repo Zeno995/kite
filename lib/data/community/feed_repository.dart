@@ -338,6 +338,7 @@ class FeedRepository {
 
     return FeedPost(
       id: row['id'] as String,
+      authorId: row['user_id'] as String,
       authorName: _authorName(profile),
       sport: Sport.fromName(row['sport'] as String),
       spotName: (spot?['name'] as String?) ?? '—',
@@ -368,6 +369,7 @@ class FeedRepository {
     final Map<String, dynamic>? session = _asMap(row['sessions']);
     return Comment(
       id: row['id'] as String,
+      authorId: row['user_id'] as String,
       authorName: _authorName(profile),
       isAuthor: session != null && session['user_id'] == row['user_id'],
       timeAgoLabel: _timeAgoLabel(DateTime.parse(row['created_at'] as String).toUtc(), now),

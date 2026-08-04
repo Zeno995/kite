@@ -27,6 +27,7 @@ import 'sport.dart';
 class FeedPost {
   const FeedPost({
     required this.id,
+    required this.authorId,
     required this.authorName,
     required this.sport,
     required this.spotName,
@@ -45,6 +46,13 @@ class FeedPost {
   });
 
   final String id;
+
+  /// `profiles.id` of the post's author — T12: needed to open the mini
+  /// profile sheet from an avatar tap and to target report/block at the
+  /// right user. `profiles!inner` in the feed select guarantees every real
+  /// row has one; the 3 mock instances (`mock_data.dart`) carry a plausible
+  /// mock id, never a fabricated-looking real uuid.
+  final String authorId;
   final String authorName;
   final Sport sport;
   final String spotName;
@@ -81,6 +89,7 @@ class FeedPost {
 class Comment {
   const Comment({
     required this.id,
+    required this.authorId,
     required this.authorName,
     required this.isAuthor,
     required this.timeAgoLabel,
@@ -88,6 +97,10 @@ class Comment {
   });
 
   final String id;
+
+  /// `profiles.id` of the comment's author — T12, same reasoning as
+  /// [FeedPost.authorId] (mini profile / report / block targeting).
+  final String authorId;
   final String authorName;
 
   /// `AUTHOR` badge — the comment is from the post's own author.

@@ -1,0 +1,649 @@
+/// Real profile backend (T12) — own/other-rider identity (username/display
+/// name/avatar), follower/following counts + follow/unfollow, moderation
+/// (report/block), and the idempotent "push onboarding profile on first
+/// login" fill. Same split as `feed_repository.dart`/`spot_repository.dart`:
+/// [ProfileApi] is a thin, network-agnostic contract (plain Dart types only,
+/// no `supabase_flutter` type in its public surface — a Fake test double
+/// never needs to import `supabase_flutter`, same discipline
+/// `feed_repository.dart`'s own doc comment documents); [SupabaseProfileApi]
+/// is the one real implementation, translating `PostgrestException`s into
+/// plain exceptions *before* they cross the interface (identical technique
+/// to `FeedApi.addComment`/`FeedModerationException`); [ProfileRepository]
+/// owns every business rule (client-side validation, avatar compression,
+/// the onboarding-push fill logic).
+library;
+
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image/image.dart' as img;
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../providers.dart';
+import '../remote/supabase_providers.dart';
+import 'spot_repository.dart' show validHomeSpotId;
+
+// ── Domain-ish value types (locally defined — same convention as
+// `feed_repository.dart`'s `FeedPage`/`PostDetail`: API-shape-specific, not
+// promoted mock models, so they stay out of `domain/community_models.dart`) ──
+
+/// A resolved profile — own or another rider's (`profiles` is publicly
+/// readable, `profiles_select` policy, T3 core migration — one fetch method
+/// serves both the brief's `myProfile()` and the mini-profile sheet's
+/// "someone else's" lookup).
+class Profile {
+  const Profile({
+    required this.id,
+    this.username,
+    this.displayName,
+    this.avatarUrl,
+    this.homeSpotId,
+    this.level,
+    this.sports = const [],
+  });
+
+  final String id;
+  final String? username;
+  final String? displayName;
+  final String? avatarUrl;
+  final String? homeSpotId;
+  final String? level;
+  final List<String> sports;
+
+  /// `displayName` if set, else `username`, else the same `'Rider'` fallback
+  /// every other real-data screen in this codebase uses
+  /// (`feed_repository.dart`'s `_authorName`, `leaderboard_providers.dart`'s
+  /// `_parseEntry`).
+  String get displayLabel {
+    final String? d = displayName;
+    if (d != null && d.trim().isNotEmpty) return d;
+    final String? u = username;
+    if (u != null && u.trim().isNotEmpty) return u;
+    return 'Rider';
+  }
+}
+
+class ProfileCounts {
+  const ProfileCounts({required this.followers, required this.following});
+
+  final int followers;
+  final int following;
+}
+
+/// Ready-to-show Italian copy a screen shows verbatim — same shape as
+/// `feed_repository.dart`'s `FeedValidationException`.
+class ProfileValidationException implements Exception {
+  const ProfileValidationException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'ProfileValidationException: $message';
+}
+
+/// Thrown by [ProfileApi.claimUsername] on `profiles.username`'s unique
+/// constraint (23505) — someone already claimed this exact username.
+class ProfileUsernameConflictException implements Exception {
+  const ProfileUsernameConflictException();
+}
+
+/// Thrown by [ProfileApi.claimUsername] on a CHECK violation (23514) —
+/// either the format CHECK (`^[a-z0-9_]{3,20}$`, pre-validated client-side
+/// so in practice this is always the other one) or `username_clean`'s
+/// banned-word list (T4's `contains_banned_word`), same reasoning
+/// `feed_repository.dart`'s `addComment` doc comment gives for its own
+/// single catch-all mapping.
+class ProfileUsernameRejectedException implements Exception {
+  const ProfileUsernameRejectedException();
+}
+
+/// Thin, network-agnostic contract for the raw profile/follow/moderation
+/// queries.
+abstract interface class ProfileApi {
+  /// `null` if [userId] doesn't exist (shouldn't happen for a real
+  /// `auth.users` id — `handle_new_user`'s trigger guarantees a row) or RLS
+  /// hides it (never happens either — `profiles_select` is `using (true)`).
+  Future<Map<String, dynamic>?> fetchProfile(String userId);
+
+  /// Throws [ProfileUsernameConflictException]/[ProfileUsernameRejectedException]
+  /// — see their own doc comments. [username] is assumed already
+  /// trimmed/lowercased (the repository validates format before ever
+  /// calling this).
+  Future<void> claimUsername({required String userId, required String username});
+
+  /// Generic profile column patch — used for every write that doesn't need
+  /// a translated exception (display name, avatar url, the onboarding
+  /// push). Failures propagate unchanged; callers pre-validate what they
+  /// send.
+  Future<void> updateProfile(String userId, Map<String, dynamic> patch);
+
+  /// Uploads [bytes] (already compressed — [ProfileRepository] never hands
+  /// this raw picker bytes) to the `avatars` bucket at `<uid>/avatar.jpg`
+  /// and returns the *public* URL (no cache-busting query yet — the
+  /// repository appends that).
+  Future<String> uploadAvatarBytes({required String userId, required Uint8List bytes});
+
+  Future<int> countFollowers(String userId);
+  Future<int> countFollowing(String userId);
+  Future<bool> isFollowing({required String followerId, required String followeeId});
+  Future<void> follow({required String followerId, required String followeeId});
+  Future<void> unfollow({required String followerId, required String followeeId});
+
+  Future<void> insertReport({
+    required String reporterId,
+    required String targetKind,
+    required String targetId,
+    required String reason,
+  });
+
+  Future<void> block({required String blockerId, required String blockedId});
+}
+
+const String _kProfileSelect = 'id,username,display_name,avatar_url,home_spot_id,level,sports';
+
+class SupabaseProfileApi implements ProfileApi {
+  SupabaseProfileApi(this._client);
+
+  final SupabaseClient _client;
+
+  @override
+  Future<Map<String, dynamic>?> fetchProfile(String userId) async {
+    return _client.from('profiles').select(_kProfileSelect).eq('id', userId).maybeSingle();
+  }
+
+  @override
+  Future<void> claimUsername({required String userId, required String username}) async {
+    try {
+      await _client.from('profiles').update({'username': username}).eq('id', userId);
+    } on PostgrestException catch (e) {
+      if (e.code == '23505') throw const ProfileUsernameConflictException();
+      if (e.code == '23514') throw const ProfileUsernameRejectedException();
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> updateProfile(String userId, Map<String, dynamic> patch) async {
+    await _client.from('profiles').update(patch).eq('id', userId);
+  }
+
+  @override
+  Future<String> uploadAvatarBytes({required String userId, required Uint8List bytes}) async {
+    // Path is relative to the `avatars` bucket — *not* prefixed with
+    // `avatars/` again (that would make `storage.foldername(name)[1]`
+    // equal `'avatars'` instead of the uid, failing the `avatars_write_own`/
+    // `avatars_update_own` policies, T3 core migration).
+    final String path = '$userId/avatar.jpg';
+    await _client.storage
+        .from('avatars')
+        .uploadBinary(
+          path,
+          bytes,
+          fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: true),
+        );
+    return _client.storage.from('avatars').getPublicUrl(path);
+  }
+
+  @override
+  Future<int> countFollowers(String userId) {
+    return _client.from('follows').count(CountOption.exact).eq('followee_id', userId);
+  }
+
+  @override
+  Future<int> countFollowing(String userId) {
+    return _client.from('follows').count(CountOption.exact).eq('follower_id', userId);
+  }
+
+  @override
+  Future<bool> isFollowing({required String followerId, required String followeeId}) async {
+    final Map<String, dynamic>? row = await _client
+        .from('follows')
+        .select('follower_id')
+        .eq('follower_id', followerId)
+        .eq('followee_id', followeeId)
+        .maybeSingle();
+    return row != null;
+  }
+
+  @override
+  Future<void> follow({required String followerId, required String followeeId}) async {
+    try {
+      await _client.from('follows').insert({'follower_id': followerId, 'followee_id': followeeId});
+    } on PostgrestException catch (e) {
+      // Already following (racing double tap) — idempotent no-op, same
+      // spirit as `SupabaseFeedApi.addReaction`'s identical 23505 guard.
+      if (e.code != '23505') rethrow;
+    }
+  }
+
+  @override
+  Future<void> unfollow({required String followerId, required String followeeId}) async {
+    await _client.from('follows').delete().eq('follower_id', followerId).eq('followee_id', followeeId);
+  }
+
+  @override
+  Future<void> insertReport({
+    required String reporterId,
+    required String targetKind,
+    required String targetId,
+    required String reason,
+  }) async {
+    await _client.from('reports').insert({
+      'reporter_id': reporterId,
+      'target_kind': targetKind,
+      'target_id': targetId,
+      'reason': reason,
+    });
+  }
+
+  @override
+  Future<void> block({required String blockerId, required String blockedId}) async {
+    try {
+      await _client.from('blocked_users').insert({'blocker_id': blockerId, 'blocked_id': blockedId});
+    } on PostgrestException catch (e) {
+      if (e.code != '23505') rethrow;
+    }
+  }
+}
+
+// ── Avatar compression (pure Dart, testable — `image` package) ─────────────
+
+/// Resize to max [maxDimension]px on the long side, then re-encode as JPEG
+/// at decreasing quality until the result is ≤ [maxBytes] (free-tier storage
+/// budget, global-constraints.md: "avatar compressi ≤200KB"). Pure function
+/// — no I/O, no Supabase — so a unit test exercises it with a synthetic
+/// in-memory image, never a binary asset committed to the repo.
+///
+/// Throws [ProfileValidationException] if [sourceBytes] doesn't decode as an
+/// image at all (corrupt/unsupported format) — `image`'s own format
+/// sniffers don't all fail gracefully on garbage input (some throw
+/// mid-parse, e.g. a `RangeError` from a truncated PSD-shaped header, rather
+/// than returning `null`), so every decode failure is caught here and
+/// re-thrown as the one honest, ready-to-show exception this function ever
+/// produces.
+Uint8List compressAvatarBytes(
+  Uint8List sourceBytes, {
+  int maxDimension = 512,
+  int maxBytes = 200 * 1024,
+}) {
+  img.Image? decoded;
+  try {
+    decoded = img.decodeImage(sourceBytes);
+  } catch (_) {
+    decoded = null;
+  }
+  if (decoded == null) {
+    throw const ProfileValidationException('Immagine non valida.');
+  }
+  final img.Image resized = (decoded.width > maxDimension || decoded.height > maxDimension)
+      ? img.copyResize(
+          decoded,
+          width: decoded.width >= decoded.height ? maxDimension : null,
+          height: decoded.height > decoded.width ? maxDimension : null,
+        )
+      : decoded;
+
+  // 90 down to 20 in steps of 10 — the last iteration (20) is the floor:
+  // whatever it produces is returned even if still over budget (best
+  // effort; a 512px-max JPEG at quality 20 is expected to already be well
+  // under 200KB in every practical case).
+  Uint8List last = img.encodeJpg(resized, quality: 20);
+  for (int quality = 90; quality >= 20; quality -= 10) {
+    final Uint8List candidate = img.encodeJpg(resized, quality: quality);
+    last = candidate;
+    if (candidate.lengthInBytes <= maxBytes) return candidate;
+  }
+  return last;
+}
+
+/// `'kite'`/`'wing'`/`'both'` (`KitePreferences.sport`'s own stored values)
+/// → `profiles.sports` (a `text[]`, T3 core migration — the two shapes
+/// aren't the same, so this conversion lives here rather than duplicated at
+/// every call site).
+List<String> sportsArrayFromPref(String? prefSport) {
+  switch (prefSport) {
+    case 'kite':
+      return const ['kite'];
+    case 'wing':
+      return const ['wing'];
+    case 'both':
+      return const ['kite', 'wing'];
+    default:
+      return const [];
+  }
+}
+
+/// Username format (`profiles.username`'s own CHECK, T3 core migration) —
+/// validated client-side first so the only CHECK failure that can reach
+/// [SupabaseProfileApi.claimUsername] in practice is the banned-word one
+/// (`username_clean`), same reasoning `feed_repository.dart`'s
+/// `FeedRepository.addComment` doc comment gives.
+final RegExp kUsernameFormatRe = RegExp(r'^[a-z0-9_]{3,20}$');
+
+class ProfileRepository {
+  ProfileRepository(this._api, {DateTime Function()? now}) : _now = now ?? DateTime.now;
+
+  final ProfileApi _api;
+  final DateTime Function() _now;
+
+  /// Contract's `myProfile()` — deliberately takes [userId] explicitly
+  /// (same "pure, stateless, args passed in" convention every other
+  /// repository in this codebase follows, e.g.
+  /// `LeaderboardRepository.fetch`'s `currentUserId` param) rather than
+  /// holding session state itself; it doubles as the mini-profile sheet's
+  /// "any rider" lookup since `profiles` is publicly readable either way.
+  Future<Profile?> fetchProfile(String userId) async {
+    final Map<String, dynamic>? row = await _api.fetchProfile(userId);
+    if (row == null) return null;
+    return _parseProfile(row);
+  }
+
+  /// Validates format client-side (fails fast, no round trip for an
+  /// obviously-invalid value — same reasoning `FeedRepository.addComment`
+  /// gives for its own length pre-check), then maps the server's two
+  /// possible rejections to the contract's exact required copy.
+  Future<void> claimUsername({required String userId, required String username}) async {
+    final String trimmed = username.trim().toLowerCase();
+    if (!kUsernameFormatRe.hasMatch(trimmed)) {
+      throw const ProfileValidationException(
+        'Nome utente non valido — 3-20 caratteri, minuscole/numeri/underscore.',
+      );
+    }
+    try {
+      await _api.claimUsername(userId: userId, username: trimmed);
+    } on ProfileUsernameConflictException {
+      throw const ProfileValidationException('Nome già in uso');
+    } on ProfileUsernameRejectedException {
+      throw const ProfileValidationException('Non consentito');
+    }
+  }
+
+  Future<void> setDisplayName({required String userId, required String displayName}) async {
+    final String trimmed = displayName.trim();
+    if (trimmed.isEmpty || trimmed.length > 40) {
+      throw const ProfileValidationException('Il nome deve avere tra 1 e 40 caratteri.');
+    }
+    await _api.updateProfile(userId, {'display_name': trimmed});
+  }
+
+  /// Compresses [bytes] (raw picker output — any size/format `image` can
+  /// decode) to the free-tier budget, uploads it, then writes
+  /// `avatar_url` with a `?v=<now>` cache-busting query (contract:
+  /// "`avatar_url` aggiornata con cache-busting") so a client that already
+  /// cached the previous image at the same path picks up the new one.
+  /// Returns the final busted URL.
+  Future<String> uploadAvatar({required String userId, required Uint8List bytes}) async {
+    final Uint8List compressed = compressAvatarBytes(bytes);
+    final String publicUrl = await _api.uploadAvatarBytes(userId: userId, bytes: compressed);
+    final String bustedUrl = '$publicUrl?v=${_now().millisecondsSinceEpoch}';
+    await _api.updateProfile(userId, {'avatar_url': bustedUrl});
+    return bustedUrl;
+  }
+
+  Future<void> follow({required String followerId, required String followeeId}) =>
+      _api.follow(followerId: followerId, followeeId: followeeId);
+
+  Future<void> unfollow({required String followerId, required String followeeId}) =>
+      _api.unfollow(followerId: followerId, followeeId: followeeId);
+
+  Future<bool> isFollowing({required String followerId, required String followeeId}) =>
+      _api.isFollowing(followerId: followerId, followeeId: followeeId);
+
+  Future<ProfileCounts> counts(String userId) async {
+    final int followers = await _api.countFollowers(userId);
+    final int following = await _api.countFollowing(userId);
+    return ProfileCounts(followers: followers, following: following);
+  }
+
+  static const Set<String> _kValidTargetKinds = {'session', 'comment', 'profile'};
+  static const Set<String> _kValidReasons = {'spam', 'abuse', 'fake_data', 'other'};
+
+  Future<void> report({
+    required String reporterId,
+    required String targetKind,
+    required String targetId,
+    required String reason,
+  }) async {
+    if (!_kValidTargetKinds.contains(targetKind) || !_kValidReasons.contains(reason)) {
+      throw const ProfileValidationException('Segnalazione non valida.');
+    }
+    await _api.insertReport(
+      reporterId: reporterId,
+      targetKind: targetKind,
+      targetId: targetId,
+      reason: reason,
+    );
+  }
+
+  Future<void> block({required String blockerId, required String blockedId}) =>
+      _api.block(blockerId: blockerId, blockedId: blockedId);
+
+  /// Idempotent "push onboarding profile on first login" (contract: "update
+  /// profiles con i campi da prefs SOLO se i campi remoti sono null — non
+  /// sovrascrivere un profilo esistente"). Plain fetch-then-conditional-
+  /// update — no dedicated RPC exists for this (unlike `join_spot_group`)
+  /// because it only ever *fills gaps* left `null` by `handle_new_user`'s
+  /// trigger; it's not a LWW-guarded mutation of already-published data
+  /// (that rule is sessions-only, spec §4.2). A second call (e.g. a second
+  /// device's first login, or the auth listener firing again) is always a
+  /// no-op once every field it could fill is already set.
+  Future<void> pushOnboardingProfileIfNeeded({
+    required String userId,
+    String? displayName,
+    String? level,
+    List<String>? sports,
+    String? homeSpotId,
+  }) async {
+    final Map<String, dynamic>? row = await _api.fetchProfile(userId);
+    if (row == null) return;
+
+    final Map<String, dynamic> patch = {};
+    final String? currentDisplayName = row['display_name'] as String?;
+    if ((currentDisplayName == null || currentDisplayName.trim().isEmpty) &&
+        displayName != null &&
+        displayName.trim().isNotEmpty) {
+      patch['display_name'] = displayName.trim();
+    }
+    if (row['level'] == null && level != null) {
+      patch['level'] = level;
+    }
+    final List<dynamic>? currentSports = row['sports'] as List<dynamic>?;
+    if ((currentSports == null || currentSports.isEmpty) && sports != null && sports.isNotEmpty) {
+      patch['sports'] = sports;
+    }
+    if (row['home_spot_id'] == null && homeSpotId != null) {
+      patch['home_spot_id'] = homeSpotId;
+    }
+    if (patch.isEmpty) return;
+    await _api.updateProfile(userId, patch);
+  }
+
+  Profile _parseProfile(Map<String, dynamic> row) {
+    return Profile(
+      id: row['id'] as String,
+      username: row['username'] as String?,
+      displayName: row['display_name'] as String?,
+      avatarUrl: row['avatar_url'] as String?,
+      homeSpotId: row['home_spot_id'] as String?,
+      level: row['level'] as String?,
+      sports: (row['sports'] as List<dynamic>?)?.cast<String>() ?? const [],
+    );
+  }
+}
+
+// ── Riverpod wiring ─────────────────────────────────────────────────────
+
+/// `null` when [supabaseClientProvider] is `null` — same offline-first
+/// contract as every other real community provider in this codebase.
+final profileApiProvider = Provider<ProfileApi?>((ref) {
+  final SupabaseClient? client = ref.watch(supabaseClientProvider);
+  return client == null ? null : SupabaseProfileApi(client);
+});
+
+final profileRepositoryProvider = Provider<ProfileRepository?>((ref) {
+  final ProfileApi? api = ref.watch(profileApiProvider);
+  return api == null ? null : ProfileRepository(api);
+});
+
+/// The signed-in user's own resolved profile — `null` when signed out,
+/// offline, or the fetch fails. Invalidated after every mutation that
+/// touches it (`claimUsernameAction`/`setDisplayNameAction`/`uploadAvatarAction`
+/// below) so the Profile screen picks up the change immediately.
+final myProfileProvider = FutureProvider<Profile?>((ref) async {
+  final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
+  final String? userId = ref.watch(authUserProvider).valueOrNull?.id;
+  if (repo == null || userId == null) return null;
+  try {
+    return await repo.fetchProfile(userId);
+  } catch (_) {
+    return null;
+  }
+});
+
+/// Real follower/following counts for [userId] — used by both the Profile
+/// screen (own counts) and the mini profile sheet (another rider's).
+final profileCountsProvider = FutureProvider.family<ProfileCounts, String>((ref, userId) async {
+  final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
+  if (repo == null) return const ProfileCounts(followers: 0, following: 0);
+  try {
+    return await repo.counts(userId);
+  } catch (_) {
+    return const ProfileCounts(followers: 0, following: 0);
+  }
+});
+
+/// Bundle the mini-profile sheet needs in one round trip of provider reads —
+/// profile + counts + whether the signed-in user already follows [userId].
+class MiniProfileData {
+  const MiniProfileData({required this.profile, required this.counts, required this.isFollowing});
+
+  final Profile profile;
+  final ProfileCounts counts;
+  final bool isFollowing;
+}
+
+/// `null` — offline, the user doesn't exist, or the fetch failed.
+final miniProfileProvider = FutureProvider.family<MiniProfileData?, String>((ref, userId) async {
+  final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
+  if (repo == null) return null;
+  final Profile? profile = await repo.fetchProfile(userId);
+  if (profile == null) return null;
+  final ProfileCounts counts = await repo.counts(userId);
+  final String? me = ref.watch(authUserProvider).valueOrNull?.id;
+  final bool following = (me == null || me == userId)
+      ? false
+      : await repo.isFollowing(followerId: me, followeeId: userId);
+  return MiniProfileData(profile: profile, counts: counts, isFollowing: following);
+});
+
+/// Claims [username] for the signed-in user, then refreshes [myProfileProvider].
+/// Throws [ProfileValidationException] — callers show `error.message`
+/// directly (same convention `feed_providers.dart`'s `addFeedComment`
+/// documents). No-op when signed out/offline.
+Future<void> claimUsernameAction(WidgetRef ref, String username) async {
+  final ProfileRepository? repo = ref.read(profileRepositoryProvider);
+  final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
+  if (repo == null || userId == null) return;
+  await repo.claimUsername(userId: userId, username: username);
+  ref.invalidate(myProfileProvider);
+}
+
+Future<void> setDisplayNameAction(WidgetRef ref, String displayName) async {
+  final ProfileRepository? repo = ref.read(profileRepositoryProvider);
+  final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
+  if (repo == null || userId == null) return;
+  await repo.setDisplayName(userId: userId, displayName: displayName);
+  ref.invalidate(myProfileProvider);
+}
+
+Future<void> uploadAvatarAction(WidgetRef ref, Uint8List bytes) async {
+  final ProfileRepository? repo = ref.read(profileRepositoryProvider);
+  final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
+  if (repo == null || userId == null) return;
+  await repo.uploadAvatar(userId: userId, bytes: bytes);
+  ref.invalidate(myProfileProvider);
+}
+
+/// Toggles follow state on [targetUserId] for the signed-in user, then
+/// refreshes both [miniProfileProvider] and [profileCountsProvider] for that
+/// target. Caller must already have gated this behind `ensureSignedIn`
+/// (same "mutations pass through ensureSignedIn" convention every other
+/// community mutation in this codebase follows) — a `null` current user
+/// here is a defensive no-op.
+Future<void> toggleFollowAction(WidgetRef ref, String targetUserId, {required bool currentlyFollowing}) async {
+  final ProfileRepository? repo = ref.read(profileRepositoryProvider);
+  final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
+  if (repo == null || userId == null || userId == targetUserId) return;
+  if (currentlyFollowing) {
+    await repo.unfollow(followerId: userId, followeeId: targetUserId);
+  } else {
+    await repo.follow(followerId: userId, followeeId: targetUserId);
+  }
+  ref.invalidate(miniProfileProvider(targetUserId));
+  ref.invalidate(profileCountsProvider(targetUserId));
+}
+
+Future<void> reportAction(
+  WidgetRef ref, {
+  required String targetKind,
+  required String targetId,
+  required String reason,
+}) async {
+  final ProfileRepository? repo = ref.read(profileRepositoryProvider);
+  final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
+  if (repo == null || userId == null) return;
+  await repo.report(reporterId: userId, targetKind: targetKind, targetId: targetId, reason: reason);
+}
+
+/// Blocks [targetUserId] for the signed-in user, then invalidates
+/// [blockedUserIdsProvider] (`feed_providers.dart`) so the feed re-fetches
+/// its first page with the new block already filtering the target out
+/// (contract: "dopo block → refresh feed"). Imported lazily via `ref` only
+/// (no direct import of `feed_providers.dart` needed — `ref.invalidate`
+/// takes any `ProviderOrFamily`, and callers already have that provider in
+/// scope through their own imports); see `feed_screen.dart`/
+/// `post_detail_screen.dart` call sites for the actual invalidation.
+Future<void> blockAction(WidgetRef ref, String targetUserId) async {
+  final ProfileRepository? repo = ref.read(profileRepositoryProvider);
+  final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
+  if (repo == null || userId == null) return;
+  await repo.block(blockerId: userId, blockedId: targetUserId);
+}
+
+/// Registers a one-shot(ish), idempotent listener on [authUserProvider]:
+/// the first time it emits a non-null user, pushes `displayName`/`level`/
+/// `sports`/`home_spot` from local prefs into `profiles` (only filling
+/// columns still `null` server-side — see
+/// `ProfileRepository.pushOnboardingProfileIfNeeded`'s own doc comment).
+/// A plain (non-autoDispose) [Provider] — once read once (via
+/// `main.dart`'s post-frame callback, mirroring `syncServiceProvider`'s own
+/// `_kickSync` wiring), it stays alive for the container's lifetime, so the
+/// `ref.listen` registered here keeps firing on every subsequent auth
+/// change too (harmless: the push itself is idempotent, a no-op once every
+/// fillable field is already set).
+final profileBootstrapProvider = Provider<void>((ref) {
+  ref.listen<AsyncValue<User?>>(authUserProvider, (AsyncValue<User?>? previous, AsyncValue<User?> next) {
+    final User? user = next.valueOrNull;
+    if (user == null) return;
+    final ProfileRepository? repo = ref.read(profileRepositoryProvider);
+    if (repo == null) return;
+    final KitePreferences prefs = ref.read(preferencesProvider);
+    // Best-effort, fire-and-forget — a network flake here must never crash
+    // the app (same "no crash" spirit as `main.dart`'s own `_kickSync`);
+    // `validHomeSpotId` also guards a legacy non-uuid mock home-spot pref
+    // (`spot_repository.dart`'s own doc comment) from ever reaching the
+    // uuid FK column.
+    unawaited(
+      repo
+          .pushOnboardingProfileIfNeeded(
+            userId: user.id,
+            displayName: prefs.displayName,
+            level: prefs.level,
+            sports: sportsArrayFromPref(prefs.sport),
+            homeSpotId: validHomeSpotId(prefs.homeSpot),
+          )
+          .catchError((_) {}),
+    );
+  });
+});

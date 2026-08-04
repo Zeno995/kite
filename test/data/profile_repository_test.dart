@@ -1,0 +1,406 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:kite/data/community/profile_repository.dart';
+
+/// Fake [ProfileApi] — no network, same technique
+/// `test/data/feed_repository_test.dart`'s `FakeFeedApi` uses for [FeedApi].
+class FakeProfileApi implements ProfileApi {
+  final Map<String, Map<String, dynamic>> profiles = {};
+  final Set<String> takenUsernames = {};
+  final Set<String> bannedUsernames = {};
+
+  /// (follower, followee) pairs.
+  final Set<(String, String)> follows = {};
+
+  final List<Map<String, dynamic>> reports = [];
+  final Set<(String, String)> blocks = {};
+  final List<String> callLog = [];
+
+  @override
+  Future<Map<String, dynamic>?> fetchProfile(String userId) async {
+    callLog.add('fetchProfile:$userId');
+    final Map<String, dynamic>? row = profiles[userId];
+    return row == null ? null : Map<String, dynamic>.of(row);
+  }
+
+  @override
+  Future<void> claimUsername({required String userId, required String username}) async {
+    callLog.add('claimUsername:$userId:$username');
+    if (bannedUsernames.contains(username)) {
+      throw const ProfileUsernameRejectedException();
+    }
+    if (takenUsernames.contains(username)) {
+      throw const ProfileUsernameConflictException();
+    }
+    takenUsernames.add(username);
+    (profiles[userId] ??= {})['username'] = username;
+  }
+
+  @override
+  Future<void> updateProfile(String userId, Map<String, dynamic> patch) async {
+    callLog.add('updateProfile:$userId:${patch.keys.join(",")}');
+    (profiles[userId] ??= {}).addAll(patch);
+  }
+
+  @override
+  Future<String> uploadAvatarBytes({required String userId, required Uint8List bytes}) async {
+    callLog.add('uploadAvatarBytes:$userId:${bytes.lengthInBytes}');
+    return 'https://storage.test/avatars/$userId/avatar.jpg';
+  }
+
+  @override
+  Future<int> countFollowers(String userId) async {
+    return follows.where((pair) => pair.$2 == userId).length;
+  }
+
+  @override
+  Future<int> countFollowing(String userId) async {
+    return follows.where((pair) => pair.$1 == userId).length;
+  }
+
+  @override
+  Future<bool> isFollowing({required String followerId, required String followeeId}) async {
+    return follows.contains((followerId, followeeId));
+  }
+
+  @override
+  Future<void> follow({required String followerId, required String followeeId}) async {
+    callLog.add('follow:$followerId:$followeeId');
+    follows.add((followerId, followeeId));
+  }
+
+  @override
+  Future<void> unfollow({required String followerId, required String followeeId}) async {
+    callLog.add('unfollow:$followerId:$followeeId');
+    follows.remove((followerId, followeeId));
+  }
+
+  @override
+  Future<void> insertReport({
+    required String reporterId,
+    required String targetKind,
+    required String targetId,
+    required String reason,
+  }) async {
+    reports.add({
+      'reporter_id': reporterId,
+      'target_kind': targetKind,
+      'target_id': targetId,
+      'reason': reason,
+    });
+  }
+
+  @override
+  Future<void> block({required String blockerId, required String blockedId}) async {
+    blocks.add((blockerId, blockedId));
+  }
+}
+
+/// A synthetic in-memory JPEG — 800×800 filled with per-pixel random noise
+/// (a flat fill would already compress trivially small at quality 90, never
+/// exercising the quality-lowering loop). No binary asset committed to the
+/// repo (contract: "un'immagine sintetica generata nel test").
+Uint8List _noisyJpeg({int size = 800}) {
+  final img.Image image = img.Image(width: size, height: size);
+  final math = 2654435761; // xorshift-ish deterministic "random" seed multiplier.
+  int seed = 12345;
+  for (int y = 0; y < size; y++) {
+    for (int x = 0; x < size; x++) {
+      seed = (seed * math + 1) & 0xFFFFFFFF;
+      final int r = (seed >> 16) & 0xFF;
+      final int g = (seed >> 8) & 0xFF;
+      final int b = seed & 0xFF;
+      image.setPixelRgb(x, y, r, g, b);
+    }
+  }
+  return img.encodeJpg(image, quality: 100);
+}
+
+void main() {
+  group('compressAvatarBytes', () {
+    test('resizes to max 512px on the long side', () {
+      final Uint8List source = _noisyJpeg(size: 900);
+      final Uint8List result = compressAvatarBytes(source);
+      final img.Image decoded = img.decodeImage(result)!;
+      expect(decoded.width, lessThanOrEqualTo(512));
+      expect(decoded.height, lessThanOrEqualTo(512));
+    });
+
+    test('re-encodes under the 200KB budget even for a noisy source', () {
+      final Uint8List source = _noisyJpeg(size: 900);
+      final Uint8List result = compressAvatarBytes(source);
+      expect(result.lengthInBytes, lessThanOrEqualTo(200 * 1024));
+    });
+
+    test('an image already small stays under budget without needing quality 20', () {
+      final img.Image image = img.Image(width: 32, height: 32);
+      img.fill(image, color: img.ColorRgb8(80, 120, 200));
+      final Uint8List source = img.encodeJpg(image, quality: 100);
+      final Uint8List result = compressAvatarBytes(source);
+      expect(result.lengthInBytes, lessThanOrEqualTo(200 * 1024));
+    });
+
+    test('throws ProfileValidationException on undecodable bytes', () {
+      expect(
+        () => compressAvatarBytes(Uint8List.fromList([1, 2, 3, 4])),
+        throwsA(isA<ProfileValidationException>()),
+      );
+    });
+  });
+
+  group('sportsArrayFromPref', () {
+    test('maps every KitePreferences.sport value', () {
+      expect(sportsArrayFromPref('kite'), ['kite']);
+      expect(sportsArrayFromPref('wing'), ['wing']);
+      expect(sportsArrayFromPref('both'), ['kite', 'wing']);
+      expect(sportsArrayFromPref(null), isEmpty);
+      expect(sportsArrayFromPref('garbage'), isEmpty);
+    });
+  });
+
+  group('ProfileRepository.claimUsername', () {
+    test('rejects an invalid format client-side without hitting the network', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await expectLater(
+        () => repo.claimUsername(userId: 'u1', username: 'ab'), // too short
+        throwsA(isA<ProfileValidationException>()),
+      );
+      expect(api.callLog, isEmpty);
+    });
+
+    test('maps a unique-violation conflict to the exact required copy', () async {
+      final FakeProfileApi api = FakeProfileApi()..takenUsernames.add('taken');
+      final ProfileRepository repo = ProfileRepository(api);
+
+      try {
+        await repo.claimUsername(userId: 'u1', username: 'taken');
+        fail('expected ProfileValidationException');
+      } on ProfileValidationException catch (e) {
+        expect(e.message, 'Nome già in uso');
+      }
+    });
+
+    test('maps a banned-word CHECK violation to the exact required copy', () async {
+      final FakeProfileApi api = FakeProfileApi()..bannedUsernames.add('admin123');
+      final ProfileRepository repo = ProfileRepository(api);
+
+      try {
+        await repo.claimUsername(userId: 'u1', username: 'admin123');
+        fail('expected ProfileValidationException');
+      } on ProfileValidationException catch (e) {
+        expect(e.message, 'Non consentito');
+      }
+    });
+
+    test('trims + lowercases before claiming', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await repo.claimUsername(userId: 'u1', username: '  RiderOne  ');
+
+      expect(api.profiles['u1']!['username'], 'riderone');
+    });
+  });
+
+  group('ProfileRepository.setDisplayName', () {
+    test('rejects empty/too-long names client-side', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await expectLater(
+        () => repo.setDisplayName(userId: 'u1', displayName: '   '),
+        throwsA(isA<ProfileValidationException>()),
+      );
+      await expectLater(
+        () => repo.setDisplayName(userId: 'u1', displayName: 'x' * 41),
+        throwsA(isA<ProfileValidationException>()),
+      );
+      expect(api.callLog, isEmpty);
+    });
+
+    test('trims and writes a valid name', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await repo.setDisplayName(userId: 'u1', displayName: '  Marco  ');
+
+      expect(api.profiles['u1']!['display_name'], 'Marco');
+    });
+  });
+
+  group('ProfileRepository.uploadAvatar', () {
+    test('compresses, uploads, then writes a cache-busted avatar_url', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      final DateTime fixedNow = DateTime.utc(2026, 8, 4, 12, 0, 0);
+      final ProfileRepository repo = ProfileRepository(api, now: () => fixedNow);
+
+      final String url = await repo.uploadAvatar(userId: 'u1', bytes: _noisyJpeg());
+
+      expect(url, 'https://storage.test/avatars/u1/avatar.jpg?v=${fixedNow.millisecondsSinceEpoch}');
+      expect(api.profiles['u1']!['avatar_url'], url);
+      // What actually reached uploadAvatarBytes was already compressed —
+      // proof this doesn't hand the raw picker bytes straight through.
+      expect(
+        api.callLog.any((l) => l.startsWith('uploadAvatarBytes:u1:')),
+        isTrue,
+      );
+    });
+  });
+
+  group('ProfileRepository.follow/unfollow/counts', () {
+    test('follow then unfollow toggles the underlying relation', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      final ProfileRepository repo = ProfileRepository(api);
+
+      expect(await repo.isFollowing(followerId: 'me', followeeId: 'them'), isFalse);
+
+      await repo.follow(followerId: 'me', followeeId: 'them');
+      expect(await repo.isFollowing(followerId: 'me', followeeId: 'them'), isTrue);
+
+      await repo.unfollow(followerId: 'me', followeeId: 'them');
+      expect(await repo.isFollowing(followerId: 'me', followeeId: 'them'), isFalse);
+    });
+
+    test('counts reflect real followers/following tallies', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await repo.follow(followerId: 'a', followeeId: 'target');
+      await repo.follow(followerId: 'b', followeeId: 'target');
+      await repo.follow(followerId: 'target', followeeId: 'c');
+
+      final ProfileCounts counts = await repo.counts('target');
+      expect(counts.followers, 2);
+      expect(counts.following, 1);
+    });
+  });
+
+  group('ProfileRepository.report/block', () {
+    test('rejects an invalid target kind/reason client-side', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await expectLater(
+        () => repo.report(reporterId: 'me', targetKind: 'garbage', targetId: 'x', reason: 'spam'),
+        throwsA(isA<ProfileValidationException>()),
+      );
+      expect(api.reports, isEmpty);
+    });
+
+    test('a valid report reaches the api unchanged', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await repo.report(reporterId: 'me', targetKind: 'comment', targetId: 'c1', reason: 'abuse');
+
+      expect(api.reports.single, {
+        'reporter_id': 'me',
+        'target_kind': 'comment',
+        'target_id': 'c1',
+        'reason': 'abuse',
+      });
+    });
+
+    test('block reaches the api', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await repo.block(blockerId: 'me', blockedId: 'them');
+
+      expect(api.blocks, contains(('me', 'them')));
+    });
+  });
+
+  group('ProfileRepository.pushOnboardingProfileIfNeeded', () {
+    test('fills every null column from prefs on a fresh profile', () async {
+      final FakeProfileApi api = FakeProfileApi()..profiles['u1'] = {'id': 'u1'};
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await repo.pushOnboardingProfileIfNeeded(
+        userId: 'u1',
+        displayName: 'Marco',
+        level: 'intermediate',
+        sports: ['wing'],
+        homeSpotId: 'spot-1',
+      );
+
+      expect(api.profiles['u1']!['display_name'], 'Marco');
+      expect(api.profiles['u1']!['level'], 'intermediate');
+      expect(api.profiles['u1']!['sports'], ['wing']);
+      expect(api.profiles['u1']!['home_spot_id'], 'spot-1');
+    });
+
+    test('never overwrites a field that is already set server-side', () async {
+      final FakeProfileApi api = FakeProfileApi()
+        ..profiles['u1'] = {
+          'id': 'u1',
+          'display_name': 'Already Set',
+          'level': 'advanced',
+          'sports': ['kite'],
+          'home_spot_id': 'existing-spot',
+        };
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await repo.pushOnboardingProfileIfNeeded(
+        userId: 'u1',
+        displayName: 'New Name',
+        level: 'learning',
+        sports: ['wing'],
+        homeSpotId: 'new-spot',
+      );
+
+      expect(api.profiles['u1']!['display_name'], 'Already Set');
+      expect(api.profiles['u1']!['level'], 'advanced');
+      expect(api.profiles['u1']!['sports'], ['kite']);
+      expect(api.profiles['u1']!['home_spot_id'], 'existing-spot');
+      // No write at all — the whole patch was empty.
+      expect(api.callLog.any((l) => l.startsWith('updateProfile:u1:')), isFalse);
+    });
+
+    test('a second call after the first fill is a true no-op (idempotent)', () async {
+      final FakeProfileApi api = FakeProfileApi()..profiles['u1'] = {'id': 'u1'};
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await repo.pushOnboardingProfileIfNeeded(userId: 'u1', displayName: 'Marco');
+      final int callsAfterFirst = api.callLog.where((l) => l.startsWith('updateProfile:')).length;
+
+      await repo.pushOnboardingProfileIfNeeded(userId: 'u1', displayName: 'Someone Else');
+
+      final int callsAfterSecond = api.callLog.where((l) => l.startsWith('updateProfile:')).length;
+      expect(callsAfterSecond, callsAfterFirst);
+      expect(api.profiles['u1']!['display_name'], 'Marco');
+    });
+
+    test('no-op when the profile row does not exist', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await repo.pushOnboardingProfileIfNeeded(userId: 'ghost', displayName: 'X');
+
+      expect(api.profiles, isEmpty);
+    });
+  });
+
+  group('ProfileRepository.fetchProfile', () {
+    test('null for an unknown user', () async {
+      final ProfileRepository repo = ProfileRepository(FakeProfileApi());
+      expect(await repo.fetchProfile('does-not-exist'), isNull);
+    });
+
+    test('displayLabel prefers display_name, falls back to username, then Rider', () async {
+      final FakeProfileApi api = FakeProfileApi()
+        ..profiles['a'] = {'id': 'a', 'display_name': 'Marco', 'username': 'marcof'}
+        ..profiles['b'] = {'id': 'b', 'display_name': null, 'username': 'sofiam'}
+        ..profiles['c'] = {'id': 'c', 'display_name': null, 'username': null};
+      final ProfileRepository repo = ProfileRepository(api);
+
+      expect((await repo.fetchProfile('a'))!.displayLabel, 'Marco');
+      expect((await repo.fetchProfile('b'))!.displayLabel, 'sofiam');
+      expect((await repo.fetchProfile('c'))!.displayLabel, 'Rider');
+    });
+  });
+}

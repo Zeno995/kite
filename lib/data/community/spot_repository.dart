@@ -180,3 +180,156 @@ final spotSearchProvider = FutureProvider.family<List<SpotInfo>, String>((ref, q
     return const [];
   }
 });
+
+// ── Spot groups (T12) — `spot_groups`/`group_members`. Joining a spot with
+// no existing group creates one via the `join_spot_group` RPC (security
+// definer; a direct client insert is locked to `role = 'member'` by the
+// social-hardening migration, so there's no way to become the creator/admin
+// through a plain insert any more — see
+// `supabase/migrations/<ts>_spot_groups_rpc.sql`'s own doc comment for the
+// full story). Every subsequent join is a plain insert (`members_join`
+// policy, `with check (user_id = auth.uid() and role = 'member')`), and
+// leaving is a plain delete (`members_leave`, `using (user_id = auth.uid())`).
+// ───────────────────────────────────────────────────────────────────────────
+
+/// One spot's group state for the signed-in viewer — `null` (from
+/// [SpotGroupRepository.fetch]) means no group exists for this spot *yet*;
+/// the first join creates it.
+class SpotGroupInfo {
+  const SpotGroupInfo({required this.groupId, required this.memberCount, required this.isMember});
+
+  final String groupId;
+  final int memberCount;
+
+  /// `false` when signed out — a guest can see the member count but can't
+  /// already be a member of anything.
+  final bool isMember;
+}
+
+/// Thin, network-agnostic contract for the raw group queries.
+abstract interface class SpotGroupApi {
+  /// `null` when no group exists yet for this spot (nobody has joined).
+  Future<Map<String, dynamic>?> fetchGroupBySpot(String spotId);
+
+  Future<int> countMembers(String groupId);
+
+  Future<bool> isMember({required String groupId, required String userId});
+
+  /// `join_spot_group` RPC — returns the group id (existing or newly
+  /// created). Throws whatever the RPC itself throws (`auth required` when
+  /// called with no session — in practice unreachable from the app since
+  /// `authenticated`-only `EXECUTE` already blocks an anon call at the DB
+  /// level before the function body ever runs).
+  Future<String> joinGroup(String spotId);
+
+  Future<void> leaveGroup({required String groupId, required String userId});
+}
+
+class SupabaseSpotGroupApi implements SpotGroupApi {
+  SupabaseSpotGroupApi(this._client);
+
+  final SupabaseClient _client;
+
+  @override
+  Future<Map<String, dynamic>?> fetchGroupBySpot(String spotId) async {
+    return _client.from('spot_groups').select('id').eq('spot_id', spotId).maybeSingle();
+  }
+
+  @override
+  Future<int> countMembers(String groupId) {
+    return _client.from('group_members').count(CountOption.exact).eq('group_id', groupId);
+  }
+
+  @override
+  Future<bool> isMember({required String groupId, required String userId}) async {
+    final Map<String, dynamic>? row = await _client
+        .from('group_members')
+        .select('user_id')
+        .eq('group_id', groupId)
+        .eq('user_id', userId)
+        .maybeSingle();
+    return row != null;
+  }
+
+  @override
+  Future<String> joinGroup(String spotId) async {
+    final dynamic result = await _client.rpc('join_spot_group', params: {'p_spot_id': spotId});
+    return result as String;
+  }
+
+  @override
+  Future<void> leaveGroup({required String groupId, required String userId}) async {
+    await _client.from('group_members').delete().eq('group_id', groupId).eq('user_id', userId);
+  }
+}
+
+class SpotGroupRepository {
+  SpotGroupRepository(this._api);
+
+  final SpotGroupApi _api;
+
+  /// `null` — no group exists for [spotId] yet. [userId] `null` (signed
+  /// out/offline) always yields `isMember: false` without a membership
+  /// lookup.
+  Future<SpotGroupInfo?> fetch(String spotId, {String? userId}) async {
+    final Map<String, dynamic>? row = await _api.fetchGroupBySpot(spotId);
+    if (row == null) return null;
+    final String groupId = row['id'] as String;
+    final int memberCount = await _api.countMembers(groupId);
+    final bool member = userId == null ? false : await _api.isMember(groupId: groupId, userId: userId);
+    return SpotGroupInfo(groupId: groupId, memberCount: memberCount, isMember: member);
+  }
+
+  /// Creates the group (first join) or joins the existing one — returns the
+  /// group id either way.
+  Future<String> join(String spotId) => _api.joinGroup(spotId);
+
+  Future<void> leave({required String groupId, required String userId}) =>
+      _api.leaveGroup(groupId: groupId, userId: userId);
+}
+
+final spotGroupApiProvider = Provider<SpotGroupApi?>((ref) {
+  final SupabaseClient? client = ref.watch(supabaseClientProvider);
+  return client == null ? null : SupabaseSpotGroupApi(client);
+});
+
+final spotGroupRepositoryProvider = Provider<SpotGroupRepository?>((ref) {
+  final SpotGroupApi? api = ref.watch(spotGroupApiProvider);
+  return api == null ? null : SpotGroupRepository(api);
+});
+
+/// `null` — offline, no group yet, or the request failed (never surfaced as
+/// an error state; [SpotScreen] just hides the group card, same "offline
+/// hides the section" convention `spotInfoRealProvider`'s own sibling
+/// providers use).
+final spotGroupProvider = FutureProvider.family<SpotGroupInfo?, String>((ref, spotId) async {
+  final SpotGroupRepository? repo = ref.watch(spotGroupRepositoryProvider);
+  if (repo == null) return null;
+  final String? userId = ref.watch(authUserProvider).valueOrNull?.id;
+  try {
+    return await repo.fetch(spotId, userId: userId);
+  } catch (_) {
+    return null;
+  }
+});
+
+/// Joins (or creates + joins) [spotId]'s group, then refreshes
+/// [spotGroupProvider]. Caller must already have gated this behind
+/// `ensureSignedIn` (same convention every other community mutation in
+/// this codebase follows) — a `null` current user here is a defensive
+/// no-op.
+Future<void> joinSpotGroupAction(WidgetRef ref, String spotId) async {
+  final SpotGroupRepository? repo = ref.read(spotGroupRepositoryProvider);
+  final String? userId = ref.read(authUserProvider).valueOrNull?.id;
+  if (repo == null || userId == null) return;
+  await repo.join(spotId);
+  ref.invalidate(spotGroupProvider(spotId));
+}
+
+Future<void> leaveSpotGroupAction(WidgetRef ref, String spotId, {required String groupId}) async {
+  final SpotGroupRepository? repo = ref.read(spotGroupRepositoryProvider);
+  final String? userId = ref.read(authUserProvider).valueOrNull?.id;
+  if (repo == null || userId == null) return;
+  await repo.leave(groupId: groupId, userId: userId);
+  ref.invalidate(spotGroupProvider(spotId));
+}
