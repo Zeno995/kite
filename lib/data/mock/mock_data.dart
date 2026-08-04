@@ -570,6 +570,7 @@ class CoachInsight {
     required this.body,
     this.comparisonBars = const [],
     this.chartAnnotation,
+    this.chartSeries,
     this.currentValue,
     this.targetValue,
     this.progressRatio,
@@ -585,6 +586,16 @@ class CoachInsight {
 
   /// Solo [CoachInsightKind.progression]: `20 KT PEAK`.
   final String? chartAnnotation;
+
+  /// Solo [CoachInsightKind.progression] — additive (S9: the line-chart
+  /// shape wasn't modelled before this screen existed). Normalized 0–1
+  /// points reproducing the mockup's 7-point SVG path (`M10,50 L60,44
+  /// L110,30 L160,24 L210,26 L260,40 L310,52`, viewBox 330×68) — the peak
+  /// (index 3) is where [chartAnnotation] ("20 KT PEAK") anchors. The spec
+  /// gives no exact per-point sample values, only the annotation text +
+  /// headline, so this matches the mockup's visual shape rather than
+  /// fabricating a precise number — not a "valore campione".
+  final List<double>? chartSeries;
 
   /// Solo [CoachInsightKind.milestone]: `8.42` → `9.00`, barra 78%.
   final double? currentValue;
@@ -631,6 +642,7 @@ const CoachInsight mockCoachInsightProgression = CoachInsight(
       "Outside that window your foil ratio drops back to where it was a "
       "month ago — the gains haven't generalized yet.",
   chartAnnotation: '20 KT PEAK',
+  chartSeries: [0.08, 0.30, 0.78, 1.0, 0.92, 0.42, 0.0],
 );
 
 /// Coach 8.1 "Next Milestone", esatti: "9 m is two sessions away",
@@ -663,6 +675,7 @@ class CoachMessage {
     required this.role,
     required this.text,
     this.embeddedChartValues,
+    this.postChartText,
   });
 
   final CoachMessageRole role;
@@ -672,10 +685,20 @@ class CoachMessage {
   /// l'ultima entra in rosso (ui-spec 8.2). La spec non dà le cifre esatte
   /// delle barre, solo l'andamento; profilo plausibile e decrescente.
   final List<double>? embeddedChartValues;
+
+  /// Prosa che segue il grafico incorporato — additiva (S9: prima di questo
+  /// screen il modello aveva un solo blocco di testo, ma il mockup 8.2
+  /// mostra prosa → grafico → altra prosa). `null` per i messaggi senza
+  /// grafico incorporato.
+  final String? postChartText;
 }
 
-/// Conversazione 8.2, testo esatto per user/coach; suggerimenti e nota
-/// privacy testo esatto.
+/// Conversazione 8.2, testo esatto per user/coach (verbatim dal mockup
+/// `kite-iphone-screens.dc.html`, non una parafrasi); suggerimenti e nota
+/// privacy testo esatto. Il messaggio Coach è diviso in `text` (prosa prima
+/// del grafico incorporato) + `postChartText` (prosa dopo) per rispecchiare
+/// l'anatomia esatta del mockup — vedi il commento additivo su
+/// `CoachMessage.postChartText`.
 const List<CoachMessage> mockCoachChat = [
   CoachMessage(
     role: CoachMessageRole.user,
@@ -684,11 +707,12 @@ const List<CoachMessage> mockCoachChat = [
   CoachMessage(
     role: CoachMessageRole.coach,
     text:
-        'Il vento è calato da 24 a 17 kt nell\'ultima ora, e il tuo pump rate '
-        'è sceso da 44 a 29/min per compensare — sotto quella soglia fai più '
-        'fatica a restare in volo. Con un\'ala più grande o il mast più basso '
-        'terresti il foil anche a vento più leggero.',
+        'Nell\'ultima mezz\'ora il vento è scesa da 24 a 17 nodi e la tua '
+        'pump rate è passata da 44 a 29 al minuto. Non è tecnica: è potenza.',
     embeddedChartValues: [42, 40, 38, 33, 29],
+    postChartText:
+        'Con 17 nodi ti serve un\'ala più grande o un foil con più portanza. '
+        'Nel tuo quiver la 6.0 è al limite: prova a scendere di 2 cm sul mast.',
   ),
 ];
 
