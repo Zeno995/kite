@@ -45,6 +45,18 @@ Fonte: final whole-branch review del 2026-08-03 (branch feat/fase1a-core).
 - Swift 6 strict concurrency: TransferOutbox andrà marcato Sendable (coda seriale interna lo giustifica).
 - Field test: esercitare deliberatamente stop con iPhone irraggiungibile, reboot watch mid-session, force-quit app iPhone prima dell'apertura.
 
+## Backlog UI dalla review finale 1c (2026-08-04, post fix — nessuno bloccante)
+
+- Promuovere in foundation gli helper duplicati per convenzione (_msToKt ×4, _BackChevron ×5, banner anteprima ×6, _monthsAgo ×2, _monthAbbrevs ×3, epsilon PB ×3 → usare isAllTimePbProvider ovunque). Task "1d cleanup".
+- Griglia mappa Home con alpha bianco fisso (invisibile in light) → hairlineSubtle come in Session Detail.
+- Row senza Flexible a rischio overflow con stringhe IT +35% (Home BEST WINDOW, Feed metric row) — rivisitare col pass l10n/ARB.
+- Edge "prima sessione in assoluto": S3 mostra "New PB" nudo, S4 nessun trattamento — uniformare.
+- Gear "N H TRACKED" usa le ore totali, non quelle gear-linked — semantica da correggere.
+- "ALL 0 ›" flash alla prima emissione dello stream in Home.
+- KiteIcon.profile e le icone chrome ricostruite: passata di conferma visiva dell'utente.
+- Toggle permessi onboarding e displayName non persistiti (mancano campi prefs).
+- Golden test pixel-fedeli: dopo il primo giro visivo dell'utente.
+
 ## Fase calibrazione (dati reali Watch Ultra)
 
 7. Finestra atterraggio salto senza upper bound dedicato (+2000ms): chop slam o
