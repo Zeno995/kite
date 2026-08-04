@@ -4,10 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/community/weather_providers.dart';
 import 'package:kite/data/providers.dart';
+import 'package:kite/data/remote/auth_repository.dart';
+import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/widgets/forecast_bars.dart';
 import 'package:kite/ui/screens/spot/spot_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 const String _kSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
 
@@ -34,6 +37,83 @@ class _FakeWeatherApi implements WeatherApi {
   @override
   Future<List<Map<String, dynamic>>> fetchHourly({required double lat, required double lon}) async => hourly;
 }
+
+/// Fake [SpotGroupApi] — no network, same technique
+/// `test/data/spot_repository_test.dart`'s own fake uses for
+/// [SpotGroupRepository]'s unit tests.
+class _FakeSpotGroupApi implements SpotGroupApi {
+  final Map<String, String> groupsBySpot = {};
+  final Map<String, Set<String>> members = {};
+  int _nextId = 1;
+
+  @override
+  Future<Map<String, dynamic>?> fetchGroupBySpot(String spotId) async {
+    final String? groupId = groupsBySpot[spotId];
+    return groupId == null ? null : {'id': groupId};
+  }
+
+  @override
+  Future<int> countMembers(String groupId) async => members[groupId]?.length ?? 0;
+
+  @override
+  Future<bool> isMember({required String groupId, required String userId}) async {
+    return members[groupId]?.contains(userId) ?? false;
+  }
+
+  @override
+  Future<String> joinGroup(String spotId) async {
+    final String groupId = groupsBySpot[spotId] ?? 'group-${_nextId++}';
+    groupsBySpot[spotId] = groupId;
+    (members[groupId] ??= {}).add('me');
+    return groupId;
+  }
+
+  @override
+  Future<void> leaveGroup({required String groupId, required String userId}) async {
+    members[groupId]?.remove(userId);
+  }
+}
+
+/// Signed-in [AuthClient] fixture — same technique `test/ui/feed_test.dart`'s
+/// own `_FakeAuthClient`/`_signedInOverrides` use.
+class _FakeAuthClient implements AuthClient {
+  _FakeAuthClient(this._user);
+
+  final User _user;
+
+  @override
+  User? get currentUser => _user;
+
+  @override
+  Stream<AuthState> get onAuthStateChange => Stream.value(
+    AuthState(
+      AuthChangeEvent.signedIn,
+      Session(accessToken: 'test-access-token', tokenType: 'bearer', user: _user),
+    ),
+  );
+
+  @override
+  Future<AuthResponse> signInWithIdToken({
+    required OAuthProvider provider,
+    required String idToken,
+    String? nonce,
+  }) => throw UnimplementedError('not exercised by these tests');
+
+  @override
+  Future<void> signOut() async {}
+}
+
+User _fakeUser(String id) => User(
+  id: id,
+  appMetadata: const {},
+  userMetadata: const {},
+  aud: 'authenticated',
+  createdAt: '2026-08-04T00:00:00.000Z',
+);
+
+List<Override> _signedInOverrides(String userId) => [
+  authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient(_fakeUser(userId)))),
+];
 
 Map<String, dynamic> _hourAtLocal(DateTime local, {double windKn = 22, double gustKn = 27, double dirDeg = 157}) => {
   'time': local.toUtc().toIso8601String(),
@@ -317,27 +397,130 @@ void main() {
       expect(find.textContaining('ANTEPRIMA'), findsNothing);
     });
 
-    testWidgets('no community backend yet: local group row and "today at this spot" both stay hidden', (
-      tester,
-    ) async {
+    testWidgets(
+      'spotGroupRepositoryProvider not overridden (offline): group row hidden, '
+      'same as "today at this spot" (still no backend for that one)',
+      (tester) async {
+        final KitePreferences prefs = await _freshPrefs();
+        final DateTime fixedNow = DateTime(2026, 8, 4, 12);
+
+        await tester.pumpWidget(
+          _wrap(
+            _kSpotUuid,
+            prefs,
+            overrides: onlineOverrides(
+              spotRow: spotRow(),
+              hourly: [_hourAtLocal(DateTime(2026, 8, 4, 12))],
+              now: fixedNow,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('JOIN'), findsNothing);
+        expect(find.text('Today at this spot'), findsNothing);
+      },
+    );
+  });
+
+  group('SpotScreen (ui-spec §3 7.1) — spot group (T12, real)', () {
+    List<Override> groupOverrides(
+      _FakeSpotGroupApi groupApi, {
+      required Map<String, dynamic> spotRow,
+      List<Override> extra = const [],
+    }) {
+      final _FakeSpotApi spotApi = _FakeSpotApi(spotRow);
+      return [
+        spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi)),
+        weatherRepositoryProvider.overrideWithValue(
+          WeatherRepository(_FakeWeatherApi(const []), SpotRepository(spotApi)),
+        ),
+        spotGroupRepositoryProvider.overrideWithValue(SpotGroupRepository(groupApi)),
+        ...extra,
+      ];
+    }
+
+    Map<String, dynamic> spotRow({String id = _kSpotUuid, String name = 'Lo Stagnone'}) =>
+        {'id': id, 'name': name, 'lat': 37.86, 'lon': 12.46, 'country': 'IT'};
+
+    testWidgets('no group yet: card shows the spot name as title + JOIN', (tester) async {
       final KitePreferences prefs = await _freshPrefs();
-      final DateTime fixedNow = DateTime(2026, 8, 4, 12);
+      final _FakeSpotGroupApi groupApi = _FakeSpotGroupApi();
+
+      await tester.pumpWidget(
+        _wrap(_kSpotUuid, prefs, overrides: groupOverrides(groupApi, spotRow: spotRow())),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('JOIN'), findsOneWidget);
+      expect(find.text('0 MEMBRI'), findsOneWidget);
+      // "Lo Stagnone" is both the header title and the group card title —
+      // exactly 2 (contract: "nome = nome spot").
+      expect(find.text('Lo Stagnone'), findsNWidgets(2));
+    });
+
+    testWidgets('signed out: tapping JOIN opens the sign-in sheet instead of joining', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _FakeSpotGroupApi groupApi = _FakeSpotGroupApi();
+
+      await tester.pumpWidget(
+        _wrap(_kSpotUuid, prefs, overrides: groupOverrides(groupApi, spotRow: spotRow())),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('JOIN'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Accedi'), findsOneWidget);
+      expect(groupApi.groupsBySpot, isEmpty);
+    });
+
+    testWidgets('signed in: tapping JOIN creates the group and flips to LEAVE + 1 MEMBRI', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _FakeSpotGroupApi groupApi = _FakeSpotGroupApi();
 
       await tester.pumpWidget(
         _wrap(
           _kSpotUuid,
           prefs,
-          overrides: onlineOverrides(
-            spotRow: spotRow(),
-            hourly: [_hourAtLocal(DateTime(2026, 8, 4, 12))],
-            now: fixedNow,
-          ),
+          overrides: groupOverrides(groupApi, spotRow: spotRow(), extra: _signedInOverrides('me')),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('JOIN'), findsNothing);
-      expect(find.text('Today at this spot'), findsNothing);
+      await tester.tap(find.text('JOIN'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('LEAVE'), findsOneWidget);
+      expect(find.text('1 MEMBRI'), findsOneWidget);
+      expect(groupApi.groupsBySpot[_kSpotUuid], isNotNull);
+    });
+
+    testWidgets('already a member: shows LEAVE + real member count, tapping LEAVE removes the membership', (
+      tester,
+    ) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _FakeSpotGroupApi groupApi = _FakeSpotGroupApi();
+      final String groupId = await groupApi.joinGroup(_kSpotUuid); // seeds 'me' as a member
+      groupApi.members[groupId]!.add('other-rider');
+
+      await tester.pumpWidget(
+        _wrap(
+          _kSpotUuid,
+          prefs,
+          overrides: groupOverrides(groupApi, spotRow: spotRow(), extra: _signedInOverrides('me')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('LEAVE'), findsOneWidget);
+      expect(find.text('2 MEMBRI'), findsOneWidget);
+
+      await tester.tap(find.text('LEAVE'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('JOIN'), findsOneWidget);
+      expect(find.text('1 MEMBRI'), findsOneWidget);
     });
   });
 }

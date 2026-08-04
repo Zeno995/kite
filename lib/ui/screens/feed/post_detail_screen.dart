@@ -34,12 +34,12 @@ import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/login_sheet.dart';
+import '../../foundation/widgets/mini_profile_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/report_block_sheet.dart';
 import '../../shell/router.dart';
 
 const String _kReplayToastText = 'Il replay dei salti arriva con la community.';
-
-const String _kMoreToastText = 'Altre azioni non ancora disponibili.';
 
 const String _kOfflineText =
     'Serve una connessione per questo post — il tracking resta libero offline.';
@@ -196,7 +196,25 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                     colors: colors,
                     post: post,
                     onBack: () => _goBack(context),
-                    onMore: () => _showToast(context, _kMoreToastText),
+                    onAvatarTap: () => showMiniProfileSheet(context, ref, userId: post.authorId),
+                    // Contract: "dopo block → refresh feed" — invalidating
+                    // `feedPostsProvider` is enough (this screen keeps
+                    // showing the now-blocked author's post itself; the
+                    // block's effect is that they no longer appear once the
+                    // rider goes back to the feed list, same as blocking
+                    // from the mini profile sheet). Deliberately no
+                    // navigation here — `_goBack` depends on a `GoRouter`
+                    // ancestor, which every real route into this screen has,
+                    // but nothing about "refresh feed" requires leaving the
+                    // post the rider is currently looking at.
+                    onMore: () => showReportOrBlockSheet(
+                      context,
+                      ref,
+                      targetKind: 'session',
+                      targetId: post.id,
+                      targetUserId: post.authorId,
+                      onBlocked: () => ref.invalidate(feedPostsProvider),
+                    ),
                   ),
                   const SizedBox(height: 18),
                   _RecordCard(
@@ -218,7 +236,18 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                   const SizedBox(height: 14),
                   for (int i = 0; i < comments.length; i++) ...[
                     if (i > 0) const SizedBox(height: 14),
-                    _CommentRow(colors: colors, comment: comments[i]),
+                    _CommentRow(
+                      colors: colors,
+                      comment: comments[i],
+                      onMore: () => showReportOrBlockSheet(
+                        context,
+                        ref,
+                        targetKind: 'comment',
+                        targetId: comments[i].id,
+                        targetUserId: comments[i].authorId,
+                        onBlocked: () => ref.invalidate(postCommentsProvider(widget.postId)),
+                      ),
+                    ),
                   ],
                 ],
               ),
@@ -245,12 +274,16 @@ class _Header extends StatelessWidget {
     required this.colors,
     required this.post,
     required this.onBack,
+    required this.onAvatarTap,
     required this.onMore,
   });
 
   final KiteColors colors;
   final FeedPost post;
   final VoidCallback onBack;
+
+  /// T12 — tap avatar → mini profile sheet.
+  final VoidCallback onAvatarTap;
   final VoidCallback onMore;
 
   @override
@@ -262,13 +295,21 @@ class _Header extends StatelessWidget {
         Expanded(
           child: Row(
             children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: colors.bgRaised,
-                  border: Border.all(color: colors.hairline),
+              Semantics(
+                button: true,
+                label: '${post.authorName} — open profile',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onAvatarTap,
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: colors.bgRaised,
+                      border: Border.all(color: colors.hairline),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -646,10 +687,13 @@ class _ReactionCountChip extends StatelessWidget {
 // ── Comments ────────────────────────────────────────────────────────────
 
 class _CommentRow extends StatelessWidget {
-  const _CommentRow({required this.colors, required this.comment});
+  const _CommentRow({required this.colors, required this.comment, required this.onMore});
 
   final KiteColors colors;
   final Comment comment;
+
+  /// T12 — "⋯" → report/block sheet for this comment.
+  final VoidCallback onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -708,6 +752,19 @@ class _CommentRow extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ),
+        Semantics(
+          button: true,
+          label: 'More',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onMore,
+            child: SizedBox(
+              width: 40,
+              height: 40,
+              child: Center(child: KiteIcon.more(color: colors.textTertiary, size: 14)),
+            ),
           ),
         ),
       ],

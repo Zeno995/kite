@@ -408,4 +408,84 @@ void main() {
       await _settle(tester);
     },
   );
+
+  group('Step 4 permissions (T12) — name field + persisted perm toggles', () {
+    testWidgets('empty name field: onboarding still completes, displayName pref stays unset', (
+      tester,
+    ) async {
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(_appWith(prefs, _freshDb()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('CONTINUE')); // 1 -> 2
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SKIP')); // 2 -> 3
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SKIP')); // 3 -> 4
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('START RIDING'));
+      await tester.pumpAndSettle();
+
+      expect(prefs.onboardingDone, isTrue);
+      expect(prefs.displayName, isNull);
+
+      await _settle(tester);
+    });
+
+    testWidgets('filling the name field persists it as KitePreferences.displayName', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(_appWith(prefs, _freshDb()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('CONTINUE')); // 1 -> 2
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SKIP')); // 2 -> 3
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SKIP')); // 3 -> 4
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), '  Marco Fadda  ');
+      await tester.tap(find.text('START RIDING'));
+      await tester.pumpAndSettle();
+
+      expect(prefs.displayName, 'Marco Fadda');
+
+      await _settle(tester);
+    });
+
+    testWidgets(
+      'the two persisted permission toggles (location/health) land in prefs exactly as shown; '
+      'notifications has no persisted field and stays local-only',
+      (tester) async {
+        final KitePreferences prefs = await _freshPrefs();
+        await tester.pumpWidget(_appWith(prefs, _freshDb()));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('CONTINUE')); // 1 -> 2
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('SKIP')); // 2 -> 3
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('SKIP')); // 3 -> 4
+        await tester.pumpAndSettle();
+
+        // Toggle Apple Health on (3rd toggle) — location stays locked on,
+        // notifications untouched.
+        final Finder healthToggle = find.byType(KiteToggle).at(2);
+        await tester.ensureVisible(healthToggle);
+        await tester.pumpAndSettle();
+        await tester.tap(healthToggle);
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text('START RIDING'));
+        await tester.tap(find.text('START RIDING'));
+        await tester.pumpAndSettle();
+
+        expect(prefs.permLocation, isTrue);
+        expect(prefs.permHealth, isTrue);
+
+        await _settle(tester);
+      },
+    );
+  });
 }

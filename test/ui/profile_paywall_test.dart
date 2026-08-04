@@ -1,10 +1,14 @@
+import 'dart:typed_data';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kite/data/community/profile_repository.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
+import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/session_metrics.dart';
@@ -19,7 +23,110 @@ import 'package:kite/ui/screens/paywall/paywall_screen.dart';
 import 'package:kite/ui/screens/profile/profile_screen.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show User;
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Fake [ProfileApi] — no network, same technique
+/// `test/data/profile_repository_test.dart`'s own `FakeProfileApi` uses;
+/// duplicated locally (this codebase's established per-file-fixture
+/// convention, see `feed_test.dart`'s identical `_FakeFeedApi`).
+class _FakeProfileApi implements ProfileApi {
+  final Map<String, Map<String, dynamic>> profiles = {};
+  final Set<String> takenUsernames = {};
+
+  @override
+  Future<Map<String, dynamic>?> fetchProfile(String userId) async {
+    final Map<String, dynamic>? row = profiles[userId];
+    return row == null ? null : Map<String, dynamic>.of(row);
+  }
+
+  @override
+  Future<void> claimUsername({required String userId, required String username}) async {
+    if (takenUsernames.contains(username)) {
+      throw const ProfileUsernameConflictException();
+    }
+    takenUsernames.add(username);
+    (profiles[userId] ??= {})['username'] = username;
+  }
+
+  @override
+  Future<void> updateProfile(String userId, Map<String, dynamic> patch) async {
+    (profiles[userId] ??= {}).addAll(patch);
+  }
+
+  @override
+  Future<String> uploadAvatarBytes({required String userId, required Uint8List bytes}) async =>
+      'https://storage.test/$userId/avatar.jpg';
+
+  @override
+  Future<int> countFollowers(String userId) async => 0;
+
+  @override
+  Future<int> countFollowing(String userId) async => 0;
+
+  @override
+  Future<bool> isFollowing({required String followerId, required String followeeId}) async => false;
+
+  @override
+  Future<void> follow({required String followerId, required String followeeId}) async {}
+
+  @override
+  Future<void> unfollow({required String followerId, required String followeeId}) async {}
+
+  @override
+  Future<void> insertReport({
+    required String reporterId,
+    required String targetKind,
+    required String targetId,
+    required String reason,
+  }) async {}
+
+  @override
+  Future<void> block({required String blockerId, required String blockedId}) async {}
+}
+
+User _fakeUser(String id) => User(
+  id: id,
+  appMetadata: const {},
+  userMetadata: const {},
+  aud: 'authenticated',
+  createdAt: '2026-08-04T00:00:00.000Z',
+);
+
+/// Signed-in [AuthClient] fixture — same technique `test/ui/feed_test.dart`'s
+/// own `_FakeAuthClient`/`_signedInOverrides` use. Needed (not just an
+/// `authUserProvider` override) because the mutation actions
+/// (`claimUsernameAction`/`setDisplayNameAction`/`uploadAvatarAction`) all
+/// read the current user id from `authRepositoryProvider?.currentUser?.id`,
+/// same convention `feed_providers.dart`'s `toggleReaction`/`addFeedComment`
+/// follow. Overriding this alone is also enough to make `authUserProvider`
+/// resolve to the same user (it derives from
+/// `authRepositoryProvider.userChanges`) — no separate override needed.
+class _FakeAuthClient implements AuthClient {
+  _FakeAuthClient(this._user);
+
+  final User _user;
+
+  @override
+  User? get currentUser => _user;
+
+  @override
+  Stream<AuthState> get onAuthStateChange => Stream.value(
+    AuthState(
+      AuthChangeEvent.signedIn,
+      Session(accessToken: 'test-access-token', tokenType: 'bearer', user: _user),
+    ),
+  );
+
+  @override
+  Future<AuthResponse> signInWithIdToken({
+    required OAuthProvider provider,
+    required String idToken,
+    String? nonce,
+  }) => throw UnimplementedError('not exercised by these tests');
+
+  @override
+  Future<void> signOut() async {}
+}
 
 /// m/s → nodi — same conversion `profileStatsProvider` uses internally
 /// (`data/session_providers.dart`'s private `_msToKt`), duplicated here (not
@@ -343,6 +450,120 @@ void main() {
 
         expect(find.text('rider@example.com'), findsOneWidget);
         expect(find.text('OSPITE'), findsNothing);
+
+        await _settle(tester);
+      },
+    );
+
+    List<Override> realProfileOverrides(String userId, _FakeProfileApi api) => [
+      authRepositoryProvider.overrideWithValue(
+        AuthRepository.withAuthClient(_FakeAuthClient(_fakeUser(userId))),
+      ),
+      profileRepositoryProvider.overrideWithValue(ProfileRepository(api)),
+    ];
+
+    testWidgets(
+      'identity section (T12): signed in + online shows real follower/following '
+      'counts and a "choose username" prompt when none is claimed yet',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final _FakeProfileApi api = _FakeProfileApi()..profiles['u1'] = {'id': 'u1'};
+
+        await tester.pumpWidget(
+          _profileApp(prefs, db, extraOverrides: realProfileOverrides('u1', api)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('profile-identity-row')), findsOneWidget);
+        expect(find.text('Scegli uno username'), findsOneWidget);
+        expect(find.text('0 follower · 0 following'), findsOneWidget);
+
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
+      'identity section (T12): tapping the row opens the edit sheet, claiming a '
+      'free username saves and closes it',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final _FakeProfileApi api = _FakeProfileApi()..profiles['u1'] = {'id': 'u1'};
+
+        await tester.pumpWidget(
+          _profileApp(prefs, db, extraOverrides: realProfileOverrides('u1', api)),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('profile-identity-row')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Modifica profilo'), findsOneWidget);
+
+        // 2nd TextField in the sheet is Username (1st is Nome).
+        await tester.enterText(find.byType(TextField).at(1), 'riderone');
+        await tester.tap(find.text('SALVA'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Modifica profilo'), findsNothing); // sheet closed
+        expect(api.profiles['u1']!['username'], 'riderone');
+
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
+      'identity section (T12): claiming a taken username shows the exact required '
+      'copy inline and keeps the sheet open',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final _FakeProfileApi api = _FakeProfileApi()
+          ..profiles['u1'] = {'id': 'u1'}
+          ..takenUsernames.add('taken');
+
+        await tester.pumpWidget(
+          _profileApp(prefs, db, extraOverrides: realProfileOverrides('u1', api)),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('profile-identity-row')));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField).at(1), 'taken');
+        await tester.tap(find.text('SALVA'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Nome già in uso'), findsOneWidget);
+        expect(find.text('Modifica profilo'), findsOneWidget); // sheet still open
+
+        // Dismiss before teardown.
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pumpAndSettle();
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
+      'identity section (T12): hidden when profileRepositoryProvider is null '
+      '(offline) even while signed in',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+
+        await tester.pumpWidget(
+          _profileApp(
+            prefs,
+            db,
+            extraOverrides: [
+              authUserProvider.overrideWith((ref) => Stream.value(_fakeUser('u1'))),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('profile-identity-row')), findsNothing);
 
         await _settle(tester);
       },

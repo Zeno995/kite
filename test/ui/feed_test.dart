@@ -1,9 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kite/data/community/feed_providers.dart';
 import 'package:kite/data/community/feed_repository.dart';
+import 'package:kite/data/community/profile_repository.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/ui/foundation/theme.dart';
@@ -12,6 +15,66 @@ import 'package:kite/ui/screens/feed/post_detail_screen.dart';
 import 'package:kite/ui/screens/leaderboard/leaderboard_screen.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Fake [ProfileApi] — no network, same technique
+/// `test/data/profile_repository_test.dart`'s own `FakeProfileApi` uses
+/// (duplicated locally per this codebase's established per-file-fixture
+/// convention).
+class _FakeProfileApi implements ProfileApi {
+  final Map<String, Map<String, dynamic>> profiles = {};
+  final List<Map<String, dynamic>> reports = [];
+  final Set<(String, String)> blocks = {};
+
+  @override
+  Future<Map<String, dynamic>?> fetchProfile(String userId) async {
+    final Map<String, dynamic>? row = profiles[userId];
+    return row == null ? null : Map<String, dynamic>.of(row);
+  }
+
+  @override
+  Future<void> claimUsername({required String userId, required String username}) async {}
+
+  @override
+  Future<void> updateProfile(String userId, Map<String, dynamic> patch) async {}
+
+  @override
+  Future<String> uploadAvatarBytes({required String userId, required Uint8List bytes}) async => '';
+
+  @override
+  Future<int> countFollowers(String userId) async => 3;
+
+  @override
+  Future<int> countFollowing(String userId) async => 5;
+
+  @override
+  Future<bool> isFollowing({required String followerId, required String followeeId}) async => false;
+
+  @override
+  Future<void> follow({required String followerId, required String followeeId}) async {}
+
+  @override
+  Future<void> unfollow({required String followerId, required String followeeId}) async {}
+
+  @override
+  Future<void> insertReport({
+    required String reporterId,
+    required String targetKind,
+    required String targetId,
+    required String reason,
+  }) async {
+    reports.add({
+      'reporter_id': reporterId,
+      'target_kind': targetKind,
+      'target_id': targetId,
+      'reason': reason,
+    });
+  }
+
+  @override
+  Future<void> block({required String blockerId, required String blockedId}) async {
+    blocks.add((blockerId, blockedId));
+  }
+}
 
 /// Fake [FeedApi] — no network at all, same technique
 /// `test/data/feed_repository_test.dart`'s own fake uses (and
@@ -549,6 +612,164 @@ void main() {
       // The composer keeps the rejected text (not cleared) so the user can
       // edit and resubmit, rather than losing what they typed.
       expect(find.text('you are banned from here'), findsOneWidget);
+    });
+  });
+
+  group('Mini profile sheet + report/block (T12)', () {
+    List<Override> profileOverride(_FakeProfileApi api) => [
+      profileRepositoryProvider.overrideWithValue(ProfileRepository(api)),
+    ];
+
+    testWidgets('tapping the feed card avatar opens the mini profile sheet with real data', (
+      tester,
+    ) async {
+      final _FakeFeedApi feedApi = _FakeFeedApi()
+        ..sessions.add(
+          _row(
+            id: 'feed-marco-1',
+            userId: 'marco-id',
+            authorName: 'Marco Fadda',
+            startedAt: fixedNow.subtract(const Duration(hours: 2)),
+          ),
+        );
+      final _FakeProfileApi profileApi = _FakeProfileApi()
+        ..profiles['marco-id'] = {'id': 'marco-id', 'username': 'marcof', 'display_name': 'Marco Fadda'};
+
+      await tester.pumpWidget(
+        _wrap(
+          const FeedScreen(),
+          overrides: [...repoOverride(feedApi), ...profileOverride(profileApi)],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.bySemanticsLabel('Marco Fadda — open profile').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('@marcof'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget); // followers
+      expect(find.text('5'), findsOneWidget); // following
+    });
+
+    testWidgets('post detail "⋯" opens the action sheet; Segnala → Spam records a report', (
+      tester,
+    ) async {
+      final _FakeFeedApi feedApi = _FakeFeedApi()
+        ..sessions.add(_row(id: 's1', userId: 'author-1', startedAt: fixedNow));
+      final _FakeProfileApi profileApi = _FakeProfileApi();
+
+      await tester.pumpWidget(
+        _wrap(
+          const PostDetailScreen(postId: 's1'),
+          overrides: [
+            ...repoOverride(feedApi),
+            ...profileOverride(profileApi),
+            ..._signedInOverrides('me'),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.bySemanticsLabel('More').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Segnala'), findsOneWidget);
+      expect(find.text('Blocca utente'), findsOneWidget);
+
+      await tester.tap(find.text('Segnala'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Spam'), findsOneWidget);
+      await tester.tap(find.text('Spam'));
+      await tester.pumpAndSettle();
+
+      expect(profileApi.reports.single, {
+        'reporter_id': 'me',
+        'target_kind': 'session',
+        'target_id': 's1',
+        'reason': 'spam',
+      });
+      expect(find.text('Segnalazione inviata.'), findsOneWidget);
+    });
+
+    testWidgets('post detail "⋯" → Blocca utente → confirm records a real block', (tester) async {
+      final _FakeFeedApi feedApi = _FakeFeedApi()
+        ..sessions.add(_row(id: 's1', userId: 'author-1', startedAt: fixedNow));
+      final _FakeProfileApi profileApi = _FakeProfileApi();
+
+      await tester.pumpWidget(
+        _wrap(
+          const PostDetailScreen(postId: 's1'),
+          overrides: [
+            ...repoOverride(feedApi),
+            ...profileOverride(profileApi),
+            ..._signedInOverrides('me'),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.bySemanticsLabel('More').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Blocca utente'));
+      await tester.pumpAndSettle();
+
+      // Confirmation dialog.
+      expect(find.text('Blocca'), findsOneWidget);
+      await tester.tap(find.text('Blocca'));
+      await tester.pumpAndSettle();
+
+      expect(profileApi.blocks, contains(('me', 'author-1')));
+      expect(find.text('Utente bloccato.'), findsOneWidget);
+    });
+
+    testWidgets('a comment row\'s own "⋯" targets that comment, not the post', (tester) async {
+      final _FakeFeedApi feedApi = _FakeFeedApi()
+        ..sessions.add(_row(id: 'feed-sofia-1', userId: 'sofia-id', startedAt: fixedNow))
+        ..commentsBySession['feed-sofia-1'] = [
+          {
+            'id': 'c1',
+            'user_id': 'luca-id',
+            'body': 'Mostruoso. Che kite avevi su?',
+            'created_at': fixedNow.subtract(const Duration(hours: 4)).toIso8601String(),
+            'profiles': {'username': 'lucaf', 'display_name': 'Luca Ferrari'},
+            'sessions': {'user_id': 'sofia-id'},
+          },
+        ];
+      final _FakeProfileApi profileApi = _FakeProfileApi();
+
+      await tester.pumpWidget(
+        _wrap(
+          const PostDetailScreen(postId: 'feed-sofia-1'),
+          overrides: [
+            ...repoOverride(feedApi),
+            ...profileOverride(profileApi),
+            ..._signedInOverrides('me'),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1 post-header "More" + 1 comment-row "More" (index 0 and 1) — the
+      // comment row itself is below the fold at the default test viewport,
+      // so scroll it into view before tapping (otherwise the tap can land
+      // on the sticky composer instead).
+      final Finder moreButtons = find.bySemanticsLabel('More');
+      expect(moreButtons, findsNWidgets(2));
+      await tester.ensureVisible(moreButtons.at(1));
+      await tester.pumpAndSettle();
+
+      // Tap the comment's own "⋯" (Luca Ferrari's, `user_id: luca-id`) —
+      // not the post header's.
+      await tester.tap(moreButtons.at(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Segnala'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Spam'));
+      await tester.pumpAndSettle();
+
+      expect(profileApi.reports.single['target_kind'], 'comment');
+      expect(profileApi.reports.single['target_id'], 'c1');
     });
   });
 }

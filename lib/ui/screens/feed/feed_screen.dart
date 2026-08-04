@@ -32,6 +32,7 @@ import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/login_sheet.dart';
+import '../../foundation/widgets/mini_profile_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/spark_arc.dart';
 import '../../shell/router.dart';
@@ -158,6 +159,11 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                               // push, not go — preserves the Feed stack so
                               // back from Post Detail returns here.
                               onTap: () => context.push(KiteRoutes.post(state.posts[i].id)),
+                              onAvatarTap: () => showMiniProfileSheet(
+                                context,
+                                ref,
+                                userId: state.posts[i].authorId,
+                              ),
                             ),
                           ],
                           if (state.hasMore) ...[
@@ -282,11 +288,22 @@ class _LeaderboardLink extends StatelessWidget {
 /// Sofia's (`isSpotRecord == true`) swaps in the inline "hero jump card"
 /// variant instead of the metric row/sparkline.
 class _FeedCard extends StatelessWidget {
-  const _FeedCard({required this.colors, required this.post, required this.onTap});
+  const _FeedCard({
+    required this.colors,
+    required this.post,
+    required this.onTap,
+    required this.onAvatarTap,
+  });
 
   final KiteColors colors;
   final FeedPost post;
   final VoidCallback onTap;
+
+  /// T12 — tap avatar → mini profile sheet (contract: "tap avatar → mini
+  /// profilo con follow"). Independent tap target from [onTap] (the card's
+  /// own "open post" tap) — `_CardHeader`'s avatar circle wraps its own
+  /// `GestureDetector` so a tap there never also opens the post.
+  final VoidCallback onAvatarTap;
 
   @override
   Widget build(BuildContext context) {
@@ -304,7 +321,7 @@ class _FeedCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _CardHeader(colors: colors, post: post),
+                _CardHeader(colors: colors, post: post, onAvatarTap: onAvatarTap),
                 if (post.isSpotRecord)
                   _HeroRecordInline(colors: colors, post: post)
                 else ...[
@@ -336,10 +353,11 @@ class _FeedCard extends StatelessWidget {
 }
 
 class _CardHeader extends StatelessWidget {
-  const _CardHeader({required this.colors, required this.post});
+  const _CardHeader({required this.colors, required this.post, required this.onAvatarTap});
 
   final KiteColors colors;
   final FeedPost post;
+  final VoidCallback onAvatarTap;
 
   @override
   Widget build(BuildContext context) {
@@ -347,13 +365,21 @@ class _CardHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
       child: Row(
         children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: colors.bgRaised,
-              border: Border.all(color: colors.hairline),
+          Semantics(
+            button: true,
+            label: '${post.authorName} — open profile',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onAvatarTap,
+              child: Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: colors.bgRaised,
+                  border: Border.all(color: colors.hairline),
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 10),

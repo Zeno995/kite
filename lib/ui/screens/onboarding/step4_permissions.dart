@@ -17,6 +17,8 @@ class PermissionsStep extends StatelessWidget {
   const PermissionsStep({
     super.key,
     required this.colors,
+    required this.displayName,
+    required this.onDisplayNameChanged,
     required this.locationOn,
     required this.notificationsOn,
     required this.healthOn,
@@ -27,6 +29,13 @@ class PermissionsStep extends StatelessWidget {
   });
 
   final KiteColors colors;
+
+  /// T12 — `KitePreferences.displayName`, synced to `profiles` on first
+  /// login. Empty stays empty (never forced) — the display-name gap
+  /// documented elsewhere in this codebase (`profile_screen.dart`'s own
+  /// library doc comment) is now optionally closable right here.
+  final String displayName;
+  final ValueChanged<String> onDisplayNameChanged;
   final bool locationOn;
   final bool notificationsOn;
   final bool healthOn;
@@ -48,7 +57,13 @@ class PermissionsStep extends StatelessWidget {
             'Three permissions, three reasons',
             style: onboardingH1(color: colors.textPrimary),
           ),
-          const SizedBox(height: KiteSpacing.s8 - 4),
+          const SizedBox(height: KiteSpacing.s6),
+          _NameField(
+            colors: colors,
+            value: displayName,
+            onChanged: onDisplayNameChanged,
+          ),
+          const SizedBox(height: KiteSpacing.s6),
           _PermissionCard(
             colors: colors,
             icon: KiteIcon.gpsLock(color: colors.ok, size: 22),
@@ -154,6 +169,70 @@ class _PermissionCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// T12 — free-text display name (`KitePreferences.displayName`), optional
+/// (empty stays empty, never blocks `Start riding`). Same bordered-
+/// container language `step3_home_spot.dart`'s `_SearchField` uses, minus
+/// the leading icon (nothing in `icons.dart`'s frozen set fits "name"). A
+/// `StatefulWidget` owning its own controller (initialized once from
+/// [value], disposed on teardown) — same reasoning
+/// `step3_home_spot.dart`'s `_HomeSpotStepState` gives for its own
+/// `TextEditingController`, avoiding a fresh throwaway controller (and the
+/// cursor/leak issues that comes with) on every rebuild.
+class _NameField extends StatefulWidget {
+  const _NameField({required this.colors, required this.value, required this.onChanged});
+
+  final KiteColors colors;
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_NameField> createState() => _NameFieldState();
+}
+
+class _NameFieldState extends State<_NameField> {
+  late final TextEditingController _controller = TextEditingController(text: widget.value);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final KiteColors colors = widget.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+      ),
+      child: TextField(
+        controller: _controller,
+        onChanged: widget.onChanged,
+        style: TextStyle(
+          fontFamily: 'Archivo',
+          fontWeight: FontWeight.w400,
+          fontSize: 13.5,
+          color: colors.textPrimary,
+        ),
+        decoration: InputDecoration(
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 14),
+          border: InputBorder.none,
+          hintText: 'Your name (optional)',
+          hintStyle: TextStyle(
+            fontFamily: 'Archivo',
+            fontWeight: FontWeight.w400,
+            fontSize: 13.5,
+            color: colors.textTertiary,
+          ),
+        ),
       ),
     );
   }

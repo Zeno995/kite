@@ -51,11 +51,15 @@
 /// as required ("never hidden in a tooltip", ui-spec §4).
 library;
 
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
+import '../../../data/community/profile_repository.dart';
 import '../../../data/mock/mock_data.dart';
 import '../../../data/mock/mock_providers.dart';
 import '../../../data/providers.dart';
@@ -64,6 +68,7 @@ import '../../../data/session_providers.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
+import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
@@ -183,6 +188,15 @@ final class ProfileScreen extends ConsumerWidget {
                 user: authUser,
                 onSignInTap: () => ensureSignedIn(context, ref),
               ),
+              // T12 — real account section (username/display/avatar,
+              // follower/following counts). Only rendered signed-in +
+              // online (`profileRepositoryProvider` gates it internally) —
+              // hidden otherwise, leaving `_AccountRow` above as the sole
+              // account surface for guest/offline, unchanged from T8.
+              if (authUser != null) ...[
+                const SizedBox(height: KiteSpacing.s3),
+                _RealIdentitySection(colors: colors, userId: authUser.id),
+              ],
               const SizedBox(height: 26),
               _PbGrid(colors: colors, stats: stats),
               const SizedBox(height: 26),
@@ -334,6 +348,285 @@ class _AccountRow extends StatelessWidget {
         trailingDotColor: signedIn ? colors.ok : null,
         onTap: signedIn ? null : onSignInTap,
       ),
+    );
+  }
+}
+
+// ── Real identity section (REAL — T12, profile_repository.dart) ────────
+//
+// Username/display name/avatar + real follower/following counts. Tapping
+// the whole row opens [_EditProfileSheet] (avatar picker + both text
+// fields, one "Salva" for both). Only ever built when `authUser != null`
+// (see the call site in `ProfileScreen.build`) — [profileRepositoryProvider]
+// being `null` (offline) is the one remaining reason this hides itself.
+
+class _RealIdentitySection extends ConsumerWidget {
+  const _RealIdentitySection({required this.colors, required this.userId});
+
+  final KiteColors colors;
+  final String userId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(profileRepositoryProvider) == null) return const SizedBox.shrink();
+
+    final Profile? profile = ref.watch(myProfileProvider).valueOrNull;
+    final ProfileCounts counts =
+        ref.watch(profileCountsProvider(userId)).valueOrNull ??
+        const ProfileCounts(followers: 0, following: 0);
+    final String usernameLabel = profile?.username != null ? '@${profile!.username}' : 'Scegli uno username';
+
+    return Semantics(
+      button: true,
+      label: 'Modifica profilo',
+      child: InkWell(
+        key: const ValueKey('profile-identity-row'),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+        onTap: () => showModalBottomSheet<void>(
+          context: context,
+          backgroundColor: colors.bgRaised,
+          isScrollControlled: true,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(KiteRadii.r3)),
+          ),
+          builder: (BuildContext sheetContext) =>
+              _EditProfileSheet(userId: userId, profile: profile),
+        ),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.hairlineSubtle),
+            borderRadius: BorderRadius.circular(KiteRadii.r2),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              _AvatarCircle(colors: colors, avatarUrl: profile?.avatarUrl, size: 40),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      usernameLabel,
+                      style: TextStyle(
+                        fontFamily: 'Archivo',
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      '${counts.followers} follower · ${counts.following} following',
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexMono',
+                        fontWeight: FontWeight.w400,
+                        fontSize: 9.5,
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                'Modifica ›',
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w400,
+                  fontSize: 10,
+                  color: colors.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AvatarCircle extends StatelessWidget {
+  const _AvatarCircle({required this.colors, required this.avatarUrl, this.size = 56});
+
+  final KiteColors colors;
+  final String? avatarUrl;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final String? url = avatarUrl;
+    return ClipOval(
+      child: Container(
+        width: size,
+        height: size,
+        color: colors.bgRaised,
+        child: url == null
+            ? null
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stack) => const SizedBox.shrink(),
+              ),
+      ),
+    );
+  }
+}
+
+/// Avatar picker + display name/username fields, one "Salva". Errors from
+/// [ProfileValidationException] (unique/banned username, name length) show
+/// inline under the relevant field rather than a generic SnackBar — the
+/// contract's exact required copy ("Nome già in uso"/"Non consentito") is
+/// specific enough per-field to warrant that.
+class _EditProfileSheet extends ConsumerStatefulWidget {
+  const _EditProfileSheet({required this.userId, required this.profile});
+
+  final String userId;
+  final Profile? profile;
+
+  @override
+  ConsumerState<_EditProfileSheet> createState() => _EditProfileSheetState();
+}
+
+class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
+  late final TextEditingController _displayNameController =
+      TextEditingController(text: widget.profile?.displayName ?? '');
+  late final TextEditingController _usernameController =
+      TextEditingController(text: widget.profile?.username ?? '');
+
+  bool _saving = false;
+  bool _pickingAvatar = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _displayNameController.dispose();
+    _usernameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickAvatar() async {
+    if (_pickingAvatar) return;
+    setState(() => _pickingAvatar = true);
+    try {
+      final XFile? file = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (file == null) return;
+      final Uint8List bytes = await file.readAsBytes();
+      await uploadAvatarAction(ref, bytes);
+    } on ProfileValidationException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _pickingAvatar = false);
+    }
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final String displayName = _displayNameController.text.trim();
+      final String username = _usernameController.text.trim();
+      if (displayName.isNotEmpty && displayName != (widget.profile?.displayName ?? '')) {
+        await setDisplayNameAction(ref, displayName);
+      }
+      if (username.isNotEmpty && username != (widget.profile?.username ?? '')) {
+        await claimUsernameAction(ref, username);
+      }
+      if (mounted) Navigator.of(context).pop();
+    } on ProfileValidationException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final KiteColors colors = context.kiteColors;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          KiteSpacing.s5,
+          KiteSpacing.s5,
+          KiteSpacing.s5,
+          KiteSpacing.s5 + MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Modifica profilo', style: KiteText.titleSm(color: colors.textPrimary)),
+            const SizedBox(height: KiteSpacing.s4),
+            Center(
+              child: Semantics(
+                button: true,
+                label: 'Cambia avatar',
+                child: GestureDetector(
+                  onTap: _pickingAvatar ? null : _pickAvatar,
+                  child: Opacity(
+                    opacity: _pickingAvatar ? 0.5 : 1,
+                    child: _AvatarCircle(colors: colors, avatarUrl: widget.profile?.avatarUrl, size: 72),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: KiteSpacing.s5),
+            _EditField(colors: colors, label: 'Nome', controller: _displayNameController),
+            const SizedBox(height: KiteSpacing.s3),
+            _EditField(colors: colors, label: 'Username', controller: _usernameController),
+            if (_error != null) ...[
+              const SizedBox(height: KiteSpacing.s3),
+              Text(_error!, style: TextStyle(fontFamily: 'Archivo', fontSize: 11.5, color: colors.alert)),
+            ],
+            const SizedBox(height: KiteSpacing.s5),
+            KitePrimaryButton(
+              colors: colors,
+              label: _saving ? 'Salvataggio…' : 'Salva',
+              onPressed: _saving ? null : _save,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EditField extends StatelessWidget {
+  const _EditField({required this.colors, required this.label, required this.controller});
+
+  final KiteColors colors;
+  final String label;
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        MonoLabel(label, color: colors.textTertiary),
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.hairline),
+            borderRadius: BorderRadius.circular(KiteRadii.r2),
+          ),
+          child: TextField(
+            controller: controller,
+            style: TextStyle(fontFamily: 'Archivo', fontSize: 13.5, color: colors.textPrimary),
+            decoration: const InputDecoration(
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(vertical: 13),
+              border: InputBorder.none,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

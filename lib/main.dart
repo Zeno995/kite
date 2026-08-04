@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'data/community/profile_repository.dart';
 import 'data/db.dart';
 import 'data/providers.dart';
 import 'data/remote/supabase_env.dart';
@@ -65,7 +66,16 @@ class _KiteAppState extends ConsumerState<KiteApp> with WidgetsBindingObserver {
     // Post-frame, not inline: `ref.read` here would run before the
     // ProviderScope's overrides (kiteDbProvider et al., set in `main()`
     // above) are guaranteed attached to this widget's element tree.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _kickSync());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _kickSync();
+      // Registers `profileBootstrapProvider`'s `authUserProvider` listener
+      // (T12 — pushes onboarding prefs onto `profiles` on first login). A
+      // plain `read`, not `watch`: this widget doesn't need to rebuild when
+      // it changes, it only needs the provider instantiated once so its
+      // internal `ref.listen` stays alive (same "read once to keep it
+      // alive" technique this uses for `syncServiceProvider` just above).
+      ref.read(profileBootstrapProvider);
+    });
   }
 
   @override

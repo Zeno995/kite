@@ -63,6 +63,10 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   bool _notificationsOn = true;
   bool _healthOn = false;
 
+  /// T12 — `KitePreferences.displayName`, only written in [_finish] if
+  /// non-empty (contract: field is optional, never forces a name).
+  String _displayName = '';
+
   void _next() => setState(() => _step += 1);
   void _back() => setState(() => _step -= 1);
 
@@ -74,6 +78,14 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     // leaves the pref unset entirely, never writes a placeholder id.
     final String? homeSpotId = _homeSpotId;
     if (homeSpotId != null) await prefs.setHomeSpot(homeSpotId);
+    // T12 — name is optional, never forced; the two permission toggles now
+    // persist (contract: "toggle permessi persistiti (prefs T2)") — the
+    // 3rd toggle (notifications) has no persisted field in the frozen
+    // `KitePreferences` API, so it stays local-only UI state as before.
+    final String trimmedName = _displayName.trim();
+    if (trimmedName.isNotEmpty) await prefs.setDisplayName(trimmedName);
+    await prefs.setPermLocation(_locationOn);
+    await prefs.setPermHealth(_healthOn);
     await prefs.setOnboardingDone(true);
     if (!mounted) return;
     context.go(KiteRoutes.home);
@@ -112,6 +124,8 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
       default:
         return PermissionsStep(
           colors: colors,
+          displayName: _displayName,
+          onDisplayNameChanged: (String v) => _displayName = v,
           locationOn: _locationOn,
           notificationsOn: _notificationsOn,
           healthOn: _healthOn,

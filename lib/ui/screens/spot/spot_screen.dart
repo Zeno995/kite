@@ -6,12 +6,14 @@
 /// `/spot/:id`).
 ///
 /// No `PreviewBanner` any more (T11: "ANTEPRIMA via da leaderboard e
-/// spot"). Community/group data (local group row, "TODAY AT THIS SPOT" mini
-/// list, ★ SAVED) has no backend in fase 2 — [SpotInfo]'s corresponding
-/// fields simply stay at their default (`null`/`false`/empty) for every real
-/// spot, so those sections render nothing rather than a fabricated value
-/// (`_GroupRow` was already null-guarded; the "TODAY AT THIS SPOT" section
-/// is now guarded the same way). The "BEST TIME TO GO" A+-grade callout is
+/// spot"). Spot groups are real as of T12 (`spotGroupProvider`,
+/// `data/community/spot_repository.dart`'s `SpotGroupRepository`) — the
+/// group card's name is always the spot's own name (contract: "nome = nome
+/// spot"), never [SpotInfo.groupName] (still always `null` for a real spot,
+/// unused by `_GroupRow` since T12). "TODAY AT THIS SPOT" / ★ SAVED still
+/// have no backend in fase 2 — [SpotInfo]'s corresponding fields stay at
+/// their default (`null`/`false`/empty), so those sections render nothing
+/// rather than a fabricated value. The "BEST TIME TO GO" A+-grade callout is
 /// mock-only for the same reason (no grading model exists server-side) —
 /// [SpotInfo.bestWindowGrade] stays `null` for real spots, so
 /// `_ForecastCard` never renders that callout; the forecast bars' own
@@ -41,6 +43,7 @@ import '../../foundation/widgets/forecast_bars.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/wind_rose.dart';
 import '../../shell/router.dart';
@@ -177,7 +180,7 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
                     onDayChanged: (int i) => setState(() => _dayIndex = i),
                   ),
                   const SizedBox(height: KiteSpacing.s4),
-                  _GroupRow(colors: colors, spot: spot),
+                  _GroupRow(colors: colors, spotId: widget.spotId, spotName: spot.name),
                   if (spot.todaySessions.isNotEmpty) ...[
                     const SizedBox(height: KiteSpacing.s6),
                     _SectionHeader(
@@ -464,21 +467,62 @@ class _ForecastCard extends StatelessWidget {
   }
 }
 
-// ── Local group row (no backend in fase 2 — hidden unless populated) ──────
+// ── Group card (REAL — T12, `spotGroupProvider`) ────────────────────────
+//
+// Contract: "card gruppo (nome = nome spot): join/leave, N membri; se il
+// gruppo non esiste il primo join lo crea". The header label is always
+// [spotName] — never `spot_groups.name` itself (that column can be a
+// truncated/padded variant of the spot's own name for pathological
+// lengths, see the `join_spot_group` RPC's own doc comment
+// (`supabase/migrations/20260804160613_spot_groups_rpc.sql`); the card
+// title is the spot's honest display name either way). Hidden entirely
+// (`SizedBox.shrink`) when [spotGroupRepositoryProvider] is `null`
+// (offline/not configured) — same "offline hides the mutation-only
+// section" convention every other real provider in this codebase follows.
 
-class _GroupRow extends StatelessWidget {
-  const _GroupRow({required this.colors, required this.spot});
+class _GroupRow extends ConsumerStatefulWidget {
+  const _GroupRow({required this.colors, required this.spotId, required this.spotName});
 
   final KiteColors colors;
-  final SpotInfo spot;
+  final String spotId;
+  final String spotName;
+
+  @override
+  ConsumerState<_GroupRow> createState() => _GroupRowState();
+}
+
+class _GroupRowState extends ConsumerState<_GroupRow> {
+  bool _busy = false;
+
+  Future<void> _handleJoin() async {
+    if (_busy) return;
+    final bool signedIn = await ensureSignedIn(context, ref);
+    if (!signedIn || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await joinSpotGroupAction(ref, widget.spotId);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _handleLeave(String groupId) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await leaveSpotGroupAction(ref, widget.spotId, groupId: groupId);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (spot.groupName == null) return const SizedBox.shrink();
-    final String stats = [
-      if (spot.memberCount != null) '${spot.memberCount} MEMBERS',
-      if (spot.onWaterCount != null) '${spot.onWaterCount} ON WATER',
-    ].join(' · ');
+    if (ref.watch(spotGroupRepositoryProvider) == null) return const SizedBox.shrink();
+    final KiteColors colors = widget.colors;
+    final SpotGroupInfo? group = ref.watch(spotGroupProvider(widget.spotId)).valueOrNull;
+    final int memberCount = group?.memberCount ?? 0;
+    final bool isMember = group?.isMember ?? false;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -489,15 +533,13 @@ class _GroupRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          const _GroupAvatarStack(overflowLabel: '+8'),
-          const SizedBox(width: 13),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  spot.groupName!,
+                  widget.spotName,
                   style: TextStyle(
                     fontFamily: 'Archivo',
                     fontWeight: FontWeight.w600,
@@ -505,63 +547,27 @@ class _GroupRow extends StatelessWidget {
                     color: colors.textPrimary,
                   ),
                 ),
-                if (stats.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    stats,
-                    style: TextStyle(
-                      fontFamily: 'IBMPlexMono',
-                      fontWeight: FontWeight.w400,
-                      fontSize: 9.5,
-                      color: colors.textTertiary,
-                    ),
+                const SizedBox(height: 6),
+                Text(
+                  '$memberCount MEMBRI',
+                  style: TextStyle(
+                    fontFamily: 'IBMPlexMono',
+                    fontWeight: FontWeight.w400,
+                    fontSize: 9.5,
+                    color: colors.textTertiary,
                   ),
-                ],
+                ),
               ],
             ),
           ),
           const SizedBox(width: 10),
-          _JoinButton(colors: colors),
-        ],
-      ),
-    );
-  }
-}
-
-/// 4 overlapping 28px avatar circles ending in a `+8` overflow chip. No
-/// member-name data exists in the model, so these reproduce the mockup's
-/// literal blank decorative circles rather than fabricating rider
-/// identities.
-class _GroupAvatarStack extends StatelessWidget {
-  const _GroupAvatarStack({required this.overflowLabel});
-
-  final String overflowLabel;
-
-  static const Color _avatar2 = Color(0xFF0E7C88);
-  static const Color _avatar3 = Color(0xFF2B3A42);
-
-  static const double _diameter = 28;
-  static const double _step = 19; // 28px circle − 9px overlap.
-
-  @override
-  Widget build(BuildContext context) {
-    final KiteColors colors = context.kiteColors;
-    return SizedBox(
-      width: _diameter + _step * 3,
-      height: _diameter,
-      child: Stack(
-        children: [
-          _AvatarDot(color: colors.bgRaised, borderColor: colors.bgInk),
-          Positioned(left: _step, child: _AvatarDot(color: _avatar2, borderColor: colors.bgInk)),
-          Positioned(left: _step * 2, child: _AvatarDot(color: _avatar3, borderColor: colors.bgInk)),
-          Positioned(
-            left: _step * 3,
-            child: _AvatarDot(
-              color: colors.bgRaised,
-              borderColor: colors.bgInk,
-              label: overflowLabel,
-              labelColor: colors.textSecondary,
-            ),
+          _GroupActionButton(
+            colors: colors,
+            isMember: isMember,
+            busy: _busy,
+            onTap: isMember
+                ? (group == null ? null : () => _handleLeave(group.groupId))
+                : _handleJoin,
           ),
         ],
       ),
@@ -569,63 +575,46 @@ class _GroupAvatarStack extends StatelessWidget {
   }
 }
 
-class _AvatarDot extends StatelessWidget {
-  const _AvatarDot({required this.color, required this.borderColor, this.label, this.labelColor});
-
-  final Color color;
-  final Color borderColor;
-  final String? label;
-  final Color? labelColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 28,
-      height: 28,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: color,
-        border: Border.all(color: borderColor, width: 2),
-      ),
-      child: label == null
-          ? null
-          : Text(
-              label!,
-              style: TextStyle(
-                fontFamily: 'IBMPlexMono',
-                fontWeight: FontWeight.w500,
-                fontSize: 8.5,
-                color: labelColor,
-              ),
-            ),
-    );
-  }
-}
-
-/// Visual-only outline pill — no route/state to wire it to yet (no
-/// group-membership backend in fase 2).
-class _JoinButton extends StatelessWidget {
-  const _JoinButton({required this.colors});
+class _GroupActionButton extends StatelessWidget {
+  const _GroupActionButton({
+    required this.colors,
+    required this.isMember,
+    required this.busy,
+    required this.onTap,
+  });
 
   final KiteColors colors;
+  final bool isMember;
+  final bool busy;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.hairlineStrong),
-        borderRadius: BorderRadius.circular(KiteRadii.r1),
-      ),
-      child: Text(
-        'JOIN',
-        style: TextStyle(
-          fontFamily: 'IBMPlexMono',
-          fontWeight: FontWeight.w600,
-          fontSize: 9,
-          letterSpacing: 0.1 * 9,
-          color: colors.textPrimary,
+    final String label = isMember ? 'LEAVE' : 'JOIN';
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: busy ? null : onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.hairlineStrong),
+            borderRadius: BorderRadius.circular(KiteRadii.r1),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'IBMPlexMono',
+              fontWeight: FontWeight.w600,
+              fontSize: 9,
+              letterSpacing: 0.1 * 9,
+              color: busy ? colors.textTertiary : colors.textPrimary,
+            ),
+          ),
         ),
       ),
     );
