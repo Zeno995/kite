@@ -247,7 +247,11 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                         group.sessions[i].id,
                                       ),
                                     ),
-                                    onTap: () => context.go(
+                                    // push, not go — keeps History on the
+                                    // stack so back from Session Detail
+                                    // returns here instead of replacing the
+                                    // stack up to Home.
+                                    onTap: () => context.push(
                                       KiteRoutes.sessionDetail(
                                         group.sessions[i].id,
                                       ),

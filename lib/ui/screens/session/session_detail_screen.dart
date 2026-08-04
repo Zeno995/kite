@@ -252,15 +252,18 @@ class _SessionDetailBody extends ConsumerWidget {
                     colors: colors,
                     jump: bestJump,
                     totalJumps: jumps.length,
-                    onReplay: () => context.go(
+                    // push, not go — keeps Session Detail on the stack so
+                    // back from Jump Replay returns here.
+                    onReplay: () => context.push(
                       KiteRoutes.jumpReplay(sessionId, bestJumpIndex),
                     ),
                     onShowAllJumps: () => _showJumpsSheet(
                       context,
                       colors,
                       jumps,
-                      (index) =>
-                          context.go(KiteRoutes.jumpReplay(sessionId, index)),
+                      (index) => context.push(
+                        KiteRoutes.jumpReplay(sessionId, index),
+                      ),
                     ),
                   ),
                 ] else

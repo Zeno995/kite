@@ -39,7 +39,6 @@ import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/grade_badge.dart';
-import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../shell/router.dart';
@@ -266,7 +265,13 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
 
   @override
   Widget build(BuildContext context) {
-    final KiteColors colors = context.kiteColors;
+    // Always the dark palette — never `context.kiteColors`. This screen is
+    // the one full-bleed "immersive stage" (ui-spec `bgImmersive`, #07090B)
+    // and tokens.dart documents it explicitly staying dark regardless of
+    // app theme, "the same convention video players use". Resolving off the
+    // ambient theme would render near-black `textPrimary`/`signal` on that
+    // near-black stage under device light mode — unreadable.
+    const KiteColors colors = KiteColors.dark;
     final AsyncValue<SessionDetail?> detailAsync = ref.watch(
       sessionDetailProvider(widget.sessionId),
     );

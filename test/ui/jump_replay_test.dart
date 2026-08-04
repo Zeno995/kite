@@ -12,6 +12,7 @@ import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/metrics/thresholds.dart';
 import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/foundation/tokens.dart';
 import 'package:kite/ui/foundation/widgets/grade_badge.dart';
 import 'package:kite/ui/screens/session/jump_replay_screen.dart';
 
@@ -20,11 +21,16 @@ import 'package:kite/ui/screens/session/jump_replay_screen.dart';
 /// `.watch()`, so only `kiteDbProvider` needs overriding. No go_router
 /// ancestor: the close button's `context.pop()`/`context.go()` only runs
 /// inside its `onTap`, never during build, and none of these tests tap it.
-Widget _appWith(KiteDb db, String sessionId, int jumpIndex) {
+Widget _appWith(
+  KiteDb db,
+  String sessionId,
+  int jumpIndex, {
+  ThemeData? theme,
+}) {
   return ProviderScope(
     overrides: [kiteDbProvider.overrideWithValue(db)],
     child: MaterialApp(
-      theme: kiteDarkTheme,
+      theme: theme ?? kiteDarkTheme,
       home: JumpReplayScreen(sessionId: sessionId, jumpIndex: jumpIndex),
     ),
   );
@@ -265,6 +271,42 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(tester.widget<Text>(elapsed).data, '2.94 S');
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'stays on the dark immersive palette even under the app-wide LIGHT '
+    'theme — never near-black text on the near-black bg.immersive stage',
+    (tester) async {
+      _useTallSurface(tester);
+      await seedDevDataIfEmpty(db);
+      // The regression this guards: `context.kiteColors` resolves off
+      // `Theme.of(context).brightness`, so mounting this screen under the
+      // device's light theme used to hand back `KiteColors.light` — whose
+      // `textPrimary`/`signal` are near-black, rendered on this screen's
+      // always-near-black `bgImmersive` stage (#07090B). tokens.dart's own
+      // doc comment on `bgImmersive` says this screen must stay dark
+      // regardless of app theme, "the same convention video players use".
+      await tester.pumpWidget(
+        _appWith(db, 'dev-seed-wing-pb', 0, theme: kiteLightTheme),
+      );
+      await tester.pumpAndSettle();
+
+      // Scaffold itself must still be the dark immersive stage, not the
+      // light theme's `bg.ink`.
+      final Scaffold scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      expect(scaffold.backgroundColor, KiteColors.dark.bgImmersive);
+
+      // The giant height numeral is styled with `colors.signal` — under the
+      // (pre-fix) light palette that's `KiteColors.light.signal`
+      // (#B87500, a dark amber meant for a light background), which reads
+      // as barely-visible dark-on-near-black here. It must stay the DARK
+      // palette's signal (#FFC24B) regardless of the ambient app theme.
+      final Text numeral = tester.widget<Text>(find.text('8.42'));
+      expect(numeral.style?.color, KiteColors.dark.signal);
+      expect(numeral.style?.color, isNot(KiteColors.light.signal));
 
       await _settle(tester);
     },

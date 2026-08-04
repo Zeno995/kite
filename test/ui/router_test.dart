@@ -2,8 +2,12 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
+import 'package:kite/dev/dev_seed.dart';
+import 'package:kite/ui/screens/history/history_screen.dart';
+import 'package:kite/ui/screens/session/session_detail_screen.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -114,4 +118,61 @@ void main() {
 
     await _settle(tester);
   });
+
+  testWidgets(
+    'pushing Session Detail from History leaves History underneath — '
+    'canPop is true (a `go` there would replace the stack instead)',
+    (tester) async {
+      await seedDevDataIfEmpty(db);
+
+      // A minimal, isolated router carrying just the two routes this test
+      // actually exercises (same technique `feed_test.dart`'s
+      // `_wrapWithRouter` uses for its own push assertion) — routing
+      // through the full 5-tab `routerProvider` shell would also mount the
+      // other 4 branches simultaneously (`StatefulShellRoute.indexedStack`
+      // keeps every branch alive, even off-stage), which only adds
+      // unrelated rendering surface area this test doesn't need.
+      final GoRouter router = GoRouter(
+        initialLocation: KiteRoutes.history,
+        routes: [
+          GoRoute(
+            path: KiteRoutes.history,
+            builder: (context, state) => const HistoryScreen(),
+          ),
+          GoRoute(
+            path: '/session/:id',
+            builder: (context, state) => SessionDetailScreen(
+              sessionId: state.pathParameters['id']!,
+            ),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [kiteDbProvider.overrideWithValue(db)],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('history-row-dev-seed-wing-pb')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SessionDetailScreen), findsOneWidget);
+      final BuildContext detailContext = tester.element(
+        find.byType(SessionDetailScreen),
+      );
+      // The regression this guards: `context.go(...)` at the History row's
+      // onTap replaces the stack up to Home, so back from Session Detail
+      // would land on Home instead of returning to History. A genuine
+      // `context.push` leaves History on the stack, so `canPop()` is true
+      // here.
+      expect(Navigator.of(detailContext).canPop(), isTrue);
+
+      await _settle(tester);
+    },
+  );
 }

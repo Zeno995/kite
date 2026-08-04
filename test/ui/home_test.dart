@@ -68,6 +68,27 @@ void main() {
     await _settle(tester);
   });
 
+  testWidgets(
+    'wind hero self-identifies as DEMO mock data, never claims LIVE',
+    (tester) async {
+      await tester.pumpWidget(_appWith(db));
+      await tester.pumpAndSettle();
+
+      // The wind/forecast values are MOCK (no forecast API exists yet) —
+      // the eyebrow label must say so rather than implying a real live
+      // reading, matching every other mock surface's ANTEPRIMA
+      // self-identification.
+      expect(find.text('HOME SPOT · DEMO'), findsOneWidget);
+      expect(find.text('HOME SPOT · LIVE'), findsNothing);
+      expect(
+        find.textContaining('dati demo, non live'),
+        findsOneWidget,
+      );
+
+      await _settle(tester);
+    },
+  );
+
   testWidgets('renders last session hero 8.42 with a PB tag from seeded data', (
     tester,
   ) async {

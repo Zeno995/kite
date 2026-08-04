@@ -31,6 +31,7 @@ import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/tolerance_note.dart';
 import '../../foundation/widgets/wind_rose.dart';
 import '../../shell/router.dart';
 
@@ -314,7 +315,13 @@ class _HomeSpotHero extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      MonoLabel('Home spot · live', color: colors.signal),
+                      // "· DEMO", not "· LIVE" — the wind/forecast values
+                      // below are MOCK data (no forecast API exists yet, see
+                      // this file's library doc comment); every other mock
+                      // surface in the app self-identifies with an ANTEPRIMA
+                      // note, this hero must too rather than implying a real
+                      // live reading.
+                      MonoLabel('Home spot · demo', color: colors.signal),
                       const SizedBox(height: 11),
                       Text(
                         spot.name,
@@ -407,10 +414,22 @@ class _HomeSpotHero extends StatelessWidget {
                     _TapLink(
                       text: 'FULL FORECAST ›',
                       color: colors.textTertiary,
+                      // push, not go — keeps Home on the stack so back
+                      // from Spot returns here.
                       onTap: () =>
-                          context.go(KiteRoutes.spot(mockSpotLoStagnone.id)),
+                          context.push(KiteRoutes.spot(mockSpotLoStagnone.id)),
                     ),
                   ],
+                ),
+                const SizedBox(height: 8),
+                // Required self-identification (same "ANTEPRIMA" family the
+                // rest of the app's mock surfaces carry) — a small mono note
+                // under the forecast strip rather than a boxed banner, since
+                // this sits inside the hero card itself, not a full-screen
+                // top area.
+                ToleranceNote.inline(
+                  colors: colors,
+                  text: 'Anteprima · vento e previsioni: dati demo, non live.',
                 ),
               ],
             ),
@@ -479,7 +498,9 @@ class _SecondarySpotTile extends StatelessWidget {
         // ui-spec S2 task rule: spot tiles all navigate to the one built
         // Spot page (/spot/lo-stagnone), not their own per-spot id — Spot
         // 7.1 only has real content wired for the home spot today.
-        onTap: () => context.go(KiteRoutes.spot(mockSpotLoStagnone.id)),
+        // push, not go — keeps Home on the stack so back from Spot
+        // returns here.
+        onTap: () => context.push(KiteRoutes.spot(mockSpotLoStagnone.id)),
         child: Container(
           constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
@@ -775,7 +796,9 @@ class _LastSessionCard extends StatelessWidget {
       label: 'Last session — $spotLabel',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => context.go(KiteRoutes.sessionDetail(session.id)),
+        // push, not go — keeps Home on the stack so back from Session
+        // Detail returns here.
+        onTap: () => context.push(KiteRoutes.sessionDetail(session.id)),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(KiteRadii.r3),
           child: KiteCard(

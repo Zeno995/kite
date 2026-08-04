@@ -82,7 +82,21 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 4),
+              // Entry point into `/leaderboard` — otherwise a dead route
+              // (nothing else in the app navigates there). Right-aligned
+              // under the filter chips, matching the mockup's own
+              // Feed↔Leaderboards association; `text.secondary`, not amber
+              // — this is chrome navigation, not the screen's one signal
+              // moment.
+              Align(
+                alignment: Alignment.centerRight,
+                child: _LeaderboardLink(
+                  colors: colors,
+                  onTap: () => context.push(KiteRoutes.leaderboard),
+                ),
+              ),
+              const SizedBox(height: 8),
               Align(
                 alignment: Alignment.centerLeft,
                 child: _PreviewBanner(colors: colors),
@@ -99,10 +113,45 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                 _FeedCard(
                   colors: colors,
                   post: posts[i],
-                  onTap: () => context.go(KiteRoutes.post(posts[i].id)),
+                  // push, not go — preserves the Feed stack so back from
+                  // Post Detail returns here.
+                  onTap: () => context.push(KiteRoutes.post(posts[i].id)),
                 ),
               ],
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Leaderboards entry link ─────────────────────────────────────────────
+
+/// `LEADERBOARDS ›` — a small mono text link, same 48×48 minimum tap-target
+/// padding technique `home_screen.dart`'s `_TapLink` uses for its own
+/// trailing links (duplicated locally rather than shared/exported from a
+/// screen file, matching this codebase's established per-screen-file
+/// convention for this exact component).
+class _LeaderboardLink extends StatelessWidget {
+  const _LeaderboardLink({required this.colors, required this.onTap});
+
+  final KiteColors colors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Leaderboards',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: MonoLabel('Leaderboards ›', color: colors.textSecondary),
           ),
         ),
       ),

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:kite/data/mock/mock_data.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/feed/feed_screen.dart';
 import 'package:kite/ui/screens/feed/post_detail_screen.dart';
+import 'package:kite/ui/screens/leaderboard/leaderboard_screen.dart';
+import 'package:kite/ui/shell/router.dart';
 
 /// Both screens are pure MOCK (ui-spec §3 5.1/5.2) — every value comes from
 /// `data/mock/mock_providers.dart`'s `Provider`s, none of which touch the
@@ -15,6 +18,26 @@ import 'package:kite/ui/screens/feed/post_detail_screen.dart';
 /// tap them.
 Widget _wrap(Widget child) {
   return ProviderScope(child: MaterialApp(theme: kiteDarkTheme, home: child));
+}
+
+/// A minimal real `GoRouter` (unlike [_wrap]'s bare `MaterialApp`) — only
+/// needed by the LEADERBOARDS-link test below, which actually taps a
+/// `context.push` navigation and must land on a real pushed route to assert
+/// against (and to prove it's a *push*, not a `go`, via `canPop`).
+Widget _wrapWithRouter() {
+  final GoRouter router = GoRouter(
+    initialLocation: '/',
+    routes: [
+      GoRoute(path: '/', builder: (context, state) => const FeedScreen()),
+      GoRoute(
+        path: KiteRoutes.leaderboard,
+        builder: (context, state) => const LeaderboardScreen(),
+      ),
+    ],
+  );
+  return ProviderScope(
+    child: MaterialApp.router(theme: kiteDarkTheme, routerConfig: router),
+  );
 }
 
 void main() {
@@ -59,6 +82,30 @@ void main() {
 
       expect(find.text('ANTEPRIMA · COMMUNITY IN ARRIVO'), findsOneWidget);
     });
+
+    testWidgets(
+      'LEADERBOARDS link pushes /leaderboard (not a stack-replacing go) — '
+      'otherwise /leaderboard is a dead route',
+      (tester) async {
+        await tester.pumpWidget(_wrapWithRouter());
+        await tester.pumpAndSettle();
+
+        expect(find.text('LEADERBOARDS ›'), findsOneWidget);
+        expect(find.byType(LeaderboardScreen), findsNothing);
+
+        await tester.tap(find.text('LEADERBOARDS ›'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LeaderboardScreen), findsOneWidget);
+        // A genuine push, not `go` — Feed is still underneath on the stack,
+        // so Leaderboard's own back chevron (`context.canPop()`) has
+        // somewhere to return to instead of falling back to `/home`.
+        final BuildContext leaderboardContext = tester.element(
+          find.byType(LeaderboardScreen),
+        );
+        expect(Navigator.of(leaderboardContext).canPop(), isTrue);
+      },
+    );
   });
 
   group('PostDetailScreen (ui-spec §3 5.2)', () {
