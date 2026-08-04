@@ -448,6 +448,19 @@ class _SecondarySpotsRow extends StatelessWidget {
   }
 }
 
+/// ui-spec §3 2.1's mockup abbreviates this tile's sample spot name to
+/// `Punta S. Teodoro` (it doesn't fit the tile at full width) — a
+/// display-only transform local to this tile, not a change to
+/// `SpotInfo.name` itself (which stays `Punta San Teodoro`, as onboarding's
+/// nearby-spot list and elsewhere still need the full name). Only
+/// abbreviates the exact `Punta San Teodoro` mock name; any other spot name
+/// renders unabbreviated.
+String _abbreviatedTileName(String name) {
+  const String full = 'Punta San Teodoro';
+  const String abbreviated = 'Punta S. Teodoro';
+  return name == full ? abbreviated : name;
+}
+
 class _SecondarySpotTile extends StatelessWidget {
   const _SecondarySpotTile({required this.colors, required this.spot});
 
@@ -479,7 +492,7 @@ class _SecondarySpotTile extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                spot.name,
+                _abbreviatedTileName(spot.name),
                 style: TextStyle(
                   fontFamily: 'Archivo',
                   fontWeight: FontWeight.w600,

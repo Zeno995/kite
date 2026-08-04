@@ -125,7 +125,12 @@ void main() {
       expect(find.text('Lo Stagnone'), findsOneWidget);
       expect(find.text('HOME SPOT'), findsOneWidget);
       expect(find.text('★ SAVED'), findsOneWidget);
-      expect(find.text('MARSALA, IT · FLAT · SSE BEST'), findsOneWidget);
+      // ui-spec §3 8.1's mockup literal is `MARSALA, SICILIA` (region name),
+      // not the shared `SpotInfo.cityRegion` value `Marsala, IT` (country
+      // code, also used by onboarding step 3) — this header applies a
+      // spot-screen-local display override, see `_headerCityRegion`'s doc
+      // comment in `spot_screen.dart`.
+      expect(find.text('MARSALA, SICILIA · FLAT · SSE BEST'), findsOneWidget);
     });
 
     testWidgets('falls back to the home spot for an unknown spot id', (

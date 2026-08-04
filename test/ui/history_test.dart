@@ -263,6 +263,105 @@ void main() {
     await _settle(tester);
   });
 
+  testWidgets(
+    'SEASON segment shows a trailing-6-month session and hides an older one',
+    (tester) async {
+      // 60 days ago is well inside SEASON's trailing-6-calendar-month
+      // window; 200 days ago comfortably clears it (6 calendar months is
+      // ~182-184 days), with enough margin to be robust regardless of which
+      // months the window spans.
+      await _insertSession(
+        db,
+        id: 'season-recent-session',
+        sport: Sport.wing,
+        startedAt: now.subtract(const Duration(days: 60)),
+        spotName: 'Lo Stagnone',
+        durationS: 3600,
+      );
+      await _insertSession(
+        db,
+        id: 'season-old-session',
+        sport: Sport.wing,
+        startedAt: now.subtract(const Duration(days: 200)),
+        spotName: 'Lo Stagnone',
+        durationS: 3600,
+      );
+      await tester.pumpWidget(_appWith(db));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('SEASON'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('history-row-season-recent-session')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('history-row-season-old-session')),
+        findsNothing,
+      );
+
+      // Same 200-day-old session reappears once the window widens to ALL
+      // TIME — proves it's genuinely filtered by SEASON's cutoff, not
+      // missing from the DB/list entirely.
+      await tester.tap(find.text('ALL TIME'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('history-row-season-old-session')),
+        findsOneWidget,
+      );
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'groups December + January sessions into separate cross-year month '
+    'headers, not merged by month name alone',
+    (tester) async {
+      // Fixed calendar dates (not relative to `now`) so this test is
+      // independent of when it runs — both land under ALL TIME regardless.
+      // `_groupByMonth`'s label includes the year (`_monthYearLabel`), so a
+      // December/January pair a year apart must never collapse into one
+      // group even though a sequential same-month-name bug could plausibly
+      // merge adjacent December-only or January-only runs.
+      await _insertSession(
+        db,
+        id: 'december-session',
+        sport: Sport.wing,
+        startedAt: DateTime(2024, 12, 20),
+        spotName: 'Lo Stagnone',
+        durationS: 3600,
+      );
+      await _insertSession(
+        db,
+        id: 'january-session',
+        sport: Sport.wing,
+        startedAt: DateTime(2025, 1, 5),
+        spotName: 'Lo Stagnone',
+        durationS: 3600,
+      );
+      await tester.pumpWidget(_appWith(db));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('ALL TIME'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('DECEMBER 2024'), findsOneWidget);
+      expect(find.text('JANUARY 2025'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('history-row-december-session')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('history-row-january-session')),
+        findsOneWidget,
+      );
+
+      await _settle(tester);
+    },
+  );
+
   testWidgets('shows the quiet empty-state placeholder with no sessions', (
     tester,
   ) async {

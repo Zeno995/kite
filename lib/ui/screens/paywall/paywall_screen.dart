@@ -317,11 +317,17 @@ class _BenefitVisual {
 
 /// Maps each benefit (by title) to the mockup's own icon + colour for that
 /// exact card (ui-spec §3 11.1's 2×2 grid: violet AI-Coach spark, cyan
-/// ascending-bars trends, cyan cloud-arc forecast, amber jump-arc replay).
-/// All 4 SVG paths already exist verbatim in `foundation/icons.dart`
-/// (`KiteIcon.coach`/`.trends`/`.wind`/`.jump` — confirmed pixel-identical
-/// to this mockup's own inline `<path>` data), so this is a lookup, not a
-/// new icon.
+/// ascending-bars trends, cyan cloud-arc forecast). All 4 SVG paths already
+/// exist verbatim in `foundation/icons.dart` (`KiteIcon.coach`/`.trends`/
+/// `.wind`/`.jump` — confirmed pixel-identical to this mockup's own inline
+/// `<path>` data), so this is a lookup, not a new icon.
+///
+/// **Deviation from the mockup's literal replay icon colour**: the mockup
+/// draws the "Replay export" jump-arc icon in amber, but ui-spec §1.3's
+/// "one signal" rule reserves amber for exactly one element per screen —
+/// here that's the sticky-footer CTA (see `_Footer`'s comment below). This
+/// card therefore renders in `colors.measure` (cyan), matching the other
+/// two non-Coach benefit cards instead of duplicating the CTA's amber.
 _BenefitVisual _benefitVisual(String title, KiteColors colors) {
   switch (title) {
     case 'AI Coach':
@@ -334,7 +340,7 @@ _BenefitVisual _benefitVisual(String title, KiteColors colors) {
     case '10-day forecast':
       return _BenefitVisual(KiteIcon.wind(color: colors.measure, size: 19), colors.hairline);
     case 'Replay export':
-      return _BenefitVisual(KiteIcon.jump(color: colors.signal, size: 19), colors.hairline);
+      return _BenefitVisual(KiteIcon.jump(color: colors.measure, size: 19), colors.hairline);
     default:
       return _BenefitVisual(
         KiteIcon.coach(color: colors.textSecondary, size: 19),

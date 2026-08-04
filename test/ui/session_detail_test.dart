@@ -163,6 +163,25 @@ void main() {
     },
   );
 
+  testWidgets(
+    'renders the gear caption for a session with linked gear',
+    (tester) async {
+      // `dev-seed-wing-pb` already has `dev-seed-gear-wing-60` ('Duotone
+      // Slick 6.0', size '6.0') linked via `_seedDevGear` in dev_seed.dart —
+      // no extra DB writes needed to exercise the non-empty gear-caption
+      // branch (`_gearCaption`'s `'—'` fallback only fires for the empty
+      // list). `_gearCaption` upper-cases both fields:
+      // `'${sizeLabel.toUpperCase()} ${name.toUpperCase()}'`.
+      await seedDevDataIfEmpty(db);
+      await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('6.0 DUOTONE SLICK 6.0'), findsOneWidget);
+
+      await _settle(tester);
+    },
+  );
+
   testWidgets('shows "No GPS track" when a session has no track points', (
     tester,
   ) async {

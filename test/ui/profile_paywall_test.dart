@@ -10,7 +10,9 @@ import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/speed_stats.dart';
+import 'package:kite/ui/foundation/icons.dart';
 import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/foundation/tokens.dart';
 import 'package:kite/ui/screens/gear/gear_screen.dart';
 import 'package:kite/ui/screens/paywall/paywall_screen.dart';
 import 'package:kite/ui/screens/profile/profile_screen.dart';
@@ -278,6 +280,39 @@ void main() {
 
         // Required self-identification banner (established pattern).
         expect(find.text('ANTEPRIMA · BILLING IN ARRIVO'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'the amber "signal" colour is used only by the CTA, not any benefit '
+      'icon',
+      (tester) async {
+        // Regression test for the S11 batch-review "two amber elements"
+        // finding: the "Replay export" benefit icon used to render in
+        // `colors.signal` (amber), duplicating the CTA's ui-spec §1.3 "one
+        // signal" amber. None of the 4 benefit-grid icons (`KiteIcon`, a
+        // plain `StatelessWidget` with a public `color` field, so this is a
+        // cheap direct property check, no painter/pixel inspection needed)
+        // should carry that colour now.
+        await tester.pumpWidget(wrap(const PaywallScreen()));
+        await tester.pumpAndSettle();
+
+        final Iterable<KiteIcon> icons = tester.widgetList<KiteIcon>(
+          find.byType(KiteIcon),
+        );
+        expect(icons, isNotEmpty);
+        for (final KiteIcon icon in icons) {
+          expect(icon.color, isNot(KiteColors.dark.signal));
+        }
+
+        // The CTA remains the sole amber element.
+        final ElevatedButton cta = tester.widget<ElevatedButton>(
+          find.byType(ElevatedButton),
+        );
+        expect(
+          cta.style?.backgroundColor?.resolve(const <WidgetState>{}),
+          KiteColors.dark.signal,
+        );
       },
     );
 

@@ -447,7 +447,7 @@ class _SettingsCard extends StatelessWidget {
       _SettingsRow(
         colors: colors,
         label: 'Export my data',
-        trailingText: 'GPX · SOON',
+        trailingText: 'GPX · CSV',
       ),
       _SettingsRow(
         key: const ValueKey('profile-gear-row'),

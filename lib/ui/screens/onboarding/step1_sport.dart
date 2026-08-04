@@ -88,9 +88,19 @@ class SportStep extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [
-                KiteIcon.kiteMark(color: colors.textSecondary, size: 13),
+                KiteIcon.kiteMark(
+                  color: selectedSport == 'both'
+                      ? colors.measure
+                      : colors.textSecondary,
+                  size: 13,
+                ),
                 const SizedBox(width: 2),
-                KiteIcon.wing(color: colors.textSecondary, size: 13),
+                KiteIcon.wing(
+                  color: selectedSport == 'both'
+                      ? colors.measure
+                      : colors.textSecondary,
+                  size: 13,
+                ),
               ],
             ),
             title: 'Both',

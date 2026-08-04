@@ -662,7 +662,8 @@ class _MapPlateState extends State<_MapPlate> {
         '${(widget.distanceM / 1000).toStringAsFixed(1)} KM';
 
     return Container(
-      height: 200,
+      // ui-spec §3 3.1's map-plate mockup literal is 170px, not 200px.
+      height: 170,
       color: colors.bgMap,
       child: Stack(
         children: [
@@ -700,8 +701,10 @@ class _MapPlateState extends State<_MapPlate> {
               bottom: 12,
               child: _MapPill(
                 colors: colors,
+                // Trailing `▲` glyph — ui-spec §3 3.1's mockup literal for
+                // this pill.
                 text:
-                    '$distanceLabel · $jumpCount JUMP${jumpCount == 1 ? '' : 'S'}',
+                    '$distanceLabel · $jumpCount JUMP${jumpCount == 1 ? '' : 'S'} ▲',
               ),
             ),
             Positioned(

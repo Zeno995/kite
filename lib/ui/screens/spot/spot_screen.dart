@@ -238,6 +238,19 @@ class _BackChevron extends StatelessWidget {
 
 // ── Header (back + HOME SPOT + title + caption + ★ SAVED) ──────────────────
 
+/// ui-spec §3 8.1's header caption mockup literal reads `MARSALA, SICILIA`
+/// (region name), but the shared `SpotInfo.cityRegion` field carries
+/// `'Marsala, IT'` (country code) — that's onboarding step 3's own sample
+/// row literal (ui-spec's onboarding caption), so it can't simply be
+/// changed without breaking that screen's fidelity. This is a spot-screen
+/// -local display override keyed by spot id, used only for this header's
+/// caption; the underlying `SpotInfo.cityRegion` data (and onboarding's use
+/// of it) is untouched.
+String _headerCityRegion(SpotInfo spot) {
+  if (spot.id == mockSpotLoStagnone.id) return 'Marsala, Sicilia';
+  return spot.cityRegion;
+}
+
 class _Header extends StatelessWidget {
   const _Header({required this.colors, required this.spot});
 
@@ -248,7 +261,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final String eyebrow = spot.isHomeSpot ? 'HOME SPOT' : 'SPOT';
     final List<String> captionParts = [
-      spot.cityRegion.toUpperCase(),
+      _headerCityRegion(spot).toUpperCase(),
       if (spot.flatDescriptor != null) spot.flatDescriptor!,
       if (spot.bestDir != null) spot.bestDir!,
     ];
