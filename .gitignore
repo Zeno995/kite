@@ -47,5 +47,11 @@ app.*.map.json
 # Superpowers SDD working files (never committed)
 .superpowers/
 
+# Secrets (never committed)
+.env
+.env.*
+!.env.example
+supabase/.temp/
+
 # Playwright MCP tool artifacts (never committed)
 .playwright-mcp/
