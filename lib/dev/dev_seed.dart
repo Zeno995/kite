@@ -33,9 +33,9 @@ import '../domain/track_point.dart';
 import '../domain/watch_payload.dart';
 import '../metrics/metrics_engine.dart';
 
-/// Se il DB è vuoto, ingesta le 4 sessioni seed. No-op fuori da
-/// `kDebugMode` e no-op se il DB ha già almeno una sessione (mai duplicare
-/// dati reali dell'utente con dati sintetici).
+/// Se il DB è vuoto, ingesta le 4 sessioni seed (+ il quiver gear seed sotto).
+/// No-op fuori da `kDebugMode` e no-op se il DB ha già almeno una sessione
+/// (mai duplicare dati reali dell'utente con dati sintetici).
 Future<void> seedDevDataIfEmpty(KiteDb db) async {
   if (!kDebugMode) return;
   final existing = await db.sessionDao.allSessions();
@@ -50,6 +50,63 @@ Future<void> seedDevDataIfEmpty(KiteDb db) async {
       spotName: seed.spotName,
     );
   }
+
+  await _seedDevGear(db);
+}
+
+/// Additive dev-only quiver seed for S10 Gear quiver (ui-spec §3 9.1) —
+/// `GearItems`/`SessionGear` started genuinely empty (no gear seed existed
+/// before this function), so the Gear screen had nothing real to roll up in
+/// debug. Guarded by the exact same "only when the session table was empty"
+/// gate as the 4 sessions above (this is only ever called from inside that
+/// gate in [seedDevDataIfEmpty]) — never duplicates onto a real user's data.
+///
+/// 4 items, names matching ui-spec §3 9.1's sample quiver one-to-one:
+/// - `Duotone Slick 6.0` (wing) — linked to *both* seeded wing sessions
+///   (`dev-seed-wing-pb`, the all-time-PB session, and `dev-seed-wing-2`),
+///   so it comes out as the real most-used-by-hours item with a real PB —
+///   matching the mockup's featured card — instead of a hardcoded "featured"
+///   flag.
+/// - `Duotone Slick 4.5` (wing) — deliberately left unlinked to any session:
+///   a genuinely under-used item, so the Gear screen's recommendation
+///   footnote has a real (if extreme — 0 sessions) "under-used" example
+///   instead of a fabricated session count.
+/// - `Armstrong HA 1120` (foil) — `'foil'` is a new `GearItems.kind` value;
+///   the column is plain text with only `'kite'|'wing'|'board'` documented
+///   in `db.dart`'s comment, nothing schema-enforced, so this is additive,
+///   not a schema change. Linked to `dev-seed-wing-2` (plausible: foiled
+///   that session, not the PB session — keeps `dev-seed-wing-pb`'s own gear
+///   links to exactly one item, matching `test/data/session_providers_test
+///   .dart`'s pre-existing fixture shape as closely as possible).
+/// - `North Reach 9.0` (kite) — the mockup's "retired" row. `GearItems` has
+///   no retired column, so it's seeded and rendered exactly like every other
+///   item — the Gear screen documents that gap for fase 2 rather than
+///   inventing a naming convention to fake it. Linked to `dev-seed-kite-1`.
+Future<void> _seedDevGear(KiteDb db) async {
+  Future<void> gear(String id, String kind, String name, String sizeLabel) =>
+      db
+          .into(db.gearItems)
+          .insert(
+            GearItemsCompanion.insert(
+              id: id,
+              kind: kind,
+              name: name,
+              sizeLabel: sizeLabel,
+            ),
+          );
+  Future<void> link(String sessionId, String gearId) => db
+      .into(db.sessionGear)
+      .insert(SessionGearCompanion.insert(sessionId: sessionId, gearId: gearId));
+
+  await gear('dev-seed-gear-wing-60', 'wing', 'Duotone Slick 6.0', '6.0');
+  await gear('dev-seed-gear-wing-45', 'wing', 'Duotone Slick 4.5', '4.5');
+  await gear('dev-seed-gear-foil-1120', 'foil', 'Armstrong HA 1120', '1120');
+  await gear('dev-seed-gear-kite-90', 'kite', 'North Reach 9.0', '9.0');
+
+  await link('dev-seed-wing-pb', 'dev-seed-gear-wing-60');
+  await link('dev-seed-wing-2', 'dev-seed-gear-wing-60');
+  await link('dev-seed-wing-2', 'dev-seed-gear-foil-1120');
+  await link('dev-seed-kite-1', 'dev-seed-gear-kite-90');
 }
 
 class DevSeedSession {

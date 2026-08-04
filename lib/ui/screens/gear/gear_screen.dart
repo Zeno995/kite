@@ -1,20 +1,1022 @@
-/// STUB — S10 Gear quiver (ui-spec §3 9.1). Rewritten in place by the S10
-/// screen-agent; class name below is frozen (referenced by `router.dart`).
+/// S10 Gear quiver (ui-spec §3 9.1). Rewritten in place by the S10
+/// screen-agent; class name below is frozen (referenced by `router.dart`,
+/// route `/gear`, reached from Profile's gear/settings icon).
+///
+/// REAL per ui-spec §3 9.1's own classification — every value comes from
+/// `data/session_providers.dart`'s `gearRollupProvider` (`GearItems` ↔
+/// `SessionGear` ↔ `Sessions` join) and `profileStatsProvider` (all-time PB
+/// height, total hours on water), both already REAL/frozen providers. One
+/// additive extension was needed and made here: `GearRollupItem` gained a
+/// new `sessionStartDates` field (every linked session's `startedAt`,
+/// unordered) so this screen can bucket sessions per month for its
+/// histogram — every existing field/caller of `GearRollupItem` is untouched,
+/// this is a pure addition (see that field's doc comment in
+/// `session_providers.dart`).
+///
+/// Pushed route, not a tab (same pattern as `spot_screen.dart`/
+/// `leaderboard_screen.dart`): carries its own back chevron
+/// (`_BackChevron`/`_goBack`), falling back to `/home` when there's nothing
+/// to pop.
+///
+/// BINDING CONTROLLER DECISION — no wind data anywhere: `Sessions` carries
+/// no wind measurement (no wind sensor on the Watch — same constraint
+/// `session_detail_screen.dart` documents for its own conditions row). Gear
+/// captions are exactly `N SESSIONS · N H`, never a KT range, even though
+/// both the design-system copy and the mockup's literal sample text show a
+/// `KT RANGE` stat and an inline `18–26 KT` caption fragment. The featured
+/// card's mockup "sessions by wind" histogram is likewise replaced with
+/// "sessions per month" (last 6 calendar months, real data, bucketed from
+/// the new `sessionStartDates` field) — same bar-chart anatomy (ui-spec §2
+/// "Charts": inactive bars `bg.raised`, active range in `measure`/`signal`,
+/// no legend, label the axis directly) with a different real X axis instead
+/// of a fabricated wind axis.
+///
+/// "Retired" gap: `GearItems` has no retired column (`lib/data/db.dart`) and
+/// this task does not touch the DB schema — every gear item renders as
+/// active (no `opacity: .5` dimming anywhere on this screen), documented
+/// here as the fase-2 gap rather than faked via a name-matching heuristic.
+///
+/// One amber (ui-spec §1.3): reserved for PB elements only on this screen —
+/// the featured card's `PB 8.42`-style chip, its "best height" stat cell
+/// when that height is the all-time PB, and a plain row's trailing height
+/// value under the same condition. Cyan (`measure`) marks the featured
+/// card's border/icon/tag/histogram (wing-foil-adjacent gear data) and
+/// violet (`coach`) marks only the recommendation footnote, matching the
+/// "Coach insight card" anatomy (ui-spec §2) even though the copy itself is
+/// a static template filled with real numbers, not an actual Coach feature
+/// (marked with an `INSIGHT · ANTEPRIMA` mono tag so it never reads as more
+/// real than it is).
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../data/session_providers.dart';
+import '../../foundation/icons.dart';
+import '../../foundation/tokens.dart';
+import '../../foundation/typography.dart';
+import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../shell/router.dart';
 
-final class GearScreen extends StatelessWidget {
+void _goBack(BuildContext context) {
+  if (context.canPop()) {
+    context.pop();
+  } else {
+    context.go(KiteRoutes.home);
+  }
+}
+
+/// Epsilon-equality PB check — same convention `isAllTimePbProvider` (in
+/// `session_providers.dart`) uses for a session's best jump: floating point
+/// heights are never compared with `==`.
+bool _isAllTimePb(double? itemBest, double? allTimeBest) {
+  if (itemBest == null || allTimeBest == null) return false;
+  return (itemBest - allTimeBest).abs() < 1e-9;
+}
+
+enum _Category {
+  all('ALL'),
+  wings('WINGS'),
+  kites('KITES'),
+  boards('BOARDS'),
+  foils('FOILS');
+
+  const _Category(this.label);
+
+  final String label;
+
+  /// Maps a chip to `GearItems.kind` (`db.dart`: plain text, documented
+  /// `'kite'|'wing'|'board'`, extended additively here with `'foil'` — see
+  /// `dev_seed.dart`'s `_seedDevGear` doc comment for why that's safe, no
+  /// schema change).
+  bool matches(String kind) {
+    switch (this) {
+      case _Category.all:
+        return true;
+      case _Category.wings:
+        return kind == 'wing';
+      case _Category.kites:
+        return kind == 'kite';
+      case _Category.boards:
+        return kind == 'board';
+      case _Category.foils:
+        return kind == 'foil';
+    }
+  }
+}
+
+final class GearScreen extends ConsumerStatefulWidget {
   const GearScreen({super.key});
 
   @override
+  ConsumerState<GearScreen> createState() => _GearScreenState();
+}
+
+class _GearScreenState extends ConsumerState<GearScreen> {
+  _Category _category = _Category.all;
+
+  @override
   Widget build(BuildContext context) {
+    final KiteColors colors = context.kiteColors;
+    final List<GearRollupItem> rollups = ref.watch(gearRollupProvider);
+    final ProfileStats profile = ref.watch(profileStatsProvider);
+
+    final List<GearRollupItem> filtered = [
+      for (final item in rollups)
+        if (_category.matches(item.gear.kind)) item,
+    ];
+
+    GearRollupItem? featured;
+    for (final item in filtered) {
+      if (featured == null || item.hoursTracked > featured.hoursTracked) {
+        featured = item;
+      }
+    }
+    final List<GearRollupItem> plainRows = [
+      for (final item in filtered)
+        if (!identical(item, featured)) item,
+    ];
+
     return Scaffold(
-      body: Center(
-        child: MonoLabel('GearScreen', color: context.kiteColors.textPrimary),
+      backgroundColor: colors.bgInk,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            KiteSpacing.s5,
+            KiteSpacing.s3,
+            KiteSpacing.s5,
+            0,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Header(
+                colors: colors,
+                itemCount: rollups.length,
+                hoursTracked: profile.hoursOnWater,
+                onBack: () => _goBack(context),
+              ),
+              const SizedBox(height: KiteSpacing.s4),
+              KiteFilterRow(
+                colors: colors,
+                labels: [for (final c in _Category.values) c.label],
+                selectedIndex: _Category.values.indexOf(_category),
+                onChanged: (int i) =>
+                    setState(() => _category = _Category.values[i]),
+              ),
+              const SizedBox(height: KiteSpacing.s5),
+              Expanded(
+                child: rollups.isEmpty
+                    ? _EmptyState(colors: colors)
+                    : SingleChildScrollView(
+                        padding: const EdgeInsets.only(
+                          bottom: KiteSpacing.s8,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (featured != null) ...[
+                              _FeaturedCard(
+                                colors: colors,
+                                item: featured,
+                                allTimeBestHeight: profile.bestHeightM,
+                              ),
+                              const SizedBox(height: KiteSpacing.s3),
+                            ],
+                            if (filtered.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 24,
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    'No gear in this category',
+                                    style: KiteText.note(
+                                      color: colors.textTertiary,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              for (var i = 0; i < plainRows.length; i++) ...[
+                                if (i > 0) const SizedBox(height: KiteSpacing.s2),
+                                _GearRow(
+                                  colors: colors,
+                                  item: plainRows[i],
+                                  allTimeBestHeight: profile.bestHeightM,
+                                ),
+                              ],
+                            const SizedBox(height: KiteSpacing.s4),
+                            _RecommendationFootnote(
+                              colors: colors,
+                              rollups: rollups,
+                              allTimeBestHeight: profile.bestHeightM,
+                            ),
+                          ],
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Header ──────────────────────────────────────────────────────────────
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.colors,
+    required this.itemCount,
+    required this.hoursTracked,
+    required this.onBack,
+  });
+
+  final KiteColors colors;
+  final int itemCount;
+  final double hoursTracked;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        _BackChevron(colors: colors, onTap: onBack),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Quiver', style: KiteText.titleLg(color: colors.textPrimary)),
+              const SizedBox(height: 8),
+              Text(
+                '$itemCount ITEMS · ${hoursTracked.round()} H TRACKED',
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w400,
+                  fontSize: 10,
+                  color: colors.textTertiary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        _AddButton(colors: colors),
+      ],
+    );
+  }
+}
+
+/// Same anatomy as `spot_screen.dart`/`leaderboard_screen.dart`'s identical
+/// private widget — duplicated locally per this codebase's established
+/// per-screen-file convention for this exact component.
+class _BackChevron extends StatelessWidget {
+  const _BackChevron({required this.colors, required this.onTap});
+
+  final KiteColors colors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Back',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: Container(
+              width: 30,
+              height: 30,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                border: Border.all(color: colors.hairlineStrong),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: KiteIcon.chevronBack(color: colors.textSecondary, size: 14),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Visual only — ui-spec §3 9.1's `+` add-gear button has no add-gear flow
+/// built yet (same "documented, not wired" convention as
+/// `history_screen.dart`'s `_FilterButton`). Deliberately has no `onTap`
+/// rather than wiring a no-op just to look interactive.
+class _AddButton extends StatelessWidget {
+  const _AddButton({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Add gear',
+      child: SizedBox(
+        width: 48,
+        height: 48,
+        child: Center(
+          child: Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              border: Border.all(color: colors.hairlineStrong),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: KiteIcon.plus(color: colors.textSecondary, size: 18),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Empty state ─────────────────────────────────────────────────────────
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: KiteSpacing.s5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'No gear yet — add your quiver',
+              textAlign: TextAlign.center,
+              style: KiteText.note(color: colors.textTertiary),
+            ),
+            const SizedBox(height: KiteSpacing.s5),
+            // Visual-only primary CTA — same rationale as `_AddButton`
+            // above: no add-gear flow exists yet, so this intentionally has
+            // no `onPressed` wired to anything real. Built by hand (not
+            // `KitePrimaryButton`, whose `onPressed: null` case renders the
+            // *disabled* look) because the task rule calls for this to read
+            // as "the primary action" — a real disabled treatment would
+            // contradict that.
+            Semantics(
+              button: true,
+              label: 'Add gear',
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.signal,
+                    borderRadius: BorderRadius.circular(KiteRadii.r1),
+                  ),
+                  child: Center(
+                    child: Text(
+                      '+ ADD GEAR',
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexMono',
+                        fontWeight: FontWeight.w600,
+                        fontSize: 11,
+                        letterSpacing: 0.14 * 11,
+                        color: colors.bgInk,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Featured card (most-used by hours) ─────────────────────────────────
+
+class _FeaturedCard extends StatelessWidget {
+  const _FeaturedCard({
+    required this.colors,
+    required this.item,
+    required this.allTimeBestHeight,
+  });
+
+  final KiteColors colors;
+  final GearRollupItem item;
+  final double? allTimeBestHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isPb = _isAllTimePb(item.bestHeightM, allTimeBestHeight);
+
+    return Container(
+      key: const ValueKey('gear-featured-card'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.bgSurface,
+        border: Border.all(color: colors.measure.withValues(alpha: 0.4)),
+        borderRadius: BorderRadius.circular(KiteRadii.r3),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              _KindIconBox(
+                colors: colors,
+                kind: item.gear.kind,
+                boxSize: 40,
+                iconSize: 22,
+                borderColor: colors.measure.withValues(alpha: 0.4),
+                iconColor: colors.measure,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      item.gear.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Archivo',
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    MonoLabel(
+                      'Most used ${item.gear.kind}',
+                      color: colors.measure,
+                    ),
+                  ],
+                ),
+              ),
+              if (isPb) ...[
+                const SizedBox(width: 8),
+                _PbChip(colors: colors, heightM: item.bestHeightM!),
+              ],
+            ],
+          ),
+          const SizedBox(height: 16),
+          _StatsGrid(colors: colors, item: item, isPb: isPb),
+          const SizedBox(height: 14),
+          _SessionsPerMonthChart(
+            colors: colors,
+            sessionStartDates: item.sessionStartDates,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PbChip extends StatelessWidget {
+  const _PbChip({required this.colors, required this.heightM});
+
+  final KiteColors colors;
+  final double heightM;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.signal.withValues(alpha: 0.5)),
+        borderRadius: BorderRadius.circular(KiteRadii.r1),
+      ),
+      child: Text(
+        'PB ${heightM.toStringAsFixed(2)}',
+        style: TextStyle(
+          fontFamily: 'IBMPlexMono',
+          fontWeight: FontWeight.w600,
+          fontSize: 8.5,
+          color: colors.signal,
+        ),
+      ),
+    );
+  }
+}
+
+/// 3-up sessions/hours/best-height grid — degrades to 2 columns when the
+/// gear has never recorded a jump (task rule: "third stat: best height with
+/// that gear if any, else omit", rather than rendering an empty 3rd cell).
+class _StatsGrid extends StatelessWidget {
+  const _StatsGrid({required this.colors, required this.item, required this.isPb});
+
+  final KiteColors colors;
+  final GearRollupItem item;
+  final bool isPb;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<Widget> cells = [
+      _StatCell(
+        colors: colors,
+        value: '${item.sessionCount}',
+        label: 'Sessions',
+      ),
+      _StatCell(
+        colors: colors,
+        value: '${item.hoursTracked.round()}',
+        unit: 'H',
+        label: 'Time',
+      ),
+    ];
+    if (item.bestHeightM != null) {
+      cells.add(
+        _StatCell(
+          colors: colors,
+          value: item.bestHeightM!.toStringAsFixed(2),
+          unit: 'M',
+          label: 'Best height',
+          valueColor: isPb ? colors.signal : null,
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        for (var i = 0; i < cells.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(child: cells[i]),
+        ],
+      ],
+    );
+  }
+}
+
+class _StatCell extends StatelessWidget {
+  const _StatCell({
+    required this.colors,
+    required this.value,
+    this.unit,
+    required this.label,
+    this.valueColor,
+  });
+
+  final KiteColors colors;
+  final String value;
+  final String? unit;
+  final String label;
+  final Color? valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text.rich(
+          TextSpan(
+            text: value,
+            style: TextStyle(
+              fontFamily: 'IBMPlexMono',
+              fontWeight: FontWeight.w600,
+              fontSize: 19,
+              color: valueColor ?? colors.textPrimary,
+            ),
+            children: [
+              if (unit != null)
+                TextSpan(
+                  text: unit,
+                  style: TextStyle(fontSize: 9, color: colors.textTertiary),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 5),
+        MonoLabel(label, color: colors.textTertiary),
+      ],
+    );
+  }
+}
+
+// ── Sessions per month histogram (documented substitution — see the file
+// doc comment's "BINDING CONTROLLER DECISION") ─────────────────────────
+
+const List<String> _monthAbbrevs = [
+  'JAN',
+  'FEB',
+  'MAR',
+  'APR',
+  'MAY',
+  'JUN',
+  'JUL',
+  'AUG',
+  'SEP',
+  'OCT',
+  'NOV',
+  'DEC',
+];
+
+class _MonthBucket {
+  const _MonthBucket(this.label, this.count);
+
+  final String label;
+  final int count;
+}
+
+/// [months] calendar months before [from] — manual month-arithmetic (not
+/// `Duration`, months aren't a fixed length), same helper shape
+/// `history_screen.dart`'s identical private `_monthsAgo` uses (duplicated
+/// locally, not shared, per this codebase's established per-screen-file
+/// convention for small pure helpers).
+DateTime _monthsAgo(DateTime from, int months) {
+  final int totalMonths = from.year * 12 + (from.month - 1) - months;
+  final int year = totalMonths ~/ 12;
+  final int month = totalMonths % 12 + 1;
+  return DateTime(year, month, 1);
+}
+
+/// 6 calendar-month buckets, oldest → newest (this month last), counting how
+/// many of [dates] fall in each — real data, no fabricated wind axis.
+List<_MonthBucket> _sessionsPerMonth(List<DateTime> dates, DateTime now) {
+  return [
+    for (var i = 5; i >= 0; i--)
+      () {
+        final DateTime m = _monthsAgo(now, i);
+        final int count = dates
+            .where((d) => d.year == m.year && d.month == m.month)
+            .length;
+        return _MonthBucket(_monthAbbrevs[m.month - 1], count);
+      }(),
+  ];
+}
+
+class _SessionsPerMonthChart extends StatelessWidget {
+  const _SessionsPerMonthChart({
+    required this.colors,
+    required this.sessionStartDates,
+  });
+
+  final KiteColors colors;
+  final List<DateTime> sessionStartDates;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<_MonthBucket> buckets = _sessionsPerMonth(
+      sessionStartDates,
+      DateTime.now(),
+    );
+    final int maxCount = buckets.fold(
+      0,
+      (int m, _MonthBucket b) => b.count > m ? b.count : m,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MonoLabel('Sessions per month', color: colors.textTertiary),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 34,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (var i = 0; i < buckets.length; i++) ...[
+                if (i > 0) const SizedBox(width: 3),
+                Expanded(
+                  child: FractionallySizedBox(
+                    // Zero-count months still render a thin sliver (never
+                    // literally 0 height) so every one of the 6 buckets
+                    // stays visible — same "floor, never fully collapse"
+                    // convention as the mockup's own smallest wind-histogram
+                    // bar (14%, never 0%).
+                    heightFactor: maxCount == 0
+                        ? 0.06
+                        : (buckets[i].count / maxCount).clamp(0.06, 1.0),
+                    alignment: Alignment.bottomCenter,
+                    child: Container(
+                      color: buckets[i].count > 0
+                          ? colors.measure
+                          : colors.bgRaised,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 7),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            for (final b in buckets)
+              Text(
+                b.label,
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontSize: 8,
+                  color: colors.textTertiary,
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// ── Plain gear row ──────────────────────────────────────────────────────
+
+class _GearRow extends StatelessWidget {
+  const _GearRow({
+    required this.colors,
+    required this.item,
+    required this.allTimeBestHeight,
+  });
+
+  final KiteColors colors;
+  final GearRollupItem item;
+  final double? allTimeBestHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isPb = _isAllTimePb(item.bestHeightM, allTimeBestHeight);
+    // Task rule: "trailing best-height (amber if all-time PB) or usage %
+    // for foils/boards" — foils/boards trail on foil-ratio usage, every
+    // other kind (wing/kite) trails on its best recorded jump height.
+    final bool showUsagePct =
+        item.gear.kind == 'foil' || item.gear.kind == 'board';
+
+    late final String value;
+    late final String? unit;
+    late final Color valueColor;
+    if (showUsagePct) {
+      final double? pct = item.bestFoilRatio;
+      value = pct == null ? '—' : '${(pct * 100).round()}';
+      unit = pct == null ? null : '%';
+      valueColor = colors.textSecondary;
+    } else {
+      final double? h = item.bestHeightM;
+      value = h == null ? '—' : h.toStringAsFixed(2);
+      unit = h == null ? null : 'M';
+      valueColor = isPb ? colors.signal : colors.textSecondary;
+    }
+
+    final String caption = '${item.sessionCount} SESSIONS · '
+        '${item.hoursTracked.round()} H';
+
+    return Semantics(
+      label: '${item.gear.name}, $caption',
+      child: Container(
+        key: ValueKey('gear-row-${item.gear.id}'),
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        decoration: BoxDecoration(
+          border: Border.all(color: colors.hairline),
+          borderRadius: BorderRadius.circular(KiteRadii.r2),
+        ),
+        child: Row(
+          children: [
+            _KindIconBox(
+              colors: colors,
+              kind: item.gear.kind,
+              boxSize: 34,
+              iconSize: 19,
+              iconColor: colors.textSecondary,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    item.gear.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Archivo',
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12.5,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    caption,
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w400,
+                      fontSize: 9,
+                      color: colors.textTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text.rich(
+              TextSpan(
+                text: value,
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  color: valueColor,
+                ),
+                children: [
+                  if (unit != null)
+                    TextSpan(
+                      text: unit,
+                      style: TextStyle(fontSize: 8, color: colors.textTertiary),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Kind icon (wing/kite/foil/board) ────────────────────────────────────
+
+class _KindIconBox extends StatelessWidget {
+  const _KindIconBox({
+    required this.colors,
+    required this.kind,
+    required this.boxSize,
+    required this.iconSize,
+    this.borderColor,
+    required this.iconColor,
+  });
+
+  final KiteColors colors;
+  final String kind;
+  final double boxSize;
+  final double iconSize;
+  final Color? borderColor;
+  final Color iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: boxSize,
+      height: boxSize,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        border: Border.all(color: borderColor ?? colors.hairline),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: _kindIcon(kind, color: iconColor, size: iconSize),
+    );
+  }
+}
+
+/// Maps `GearItems.kind` to an icon. `wing`/`kite`/`foil` reuse
+/// `foundation/icons.dart`'s existing sport icons verbatim (`KiteIcon.foil`'s
+/// mast-and-fin geometry and `KiteIcon.kiteMark`'s diamond are pixel-for
+/// -pixel the same paths the mockup's own Armstrong-foil and North-Reach
+/// -kite quiver rows use). `board` has no counterpart in that shared icon
+/// set — rather than extend `icons.dart` (foundation is out of scope for
+/// this screen's task), its rectangle-plus-deck-line glyph (transcribed
+/// from the mockup's board row, ~kite-iphone-screens.dc.html line 839) is
+/// kept local to this file, in the same 1.6px-stroke language.
+Widget _kindIcon(String kind, {required Color color, required double size}) {
+  switch (kind) {
+    case 'wing':
+      return KiteIcon.wing(color: color, size: size);
+    case 'kite':
+      return KiteIcon.kiteMark(color: color, size: size);
+    case 'foil':
+      return KiteIcon.foil(color: color, size: size);
+    case 'board':
+      return SvgPicture.string(_boardSvg(color), width: size, height: size);
+    default:
+      return KiteIcon.quiver(color: color, size: size);
+  }
+}
+
+String _boardSvg(Color color) {
+  final String c = _rgbaLocal(color);
+  return '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">'
+      '<rect x="3" y="7" width="18" height="12" fill="none" stroke="$c" stroke-width="1.6"/>'
+      '<path d="M3 11 H21" stroke="$c" stroke-width="1.6" stroke-linecap="square"/>'
+      '</svg>';
+}
+
+/// Same `Color -> rgba()` mapping as `foundation/icons.dart`'s private
+/// `_rgba` — duplicated locally rather than imported (that helper isn't
+/// exported, and this is the one board-icon builder that needs it).
+String _rgbaLocal(Color color) {
+  int channel(double v) => (v * 255).round().clamp(0, 255);
+  return 'rgba(${channel(color.r)},${channel(color.g)},${channel(color.b)},'
+      '${color.a.toStringAsFixed(3)})';
+}
+
+// ── Recommendation footnote (Coach-styled, real numbers) ────────────────
+
+/// ui-spec §3 9.1 sample copy: "Your best heights all come on the 6.0 in
+/// 20–24 kt. The 4.5 is under-used — 11 sessions in 3 seasons." — reused
+/// here as a *static template* per the task rule ("the phrasing is static
+/// template, the numbers real"), stripped of the wind-range fragment this
+/// codebase has no honest way to fill in (see the file doc comment's
+/// "BINDING CONTROLLER DECISION").
+class _RecommendationFootnote extends StatelessWidget {
+  const _RecommendationFootnote({
+    required this.colors,
+    required this.rollups,
+    required this.allTimeBestHeight,
+  });
+
+  final KiteColors colors;
+  final List<GearRollupItem> rollups;
+  final double? allTimeBestHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    // Needs a genuine all-time-PB item plus at least one other item to call
+    // "under-used" — otherwise there's nothing honest to say, so the card
+    // is omitted rather than showing a hollow/fabricated insight.
+    if (rollups.length < 2 || allTimeBestHeight == null) {
+      return const SizedBox.shrink();
+    }
+
+    GearRollupItem? pbItem;
+    for (final item in rollups) {
+      if (_isAllTimePb(item.bestHeightM, allTimeBestHeight)) {
+        pbItem = item;
+        break;
+      }
+    }
+    if (pbItem == null) return const SizedBox.shrink();
+
+    GearRollupItem? underused;
+    for (final item in rollups) {
+      if (identical(item, pbItem)) continue;
+      if (underused == null || item.sessionCount < underused.sessionCount) {
+        underused = item;
+      }
+    }
+    if (underused == null) return const SizedBox.shrink();
+
+    final String sessionWord = underused.sessionCount == 1
+        ? 'session'
+        : 'sessions';
+    final String copy =
+        'Your best heights all come on the ${pbItem.gear.name}. '
+        'The ${underused.gear.name} is under-used — '
+        '${underused.sessionCount} $sessionWord.';
+
+    return Container(
+      key: const ValueKey('gear-recommendation-footnote'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.coach.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: KiteIcon.coach(color: colors.coach, size: 16),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                MonoLabel('Insight · Anteprima', color: colors.coach),
+                const SizedBox(height: 6),
+                Text(
+                  copy,
+                  style: TextStyle(
+                    fontFamily: 'Archivo',
+                    fontWeight: FontWeight.w400,
+                    fontSize: 11.5,
+                    height: 1.5,
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

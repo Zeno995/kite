@@ -156,6 +156,7 @@ class GearRollupItem {
     required this.hoursTracked,
     required this.bestHeightM,
     required this.bestFoilRatio,
+    required this.sessionStartDates,
   });
 
   final GearRow gear;
@@ -170,6 +171,15 @@ class GearRollupItem {
   /// Miglior `foilRatio` (0–1) tra le sessioni che usavano questo gear
   /// (`null` se nessuna sessione linkata aveva metriche foil, es. gear kite).
   final double? bestFoilRatio;
+
+  /// `startedAt` of every session linked to this gear item, unordered —
+  /// additive field for S10 Gear quiver's "sessions per month" histogram
+  /// (ui-spec §3 9.1's own documented substitution for "sessions by wind",
+  /// which this codebase has no wind data to back — see the binding
+  /// controller decision in that screen's file doc comment). Screens that
+  /// only need the aggregates above can ignore this; it costs nothing extra
+  /// to compute since [_rollupFor] already builds `linkedSessions` internally.
+  final List<DateTime> sessionStartDates;
 }
 
 /// Internal — `GearItems`/`SessionGear` as reactive streams so
@@ -240,6 +250,7 @@ GearRollupItem _rollupFor(
     hoursTracked: totalDurationS / 3600,
     bestHeightM: bestHeight,
     bestFoilRatio: bestFoilRatio,
+    sessionStartDates: [for (final s in linkedSessions) s.startedAt],
   );
 }
 

@@ -1,0 +1,250 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/data/db.dart';
+import 'package:kite/data/providers.dart';
+import 'package:kite/domain/jump.dart';
+import 'package:kite/domain/session_metrics.dart';
+import 'package:kite/domain/session_summary.dart';
+import 'package:kite/domain/sport.dart';
+import 'package:kite/metrics/speed_stats.dart';
+import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/screens/gear/gear_screen.dart';
+
+/// Same rationale as `test/ui/history_test.dart` — `GearScreen` reads
+/// `gearRollupProvider`/`profileStatsProvider`, both layered on Drift's
+/// `.watch()`, so only `kiteDbProvider` needs overriding, and every test
+/// explicitly tears the widget tree down + settles once more so the
+/// `StreamQueryStore` teardown timer fires inside the test body (see
+/// `history_test.dart`'s identical doc comment for why).
+Widget _appWith(KiteDb db) {
+  return ProviderScope(
+    overrides: [kiteDbProvider.overrideWithValue(db)],
+    child: MaterialApp(theme: kiteDarkTheme, home: const GearScreen()),
+  );
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
+}
+
+Future<void> _insertSession(
+  KiteDb db, {
+  required String id,
+  required Sport sport,
+  required DateTime startedAt,
+  required int durationS,
+  List<Jump> jumps = const [],
+}) {
+  return db.sessionDao.insertFullSession(
+    summary: SessionSummary(
+      id: id,
+      sport: sport,
+      startedAt: startedAt,
+      durationS: durationS,
+    ),
+    metrics: SessionMetrics(
+      speed: const SpeedStats(
+        maxSpeedMs: 8,
+        avgMovingSpeedMs: 5,
+        distanceM: 1000,
+        movingTimeS: 0,
+      ),
+      jumps: jumps,
+      maneuvers: const [],
+      foil: null,
+      issues: const [],
+    ),
+    cleanedTrack: const [],
+    spotName: 'Lo Stagnone',
+  );
+}
+
+Future<void> _insertGear(
+  KiteDb db, {
+  required String id,
+  required String kind,
+  required String name,
+  required String sizeLabel,
+}) {
+  return db
+      .into(db.gearItems)
+      .insert(
+        GearItemsCompanion.insert(
+          id: id,
+          kind: kind,
+          name: name,
+          sizeLabel: sizeLabel,
+        ),
+      );
+}
+
+Future<void> _linkGear(KiteDb db, String sessionId, String gearId) {
+  return db
+      .into(db.sessionGear)
+      .insert(SessionGearCompanion.insert(sessionId: sessionId, gearId: gearId));
+}
+
+void main() {
+  late KiteDb db;
+  late DateTime now;
+
+  setUp(() {
+    db = KiteDb(NativeDatabase.memory());
+    now = DateTime.now();
+  });
+
+  tearDown(() async {
+    await db.close();
+  });
+
+  /// A small real quiver, same shape as `lib/dev/dev_seed.dart`'s own S10
+  /// gear seed: `Duotone Slick 6.0` (wing) is linked to both wing sessions
+  /// — the all-time-PB one and a second, smaller one — so it comes out as
+  /// the real most-used-by-hours item with a genuine PB. `Duotone Slick
+  /// 4.5` is deliberately left unlinked (a real "0 sessions" under-used
+  /// item). `North Reach 9.0` (kite) is linked to the one kite session.
+  Future<void> seedQuiver() async {
+    await _insertSession(
+      db,
+      id: 'wing-pb',
+      sport: Sport.wing,
+      startedAt: now.subtract(const Duration(days: 1)),
+      durationS: 8460,
+      jumps: const [
+        Jump(tTakeoffMs: 1000, airtimeMs: 2940, heightM: 8.42, landingPeakG: 1.8),
+      ],
+    );
+    await _insertSession(
+      db,
+      id: 'wing-2',
+      sport: Sport.wing,
+      startedAt: now.subtract(const Duration(days: 6)),
+      durationS: 10920,
+      jumps: const [
+        Jump(tTakeoffMs: 1000, airtimeMs: 2600, heightM: 7.82, landingPeakG: 1.6),
+      ],
+    );
+    await _insertSession(
+      db,
+      id: 'kite-1',
+      sport: Sport.kite,
+      startedAt: now.subtract(const Duration(days: 3)),
+      durationS: 6480,
+      jumps: const [
+        Jump(tTakeoffMs: 1000, airtimeMs: 2200, heightM: 6.10, landingPeakG: 2.6),
+      ],
+    );
+
+    await _insertGear(
+      db,
+      id: 'g-wing-60',
+      kind: 'wing',
+      name: 'Duotone Slick 6.0',
+      sizeLabel: '6.0',
+    );
+    await _insertGear(
+      db,
+      id: 'g-wing-45',
+      kind: 'wing',
+      name: 'Duotone Slick 4.5',
+      sizeLabel: '4.5',
+    );
+    await _insertGear(
+      db,
+      id: 'g-kite-90',
+      kind: 'kite',
+      name: 'North Reach 9.0',
+      sizeLabel: '9.0',
+    );
+
+    await _linkGear(db, 'wing-pb', 'g-wing-60');
+    await _linkGear(db, 'wing-2', 'g-wing-60');
+    await _linkGear(db, 'kite-1', 'g-kite-90');
+  }
+
+  testWidgets(
+    'featured card shows the most-used item with a PB chip',
+    (tester) async {
+      await seedQuiver();
+      await tester.pumpWidget(_appWith(db));
+      await tester.pumpAndSettle();
+
+      // "Duotone Slick 6.0" is linked to both wing sessions (5h01 total)
+      // vs "North Reach 9.0"'s single kite session (1h48) — it must be the
+      // one featured, tagged as the most-used wing, with a real PB chip
+      // (8.42 is the all-time max across every seeded session).
+      expect(find.byKey(const ValueKey('gear-featured-card')), findsOneWidget);
+      expect(find.text('Duotone Slick 6.0'), findsOneWidget);
+      expect(find.text('MOST USED WING'), findsOneWidget);
+      expect(find.text('PB 8.42'), findsOneWidget);
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'plain row captions show SESSIONS · H and never a wind/KT string',
+    (tester) async {
+      await seedQuiver();
+      await tester.pumpWidget(_appWith(db));
+      await tester.pumpAndSettle();
+
+      // "North Reach 9.0" is the one item that lands as a plain row (not
+      // featured) in this fixture — 1 session, ~1h48 ≈ 2h rounded.
+      expect(find.byKey(const ValueKey('gear-row-g-kite-90')), findsOneWidget);
+      expect(find.text('1 SESSIONS · 2 H'), findsOneWidget);
+
+      // No wind data exists anywhere in this schema (BINDING CONTROLLER
+      // DECISION, gear_screen.dart's file doc comment) — assert the
+      // absence of any "KT" fragment across the whole screen, not just the
+      // one row above.
+      expect(find.textContaining('KT'), findsNothing);
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets('chip filter narrows the list to the selected category', (
+    tester,
+  ) async {
+    await seedQuiver();
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    // Unfiltered (ALL): both wing items are present (one featured, one
+    // plain row) alongside the kite item.
+    expect(find.text('Duotone Slick 6.0'), findsOneWidget);
+    expect(find.text('Duotone Slick 4.5'), findsOneWidget);
+    expect(find.byKey(const ValueKey('gear-row-g-kite-90')), findsOneWidget);
+
+    await tester.tap(find.text('KITES'));
+    await tester.pumpAndSettle();
+
+    // KITES: only "North Reach 9.0" remains — now promoted to the featured
+    // card since it's the only item left in the filtered set — the two
+    // wing items disappear entirely.
+    expect(find.text('Duotone Slick 6.0'), findsNothing);
+    expect(find.text('Duotone Slick 4.5'), findsNothing);
+    expect(find.text('North Reach 9.0'), findsOneWidget);
+    expect(find.text('MOST USED KITE'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets('empty state renders when there is no gear at all', (
+    tester,
+  ) async {
+    // A genuinely empty DB — no sessions, no gear.
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No gear yet — add your quiver'), findsOneWidget);
+    expect(find.text('+ ADD GEAR'), findsOneWidget);
+    expect(find.byKey(const ValueKey('gear-featured-card')), findsNothing);
+
+    await _settle(tester);
+  });
+}

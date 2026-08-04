@@ -77,13 +77,47 @@ void main() {
   });
 
   test(
-    'gearRollupProvider returns an empty list with no GearItems seeded',
+    'gearRollupProvider returns an empty list before the dev gear seed runs',
     () async {
-      await seedDevDataIfEmpty(db);
-      // Provider sincrono e reattivo (vedi doc comment in session_providers.dart
-      // sul perché non è un FutureProvider) — nessun .future da attendere.
+      // No seedDevDataIfEmpty call at all — a genuinely empty DB.
+      container.listen(gearRollupProvider, (_, _) {});
+      await pumpEventQueue();
       final rollup = container.read(gearRollupProvider);
       expect(rollup, isEmpty);
+    },
+  );
+
+  test(
+    'gearRollupProvider includes the S10 dev-seed quiver after seeding',
+    () async {
+      await seedDevDataIfEmpty(db);
+      // Priming — see the identical comment on the "joins GearItems +
+      // SessionGear + Sessions" test below for why this is needed.
+      container.listen(gearRollupProvider, (_, _) {});
+      await pumpEventQueue();
+
+      final rollup = container.read(gearRollupProvider);
+      expect(rollup, hasLength(4));
+
+      // Linked to both seeded wing sessions — most-used-by-hours, and its
+      // best height (8.42) is the real all-time PB.
+      final wing60 = rollup.firstWhere(
+        (r) => r.gear.name == 'Duotone Slick 6.0',
+      );
+      expect(wing60.sessionCount, 2);
+      expect(wing60.bestHeightM, closeTo(8.42, 0.001));
+      expect(
+        wing60.hoursTracked,
+        greaterThan(
+          rollup.firstWhere((r) => r.gear.name == 'Armstrong HA 1120').hoursTracked,
+        ),
+      );
+
+      // Deliberately unlinked — the real "under-used" example.
+      final wing45 = rollup.firstWhere(
+        (r) => r.gear.name == 'Duotone Slick 4.5',
+      );
+      expect(wing45.sessionCount, 0);
     },
   );
 
@@ -121,6 +155,10 @@ void main() {
   });
 
   test('sessionDetailProvider includes gear linked via SessionGear', () async {
+    // seedDevDataIfEmpty already links its own 'dev-seed-gear-wing-60' item
+    // to 'dev-seed-wing-pb' (see dev_seed.dart's `_seedDevGear`) — this test
+    // adds one more custom link on top of that real one to prove
+    // sessionDetailProvider surfaces *every* linked item, not just the seed's.
     await seedDevDataIfEmpty(db);
     await db
         .into(db.gearItems)
@@ -144,7 +182,10 @@ void main() {
     final detail = await container.read(
       sessionDetailProvider('dev-seed-wing-pb').future,
     );
-    expect(detail!.gear, hasLength(1));
-    expect(detail.gear.single.name, 'Duotone Slick 6.0');
+    expect(detail!.gear, hasLength(2));
+    expect(
+      detail.gear.firstWhere((g) => g.id == 'gear-1').name,
+      'Duotone Slick 6.0',
+    );
   });
 }
