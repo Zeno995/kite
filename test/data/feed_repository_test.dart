@@ -22,17 +22,36 @@ class FakeFeedApi implements FeedApi {
   final List<String> callLog = [];
 
   @override
-  Future<List<Map<String, dynamic>>> fetchFeedPage({DateTime? before, required int limit}) async {
+  Future<List<Map<String, dynamic>>> fetchFeedPage({FeedCursor? before, required int limit}) async {
     callLog.add('fetchFeedPage');
+    // `started_at desc, id desc` — same composite order the real
+    // `SupabaseFeedApi` now requests (fix round 1, Important 2: a tie
+    // breaker is required, two rows can share the exact same `started_at`).
     final List<Map<String, dynamic>> sorted = List.of(sessions)
-      ..sort((a, b) => (b['started_at'] as String).compareTo(a['started_at'] as String));
+      ..sort((a, b) {
+        final int byDate = (b['started_at'] as String).compareTo(a['started_at'] as String);
+        if (byDate != 0) return byDate;
+        return (b['id'] as String).compareTo(a['id'] as String);
+      });
     final List<Map<String, dynamic>> filtered = before == null
         ? sorted
         : [
             for (final row in sorted)
-              if (DateTime.parse(row['started_at'] as String).isBefore(before)) row,
+              if (_isAfterCursor(row, before)) row,
           ];
     return filtered.take(limit).toList();
+  }
+
+  /// `true` when [row] sorts strictly after [cursor] in `started_at desc,
+  /// id desc` order — mirrors the real composite `.or()` filter
+  /// `SupabaseFeedApi` sends (timestamp-less-than, or timestamp-equal with
+  /// a lexicographically smaller id).
+  bool _isAfterCursor(Map<String, dynamic> row, FeedCursor cursor) {
+    final DateTime rowStartedAt = DateTime.parse(row['started_at'] as String);
+    final String rowId = row['id'] as String;
+    if (rowStartedAt.isBefore(cursor.startedAt)) return true;
+    if (rowStartedAt.isAtSameMomentAs(cursor.startedAt) && rowId.compareTo(cursor.id) < 0) return true;
+    return false;
   }
 
   @override
@@ -302,7 +321,10 @@ void main() {
       final FeedPage page = await repo.fetchFeed(limit: 2);
       expect(page.posts.map((p) => p.id).toList(), ['s1', 's2']);
       expect(page.hasMore, isTrue);
-      expect(page.nextCursor, fixedNow.subtract(const Duration(hours: 2)));
+      expect(
+        page.nextCursor,
+        FeedCursor(startedAt: fixedNow.subtract(const Duration(hours: 2)), id: 's2'),
+      );
     });
 
     test('hasMore false when the server page is exactly the tail', () async {
@@ -326,6 +348,40 @@ void main() {
       expect(second.posts.map((p) => p.id).toList(), ['s3']);
       expect(second.hasMore, isFalse);
     });
+
+    test(
+      'duplicate started_at straddling the page boundary: no post lost, none duplicated '
+      '(fix round 1, Important 2)',
+      () async {
+        // s1..s4 share the exact same `started_at` — with a page size of 2,
+        // s2/s3 straddle the boundary. Tie-broken by `id desc`, so the
+        // deterministic full order is s4, s3, s2, s1.
+        final String sameInstant = fixedNow.subtract(const Duration(hours: 1)).toIso8601String();
+        api.sessions.addAll([
+          _row(id: 's1', userId: 'u1', startedAt: sameInstant),
+          _row(id: 's2', userId: 'u1', startedAt: sameInstant),
+          _row(id: 's3', userId: 'u1', startedAt: sameInstant),
+          _row(id: 's4', userId: 'u1', startedAt: sameInstant),
+        ]);
+
+        final FeedPage first = await repo.fetchFeed(limit: 2);
+        expect(first.posts.map((p) => p.id).toList(), ['s4', 's3']);
+        expect(first.hasMore, isTrue);
+
+        final FeedPage second = await repo.fetchFeed(before: first.nextCursor, limit: 2);
+        expect(second.posts.map((p) => p.id).toList(), ['s2', 's1']);
+        expect(second.hasMore, isFalse);
+
+        // Union of both pages is exactly the 4 seeded ids — nothing lost,
+        // nothing duplicated. A plain `started_at.lt.<cursor>` filter (the
+        // pre-fix behaviour) would have dropped s2 here: it shares
+        // `first.nextCursor`'s `started_at` exactly, so `lt` alone excludes
+        // it from *every* page.
+        final List<String> all = [...first.posts, ...second.posts].map((p) => p.id).toList();
+        expect(all.toSet(), {'s1', 's2', 's3', 's4'});
+        expect(all, hasLength(4));
+      },
+    );
   });
 
   group('fetchFeed — block filtering', () {

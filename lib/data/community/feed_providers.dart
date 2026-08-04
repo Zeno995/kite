@@ -19,6 +19,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../domain/community_models.dart';
 import '../remote/supabase_providers.dart';
 import 'feed_repository.dart';
+import 'profile_repository.dart' show blockAction;
 
 const int _kFeedPageSize = FeedRepository.pageSize;
 
@@ -63,7 +64,7 @@ class FeedPostsState {
 /// (contract: `started_at=lt.<cursor>`) — not part of [FeedPostsState] since
 /// no screen needs to read it, only [loadMore] itself.
 class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
-  DateTime? _cursor;
+  FeedCursor? _cursor;
 
   /// Re-entrancy guard for [loadMore] — `state` itself stays `AsyncData`
   /// throughout an in-flight `loadMore` (it only ever becomes `AsyncLoading`
@@ -176,6 +177,30 @@ Future<void> addFeedComment(WidgetRef ref, String sessionId, String body) async 
   await repo.addComment(sessionId: sessionId, userId: userId, rawBody: body);
   ref.invalidate(postCommentsProvider(sessionId));
   ref.invalidate(feedPostProvider(sessionId));
+}
+
+/// Blocks [targetUserId] for the signed-in user and refreshes every cached
+/// state that block affects — the **one** place "block" is fully performed
+/// in this codebase (fix round 1, Critical 1: every screen that can block a
+/// user must call this, never [blockAction] directly, or the block silently
+/// doesn't take effect until the app restarts).
+///
+/// [blockedUserIdsProvider] is cached across feed pages by design (its own
+/// doc comment: "lista block in cache provider" — a block shouldn't cost a
+/// lookup per scroll), which means nothing invalidates it automatically;
+/// [feedPostsProvider] reads it once via `ref.watch(blockedUserIdsProvider.
+/// future)` in [FeedPostsNotifier.build] and otherwise never re-checks it.
+/// Before this fix, every call site invalidated at most [feedPostsProvider]
+/// (post detail) or nothing at all (the mini profile sheet's ⋯ — the most
+/// common block path: avatar tap → mini profile → ⋯ → Blocca — had no
+/// `onBlocked` wired at all), so [feedPostsProvider] rebuilt against the
+/// *same stale* [blockedUserIdsProvider] value either way and the blocked
+/// author's posts kept showing. Invalidating both, in order, guarantees
+/// [feedPostsProvider] rebuilds against a freshly-fetched blocked set.
+Future<void> blockUserAndRefreshFeed(WidgetRef ref, String targetUserId) async {
+  await blockAction(ref, targetUserId);
+  ref.invalidate(blockedUserIdsProvider);
+  ref.invalidate(feedPostsProvider);
 }
 
 /// Realtime for one open post — `postgres_changes` on `comments`/

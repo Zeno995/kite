@@ -95,6 +95,12 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     setState(() => _reacting = true);
     try {
       await toggleReaction(ref, widget.postId, currentlyReacted: currentlyReacted);
+    } catch (_) {
+      // Fix round 1, Important 3 — was silently swallowed before (no
+      // catch at all): a network/RLS failure just left the button looking
+      // like nothing happened, with the state reloading on the next
+      // provider refresh to reveal it never actually toggled.
+      if (mounted) _showToast(context, 'Non è stato possibile aggiornare la reazione. Riprova.');
     } finally {
       if (mounted) setState(() => _reacting = false);
     }
@@ -197,12 +203,14 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                     post: post,
                     onBack: () => _goBack(context),
                     onAvatarTap: () => showMiniProfileSheet(context, ref, userId: post.authorId),
-                    // Contract: "dopo block → refresh feed" — invalidating
-                    // `feedPostsProvider` is enough (this screen keeps
-                    // showing the now-blocked author's post itself; the
-                    // block's effect is that they no longer appear once the
-                    // rider goes back to the feed list, same as blocking
-                    // from the mini profile sheet). Deliberately no
+                    // `blockUserAndRefreshFeed` is the one centralized
+                    // "block" entry point (fix round 1, Critical 1) — it
+                    // performs the remote block *and* invalidates every
+                    // cache the block affects (`blockedUserIdsProvider` +
+                    // `feedPostsProvider`), so the blocked author's posts
+                    // are actually gone once the rider goes back to the
+                    // feed list, not just superficially refreshed against
+                    // the same stale blocked set. Deliberately no
                     // navigation here — `_goBack` depends on a `GoRouter`
                     // ancestor, which every real route into this screen has,
                     // but nothing about "refresh feed" requires leaving the
@@ -213,7 +221,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                       targetKind: 'session',
                       targetId: post.id,
                       targetUserId: post.authorId,
-                      onBlocked: () => ref.invalidate(feedPostsProvider),
+                      onBlock: () => blockUserAndRefreshFeed(ref, post.authorId),
                     ),
                   ),
                   const SizedBox(height: 18),
@@ -239,13 +247,23 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                     _CommentRow(
                       colors: colors,
                       comment: comments[i],
+                      // Same centralized `blockUserAndRefreshFeed` as the
+                      // post-level "⋯" above, plus this open post's own
+                      // comment list — the commenter's own visibility rule
+                      // (`comments_select` RLS, `blocked_users`-aware) means
+                      // the server already stops returning their comments
+                      // here once blocked; the local `postCommentsProvider`
+                      // cache just needs telling to re-fetch.
                       onMore: () => showReportOrBlockSheet(
                         context,
                         ref,
                         targetKind: 'comment',
                         targetId: comments[i].id,
                         targetUserId: comments[i].authorId,
-                        onBlocked: () => ref.invalidate(postCommentsProvider(widget.postId)),
+                        onBlock: () async {
+                          await blockUserAndRefreshFeed(ref, comments[i].authorId);
+                          ref.invalidate(postCommentsProvider(widget.postId));
+                        },
                       ),
                     ),
                   ],

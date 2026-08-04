@@ -48,8 +48,16 @@ class _FakeProfileApi implements ProfileApi {
     (profiles[userId] ??= {})['username'] = username;
   }
 
+  /// Fix round 1, Important 3 coverage — forces [updateProfile] to fail
+  /// with a *generic* (non-`ProfileValidationException`) error, so a widget
+  /// test can prove `_EditProfileSheetState._save` now catches it too (it
+  /// used to only catch `ProfileValidationException`, leaving network/
+  /// storage failures unhandled).
+  bool throwGenericOnUpdate = false;
+
   @override
   Future<void> updateProfile(String userId, Map<String, dynamic> patch) async {
+    if (throwGenericOnUpdate) throw Exception('network down');
     (profiles[userId] ??= {}).addAll(patch);
   }
 
@@ -536,6 +544,39 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Nome già in uso'), findsOneWidget);
+        expect(find.text('Modifica profilo'), findsOneWidget); // sheet still open
+
+        // Dismiss before teardown.
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pumpAndSettle();
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
+      'fix round 1, Important 3: a generic (network) failure on Salva shows a sobrio '
+      'inline error too, not just ProfileValidationException',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final _FakeProfileApi api = _FakeProfileApi()
+          ..profiles['u1'] = {'id': 'u1'}
+          ..throwGenericOnUpdate = true;
+
+        await tester.pumpWidget(
+          _profileApp(prefs, db, extraOverrides: realProfileOverrides('u1', api)),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('profile-identity-row')));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField).first, 'Marco');
+        await tester.tap(find.text('SALVA'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Salvataggio non riuscito. Riprova.'), findsOneWidget);
         expect(find.text('Modifica profilo'), findsOneWidget); // sheet still open
 
         // Dismiss before teardown.

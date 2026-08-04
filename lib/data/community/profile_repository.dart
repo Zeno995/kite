@@ -596,14 +596,18 @@ Future<void> reportAction(
   await repo.report(reporterId: userId, targetKind: targetKind, targetId: targetId, reason: reason);
 }
 
-/// Blocks [targetUserId] for the signed-in user, then invalidates
-/// [blockedUserIdsProvider] (`feed_providers.dart`) so the feed re-fetches
-/// its first page with the new block already filtering the target out
-/// (contract: "dopo block → refresh feed"). Imported lazily via `ref` only
-/// (no direct import of `feed_providers.dart` needed — `ref.invalidate`
-/// takes any `ProviderOrFamily`, and callers already have that provider in
-/// scope through their own imports); see `feed_screen.dart`/
-/// `post_detail_screen.dart` call sites for the actual invalidation.
+/// Performs the remote block only — **not** the "and refresh the feed" half
+/// of the contract ("dopo block → refresh feed"). This function alone was
+/// mistakenly treated as the whole story in the first pass (fix round 1,
+/// Critical 1): every screen that blocks a user must go through
+/// `feed_providers.dart`'s `blockUserAndRefreshFeed` instead, which calls
+/// this and then invalidates every cache that block affects
+/// (`blockedUserIdsProvider`, `feedPostsProvider`) — see that function's own
+/// doc comment for why skipping either invalidation leaves the blocked
+/// author's posts visible until the app restarts. Kept here (not moved) so
+/// `profile_repository.dart` stays free of a `feed_providers.dart` import
+/// (this file has no reason to know about the feed) — `feed_providers.dart`
+/// imports this instead.
 Future<void> blockAction(WidgetRef ref, String targetUserId) async {
   final ProfileRepository? repo = ref.read(profileRepositoryProvider);
   final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;

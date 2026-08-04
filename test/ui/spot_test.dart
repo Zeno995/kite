@@ -46,6 +46,11 @@ class _FakeSpotGroupApi implements SpotGroupApi {
   final Map<String, Set<String>> members = {};
   int _nextId = 1;
 
+  /// Fix round 1, Important 3 coverage — forces [joinGroup]/[leaveGroup] to
+  /// fail so a widget test can prove `_GroupRowState`'s handlers now catch
+  /// it (SnackBar) instead of leaving the tap silently do nothing.
+  bool throwOnMutate = false;
+
   @override
   Future<Map<String, dynamic>?> fetchGroupBySpot(String spotId) async {
     final String? groupId = groupsBySpot[spotId];
@@ -62,6 +67,7 @@ class _FakeSpotGroupApi implements SpotGroupApi {
 
   @override
   Future<String> joinGroup(String spotId) async {
+    if (throwOnMutate) throw Exception('network down');
     final String groupId = groupsBySpot[spotId] ?? 'group-${_nextId++}';
     groupsBySpot[spotId] = groupId;
     (members[groupId] ??= {}).add('me');
@@ -70,6 +76,7 @@ class _FakeSpotGroupApi implements SpotGroupApi {
 
   @override
   Future<void> leaveGroup({required String groupId, required String userId}) async {
+    if (throwOnMutate) throw Exception('network down');
     members[groupId]?.remove(userId);
   }
 }
@@ -496,6 +503,32 @@ void main() {
       expect(groupApi.groupsBySpot[_kSpotUuid], isNotNull);
     });
 
+    testWidgets(
+      'fix round 1, Important 3: a failed JOIN shows an error SnackBar, no unhandled '
+      'exception, stays JOIN',
+      (tester) async {
+        final KitePreferences prefs = await _freshPrefs();
+        final _FakeSpotGroupApi groupApi = _FakeSpotGroupApi()..throwOnMutate = true;
+
+        await tester.pumpWidget(
+          _wrap(
+            _kSpotUuid,
+            prefs,
+            overrides: groupOverrides(groupApi, spotRow: spotRow(), extra: _signedInOverrides('me')),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('JOIN'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Impossibile unirsi al gruppo. Riprova.'), findsOneWidget);
+        expect(find.text('JOIN'), findsOneWidget);
+        expect(groupApi.groupsBySpot[_kSpotUuid], isNull);
+      },
+    );
+
     testWidgets('already a member: shows LEAVE + real member count, tapping LEAVE removes the membership', (
       tester,
     ) async {
@@ -522,5 +555,34 @@ void main() {
       expect(find.text('JOIN'), findsOneWidget);
       expect(find.text('1 MEMBRI'), findsOneWidget);
     });
+
+    testWidgets(
+      'fix round 1, Important 3: a failed LEAVE shows an error SnackBar, no unhandled '
+      'exception, stays a member',
+      (tester) async {
+        final KitePreferences prefs = await _freshPrefs();
+        final _FakeSpotGroupApi groupApi = _FakeSpotGroupApi();
+        await groupApi.joinGroup(_kSpotUuid); // seeds 'me' as a member
+        groupApi.throwOnMutate = true;
+
+        await tester.pumpWidget(
+          _wrap(
+            _kSpotUuid,
+            prefs,
+            overrides: groupOverrides(groupApi, spotRow: spotRow(), extra: _signedInOverrides('me')),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('LEAVE'), findsOneWidget);
+        await tester.tap(find.text('LEAVE'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Impossibile lasciare il gruppo. Riprova.'), findsOneWidget);
+        expect(find.text('LEAVE'), findsOneWidget);
+        expect(find.text('1 MEMBRI'), findsOneWidget);
+      },
+    );
   });
 }

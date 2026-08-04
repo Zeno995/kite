@@ -7,6 +7,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../data/community/feed_providers.dart' show blockUserAndRefreshFeed;
 import '../../../data/community/profile_repository.dart';
 import '../../../data/remote/supabase_providers.dart';
 import '../icons.dart';
@@ -83,6 +84,19 @@ class _MiniProfileBody extends ConsumerStatefulWidget {
 class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
   bool _toggling = false;
 
+  void _toast(String text) {
+    if (!mounted) return;
+    final KiteColors colors = context.kiteColors;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text, style: KiteText.note(color: colors.textPrimary)),
+          backgroundColor: colors.bgRaised,
+        ),
+      );
+  }
+
   Future<void> _handleFollowTap() async {
     if (_toggling) return;
     final bool signedIn = await ensureSignedIn(context, ref);
@@ -90,6 +104,10 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
     setState(() => _toggling = true);
     try {
       await toggleFollowAction(ref, widget.userId, currentlyFollowing: widget.data.isFollowing);
+    } catch (_) {
+      // Fix round 1, Important 3 — was silently swallowed before: the
+      // button would just sit there un-updated with no explanation.
+      _toast('Aggiornamento non riuscito. Riprova.');
     } finally {
       if (mounted) setState(() => _toggling = false);
     }
@@ -104,6 +122,13 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
       targetKind: 'profile',
       targetId: widget.userId,
       targetUserId: widget.userId,
+      // Fix round 1, Critical 1 — this was the most common block path
+      // (avatar tap → mini profile → ⋯ → Blocca) and previously had *no*
+      // refresh wired at all (`onBlocked` was left unset), so a block from
+      // here never took visible effect until the app restarted. Every
+      // block must go through this one centralized function — see its own
+      // doc comment.
+      onBlock: () => blockUserAndRefreshFeed(ref, widget.userId),
     );
   }
 

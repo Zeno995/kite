@@ -25,6 +25,13 @@ class _FakeProfileApi implements ProfileApi {
   final List<Map<String, dynamic>> reports = [];
   final Set<(String, String)> blocks = {};
 
+  /// Fires after [block] records the pair — tests wire this to keep a
+  /// `_FakeFeedApi`'s own `blockedByMe` set in sync, the same way the real
+  /// `blocked_users` table backs both `ProfileApi.block`'s insert and
+  /// `FeedApi.fetchBlockedUserIds`'s select (two different tables' worth of
+  /// fake state in this test file would otherwise silently drift apart).
+  void Function(String blockerId, String blockedId)? onBlockRecorded;
+
   @override
   Future<Map<String, dynamic>?> fetchProfile(String userId) async {
     final Map<String, dynamic>? row = profiles[userId];
@@ -49,8 +56,15 @@ class _FakeProfileApi implements ProfileApi {
   @override
   Future<bool> isFollowing({required String followerId, required String followeeId}) async => false;
 
+  /// Fix round 1, Important 3 coverage — forces [follow] to fail so a
+  /// widget test can prove the mini profile sheet's `_handleFollowTap` now
+  /// catches it (SnackBar) instead of silently swallowing it as before.
+  bool throwOnFollow = false;
+
   @override
-  Future<void> follow({required String followerId, required String followeeId}) async {}
+  Future<void> follow({required String followerId, required String followeeId}) async {
+    if (throwOnFollow) throw Exception('network down');
+  }
 
   @override
   Future<void> unfollow({required String followerId, required String followeeId}) async {}
@@ -73,6 +87,7 @@ class _FakeProfileApi implements ProfileApi {
   @override
   Future<void> block({required String blockerId, required String blockedId}) async {
     blocks.add((blockerId, blockedId));
+    onBlockRecorded?.call(blockerId, blockedId);
   }
 }
 
@@ -101,16 +116,30 @@ class _FakeFeedApi implements FeedApi {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> fetchFeedPage({DateTime? before, required int limit}) async {
+  Future<List<Map<String, dynamic>>> fetchFeedPage({FeedCursor? before, required int limit}) async {
+    // `started_at desc, id desc` — same composite order/tie-break the real
+    // `SupabaseFeedApi` now requests (fix round 1, Important 2).
     final List<Map<String, dynamic>> sorted = List.of(sessions)
-      ..sort((a, b) => (b['started_at'] as String).compareTo(a['started_at'] as String));
+      ..sort((a, b) {
+        final int byDate = (b['started_at'] as String).compareTo(a['started_at'] as String);
+        if (byDate != 0) return byDate;
+        return (b['id'] as String).compareTo(a['id'] as String);
+      });
     final List<Map<String, dynamic>> filtered = before == null
         ? sorted
         : [
             for (final row in sorted)
-              if (DateTime.parse(row['started_at'] as String).isBefore(before)) row,
+              if (_isAfterCursor(row, before)) row,
           ];
     return filtered.take(limit).map(_withLiveCounts).toList();
+  }
+
+  bool _isAfterCursor(Map<String, dynamic> row, FeedCursor cursor) {
+    final DateTime rowStartedAt = DateTime.parse(row['started_at'] as String);
+    final String rowId = row['id'] as String;
+    if (rowStartedAt.isBefore(cursor.startedAt)) return true;
+    if (rowStartedAt.isAtSameMomentAs(cursor.startedAt) && rowId.compareTo(cursor.id) < 0) return true;
+    return false;
   }
 
   @override
@@ -137,16 +166,29 @@ class _FakeFeedApi implements FeedApi {
     };
   }
 
+  /// Kept in sync with a `_FakeProfileApi.onBlockRecorded` hook (real
+  /// blocks go through `blocked_users`, which backs both the insert and
+  /// this select server-side — see that field's own doc comment).
+  final Set<String> blockedByMe = {};
+
   @override
-  Future<Set<String>> fetchBlockedUserIds(String userId) async => const {};
+  Future<Set<String>> fetchBlockedUserIds(String userId) async => Set.of(blockedByMe);
+
+  /// Fix round 1, Important 3 coverage — forces `addReaction`/
+  /// `removeReaction` to fail so the widget test can prove `_handleSendIt`
+  /// now catches it (SnackBar, no unhandled exception) instead of silently
+  /// swallowing it as before.
+  bool throwOnReact = false;
 
   @override
   Future<void> addReaction({required String sessionId, required String userId}) async {
+    if (throwOnReact) throw Exception('network down');
     (reactions[sessionId] ??= {}).add(userId);
   }
 
   @override
   Future<void> removeReaction({required String sessionId, required String userId}) async {
+    if (throwOnReact) throw Exception('network down');
     reactions[sessionId]?.remove(userId);
   }
 
@@ -565,6 +607,31 @@ void main() {
       expect(api.reactions['feed-sofia-1']!.contains('me'), isFalse);
     });
 
+    testWidgets(
+      'fix round 1, Important 3: a failed SEND IT shows an error SnackBar, no unhandled '
+      'exception, count stays unchanged',
+      (tester) async {
+        final _FakeFeedApi api = apiWithSofia()..throwOnReact = true;
+        await tester.pumpWidget(
+          _wrap(
+            const PostDetailScreen(postId: 'feed-sofia-1'),
+            overrides: [...repoOverride(api), ..._signedInOverrides('me')],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.textContaining('SEND IT · 168'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Non è stato possibile aggiornare la reazione. Riprova.'), findsOneWidget);
+        // Count never actually moved — the mutation genuinely failed, this
+        // isn't an optimistic update left un-rolled-back.
+        expect(find.textContaining('SEND IT · 168'), findsOneWidget);
+        expect(api.reactions['feed-sofia-1'], isNull);
+      },
+    );
+
     testWidgets('signed in: composer posts a real comment and it appears in the list', (
       tester,
     ) async {
@@ -650,6 +717,108 @@ void main() {
       expect(find.text('3'), findsOneWidget); // followers
       expect(find.text('5'), findsOneWidget); // following
     });
+
+    testWidgets(
+      'fix round 1, Important 3: a failed Follow tap in the mini profile sheet shows an '
+      'error SnackBar, no unhandled exception',
+      (tester) async {
+        final _FakeFeedApi feedApi = _FakeFeedApi()
+          ..sessions.add(
+            _row(id: 'feed-marco-1', userId: 'marco-id', authorName: 'Marco Fadda', startedAt: fixedNow),
+          );
+        final _FakeProfileApi profileApi = _FakeProfileApi()
+          ..profiles['marco-id'] = {'id': 'marco-id', 'username': 'marcof'}
+          ..throwOnFollow = true;
+
+        await tester.pumpWidget(
+          _wrap(
+            const FeedScreen(),
+            overrides: [
+              ...repoOverride(feedApi),
+              ...profileOverride(profileApi),
+              ..._signedInOverrides('me'),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.bySemanticsLabel('Marco Fadda — open profile').first);
+        await tester.pumpAndSettle();
+
+        expect(find.text('FOLLOW'), findsOneWidget);
+        await tester.tap(find.text('FOLLOW'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Aggiornamento non riuscito. Riprova.'), findsOneWidget);
+        // Never actually flipped to Following — the mutation genuinely
+        // failed.
+        expect(find.text('FOLLOW'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'CRITICAL FIX (round 1): blocking from the mini profile sheet — the most common '
+      'block path (avatar → mini profile → ⋯ → Blocca) — removes the blocked author\'s '
+      'post from the feed in the same session, without an app restart',
+      (tester) async {
+        final _FakeFeedApi feedApi = _FakeFeedApi()
+          ..sessions.add(
+            _row(
+              id: 's-blocked',
+              userId: 'blocked-id',
+              authorName: 'Blocked Author',
+              startedAt: fixedNow,
+            ),
+          )
+          ..sessions.add(
+            _row(
+              id: 's-other',
+              userId: 'other-id',
+              authorName: 'Other Rider',
+              startedAt: fixedNow.subtract(const Duration(hours: 1)),
+            ),
+          );
+        final _FakeProfileApi profileApi = _FakeProfileApi()
+          ..profiles['blocked-id'] = {'id': 'blocked-id', 'username': 'blockeduser'}
+          ..onBlockRecorded = (blockerId, blockedId) => feedApi.blockedByMe.add(blockedId);
+
+        await tester.pumpWidget(
+          _wrap(
+            const FeedScreen(),
+            overrides: [
+              ...repoOverride(feedApi),
+              ...profileOverride(profileApi),
+              ..._signedInOverrides('me'),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Both posts visible before the block.
+        expect(find.text('Blocked Author'), findsOneWidget);
+        expect(find.text('Other Rider'), findsOneWidget);
+
+        // Avatar → mini profile → ⋯ → Blocca utente → confirm.
+        await tester.tap(find.bySemanticsLabel('Blocked Author — open profile').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.bySemanticsLabel('More').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Blocca utente'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Blocca'));
+        await tester.pumpAndSettle();
+
+        expect(profileApi.blocks, contains(('me', 'blocked-id')));
+        // The bug (fix round 1, Critical 1): the blocked author's post
+        // stayed visible in the feed list because neither
+        // `blockedUserIdsProvider` nor `feedPostsProvider` were refreshed
+        // from this path. Now both are, via the one centralized
+        // `blockUserAndRefreshFeed`.
+        expect(find.text('Blocked Author'), findsNothing);
+        expect(find.text('Other Rider'), findsOneWidget);
+      },
+    );
 
     testWidgets('post detail "⋯" opens the action sheet; Segnala → Spam records a report', (
       tester,

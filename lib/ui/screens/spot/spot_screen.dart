@@ -494,6 +494,23 @@ class _GroupRow extends ConsumerStatefulWidget {
 class _GroupRowState extends ConsumerState<_GroupRow> {
   bool _busy = false;
 
+  // Fix round 1, Important 3 — same `login_sheet.dart`-style sobrio-Italian
+  // SnackBar every other unguarded mutation this round gained; previously
+  // neither `_handleJoin` nor `_handleLeave` caught anything at all, so a
+  // network/RLS failure just left the button silently un-updated.
+  void _toast(String text) {
+    if (!mounted) return;
+    final KiteColors colors = context.kiteColors;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text, style: KiteText.note(color: colors.textPrimary)),
+          backgroundColor: colors.bgRaised,
+        ),
+      );
+  }
+
   Future<void> _handleJoin() async {
     if (_busy) return;
     final bool signedIn = await ensureSignedIn(context, ref);
@@ -501,6 +518,8 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
     setState(() => _busy = true);
     try {
       await joinSpotGroupAction(ref, widget.spotId);
+    } catch (_) {
+      if (mounted) _toast('Impossibile unirsi al gruppo. Riprova.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -511,6 +530,8 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
     setState(() => _busy = true);
     try {
       await leaveSpotGroupAction(ref, widget.spotId, groupId: groupId);
+    } catch (_) {
+      if (mounted) _toast('Impossibile lasciare il gruppo. Riprova.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }

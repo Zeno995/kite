@@ -10,7 +10,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../data/community/profile_repository.dart';
+import '../../../data/community/profile_repository.dart' show reportAction;
 import '../tokens.dart';
 import '../typography.dart';
 import 'kite_context.dart';
@@ -24,17 +24,27 @@ const List<(String, String)> _kReportReasons = [
   ('other', 'Altro'),
 ];
 
+const String _kReportErrorText = 'Segnalazione non riuscita. Riprova.';
+const String _kBlockErrorText = 'Blocco non riuscito. Riprova.';
+
 /// Opens the "⋯" sheet for [targetKind] (`'session'`/`'comment'`)
-/// [targetId] authored by [targetUserId]. [onBlocked] fires after a
-/// successful block — callers use it to refresh whatever list is currently
-/// showing that user's content (contract: "dopo block → refresh feed").
+/// [targetId] authored by [targetUserId]. [onBlock] performs the block
+/// itself — **required**, not optional: this sheet has no built-in idea of
+/// "block", it only calls whatever [onBlock] does. Every caller must pass
+/// `feed_providers.dart`'s `blockUserAndRefreshFeed` (never
+/// `profile_repository.dart`'s bare `blockAction`), which both performs the
+/// remote block *and* refreshes every cache the block affects (contract:
+/// "dopo block → refresh feed") — see that function's own doc comment (fix
+/// round 1, Critical 1: a missing/incomplete refresh here is exactly the bug
+/// that shipped in the first pass, discovered via the mini profile sheet's
+/// block path having no refresh wired at all).
 Future<void> showReportOrBlockSheet(
   BuildContext context,
   WidgetRef ref, {
   required String targetKind,
   required String targetId,
   required String targetUserId,
-  VoidCallback? onBlocked,
+  required Future<void> Function() onBlock,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -46,7 +56,7 @@ Future<void> showReportOrBlockSheet(
       targetKind: targetKind,
       targetId: targetId,
       targetUserId: targetUserId,
-      onBlocked: onBlocked,
+      onBlock: onBlock,
     ),
   );
 }
@@ -57,13 +67,13 @@ class ReportBlockSheet extends ConsumerStatefulWidget {
     required this.targetKind,
     required this.targetId,
     required this.targetUserId,
-    this.onBlocked,
+    required this.onBlock,
   });
 
   final String targetKind;
   final String targetId;
   final String targetUserId;
-  final VoidCallback? onBlocked;
+  final Future<void> Function() onBlock;
 
   @override
   ConsumerState<ReportBlockSheet> createState() => _ReportBlockSheetState();
@@ -97,6 +107,14 @@ class _ReportBlockSheetState extends ConsumerState<ReportBlockSheet> {
       await reportAction(ref, targetKind: widget.targetKind, targetId: widget.targetId, reason: reason);
       if (mounted) Navigator.of(context).pop();
       _toast('Segnalazione inviata.');
+    } catch (_) {
+      // Fix round 1, Important 3 — no silent failure: a network/RLS error
+      // here used to leave the sheet just... sitting there with no
+      // feedback, same class of bug as the other unguarded mutations this
+      // round fixes (`login_sheet.dart`'s `_showRetry` is the established
+      // pattern this mirrors, minus the retry action — resubmitting is just
+      // tapping the same reason chip again).
+      if (mounted) _toast(_kReportErrorText);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -131,10 +149,13 @@ class _ReportBlockSheetState extends ConsumerState<ReportBlockSheet> {
     if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      await blockAction(ref, widget.targetUserId);
-      widget.onBlocked?.call();
+      await widget.onBlock();
       if (mounted) Navigator.of(context).pop();
       _toast('Utente bloccato.');
+    } catch (_) {
+      // Fix round 1, Important 3 — same reasoning as `_submitReport`'s
+      // identical catch.
+      if (mounted) _toast(_kBlockErrorText);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

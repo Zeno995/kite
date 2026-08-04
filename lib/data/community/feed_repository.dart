@@ -18,6 +18,34 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../domain/community_models.dart';
 import '../../domain/sport.dart';
 
+/// Keyset pagination cursor — `started_at` alone isn't unique enough: two
+/// sessions published in the exact same instant can straddle a page
+/// boundary, and a single-column `started_at.lt.<cursor>` filter would
+/// silently drop whichever one lands exactly *on* the cursor value (fix
+/// round 1, Important 2 — discovered via a widget/repository test seeding
+/// two rows with an identical `started_at` across the page-size boundary).
+/// The cursor is therefore the composite `(started_at, id)` pair, matching
+/// the query's own `order(started_at desc, id desc)` — "strictly after this
+/// row in that order" is expressible as a single tie-broken filter. [id]
+/// ties break on `sessions.id`'s own lexicographic `text` ordering (not a
+/// semantic timestamp) — it only needs to be *stable*, not meaningful.
+class FeedCursor {
+  const FeedCursor({required this.startedAt, required this.id});
+
+  final DateTime startedAt;
+  final String id;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FeedCursor && other.startedAt.isAtSameMomentAs(startedAt) && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(startedAt, id);
+
+  @override
+  String toString() => 'FeedCursor(startedAt: $startedAt, id: $id)';
+}
+
 /// One page of the feed (contract: `sessions?select=...&order=started_at.
 /// desc&limit=20` + keyset pagination).
 class FeedPage {
@@ -29,10 +57,10 @@ class FeedPage {
   /// — there's a next page to fetch.
   final bool hasMore;
 
-  /// `started_at` of the last row on this page (UTC) — pass as `before` to
+  /// `(started_at, id)` of the last row on this page — pass as `before` to
   /// [FeedRepository.fetchFeed] to fetch the next page. `null` only when the
   /// page itself came back empty.
-  final DateTime? nextCursor;
+  final FeedCursor? nextCursor;
 }
 
 /// A single post (5.2) plus whether the current user has already reacted to
@@ -51,14 +79,15 @@ class PostDetail {
 /// already `Map<String, dynamic>` (`supabase_flutter`'s own `PostgrestMap`
 /// typedef), so this interface needs no `supabase_flutter` import at all.
 abstract interface class FeedApi {
-  /// One page of the feed, newest session first (`started_at desc`). RLS is
-  /// the *visibility* filter (own + public + followers, `global-
-  /// constraints.md`) — this never adds a client-side visibility filter of
-  /// its own. [before] is an exclusive `started_at` keyset cursor (`null`
-  /// for the first page). Rows carry the contract's embedded shape:
-  /// `profiles`, `session_metrics`, `spots`, `reactions`(count),
-  /// `comments`(count).
-  Future<List<Map<String, dynamic>>> fetchFeedPage({DateTime? before, required int limit});
+  /// One page of the feed, newest session first (`started_at desc, id
+  /// desc`). RLS is the *visibility* filter (own + public + followers,
+  /// `global-constraints.md`) — this never adds a client-side visibility
+  /// filter of its own. [before] is an exclusive composite keyset cursor
+  /// (`null` for the first page) — see [FeedCursor]'s own doc comment for
+  /// why `started_at` alone isn't enough. Rows carry the contract's
+  /// embedded shape: `profiles`, `session_metrics`, `spots`,
+  /// `reactions`(count), `comments`(count).
+  Future<List<Map<String, dynamic>>> fetchFeedPage({FeedCursor? before, required int limit});
 
   /// Single session row (post detail), same embedded shape as
   /// [fetchFeedPage]'s rows — `null` if the id doesn't exist or RLS hides it
@@ -136,13 +165,21 @@ class SupabaseFeedApi implements FeedApi {
   final SupabaseClient _client;
 
   @override
-  Future<List<Map<String, dynamic>>> fetchFeedPage({DateTime? before, required int limit}) async {
+  Future<List<Map<String, dynamic>>> fetchFeedPage({FeedCursor? before, required int limit}) async {
     var query = _client.from('sessions').select(_kFeedSelect);
     if (before != null) {
-      query = query.lt('started_at', before.toUtc().toIso8601String());
+      // "Strictly after `before` in `started_at desc, id desc` order":
+      // either an earlier `started_at`, or the exact same `started_at` with
+      // a lexicographically smaller `id` (fix round 1, Important 2 — a
+      // plain `started_at.lt.<ts>` filter alone would drop same-instant
+      // rows sitting exactly at the cursor).
+      final String ts = before.startedAt.toUtc().toIso8601String();
+      final String id = before.id;
+      query = query.or('started_at.lt.$ts,and(started_at.eq.$ts,id.lt.$id)');
     }
     final List<Map<String, dynamic>> rows = await query
         .order('started_at', ascending: false)
+        .order('id', ascending: false)
         .limit(limit);
     return rows;
   }
@@ -248,7 +285,7 @@ class FeedRepository {
   /// [FeedPage.hasMore] flag is still correct (it only reflects whether the
   /// *server* has more rows past this page, independent of local hiding).
   Future<FeedPage> fetchFeed({
-    DateTime? before,
+    FeedCursor? before,
     int limit = pageSize,
     Set<String> blockedUserIds = const {},
   }) async {
@@ -260,9 +297,12 @@ class FeedRepository {
       for (final Map<String, dynamic> row in pageRows)
         if (!blockedUserIds.contains(row['user_id'] as String)) _parsePost(row, now),
     ];
-    final DateTime? nextCursor = pageRows.isEmpty
+    final FeedCursor? nextCursor = pageRows.isEmpty
         ? before
-        : DateTime.parse(pageRows.last['started_at'] as String).toUtc();
+        : FeedCursor(
+            startedAt: DateTime.parse(pageRows.last['started_at'] as String).toUtc(),
+            id: pageRows.last['id'] as String,
+          );
     return FeedPage(posts: posts, hasMore: hasMore, nextCursor: nextCursor);
   }
 

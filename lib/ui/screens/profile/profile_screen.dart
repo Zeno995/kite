@@ -517,6 +517,14 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
       await uploadAvatarAction(ref, bytes);
     } on ProfileValidationException catch (e) {
       if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      // Fix round 1, Important 3 — network/storage failures (upload to the
+      // `avatars` bucket, the follow-up `profiles` write) weren't caught at
+      // all before this: only the *compression* step's
+      // `ProfileValidationException` was, so a flaky connection left the
+      // picker spinner just... stop, with no explanation and the old
+      // avatar still showing.
+      if (mounted) setState(() => _error = 'Caricamento avatar non riuscito. Riprova.');
     } finally {
       if (mounted) setState(() => _pickingAvatar = false);
     }
@@ -540,6 +548,10 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
       if (mounted) Navigator.of(context).pop();
     } on ProfileValidationException catch (e) {
       if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      // Fix round 1, Important 3 — same reasoning as `_pickAvatar`'s
+      // identical broadened catch.
+      if (mounted) setState(() => _error = 'Salvataggio non riuscito. Riprova.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
