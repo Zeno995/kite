@@ -1,0 +1,212 @@
+/// Pure, network-agnostic contract for the outbox → Supabase sync worker
+/// (`sync_service.dart`). Deliberately has zero `supabase_flutter` import —
+/// [SupabaseSyncApi] (`supabase_sync_api.dart`) is the one real
+/// implementation, and tests inject a `FakeSyncApi` implementing this same
+/// interface, hitting no network at all.
+///
+/// Every write here is idempotent by construction (spec §4.2 — sessions are
+/// immutable after first publish; global-constraints.md — upsert
+/// idempotenti): [upsertSession]/[upsertMetrics]/[upsertGear] are
+/// insert-or-ignore (`on_conflict` + `Prefer: resolution=ignore-duplicates`)
+/// because the server has **no** `update` policy on `sessions`/
+/// `session_metrics` — the only path to change a published session's
+/// metadata is [updateSessionMeta] (RPC `update_session_meta`, LWW on
+/// `client_updated_at`). [replaceSessionGear] is delete-then-insert, which is
+/// idempotent for the same input set. [SyncService] relies on this: a retry
+/// always restarts a queued entry from its first step (gzip the track) —
+/// never resumes from a checkpoint — because every step below is safe to
+/// repeat.
+library;
+
+abstract interface class SyncApi {
+  /// `POST sessions` with `on_conflict=id`, `Prefer: resolution=ignore-
+  /// duplicates` — insert-or-ignore. A session already present server-side
+  /// (e.g. a retried entry) is left untouched.
+  Future<void> upsertSession(RemoteSession s);
+
+  /// `POST session_metrics` with `on_conflict=session_id`, same
+  /// ignore-duplicates semantics as [upsertSession].
+  Future<void> upsertMetrics(RemoteMetrics m);
+
+  /// `POST gear` with `on_conflict=id`, ignore-duplicates. No-op for an
+  /// empty [items] list — callers should skip calling this entirely when a
+  /// session has no linked gear rather than send an empty batch.
+  Future<void> upsertGear(List<RemoteGear> items);
+
+  /// `DELETE session_gear where session_id=<sessionId>` followed by an
+  /// insert of the current [gearIds] — the server has a dedicated `delete`
+  /// policy for this table (T3 hardening) precisely so a re-publish/retry
+  /// can safely clear and re-link. [SyncService] always calls [upsertGear]
+  /// immediately before this, so every id in [gearIds] already exists
+  /// server-side by the time the link rows are inserted.
+  Future<void> replaceSessionGear(String sessionId, List<String> gearIds);
+
+  /// Uploads the gzip-compressed track JSON to Storage bucket `tracks` at
+  /// `<userId>/<sessionId>.json.gz` (upsert allowed by the bucket's own
+  /// policy — a retried entry re-uploading the same bytes to the same path
+  /// is a no-op, not a duplicate object). Returns the object path to store
+  /// as `session_metrics.track_ref`.
+  Future<String> uploadTrack(String sessionId, String userId, List<int> gzipBytes);
+
+  /// RPC `update_session_meta` — the only way to touch a published
+  /// session's `notes`/`feeling`/`visibility` after the initial publish.
+  /// Server applies last-write-wins on `client_updated_at`: a stale call
+  /// (older `clientUpdatedAt` than what's already stored) is silently a
+  /// no-op, never an error.
+  Future<void> updateSessionMeta({
+    required String sessionId,
+    String? notes,
+    int? feeling,
+    required String visibility,
+    required DateTime clientUpdatedAt,
+  });
+}
+
+/// Thrown by a [SyncApi] implementation when a request failed because the
+/// user's session is invalid/expired (HTTP 401) — distinct from every other
+/// failure. [SyncService] treats this specially: it pauses the *entire*
+/// worker (no backoff bump on the entry that hit it, since the problem isn't
+/// that entry) until a fresh sign-in calls `SyncService.resumeAfterAuth()`.
+class SyncAuthException implements Exception {
+  const SyncAuthException([this.message]);
+
+  final String? message;
+
+  @override
+  String toString() => 'SyncAuthException: ${message ?? 'unauthorized'}';
+}
+
+/// Fields of `public.sessions` (T3) an outbox `publish_session` entry
+/// upserts. `sport`/`visibility` are the server's own text values
+/// (`'kite'|'wing'`, `'private'|'followers'|'public'`), not Dart enums —
+/// [SyncService] is the one place that maps the local `Sport`/`SessionRow`
+/// shapes into this wire format.
+class RemoteSession {
+  const RemoteSession({
+    required this.id,
+    required this.userId,
+    required this.sport,
+    required this.spotId,
+    required this.startedAt,
+    required this.durationS,
+    required this.visibility,
+    required this.notes,
+    required this.feeling,
+    required this.publishedAt,
+    required this.clientUpdatedAt,
+  });
+
+  final String id;
+  final String userId;
+  final String sport;
+  final String? spotId;
+  final DateTime startedAt;
+  final int durationS;
+  final String visibility;
+  final String? notes;
+  final int? feeling;
+  final DateTime publishedAt;
+  final DateTime clientUpdatedAt;
+
+  /// Every `DateTime` goes over the wire as `.toUtc().toIso8601String()` —
+  /// never a raw `DateTime` (T2's drift quirk: rows come back local-flagged,
+  /// not UTC-flagged, even though the underlying instant is correct —
+  /// `.toUtc()` normalizes that before serialization regardless of which
+  /// flag the source `DateTime` happened to carry).
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'user_id': userId,
+    'sport': sport,
+    'spot_id': spotId,
+    'started_at': startedAt.toUtc().toIso8601String(),
+    'duration_s': durationS,
+    'visibility': visibility,
+    'notes': notes,
+    'feeling': feeling,
+    'published_at': publishedAt.toUtc().toIso8601String(),
+    'client_updated_at': clientUpdatedAt.toUtc().toIso8601String(),
+  };
+}
+
+/// Fields of `public.session_metrics` (T3). [metrics] carries the full
+/// versioned payload (`{'v': metricsVersion, ...SessionMetrics.toJson()}` —
+/// T3's own "nota vincolante": the jsonb blob must self-describe its schema
+/// version even though the denormalized columns below exist for feed/
+/// leaderboard queries that never open it). [trackRef] is always non-null
+/// here — [SyncService] only builds a [RemoteMetrics] after
+/// [SyncApi.uploadTrack] has already succeeded (fixed step order).
+class RemoteMetrics {
+  const RemoteMetrics({
+    required this.sessionId,
+    required this.metricsVersion,
+    required this.distanceM,
+    required this.maxSpeedKn,
+    required this.avgSpeedKn,
+    required this.jumpCount,
+    required this.maxJumpM,
+    required this.totalAirtimeS,
+    required this.foilTimeS,
+    required this.metrics,
+    required this.trackRef,
+    required this.trackVersion,
+  });
+
+  final String sessionId;
+  final int metricsVersion;
+  final double distanceM;
+  final double maxSpeedKn;
+  final double avgSpeedKn;
+  final int jumpCount;
+  final double? maxJumpM;
+  final double totalAirtimeS;
+
+  /// `null` for a sport with no foil sensor data (kite) — a genuine absence,
+  /// never a fabricated `0` (data-honesty rule).
+  final double? foilTimeS;
+  final Map<String, dynamic> metrics;
+  final String trackRef;
+  final int trackVersion;
+
+  Map<String, dynamic> toJson() => {
+    'session_id': sessionId,
+    'metrics_version': metricsVersion,
+    'distance_m': distanceM,
+    'max_speed_kn': maxSpeedKn,
+    'avg_speed_kn': avgSpeedKn,
+    'jump_count': jumpCount,
+    'max_jump_m': maxJumpM,
+    'total_airtime_s': totalAirtimeS,
+    'foil_time_s': foilTimeS,
+    'metrics': metrics,
+    'track_ref': trackRef,
+    'track_version': trackVersion,
+  };
+}
+
+/// Fields of `public.gear` (T3) — `id`/`kind`/`name`/`sizeLabel` are the
+/// local `GearItems` row verbatim; `userId` isn't stored locally (the local
+/// DB is single-user) so [SyncService] supplies the signed-in user's id at
+/// sync time.
+class RemoteGear {
+  const RemoteGear({
+    required this.id,
+    required this.userId,
+    required this.kind,
+    required this.name,
+    required this.sizeLabel,
+  });
+
+  final String id;
+  final String userId;
+  final String kind;
+  final String name;
+  final String sizeLabel;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'user_id': userId,
+    'kind': kind,
+    'name': name,
+    'size_label': sizeLabel,
+  };
+}

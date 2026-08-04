@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data/db.dart';
 import 'data/providers.dart';
 import 'data/remote/supabase_env.dart';
+import 'data/remote/supabase_providers.dart';
 import 'data/session_repository.dart';
 import 'dev/dev_seed.dart';
 import 'platform/watch_sync.dart';
@@ -43,11 +44,49 @@ void main() async {
   );
 }
 
-class KiteApp extends ConsumerWidget {
+/// `ConsumerStatefulWidget` (not the plain `ConsumerWidget` this was before
+/// T9) solely to host the [WidgetsBindingObserver] that kicks the sync
+/// worker (T9 — `data/sync/sync_service.dart`) on app start and on
+/// `AppLifecycleState.resumed`; the third trigger point ("dopo ogni
+/// enqueue") lives inside `SyncService` itself (`publishSession`/
+/// `updateMeta` kick their own drain).
+class KiteApp extends ConsumerStatefulWidget {
   const KiteApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<KiteApp> createState() => _KiteAppState();
+}
+
+class _KiteAppState extends ConsumerState<KiteApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Post-frame, not inline: `ref.read` here would run before the
+    // ProviderScope's overrides (kiteDbProvider et al., set in `main()`
+    // above) are guaranteed attached to this widget's element tree.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _kickSync());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _kickSync();
+  }
+
+  /// No-op when the backend isn't configured or nothing is queued —
+  /// `SyncService.drainOnce` is cheap to call speculatively.
+  void _kickSync() {
+    ref.read(syncServiceProvider)?.drainOnce();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final GoRouter router = ref.watch(routerProvider);
     return MaterialApp.router(
       title: 'Kite',

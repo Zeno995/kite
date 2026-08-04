@@ -26,7 +26,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../data/db.dart';
+import '../../../data/remote/supabase_providers.dart';
 import '../../../data/session_providers.dart';
+import '../../../data/sync/sync_service.dart';
 import '../../../domain/jump.dart';
 import '../../../domain/maneuver.dart';
 import '../../../domain/session_metrics.dart';
@@ -40,8 +42,11 @@ import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
 import '../../foundation/widgets/delta_chip.dart';
 import '../../foundation/widgets/grade_badge.dart';
+import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
+import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/spark_arc.dart';
@@ -136,6 +141,17 @@ class _SessionDetailBody extends ConsumerWidget {
     final List<SessionListItem> allSessions =
         ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
     final bool isAllTimePb = ref.watch(isAllTimePbProvider(sessionId));
+
+    // Sync badge state (T9) comes from the reactive `allSessions` list, not
+    // `detail` (a one-shot `FutureProvider` — see its own doc comment for
+    // why it never `.watch()`es a stream): a `SyncService` write to this
+    // session's row flows straight through `sessionsStreamProvider` with no
+    // manual invalidation needed. Falls back to the column defaults
+    // (private/local) for the brief instant before that stream's first
+    // emission, matching `Sessions`' own DB defaults.
+    final SessionListItem? liveSelf = _findById(allSessions, sessionId);
+    final String liveVisibility = liveSelf?.visibility ?? 'private';
+    final String liveSyncStatus = liveSelf?.syncStatus ?? 'local';
 
     final List<Jump> jumps = detail.metrics.jumps;
     final bool hasJumps = jumps.isNotEmpty;
@@ -263,6 +279,13 @@ class _SessionDetailBody extends ConsumerWidget {
                 const SizedBox(height: KiteSpacing.s3),
                 // Canonical copy (ui-spec §2/§4), verbatim default.
                 ToleranceNote.inline(colors: colors),
+                const SizedBox(height: KiteSpacing.s6),
+                _PublishSection(
+                  colors: colors,
+                  sessionId: sessionId,
+                  visibility: liveVisibility,
+                  syncStatus: liveSyncStatus,
+                ),
               ],
             ),
           ),
@@ -282,6 +305,17 @@ int? _sessionOrdinal(List<SessionListItem> allSessions, String id) {
   final List<SessionListItem> ascending = allSessions.reversed.toList();
   final int idx = ascending.indexWhere((s) => s.id == id);
   return idx == -1 ? null : idx + 1;
+}
+
+/// Linear lookup of [id] within [allSessions] — small local list (see
+/// `SessionListItem`'s own doc comment: "hundreds, not thousands"), so this
+/// mirrors `_previousSession`'s/`_previousBestExcluding`'s existing scan
+/// pattern rather than building a lookup map for a single call site.
+SessionListItem? _findById(List<SessionListItem> allSessions, String id) {
+  for (final SessionListItem s in allSessions) {
+    if (s.id == id) return s;
+  }
+  return null;
 }
 
 /// The chronologically-nearest *earlier* session to [detail], regardless of
@@ -1396,6 +1430,132 @@ class _ConditionCell extends StatelessWidget {
             color: colors.textTertiary,
           ),
         ),
+      ],
+    );
+  }
+}
+
+// ── Publish (T9 — sync engine) ─────────────────────────────────────────────
+
+/// `private`/`followers`/`public` in `Sessions.visibility`'s own order —
+/// [SyncApi]/the server expect these exact lowercase strings, never the
+/// Italian labels below.
+const List<String> _kVisibilityValues = ['private', 'followers', 'public'];
+const List<String> _kVisibilityLabels = ['Privata', 'Follower', 'Pubblica'];
+
+/// Publish CTA + visibility picker + sync status row — Italian copy (T8/T9
+/// convention: community-facing UI is Italian even though the rest of this
+/// app is English) and mono uppercase labels, matching the rest of this
+/// screen. One-amber rule: this screen's amber is already spent on the hero
+/// jump card above (accent border + REPLAY fill), so the publish CTA is
+/// [KiteOutlineButton] — outline, never [colors.signal] — and the status row
+/// below reuses existing tokens only ([colors.ok] for "synced", the same
+/// green dot idiom `profile_screen.dart`'s account row uses; [colors.
+/// textTertiary] for "queued" — no new colour is introduced).
+class _PublishSection extends ConsumerStatefulWidget {
+  const _PublishSection({
+    required this.colors,
+    required this.sessionId,
+    required this.visibility,
+    required this.syncStatus,
+  });
+
+  final KiteColors colors;
+  final String sessionId;
+  final String visibility;
+  final String syncStatus;
+
+  @override
+  ConsumerState<_PublishSection> createState() => _PublishSectionState();
+}
+
+class _PublishSectionState extends ConsumerState<_PublishSection> {
+  int _segmentIndex = 0;
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _segmentIndex = _indexForVisibility(widget.visibility);
+  }
+
+  int _indexForVisibility(String visibility) {
+    final int i = _kVisibilityValues.indexOf(visibility);
+    return i < 0 ? 0 : i;
+  }
+
+  Future<void> _publish() async {
+    // Gate first (T9 contract): a signed-out tap opens the login sheet
+    // (`ensureSignedIn`, T8) instead of failing later inside the worker.
+    // Also covers "backend not configured" — that sheet shows the offline
+    // explainer and returns `false`, so `syncServiceProvider` (`null` in
+    // that case) is never even read below.
+    final bool signedIn = await ensureSignedIn(context, ref);
+    if (!signedIn || !mounted) return;
+
+    final SyncService? sync = ref.read(syncServiceProvider);
+    if (sync == null) return;
+
+    setState(() => _submitting = true);
+    await sync.publishSession(
+      widget.sessionId,
+      _kVisibilityValues[_segmentIndex],
+    );
+    if (mounted) setState(() => _submitting = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final KiteColors colors = widget.colors;
+    final bool neverPublished = widget.syncStatus == 'local';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MonoLabel('Condividi', color: colors.textTertiary),
+        const SizedBox(height: 10),
+        if (neverPublished) ...[
+          KiteSegmentedControl(
+            colors: colors,
+            labels: _kVisibilityLabels,
+            selectedIndex: _segmentIndex,
+            onChanged: (int i) => setState(() => _segmentIndex = i),
+          ),
+          const SizedBox(height: 12),
+          KiteOutlineButton(
+            colors: colors,
+            label: _submitting ? 'Pubblicazione…' : 'Pubblica sessione',
+            onPressed: _submitting ? null : _publish,
+          ),
+        ] else
+          _SyncStatusRow(colors: colors, queued: widget.syncStatus == 'queued'),
+      ],
+    );
+  }
+}
+
+/// "In coda…" (queued, neutral tertiary dot) / "Pubblicata" (synced,
+/// [colors.ok] dot — same green-dot idiom as `profile_screen.dart`'s signed-
+/// in account row).
+class _SyncStatusRow extends StatelessWidget {
+  const _SyncStatusRow({required this.colors, required this.queued});
+
+  final KiteColors colors;
+  final bool queued;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color dotColor = queued ? colors.textTertiary : colors.ok;
+    final String label = queued ? 'In coda…' : 'Pubblicata';
+    return Row(
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 8),
+        MonoLabel(label, color: colors.textSecondary),
       ],
     );
   }

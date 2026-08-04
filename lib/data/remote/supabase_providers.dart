@@ -1,6 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../db.dart';
+import '../providers.dart';
+import '../sync/supabase_sync_api.dart';
+import '../sync/sync_api.dart';
+import '../sync/sync_service.dart';
 import 'auth_repository.dart';
 import 'supabase_env.dart';
 
@@ -36,4 +41,31 @@ final authUserProvider = StreamProvider<User?>((ref) {
 /// emesso (stato iniziale `AsyncLoading`) o quando l'utente è `null`.
 final isSignedInProvider = Provider<bool>((ref) {
   return ref.watch(authUserProvider).valueOrNull != null;
+});
+
+/// `null` quando [supabaseClientProvider] è `null` — stesso contratto
+/// offline-first delle altre superfici remote. Nessuna feature di sync deve
+/// costruire un [SupabaseSyncApi] a mano.
+final syncApiProvider = Provider<SyncApi?>((ref) {
+  final SupabaseClient? client = ref.watch(supabaseClientProvider);
+  return client == null ? null : SupabaseSyncApi(client);
+});
+
+/// `null` finché il backend non è configurato (stesso contratto offline-
+/// first) — altrimenti un [SyncService] singleton legato a [kiteDbProvider]
+/// (T2's `KiteDb`) e a [syncApiProvider]. `currentUserId` legge
+/// [authUserProvider] live a ogni drain (`ref.read`, non `watch`: il
+/// provider stesso non deve ricostruirsi a ogni cambio di stato auth, solo
+/// leggerlo quando il worker gira) così la stessa istanza sopravvive a
+/// sign-in/sign-out senza perdere lo stato interno del worker (outbox in
+/// corso, pausa 401).
+final syncServiceProvider = Provider<SyncService?>((ref) {
+  final SyncApi? api = ref.watch(syncApiProvider);
+  if (api == null) return null;
+  final KiteDb db = ref.watch(kiteDbProvider);
+  return SyncService(
+    db: db,
+    api: api,
+    currentUserId: () => ref.read(authUserProvider).valueOrNull?.id,
+  );
 });

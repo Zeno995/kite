@@ -32,6 +32,9 @@ class SessionListItem {
     required this.durationS,
     required this.spotName,
     required this.metrics,
+    required this.visibility,
+    required this.syncStatus,
+    required this.publishedAt,
   });
 
   final String id;
@@ -40,6 +43,24 @@ class SessionListItem {
   final int durationS;
   final String? spotName;
   final SessionMetrics metrics;
+
+  /// `'private'` (default) / `'followers'` / `'public'` — T2's `Sessions.
+  /// visibility` column verbatim. Meaningless until [syncStatus] leaves
+  /// `'local'`, but always present (never nullable — the column itself
+  /// defaults to `'private'`).
+  final String visibility;
+
+  /// Sync badge state (T9): `'local'` (never published), `'queued'`
+  /// (outbox entry pending), `'synced'` (fully pushed). Reactive because
+  /// this whole model comes off `Sessions.watchSessions()` — a
+  /// `SyncService` write to the row flows straight through here, no manual
+  /// provider invalidation needed (see `SessionDetailScreen`'s publish
+  /// section, the first consumer).
+  final String syncStatus;
+
+  /// `null` until the session's first publish; set once and never cleared
+  /// (sessions are immutable after publish — spec §4.2).
+  final DateTime? publishedAt;
 
   factory SessionListItem.fromRow(SessionRow row) => SessionListItem(
     id: row.id,
@@ -50,6 +71,9 @@ class SessionListItem {
     metrics: SessionMetrics.fromJson(
       (jsonDecode(row.metricsJson) as Map).cast<String, dynamic>(),
     ),
+    visibility: row.visibility,
+    syncStatus: row.syncStatus,
+    publishedAt: row.publishedAt,
   );
 }
 
