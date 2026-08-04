@@ -1,24 +1,558 @@
-/// STUB — S11 Paywall (ui-spec §3 11.1). Rewritten in place by the S11
+/// S11 Paywall (ui-spec §3 11.1). Rewritten in place by the S11
 /// screen-agent; class name below is frozen (referenced by `router.dart`,
-/// pushed as a fullscreen-dialog route).
+/// route `/paywall`, pushed as a fullscreen-dialog `MaterialPage` — see
+/// that route's own comment on why: reached from `profile_screen.dart`'s
+/// subscription card).
+///
+/// MOCK per ui-spec §3 11.1's own classification — no billing/subscription
+/// system exists anywhere in `lib/`; every value here comes from
+/// `data/mock/mock_providers.dart` (`paywallFreeFeaturesProvider`,
+/// `paywallBenefitsProvider`, `paywallPricingProvider`), all of which
+/// already carried the exact sample copy/values this screen needs — no new
+/// mock model fields were needed. "Soft, value-based, free core stated
+/// first" (ui-spec's own screen label): the free-tier reassurance banner is
+/// literally the first thing under the close button, ahead of any Pro pitch.
+///
+/// Required self-identification banner (established pattern — see
+/// `leaderboard_screen.dart`/`coach_screen.dart`/`feed_screen.dart`'s
+/// identical private `_PreviewBanner`, duplicated locally per this
+/// codebase's per-screen-file convention): `ANTEPRIMA · BILLING IN ARRIVO`.
+///
+/// The `TRY PRO FREE FOR N DAYS` CTA is visual-only — tapping it shows a
+/// mono snack ("Fase 2 — billing in arrivo"), same "ephemeral toast,
+/// documented as a stub" convention `post_detail_screen.dart`'s
+/// `_showComingSoonToast` and `coach_chat_screen.dart`'s canned reply both
+/// use. No purchase flow exists to wire it to.
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../data/mock/mock_data.dart';
+import '../../../data/mock/mock_providers.dart';
+import '../../foundation/icons.dart';
+import '../../foundation/tokens.dart';
+import '../../foundation/typography.dart';
+import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../shell/router.dart';
 
-final class PaywallScreen extends StatelessWidget {
+/// See `feed_screen.dart`'s identical constant/doc comment for why this is
+/// duplicated rather than shared — named after the actual mock surface
+/// (billing), not the screen (paywall), matching every sibling banner's
+/// domain-named convention (`community`, `coach`, `leaderboard`, `spot`).
+const String _kPreviewBannerText = 'Anteprima · billing in arrivo';
+
+/// Task-specified literal copy for the CTA's coming-soon toast.
+const String _kBillingComingSoon = 'Fase 2 — billing in arrivo';
+
+void _goBack(BuildContext context) {
+  if (context.canPop()) {
+    context.pop();
+  } else {
+    context.go(KiteRoutes.profile);
+  }
+}
+
+void _showBillingSnack(BuildContext context, KiteColors colors) {
+  ScaffoldMessenger.of(context).clearSnackBars();
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(_kBillingComingSoon, style: KiteText.note(color: colors.textPrimary)),
+      backgroundColor: colors.bgRaised,
+    ),
+  );
+}
+
+final class PaywallScreen extends ConsumerWidget {
   const PaywallScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final KiteColors colors = context.kiteColors;
+    final List<String> freeFeatures = ref.watch(paywallFreeFeaturesProvider);
+    final List<PaywallBenefit> benefits = ref.watch(paywallBenefitsProvider);
+    final PaywallPricing pricing = ref.watch(paywallPricingProvider);
+
     return Scaffold(
-      body: Center(
-        child: MonoLabel(
-          'PaywallScreen',
-          color: context.kiteColors.textPrimary,
+      backgroundColor: colors.bgInk,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(KiteSpacing.s5, KiteSpacing.s1, KiteSpacing.s5, 0),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // `Flexible` + the banner's own ellipsis (not drawn in the
+                  // mockup — this whole banner is an additive
+                  // self-identification requirement, see the library doc
+                  // comment) so it shrinks instead of overflowing at the
+                  // narrow end of ui-spec §1.6's 402px reference width,
+                  // where "ANTEPRIMA · BILLING IN ARRIVO" + the close button
+                  // don't both fit at full size.
+                  Flexible(child: _PreviewBanner(colors: colors)),
+                  const SizedBox(width: 8),
+                  _CloseButton(colors: colors, onTap: () => _goBack(context)),
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  KiteSpacing.s5,
+                  KiteSpacing.s2,
+                  KiteSpacing.s5,
+                  KiteSpacing.s4,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _FreeBanner(colors: colors, features: freeFeatures),
+                    const SizedBox(height: 22),
+                    Text(
+                      "Pro is for riders who want the why, not just the what.",
+                      style: TextStyle(
+                        fontFamily: 'Archivo',
+                        fontWeight: FontWeight.w700,
+                        fontSize: 27,
+                        height: 1.14,
+                        letterSpacing: -0.03 * 27,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      "Four things raw numbers can't give you.",
+                      style: TextStyle(
+                        fontFamily: 'Archivo',
+                        fontWeight: FontWeight.w400,
+                        fontSize: 12.5,
+                        height: 1.55,
+                        color: colors.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    _BenefitGrid(colors: colors, benefits: benefits),
+                  ],
+                ),
+              ),
+            ),
+            _Footer(colors: colors, pricing: pricing),
+          ],
         ),
+      ),
+    );
+  }
+}
+
+// ── Preview banner (required self-identification) ─────────────────────────
+
+class _PreviewBanner extends StatelessWidget {
+  const _PreviewBanner({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(KiteRadii.r1),
+      ),
+      child: MonoLabel(
+        _kPreviewBannerText,
+        color: colors.textTertiary,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+}
+
+// ── Close button ─────────────────────────────────────────────────────────
+
+class _CloseButton extends StatelessWidget {
+  const _CloseButton({required this.colors, required this.onTap});
+
+  final KiteColors colors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Close',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                border: Border.all(color: colors.hairlineStrong),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: KiteIcon.close(color: colors.textSecondary, size: 15),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Free-tier reassurance banner ────────────────────────────────────────
+
+/// `feature[0]` is `true`-uppercase when it looks like an acronym (both of
+/// its first two letters are uppercase, e.g. `GPX`) — used by
+/// [_sentenceCaseFeature] to leave acronyms untouched while still
+/// lowercasing ordinary title-cased words.
+bool _looksLikeAcronymStart(String s) {
+  if (s.length < 2) return false;
+  bool isUpper(String ch) => ch.toUpperCase() == ch && ch.toLowerCase() != ch;
+  return isUpper(s[0]) && isUpper(s[1]);
+}
+
+/// Lowercases a feature name's leading letter for mid-sentence use, unless
+/// it looks like an acronym (`GPX export` stays `GPX export`, not
+/// `gPX export`) — matches ui-spec §3 11.1's literal sample sentence
+/// ("Jumps, height, airtime, foil time, speed, full history, GPX export.")
+/// exactly, while still deriving the sentence from
+/// `paywallFreeFeaturesProvider`'s list (`mock_data.dart`'s
+/// `mockPaywallFreeFeatures`, each entry individually Title Cased) instead
+/// of hand-duplicating the whole sentence as a second literal string.
+String _sentenceCaseFeature(String feature) {
+  if (feature.isEmpty || _looksLikeAcronymStart(feature)) return feature;
+  return feature[0].toLowerCase() + feature.substring(1);
+}
+
+String _freeFeaturesSentence(List<String> features) {
+  if (features.isEmpty) return '';
+  final String first = features.first;
+  final String rest = features.skip(1).map(_sentenceCaseFeature).join(', ');
+  return rest.isEmpty ? '$first.' : '$first, $rest.';
+}
+
+class _FreeBanner extends StatelessWidget {
+  const _FreeBanner({required this.colors, required this.features});
+
+  final KiteColors colors;
+  final List<String> features;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: colors.ok.withValues(alpha: 0.07),
+        border: Border.all(color: colors.ok.withValues(alpha: 0.45)),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '✓',
+            style: TextStyle(
+              fontFamily: 'IBMPlexMono',
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+              color: colors.ok,
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Tracking stays free. Forever.',
+                  style: TextStyle(
+                    fontFamily: 'Archivo',
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13.5,
+                    height: 1.3,
+                    color: colors.ok,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                Text(
+                  '${_freeFeaturesSentence(features)} No trial, no limits, no card.',
+                  style: TextStyle(
+                    fontFamily: 'Archivo',
+                    fontWeight: FontWeight.w400,
+                    fontSize: 12,
+                    height: 1.5,
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── 2×2 benefit grid ────────────────────────────────────────────────────
+
+class _BenefitVisual {
+  const _BenefitVisual(this.icon, this.borderColor);
+
+  final Widget icon;
+  final Color borderColor;
+}
+
+/// Maps each benefit (by title) to the mockup's own icon + colour for that
+/// exact card (ui-spec §3 11.1's 2×2 grid: violet AI-Coach spark, cyan
+/// ascending-bars trends, cyan cloud-arc forecast, amber jump-arc replay).
+/// All 4 SVG paths already exist verbatim in `foundation/icons.dart`
+/// (`KiteIcon.coach`/`.trends`/`.wind`/`.jump` — confirmed pixel-identical
+/// to this mockup's own inline `<path>` data), so this is a lookup, not a
+/// new icon.
+_BenefitVisual _benefitVisual(String title, KiteColors colors) {
+  switch (title) {
+    case 'AI Coach':
+      return _BenefitVisual(
+        KiteIcon.coach(color: colors.coach, size: 19),
+        colors.coach.withValues(alpha: 0.35),
+      );
+    case 'Deep trends':
+      return _BenefitVisual(KiteIcon.trends(color: colors.measure, size: 19), colors.hairline);
+    case '10-day forecast':
+      return _BenefitVisual(KiteIcon.wind(color: colors.measure, size: 19), colors.hairline);
+    case 'Replay export':
+      return _BenefitVisual(KiteIcon.jump(color: colors.signal, size: 19), colors.hairline);
+    default:
+      return _BenefitVisual(
+        KiteIcon.coach(color: colors.textSecondary, size: 19),
+        colors.hairline,
+      );
+  }
+}
+
+class _BenefitGrid extends StatelessWidget {
+  const _BenefitGrid({required this.colors, required this.benefits});
+
+  final KiteColors colors;
+  final List<PaywallBenefit> benefits;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<Widget> cards = [
+      for (final b in benefits) _BenefitCard(colors: colors, benefit: b),
+    ];
+    final List<Widget> rows = [];
+    for (var i = 0; i < cards.length; i += 2) {
+      if (i > 0) rows.add(const SizedBox(height: 8));
+      final bool hasSecond = i + 1 < cards.length;
+      rows.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: cards[i]),
+            const SizedBox(width: 8),
+            Expanded(child: hasSecond ? cards[i + 1] : const SizedBox.shrink()),
+          ],
+        ),
+      );
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
+  }
+}
+
+class _BenefitCard extends StatelessWidget {
+  const _BenefitCard({required this.colors, required this.benefit});
+
+  final KiteColors colors;
+  final PaywallBenefit benefit;
+
+  @override
+  Widget build(BuildContext context) {
+    final _BenefitVisual visual = _benefitVisual(benefit.title, colors);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+      decoration: BoxDecoration(
+        border: Border.all(color: visual.borderColor),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          visual.icon,
+          const SizedBox(height: 11),
+          Text(
+            benefit.title,
+            style: TextStyle(
+              fontFamily: 'Archivo',
+              fontWeight: FontWeight.w600,
+              fontSize: 13.5,
+              height: 1.2,
+              color: colors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            benefit.body,
+            style: TextStyle(
+              fontFamily: 'Archivo',
+              fontWeight: FontWeight.w400,
+              fontSize: 11.5,
+              height: 1.45,
+              color: colors.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Sticky footer: pricing cards + CTA ──────────────────────────────────
+
+/// `4,99` (comma decimal) for a fractional price, `39` (no decimals) for a
+/// whole one — matches the mockup's own literal formatting for the two
+/// sample prices exactly (`4,99 €` / `39 €`).
+String _euroLabel(double value) {
+  final bool isWhole = value == value.roundToDouble();
+  final String number = isWhole
+      ? value.toStringAsFixed(0)
+      : value.toStringAsFixed(2).replaceAll('.', ',');
+  return '$number €';
+}
+
+class _Footer extends StatelessWidget {
+  const _Footer({required this.colors, required this.pricing});
+
+  final KiteColors colors;
+  final PaywallPricing pricing;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.bgInk,
+        border: Border(top: BorderSide(color: colors.hairline)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(KiteSpacing.s5, 14, KiteSpacing.s5, KiteSpacing.s2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _PriceCard(
+                    colors: colors,
+                    label: 'MONTHLY',
+                    price: _euroLabel(pricing.monthlyPriceEur),
+                    highlighted: false,
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: _PriceCard(
+                    colors: colors,
+                    label: 'YEARLY · −${pricing.yearlyDiscountPct}%',
+                    price: _euroLabel(pricing.yearlyPriceEur),
+                    highlighted: true,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            // The one amber element on this screen (ui-spec §1.3 "one
+            // signal") — the single primary action.
+            KitePrimaryButton(
+              colors: colors,
+              label: 'Try Pro free for ${pricing.trialDays} days',
+              onPressed: () => _showBillingSnack(context, colors),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Cancel in two taps, in this app.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w400,
+                fontSize: 10,
+                color: colors.textTertiary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PriceCard extends StatelessWidget {
+  const _PriceCard({
+    required this.colors,
+    required this.label,
+    required this.price,
+    required this.highlighted,
+  });
+
+  final KiteColors colors;
+  final String label;
+  final String price;
+
+  /// Yearly plan only — violet-highlighted as the recommended plan
+  /// (ui-spec §3 11.1).
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color accent = highlighted ? colors.coach : colors.textTertiary;
+    return Container(
+      key: ValueKey(highlighted ? 'paywall-yearly-card' : 'paywall-monthly-card'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: highlighted ? colors.coach.withValues(alpha: 0.1) : colors.bgSurface,
+        border: Border.all(color: highlighted ? colors.coach.withValues(alpha: 0.55) : colors.hairline),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'IBMPlexMono',
+              fontWeight: FontWeight.w500,
+              fontSize: 9,
+              letterSpacing: 0.12 * 9,
+              color: accent,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            price,
+            style: TextStyle(
+              fontFamily: 'IBMPlexMono',
+              fontWeight: FontWeight.w600,
+              fontSize: 19,
+              color: highlighted ? colors.coach : colors.textPrimary,
+            ),
+          ),
+        ],
       ),
     );
   }

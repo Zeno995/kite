@@ -1,0 +1,299 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:kite/data/db.dart';
+import 'package:kite/data/providers.dart';
+import 'package:kite/domain/jump.dart';
+import 'package:kite/domain/session_metrics.dart';
+import 'package:kite/domain/session_summary.dart';
+import 'package:kite/domain/sport.dart';
+import 'package:kite/metrics/speed_stats.dart';
+import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/screens/gear/gear_screen.dart';
+import 'package:kite/ui/screens/paywall/paywall_screen.dart';
+import 'package:kite/ui/screens/profile/profile_screen.dart';
+import 'package:kite/ui/shell/router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// m/s → nodi — same conversion `profileStatsProvider` uses internally
+/// (`data/session_providers.dart`'s private `_msToKt`), duplicated here (not
+/// exported) so the expected top-speed string is *derived*, not a
+/// hand-computed literal that could silently drift from the real formula.
+const double _msToKt = 1.9438444924;
+
+/// A minimal, `ProfileScreen`-scoped `GoRouter` — same rationale as
+/// `coach_test.dart`'s `_wrapWithRouter` (its doc comment: "`CoachScreen`'s
+/// CTA does call `context.push` ... so the one test that taps it uses a real
+/// (minimal) `GoRouter` instead of a bare `MaterialApp`"). `ProfileScreen`
+/// pushes both `KiteRoutes.gear` and `KiteRoutes.paywall` — routing through
+/// the *full* app router/`AppShell` (`routerProvider`, all 5 tabs behind a
+/// `StatefulShellRoute.indexedStack`) would additionally build every other
+/// tab's screen (`IndexedStack` lays out every branch, not just the active
+/// one), which is unrelated surface area this task doesn't own; this scoped
+/// router carries only the 3 routes these tests actually exercise.
+Widget _profileApp(KitePreferences prefs, KiteDb db) {
+  final GoRouter router = GoRouter(
+    initialLocation: '/',
+    routes: [
+      GoRoute(path: '/', builder: (context, state) => const ProfileScreen()),
+      GoRoute(path: KiteRoutes.gear, builder: (context, state) => const GearScreen()),
+      GoRoute(path: KiteRoutes.paywall, builder: (context, state) => const PaywallScreen()),
+    ],
+  );
+  return ProviderScope(
+    overrides: [
+      preferencesProvider.overrideWithValue(prefs),
+      kiteDbProvider.overrideWithValue(db),
+    ],
+    child: MaterialApp.router(theme: kiteDarkTheme, routerConfig: router),
+  );
+}
+
+Future<KitePreferences> _prefsWith(Map<String, Object> values) async {
+  SharedPreferences.setMockInitialValues({'onboarding_done': true, ...values});
+  return KitePreferences(await SharedPreferences.getInstance());
+}
+
+/// `ProfileScreen` (like `HomeScreen`/`GearScreen`) holds a live
+/// `sessionsStreamProvider` subscription via Drift's `.watch()` — tearing it
+/// down schedules a zero-duration `Timer` that only fires once the widget
+/// tree is actually disposed. Same fix as `gear_test.dart`/`home_test.dart`'s
+/// identical doc comment: swap in an empty tree and settle once more, still
+/// inside the test body, before returning.
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
+}
+
+Future<void> _insertSession(
+  KiteDb db, {
+  required String id,
+  required Sport sport,
+  required DateTime startedAt,
+  required int durationS,
+  required double maxSpeedMs,
+  List<Jump> jumps = const [],
+}) {
+  return db.sessionDao.insertFullSession(
+    summary: SessionSummary(
+      id: id,
+      sport: sport,
+      startedAt: startedAt,
+      durationS: durationS,
+    ),
+    metrics: SessionMetrics(
+      speed: SpeedStats(
+        maxSpeedMs: maxSpeedMs,
+        avgMovingSpeedMs: maxSpeedMs * 0.6,
+        distanceM: 1000,
+        movingTimeS: 0,
+      ),
+      jumps: jumps,
+      maneuvers: const [],
+      foil: null,
+      issues: const [],
+    ),
+    cleanedTrack: const [],
+    spotName: 'Lo Stagnone',
+  );
+}
+
+/// `ProfileScreen`'s full content (identity + PB grid + 8 settings rows +
+/// subscription card + footnote) is taller than `flutter_test`'s default
+/// 800×600 surface — same reasoning `jump_replay_test.dart`'s identical
+/// `_useTallSurface` helper documents for its own tall screen. A tall
+/// logical surface matching an iPhone's own aspect ratio means every row is
+/// actually laid out within the hit-testable viewport, no
+/// `ensureVisible`/scroll-into-view needed per interactive row.
+void _useTallSurface(WidgetTester tester) {
+  tester.view.physicalSize = const Size(402, 1600);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+}
+
+void main() {
+  group('ProfileScreen (ui-spec §3 10.1)', () {
+    late KiteDb db;
+
+    setUp(() {
+      db = KiteDb(NativeDatabase.memory());
+    });
+
+    tearDown(() async {
+      await db.close();
+    });
+
+    testWidgets(
+      'renders PB grid values from real stats + settings rows + subscription card',
+      (tester) async {
+        const double maxSpeedMs = 16.5;
+        final double expectedTopSpeedKt = maxSpeedMs * _msToKt;
+
+        await _insertSession(
+          db,
+          id: 's1',
+          sport: Sport.wing,
+          startedAt: DateTime.now().subtract(const Duration(days: 1)),
+          durationS: 7200, // 2h
+          maxSpeedMs: maxSpeedMs,
+          jumps: const [
+            Jump(tTakeoffMs: 1000, airtimeMs: 2940, heightM: 8.42, landingPeakG: 1.8),
+          ],
+        );
+
+        // Deliberately not the defaults (wing/intermediate) so the caption
+        // assertion below proves it's reading real prefs, not a hardcoded
+        // fallback string.
+        final KitePreferences prefs = await _prefsWith({
+          'pref_sport': 'both',
+          'pref_level': 'advanced',
+          'pref_home_spot': 'lo-stagnone',
+        });
+
+        await tester.pumpWidget(_profileApp(prefs, db));
+        await tester.pumpAndSettle();
+
+        // Identity caption — REAL, from `preferencesProvider`.
+        expect(find.text('WING + KITE · ADVANCED · LO STAGNONE'), findsOneWidget);
+
+        // 2×2 PB grid — REAL, from `profileStatsProvider`.
+        expect(find.text('8.42'), findsOneWidget); // best height
+        expect(find.text('2.94'), findsOneWidget); // best airtime (2940ms)
+        expect(find.text(expectedTopSpeedKt.toStringAsFixed(1)), findsOneWidget);
+        // hoursOnWater.round() + inline "H" unit — one `Text.rich` node, so
+        // its plain text is the concatenation of both spans.
+        expect(find.text('2H'), findsOneWidget);
+
+        // Settings rows.
+        expect(find.text('Units'), findsOneWidget);
+        expect(find.text('METRES · KNOTS ›'), findsOneWidget);
+        expect(find.text('Lingua / Language'), findsOneWidget);
+        expect(find.text('ITALIANO ›'), findsOneWidget);
+        expect(find.text('Watch app'), findsOneWidget);
+        expect(find.text('Measurement & tolerance'), findsOneWidget);
+        expect(find.text('Export my data'), findsOneWidget);
+        expect(find.text('Gear / Quiver'), findsOneWidget);
+
+        // Subscription card — MOCK, from `subscriptionStatusProvider`.
+        expect(find.byKey(const ValueKey('profile-subscription-card')), findsOneWidget);
+        expect(find.text('Kite Pro'), findsOneWidget);
+        expect(find.text('ACTIVE · RENEWS 12 SEP · 39€/YR'), findsOneWidget);
+
+        await _settle(tester);
+      },
+    );
+
+    testWidgets('Measurement & tolerance row opens the canonical tolerance sheet', (
+      tester,
+    ) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(_profileApp(prefs, db));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Measurement & tolerance'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('MEASUREMENT NOTE — always on screen, never hidden'),
+        findsOneWidget,
+      );
+
+      // Dismiss the sheet before tearing the tree down.
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      await _settle(tester);
+    });
+
+    testWidgets('Gear/Quiver row navigates to the real Gear screen', (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(_profileApp(prefs, db));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('profile-gear-row')));
+      await tester.pumpAndSettle();
+
+      // GearScreen's own title (ui-spec §3 9.1) — proves the push landed on
+      // the real screen, not a stub.
+      expect(find.text('Quiver'), findsOneWidget);
+
+      await _settle(tester);
+    });
+
+    testWidgets('subscription card navigates to the Paywall', (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(_profileApp(prefs, db));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('profile-subscription-card')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Tracking stays free. Forever.'), findsOneWidget);
+
+      await _settle(tester);
+    });
+  });
+
+  group('PaywallScreen (ui-spec §3 11.1)', () {
+    Widget wrap(Widget child) {
+      return ProviderScope(child: MaterialApp(theme: kiteDarkTheme, home: child));
+    }
+
+    testWidgets(
+      'renders the free-tier banner verbatim + both price cards + ANTEPRIMA',
+      (tester) async {
+        await tester.pumpWidget(wrap(const PaywallScreen()));
+        await tester.pumpAndSettle();
+
+        // Free-tier reassurance banner — verbatim from
+        // `paywallFreeFeaturesProvider` (ui-spec §3 11.1 sample sentence).
+        expect(find.text('Tracking stays free. Forever.'), findsOneWidget);
+        expect(
+          find.text(
+            'Jumps, height, airtime, foil time, speed, full history, '
+            'GPX export. No trial, no limits, no card.',
+          ),
+          findsOneWidget,
+        );
+
+        // Both pricing cards, monthly vs yearly (violet-recommended).
+        expect(find.byKey(const ValueKey('paywall-monthly-card')), findsOneWidget);
+        expect(find.byKey(const ValueKey('paywall-yearly-card')), findsOneWidget);
+        expect(find.text('4,99 €'), findsOneWidget);
+        expect(find.text('39 €'), findsOneWidget);
+        expect(find.textContaining('−35%'), findsOneWidget);
+
+        // Benefit grid (4 titles).
+        expect(find.text('AI Coach'), findsOneWidget);
+        expect(find.text('Deep trends'), findsOneWidget);
+        expect(find.text('10-day forecast'), findsOneWidget);
+        expect(find.text('Replay export'), findsOneWidget);
+
+        // Required self-identification banner (established pattern).
+        expect(find.text('ANTEPRIMA · BILLING IN ARRIVO'), findsOneWidget);
+      },
+    );
+
+    testWidgets('CTA tap shows the billing-coming-soon mono snack', (tester) async {
+      await tester.pumpWidget(wrap(const PaywallScreen()));
+      await tester.pumpAndSettle();
+
+      expect(find.text('TRY PRO FREE FOR 14 DAYS'), findsOneWidget);
+      await tester.tap(find.text('TRY PRO FREE FOR 14 DAYS'));
+      await tester.pump();
+
+      expect(find.text('Fase 2 — billing in arrivo'), findsOneWidget);
+
+      // Flush the SnackBar's auto-dismiss timer/animation before the test
+      // ends (no pending Timer should leak into tearDown).
+      await tester.pumpAndSettle();
+    });
+  });
+}

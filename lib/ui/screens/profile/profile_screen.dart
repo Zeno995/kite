@@ -1,23 +1,640 @@
-/// STUB — S11 Profile & settings (ui-spec §3 10.1). Rewritten in place by
-/// the S11 screen-agent; class name below is frozen (referenced by
-/// `router.dart`).
+/// S11 Profile & settings (ui-spec §3 10.1). Rewritten in place by the S11
+/// screen-agent; class name below is frozen (referenced by `router.dart`,
+/// the `YOU` tab branch).
+///
+/// MIXED per ui-spec §3 10.1's own classification: identity, PB stats,
+/// units/language/appearance/privacy/export settings values and Watch
+/// pairing status are all REAL (local) — `profileStatsProvider`
+/// (`data/session_providers.dart`) for the PB grid, `preferencesProvider`
+/// (`data/providers.dart`) for the identity caption + Units/Lingua row
+/// values. The violet "Kite Pro" subscription card is MOCK
+/// (`subscriptionStatusProvider`, `data/mock/mock_providers.dart`) — no
+/// billing system exists, it just links into S11's other screen, the
+/// Paywall.
+///
+/// **Display name gap**: same as `home_screen.dart`'s library doc comment —
+/// the frozen `KitePreferences` API has no display-name field, so the
+/// header always shows the "Rider" fallback (never the mockup's sample
+/// "Luca Ferrari"), identical convention to Home's greeting.
+///
+/// **App version placeholder**: the mockup's footnote literal is
+/// `v2.4.0 (418)` — a fabricated high build number that would misrepresent
+/// this codebase's actual state. Task rule: use `v0.1.0 (1)` instead,
+/// documented here as a placeholder until a real release-versioning scheme
+/// exists (this is *not* read from `pubspec.yaml`'s `1.0.0+1`, which is the
+/// Flutter package version, not a shipped build number).
+///
+/// **Gear/Quiver link (S10's flagged gap)**: `gear_screen.dart`'s own report
+/// explicitly deferred "wiring Profile → `/gear`" to this task ("still S11's
+/// stub with no navigation of its own yet ... belongs to that task, not this
+/// one"). The mockup itself draws no such settings row — this is an
+/// additive row (`Gear / Quiver` → `context.push(KiteRoutes.gear)`),
+/// appended after the mockup's own 7 settings rows, closing that gap.
+///
+/// **Watch app status**: the green dot + `ULTRA 2` value is static —
+/// documented per task rule ("static for now"), there is no real
+/// Watch-pairing state anywhere in `lib/` to read.
+///
+/// **Measurement & tolerance row**: the one settings row with real
+/// interaction — opens a bottom sheet (`showModalBottomSheet`, same
+/// elevation/shape convention `session_detail_screen.dart`'s "ALL N JUMPS"
+/// sheet uses) containing the canonical [ToleranceNote] boxed copy, exactly
+/// as required ("never hidden in a tooltip", ui-spec §4).
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../data/mock/mock_data.dart';
+import '../../../data/mock/mock_providers.dart';
+import '../../../data/providers.dart';
+import '../../../data/session_providers.dart';
+import '../../foundation/icons.dart';
+import '../../foundation/tokens.dart';
+import '../../foundation/typography.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/tolerance_note.dart';
+import '../../shell/router.dart';
 
-final class ProfileScreen extends StatelessWidget {
+/// See the library doc comment's "Display name gap" — no such field exists
+/// in the frozen `KitePreferences` API, identical fallback to
+/// `home_screen.dart`'s `_riderName`.
+const String _riderName = 'Rider';
+
+/// See the library doc comment's "App version placeholder" note.
+const String _kFootnote =
+    'v0.1.0 (1) · Sessions stored on device and in your iCloud. Delete '
+    'your account any time, no email required.';
+
+/// `KitePreferences.setSport` stores `'kite'` / `'wing'` / `'both'`
+/// (`data/providers.dart`'s doc comment on that setter) — `'both'` renders
+/// as `WING + KITE`, matching ui-spec §3 10.1's sample caption verbatim
+/// ordering. `null` (no onboarding sport saved yet) falls back to the same
+/// default onboarding itself ships pre-selected (`onboarding_flow.dart`'s
+/// `_sport = 'wing'`).
+String _sportLabel(String? sport) {
+  switch (sport) {
+    case 'both':
+      return 'WING + KITE';
+    case 'kite':
+      return 'KITE';
+    case 'wing':
+    default:
+      return 'WING';
+  }
+}
+
+/// `KitePreferences.homeSpot` stores a mock spot id (onboarding step 3
+/// writes `SpotInfo.id`) — resolved to a display name via
+/// `mock_data.dart`'s `mockSpotsById` lookup, same directory Home/Leaderboard
+/// already read. Falls back to Lo Stagnone (onboarding's own pre-selected
+/// default) when unset, or the raw id if it doesn't match any known spot.
+String _homeSpotName(String? homeSpotId) {
+  if (homeSpotId == null) return mockSpotLoStagnone.name;
+  return mockSpotsById[homeSpotId]?.name ?? homeSpotId;
+}
+
+/// `KitePreferences.units` is `'metric'` (default) or `'imperial'` — real
+/// preference, no mock involved.
+String _unitsLabel(String units) =>
+    units == 'imperial' ? 'FEET · MPH' : 'METRES · KNOTS';
+
+/// `KitePreferences.locale` is an explicit `'it'`/`'en'` override or `null`
+/// (follows system) — `null` reads as `ITALIANO`, matching ui-spec §3
+/// 10.1's exact sample value. Note: no ARB/l10n wiring exists yet anywhere
+/// in this codebase (every S1-S10 screen ships hardcoded English UI text
+/// regardless of this setting) — this row is a real, persisted preference
+/// target for that future work, not a working language switch today.
+String _localeLabel(String? locale) => locale == 'en' ? 'ENGLISH' : 'ITALIANO';
+
+void _showToleranceSheet(BuildContext context, KiteColors colors) {
+  showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: colors.bgRaised,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(KiteRadii.r3)),
+    ),
+    builder: (BuildContext sheetContext) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(KiteSpacing.s5),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Measurement & tolerance',
+                style: KiteText.titleSm(color: colors.textPrimary),
+              ),
+              const SizedBox(height: KiteSpacing.s4),
+              ToleranceNote(colors: colors),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+final class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final KiteColors colors = context.kiteColors;
+    final KitePreferences prefs = ref.watch(preferencesProvider);
+    final ProfileStats stats = ref.watch(profileStatsProvider);
+    final SubscriptionStatus subscription = ref.watch(subscriptionStatusProvider);
+
     return Scaffold(
-      body: Center(
-        child: MonoLabel(
-          'ProfileScreen',
-          color: context.kiteColors.textPrimary,
+      backgroundColor: colors.bgInk,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            KiteSpacing.s5,
+            KiteSpacing.s3,
+            KiteSpacing.s5,
+            KiteSpacing.s8,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _IdentityHeader(colors: colors, prefs: prefs),
+              const SizedBox(height: 26),
+              _PbGrid(colors: colors, stats: stats),
+              const SizedBox(height: 26),
+              MonoLabel('Settings', color: colors.textTertiary),
+              const SizedBox(height: KiteSpacing.s3),
+              _SettingsCard(colors: colors, prefs: prefs),
+              const SizedBox(height: KiteSpacing.s4),
+              _SubscriptionCard(colors: colors, subscription: subscription),
+              const SizedBox(height: KiteSpacing.s4),
+              Text(_kFootnote, style: KiteText.note(color: colors.textTertiary)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Identity header ─────────────────────────────────────────────────────
+
+class _IdentityHeader extends StatelessWidget {
+  const _IdentityHeader({required this.colors, required this.prefs});
+
+  final KiteColors colors;
+  final KitePreferences prefs;
+
+  @override
+  Widget build(BuildContext context) {
+    final String initial = _riderName[0].toUpperCase();
+    final String caption =
+        '${_sportLabel(prefs.sport)} · '
+        '${(prefs.level ?? 'intermediate').toUpperCase()} · '
+        '${_homeSpotName(prefs.homeSpot).toUpperCase()}';
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Container(
+          width: 62,
+          height: 62,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: colors.bgRaised,
+            border: Border.all(color: colors.hairline),
+          ),
+          child: Text(
+            initial,
+            style: TextStyle(
+              fontFamily: 'Archivo',
+              fontWeight: FontWeight.w700,
+              fontSize: 22,
+              color: colors.textPrimary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 15),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _riderName,
+                style: TextStyle(
+                  fontFamily: 'Archivo',
+                  fontWeight: FontWeight.w700,
+                  fontSize: 21,
+                  letterSpacing: -0.025 * 21,
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                caption,
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w400,
+                  fontSize: 10,
+                  color: colors.textTertiary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        // Decorative only — the mockup draws this cog next to the avatar,
+        // but every real setting it could plausibly open already has its
+        // own row in the SETTINGS list below; same "visual, no separate
+        // route" convention as `leaderboard_screen.dart`'s "CHANGE ›" spot
+        // selector. `KiteIcon.gear`'s path is a verbatim transcription of
+        // this exact mockup icon (circle + crosshair ticks).
+        Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.hairlineStrong),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: KiteIcon.gear(color: colors.textSecondary, size: 17),
+        ),
+      ],
+    );
+  }
+}
+
+// ── 2×2 PB grid (REAL — profileStatsProvider) ───────────────────────────
+
+class _PbGrid extends StatelessWidget {
+  const _PbGrid({required this.colors, required this.stats});
+
+  final KiteColors colors;
+  final ProfileStats stats;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _PbCell(
+                key: const ValueKey('profile-pb-best-height'),
+                colors: colors,
+                value: stats.bestHeightM?.toStringAsFixed(2) ?? '—',
+                label: 'Best height m',
+                isPb: true,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _PbCell(
+                colors: colors,
+                value: stats.bestAirtimeS?.toStringAsFixed(2) ?? '—',
+                label: 'Best airtime s',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _PbCell(
+                colors: colors,
+                value: stats.topSpeedKt?.toStringAsFixed(1) ?? '—',
+                label: 'Top speed kt',
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _PbCell(
+                colors: colors,
+                value: '${stats.hoursOnWater.round()}',
+                unit: 'H',
+                label: 'On water',
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _PbCell extends StatelessWidget {
+  const _PbCell({
+    super.key,
+    required this.colors,
+    required this.value,
+    this.unit,
+    required this.label,
+    this.isPb = false,
+  });
+
+  final KiteColors colors;
+  final String value;
+  final String? unit;
+  final String label;
+
+  /// Best-height only (ui-spec §1.3 "one signal": amber reserved for
+  /// PB/jump data — this is the one amber element on this screen).
+  final bool isPb;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isPb ? colors.bgSurface : null,
+        border: Border.all(
+          color: isPb ? colors.signal.withValues(alpha: 0.4) : colors.hairlineSubtle,
+        ),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text.rich(
+            TextSpan(
+              text: value,
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w600,
+                fontSize: 26,
+                color: isPb ? colors.signal : colors.textPrimary,
+              ),
+              children: [
+                if (unit != null)
+                  TextSpan(
+                    text: unit,
+                    style: TextStyle(fontSize: 11, color: colors.textTertiary),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            label.toUpperCase(),
+            style: TextStyle(
+              fontFamily: 'IBMPlexMono',
+              fontWeight: FontWeight.w500,
+              fontSize: 8.5,
+              letterSpacing: 0.12 * 8.5,
+              color: isPb ? colors.textMuted : colors.textTertiary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Settings list (REAL rows + 1 additive Gear/Quiver link) ────────────
+
+class _SettingsCard extends StatelessWidget {
+  const _SettingsCard({required this.colors, required this.prefs});
+
+  final KiteColors colors;
+  final KitePreferences prefs;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<Widget> rows = [
+      _SettingsRow(
+        colors: colors,
+        label: 'Units',
+        trailingText: _unitsLabel(prefs.units),
+      ),
+      _SettingsRow(
+        colors: colors,
+        label: 'Lingua / Language',
+        trailingText: _localeLabel(prefs.locale),
+      ),
+      _SettingsRow(
+        colors: colors,
+        label: 'Appearance',
+        trailingText: 'AUTO · SUN BOOST',
+      ),
+      _SettingsRow(
+        colors: colors,
+        label: 'Session privacy',
+        subtitle: 'Who sees your tracks by default',
+        trailingText: 'FOLLOWERS',
+      ),
+      _SettingsRow(
+        colors: colors,
+        label: 'Watch app',
+        trailingText: 'ULTRA 2',
+        trailingColor: colors.ok,
+        trailingDotColor: colors.ok,
+      ),
+      _SettingsRow(
+        colors: colors,
+        label: 'Measurement & tolerance',
+        subtitle: 'How we compute height and airtime',
+        onTap: () => _showToleranceSheet(context, colors),
+      ),
+      _SettingsRow(
+        colors: colors,
+        label: 'Export my data',
+        trailingText: 'GPX · SOON',
+      ),
+      _SettingsRow(
+        key: const ValueKey('profile-gear-row'),
+        colors: colors,
+        label: 'Gear / Quiver',
+        onTap: () => context.push(KiteRoutes.gear),
+      ),
+    ];
+
+    return Container(
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.hairlineSubtle),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) Container(height: 1, color: colors.hairlineSubtle),
+            rows[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({
+    super.key,
+    required this.colors,
+    required this.label,
+    this.subtitle,
+    this.trailingText,
+    this.trailingColor,
+    this.trailingDotColor,
+    this.onTap,
+  });
+
+  final KiteColors colors;
+  final String label;
+  final String? subtitle;
+  final String? trailingText;
+  final Color? trailingColor;
+  final Color? trailingDotColor;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color valueColor =
+        trailingColor ?? (trailingText != null ? colors.textMuted : colors.textTertiary);
+
+    return Semantics(
+      button: onTap != null,
+      label: subtitle == null ? label : '$label — $subtitle',
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontFamily: 'Archivo',
+                        fontWeight: FontWeight.w500,
+                        fontSize: 13,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        subtitle!,
+                        style: TextStyle(
+                          fontFamily: 'Archivo',
+                          fontWeight: FontWeight.w400,
+                          fontSize: 10,
+                          height: 1.4,
+                          color: colors.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (trailingDotColor != null) ...[
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: trailingDotColor),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Text(
+                trailingText == null ? '›' : '$trailingText ›',
+                style: TextStyle(
+                  fontFamily: trailingText == null ? 'Archivo' : 'IBMPlexMono',
+                  fontWeight: FontWeight.w400,
+                  fontSize: trailingText == null ? 13 : 11,
+                  color: valueColor,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Subscription card (MOCK — links to Paywall) ─────────────────────────
+
+class _SubscriptionCard extends StatelessWidget {
+  const _SubscriptionCard({required this.colors, required this.subscription});
+
+  final KiteColors colors;
+  final SubscriptionStatus subscription;
+
+  @override
+  Widget build(BuildContext context) {
+    final String statusWord = subscription.isActive ? 'ACTIVE' : 'INACTIVE';
+    return Semantics(
+      button: true,
+      label: '${subscription.planLabel}, $statusWord',
+      child: InkWell(
+        onTap: () => context.push(KiteRoutes.paywall),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+        child: Container(
+          key: const ValueKey('profile-subscription-card'),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.coach.withValues(alpha: 0.4)),
+            borderRadius: BorderRadius.circular(KiteRadii.r2),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              KiteIcon.coach(color: colors.coach, size: 18),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      subscription.planLabel,
+                      style: TextStyle(
+                        fontFamily: 'Archivo',
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '$statusWord · ${subscription.renewsOnLabel} · ${subscription.priceLabel}',
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexMono',
+                        fontWeight: FontWeight.w400,
+                        fontSize: 10,
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                '›',
+                style: TextStyle(
+                  fontFamily: 'Archivo',
+                  fontSize: 13,
+                  color: colors.textTertiary,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
