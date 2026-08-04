@@ -26,6 +26,7 @@
 		A5D84DED22A93F2C3ED65F0C /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF19A13F41DE4C5DFB0F4DA8 /* AppModel.swift */; };
 		D6A56E89E8033F2C3C925A14 /* InSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE0662708F10E8E88C604891 /* InSessionView.swift */; };
 		E10F6F8B73600E7E443138BE /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2C81155C85504F2C563E3486 /* Pods_RunnerTests.framework */; };
+		E590A5663021D04A000D856C /* KiteWatchCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3DCE733B43DD14CA01C4FB86 /* KiteWatchCore */; };
 		F31428871BCF24268C1614FF /* MotionProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13992B7EACB614BBB929B46 /* MotionProvider.swift */; };
 		FA843DBA09017CFAB42D0B98 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 67092EDD743BC7BF65DFBA17 /* Foundation.framework */; };
 /* End PBXBuildFile section */
@@ -117,6 +118,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E590A5663021D04A000D856C /* KiteWatchCore in Frameworks */,
 				FA843DBA09017CFAB42D0B98 /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -150,7 +152,6 @@
 				A15B55504B466335B74A5BC5 /* Pods-RunnerTests.release.xcconfig */,
 				B04E3BA4FD3D383B459A9F86 /* Pods-RunnerTests.profile.xcconfig */,
 			);
-			name = Pods;
 			path = Pods;
 			sourceTree = "<group>";
 		};
@@ -165,7 +166,6 @@
 				708E462B0FC0FB0EB05E3299 /* KiteWatch.entitlements */,
 				90FADE1B59BF6A6BEAF1CD31 /* Info.plist */,
 			);
-			name = KiteWatch;
 			path = KiteWatch;
 			sourceTree = "<group>";
 		};
@@ -184,7 +184,6 @@
 				F13992B7EACB614BBB929B46 /* MotionProvider.swift */,
 				2B8B116A294B55174809853D /* WorkoutController.swift */,
 			);
-			name = Sensors;
 			path = Sensors;
 			sourceTree = "<group>";
 		};
@@ -195,7 +194,6 @@
 				AE0662708F10E8E88C604891 /* InSessionView.swift */,
 				99469F05A595F59BF3647F0F /* SummaryView.swift */,
 			);
-			name = Views;
 			path = Views;
 			sourceTree = "<group>";
 		};
@@ -263,7 +261,6 @@
 			children = (
 				0F700F637457A851B1F3D92D /* TransferManager.swift */,
 			);
-			name = Transfer;
 			path = Transfer;
 			sourceTree = "<group>";
 		};
@@ -311,6 +308,7 @@
 				EBEF75E54C02D0A679FD84FA /* Embed Watch Content */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
+				87A59621FA0640973BB7B4EF /* [CP] Embed Pods Frameworks */,
 			);
 			buildRules = (
 			);
@@ -429,6 +427,23 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" embed_and_thin";
+		};
+		87A59621FA0640973BB7B4EF /* [CP] Embed Pods Frameworks */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-Runner/Pods-Runner-frameworks-${CONFIGURATION}-input-files.xcfilelist",
+			);
+			name = "[CP] Embed Pods Frameworks";
+			outputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-Runner/Pods-Runner-frameworks-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-Runner/Pods-Runner-frameworks.sh\"\n";
+			showEnvVarsInLog = 0;
 		};
 		9740EEB61CF901F6004384FC /* Run Script */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -570,6 +585,7 @@
 				CODE_SIGN_ENTITLEMENTS = KiteWatch/KiteWatch.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 25T7KR6CEZ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KiteWatch/Info.plist;
@@ -651,7 +667,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
-				DEVELOPMENT_TEAM = YZMRC43SPQ;
+				DEVELOPMENT_TEAM = 25T7KR6CEZ;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -673,6 +689,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 25T7KR6CEZ;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.enzocorsiero.kite.RunnerTests;
@@ -691,6 +708,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 25T7KR6CEZ;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.enzocorsiero.kite.RunnerTests;
@@ -707,6 +725,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 25T7KR6CEZ;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.enzocorsiero.kite.RunnerTests;
@@ -863,7 +882,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
-				DEVELOPMENT_TEAM = YZMRC43SPQ;
+				DEVELOPMENT_TEAM = 25T7KR6CEZ;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -887,7 +906,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
-				DEVELOPMENT_TEAM = YZMRC43SPQ;
+				DEVELOPMENT_TEAM = 25T7KR6CEZ;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -910,6 +929,7 @@
 				CODE_SIGN_ENTITLEMENTS = KiteWatch/KiteWatch.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 25T7KR6CEZ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KiteWatch/Info.plist;
