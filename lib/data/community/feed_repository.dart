@@ -1,0 +1,443 @@
+/// Community feed backend (T10) — [FeedApi] is a thin, network-agnostic
+/// contract around the raw PostgREST queries (same split as T9's
+/// `sync_api.dart`/`supabase_sync_api.dart`, collapsed into this one file
+/// per this task's own file list); [SupabaseFeedApi] is the one real
+/// implementation; [FeedRepository] turns [FeedApi]'s raw JSON rows into
+/// [FeedPost]/[Comment] domain values and owns every business rule (block
+/// filtering, comment validation, time-ago/riding-time formatting).
+///
+/// **Test seam**: [FeedApi]'s own signatures use only plain Dart types
+/// (`Map`/`Set`/`List`/`DateTime`) — no `supabase_flutter` type appears in
+/// its public surface, so `test/data/feed_repository_test.dart`'s
+/// `FakeFeedApi` implements it and drives [FeedRepository] with zero
+/// network, exactly like T9's `FakeSyncApi` drives `SyncService`.
+library;
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../domain/community_models.dart';
+import '../../domain/sport.dart';
+
+/// One page of the feed (contract: `sessions?select=...&order=started_at.
+/// desc&limit=20` + keyset pagination).
+class FeedPage {
+  const FeedPage({required this.posts, required this.hasMore, required this.nextCursor});
+
+  final List<FeedPost> posts;
+
+  /// `true` when the server returned more rows than [FeedRepository.pageSize]
+  /// — there's a next page to fetch.
+  final bool hasMore;
+
+  /// `started_at` of the last row on this page (UTC) — pass as `before` to
+  /// [FeedRepository.fetchFeed] to fetch the next page. `null` only when the
+  /// page itself came back empty.
+  final DateTime? nextCursor;
+}
+
+/// A single post (5.2) plus whether the current user has already reacted to
+/// it — kept separate from [FeedPost] itself (not a field on it) so
+/// [FeedPost]'s constructor signature stays exactly what it was as a mock
+/// model (T10 contract: "SENZA cambiarne le firme").
+class PostDetail {
+  const PostDetail({required this.post, required this.reacted});
+
+  final FeedPost post;
+  final bool reacted;
+}
+
+/// Thin, network-agnostic contract for the raw feed queries. Every method
+/// returns/accepts plain Dart collections — decoded PostgREST JSON rows are
+/// already `Map<String, dynamic>` (`supabase_flutter`'s own `PostgrestMap`
+/// typedef), so this interface needs no `supabase_flutter` import at all.
+abstract interface class FeedApi {
+  /// One page of the feed, newest session first (`started_at desc`). RLS is
+  /// the *visibility* filter (own + public + followers, `global-
+  /// constraints.md`) — this never adds a client-side visibility filter of
+  /// its own. [before] is an exclusive `started_at` keyset cursor (`null`
+  /// for the first page). Rows carry the contract's embedded shape:
+  /// `profiles`, `session_metrics`, `spots`, `reactions`(count),
+  /// `comments`(count).
+  Future<List<Map<String, dynamic>>> fetchFeedPage({DateTime? before, required int limit});
+
+  /// Single session row (post detail), same embedded shape as
+  /// [fetchFeedPage]'s rows — `null` if the id doesn't exist or RLS hides it
+  /// (private, not mine, not followed).
+  Future<Map<String, dynamic>?> fetchSession(String sessionId);
+
+  /// Comments for one session, oldest first. Each row carries its author's
+  /// profile plus the parent session's `user_id` (nested `sessions`
+  /// PostgREST embed) so [FeedRepository] can compute the `AUTHOR` badge
+  /// without a second round trip.
+  Future<List<Map<String, dynamic>>> fetchComments(String sessionId);
+
+  /// Which of [sessionIds] [userId] has already reacted to — one batched
+  /// query for the whole page/post, never one call per row (T10 task
+  /// context: "niente N+1 per riga").
+  Future<Set<String>> fetchReactedSessionIds({
+    required String userId,
+    required List<String> sessionIds,
+  });
+
+  /// Ids [userId] has blocked — the caller caches this across pages
+  /// (contract: "lista block in cache provider"), this method itself always
+  /// hits the network.
+  Future<Set<String>> fetchBlockedUserIds(String userId);
+
+  Future<void> addReaction({required String sessionId, required String userId});
+
+  Future<void> removeReaction({required String sessionId, required String userId});
+
+  /// Throws [FeedModerationException] when the server's `comments_clean`
+  /// CHECK constraint rejected [body] (banned-word list,
+  /// `supabase/migrations/20260804114313_social.sql`) — every other failure
+  /// propagates unchanged.
+  Future<void> addComment({required String sessionId, required String userId, required String body});
+}
+
+/// Thrown by [FeedApi.addComment] when the server's moderation CHECK
+/// constraint rejected the body. [FeedRepository.addComment] maps this to
+/// the exact user-facing copy the contract requires ("Linguaggio non
+/// consentito").
+class FeedModerationException implements Exception {
+  const FeedModerationException([this.message]);
+
+  final String? message;
+
+  @override
+  String toString() => 'FeedModerationException: ${message ?? 'rejected'}';
+}
+
+/// User-facing validation failure a screen shows verbatim (comment length
+/// 1..500 — checked client-side — or the banned-word rejection translated
+/// from [FeedModerationException]). [message] is ready-to-show Italian
+/// copy; screens never construct their own text for these two cases.
+class FeedValidationException implements Exception {
+  const FeedValidationException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'FeedValidationException: $message';
+}
+
+/// Contract's exact embed shape: `profiles!inner(...)` (a post's author must
+/// exist), `session_metrics(*)`/`spots(name)` optional to-one, `reactions
+/// (count)`/`comments(count)` aggregate embeds.
+const String _kFeedSelect =
+    '*,profiles!inner(username,display_name,avatar_url),'
+    'session_metrics(*),spots(name),reactions(count),comments(count)';
+
+/// The one real [FeedApi] implementation — every method a thin wrapper
+/// around a `supabase_flutter` REST call.
+class SupabaseFeedApi implements FeedApi {
+  SupabaseFeedApi(this._client);
+
+  final SupabaseClient _client;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFeedPage({DateTime? before, required int limit}) async {
+    var query = _client.from('sessions').select(_kFeedSelect);
+    if (before != null) {
+      query = query.lt('started_at', before.toUtc().toIso8601String());
+    }
+    final List<Map<String, dynamic>> rows = await query
+        .order('started_at', ascending: false)
+        .limit(limit);
+    return rows;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fetchSession(String sessionId) async {
+    final Map<String, dynamic>? row = await _client
+        .from('sessions')
+        .select(_kFeedSelect)
+        .eq('id', sessionId)
+        .maybeSingle();
+    return row;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchComments(String sessionId) async {
+    final List<Map<String, dynamic>> rows = await _client
+        .from('comments')
+        .select('id,user_id,body,created_at,profiles!inner(username,display_name),sessions(user_id)')
+        .eq('session_id', sessionId)
+        .order('created_at');
+    return rows;
+  }
+
+  @override
+  Future<Set<String>> fetchReactedSessionIds({
+    required String userId,
+    required List<String> sessionIds,
+  }) async {
+    if (sessionIds.isEmpty) return const {};
+    final List<Map<String, dynamic>> rows = await _client
+        .from('reactions')
+        .select('session_id')
+        .eq('user_id', userId)
+        .inFilter('session_id', sessionIds);
+    return {for (final row in rows) row['session_id'] as String};
+  }
+
+  @override
+  Future<Set<String>> fetchBlockedUserIds(String userId) async {
+    final List<Map<String, dynamic>> rows = await _client
+        .from('blocked_users')
+        .select('blocked_id')
+        .eq('blocker_id', userId);
+    return {for (final row in rows) row['blocked_id'] as String};
+  }
+
+  @override
+  Future<void> addReaction({required String sessionId, required String userId}) async {
+    try {
+      await _client.from('reactions').insert({'session_id': sessionId, 'user_id': userId});
+    } on PostgrestException catch (e) {
+      // Unique-violation (already reacted — e.g. a racing double tap):
+      // idempotent no-op, same "upsert idempotenti" spirit as every other
+      // write in this codebase (global-constraints.md).
+      if (e.code != '23505') rethrow;
+    }
+  }
+
+  @override
+  Future<void> removeReaction({required String sessionId, required String userId}) async {
+    await _client.from('reactions').delete().eq('session_id', sessionId).eq('user_id', userId);
+  }
+
+  @override
+  Future<void> addComment({
+    required String sessionId,
+    required String userId,
+    required String body,
+  }) async {
+    try {
+      await _client.from('comments').insert({
+        'session_id': sessionId,
+        'user_id': userId,
+        'body': body,
+      });
+    } on PostgrestException catch (e) {
+      // check_violation — either `comments_clean` (banned word) or the
+      // length CHECK (client already validates 1..500 before this call, so
+      // in practice this is always the banned-word one; treated the same
+      // either way per the contract's own required copy).
+      if (e.code == '23514') throw FeedModerationException(e.message);
+      rethrow;
+    }
+  }
+}
+
+/// Orchestrates [FeedApi] into typed [FeedPost]/[Comment] values, owning
+/// every business rule the raw API doesn't: client-side block filtering
+/// (contract: "Filtro blocked lato client in più"), comment validation, and
+/// the time-ago/riding-time label formatting every screen relies on.
+class FeedRepository {
+  FeedRepository(this._api, {DateTime Function()? now}) : _now = now ?? DateTime.now;
+
+  final FeedApi _api;
+  final DateTime Function() _now;
+
+  static const int pageSize = 20;
+
+  /// One feed page. [blockedUserIds] hides rows authored by a blocked user
+  /// *after* the server page is fetched — a page can come back under
+  /// [limit] when some of its rows are hidden this way; the caller's
+  /// [FeedPage.hasMore] flag is still correct (it only reflects whether the
+  /// *server* has more rows past this page, independent of local hiding).
+  Future<FeedPage> fetchFeed({
+    DateTime? before,
+    int limit = pageSize,
+    Set<String> blockedUserIds = const {},
+  }) async {
+    final List<Map<String, dynamic>> rows = await _api.fetchFeedPage(before: before, limit: limit + 1);
+    final bool hasMore = rows.length > limit;
+    final List<Map<String, dynamic>> pageRows = hasMore ? rows.sublist(0, limit) : rows;
+    final DateTime now = _now();
+    final List<FeedPost> posts = [
+      for (final Map<String, dynamic> row in pageRows)
+        if (!blockedUserIds.contains(row['user_id'] as String)) _parsePost(row, now),
+    ];
+    final DateTime? nextCursor = pageRows.isEmpty
+        ? before
+        : DateTime.parse(pageRows.last['started_at'] as String).toUtc();
+    return FeedPage(posts: posts, hasMore: hasMore, nextCursor: nextCursor);
+  }
+
+  /// Single post (5.2) + whether [currentUserId] has reacted to it. `null`
+  /// post detail either way when the session doesn't exist/isn't visible.
+  /// [currentUserId] `null` (signed out/offline) always yields `reacted:
+  /// false` without a reactions lookup.
+  Future<PostDetail?> fetchPost(String sessionId, {String? currentUserId}) async {
+    final Map<String, dynamic>? row = await _api.fetchSession(sessionId);
+    if (row == null) return null;
+    var reacted = false;
+    if (currentUserId != null) {
+      final Set<String> reactedIds = await _api.fetchReactedSessionIds(
+        userId: currentUserId,
+        sessionIds: [sessionId],
+      );
+      reacted = reactedIds.contains(sessionId);
+    }
+    return PostDetail(post: _parsePost(row, _now()), reacted: reacted);
+  }
+
+  Future<List<Comment>> fetchComments(String sessionId) async {
+    final List<Map<String, dynamic>> rows = await _api.fetchComments(sessionId);
+    final DateTime now = _now();
+    return [for (final Map<String, dynamic> row in rows) _parseComment(row, now)];
+  }
+
+  Future<Set<String>> fetchBlockedUserIds(String userId) => _api.fetchBlockedUserIds(userId);
+
+  /// Insert if not yet reacted, delete if already reacted — per-user
+  /// uniqueness is the server's own primary key on `(session_id, user_id)`;
+  /// [currentlyReacted] is the caller's already-known state (from
+  /// [fetchPost]'s [PostDetail.reacted]), never re-derived here, so this
+  /// never costs an extra lookup.
+  Future<void> toggleReaction({
+    required String sessionId,
+    required String userId,
+    required bool currentlyReacted,
+  }) {
+    return currentlyReacted
+        ? _api.removeReaction(sessionId: sessionId, userId: userId)
+        : _api.addReaction(sessionId: sessionId, userId: userId);
+  }
+
+  /// Validates length (1..500, trimmed) before ever calling [_api] — the
+  /// server's own CHECK is the same range, but failing fast client-side
+  /// avoids a round trip for the common empty-composer case. Banned-word
+  /// rejections only surface once the server checks them; both failure
+  /// modes throw [FeedValidationException] with ready-to-show copy.
+  Future<void> addComment({
+    required String sessionId,
+    required String userId,
+    required String rawBody,
+  }) async {
+    final String body = rawBody.trim();
+    if (body.isEmpty || body.length > 500) {
+      throw const FeedValidationException('Il commento deve avere tra 1 e 500 caratteri.');
+    }
+    try {
+      await _api.addComment(sessionId: sessionId, userId: userId, body: body);
+    } on FeedModerationException {
+      throw const FeedValidationException('Linguaggio non consentito.');
+    }
+  }
+
+  // ── Parsing ──────────────────────────────────────────────────────────
+
+  FeedPost _parsePost(Map<String, dynamic> row, DateTime now) {
+    final Map<String, dynamic>? profile = _asMap(row['profiles']);
+    final Map<String, dynamic>? metrics = _extractToOne(row['session_metrics']);
+    final Map<String, dynamic>? spot = _extractToOne(row['spots']);
+    final int durationS = (row['duration_s'] as num?)?.toInt() ?? 0;
+
+    return FeedPost(
+      id: row['id'] as String,
+      authorName: _authorName(profile),
+      sport: Sport.fromName(row['sport'] as String),
+      spotName: (spot?['name'] as String?) ?? '—',
+      timeAgoLabel: _timeAgoLabel(DateTime.parse(row['started_at'] as String).toUtc(), now),
+      // No spot-record computation exists server-side in fase 2 — never
+      // fabricated (see [FeedPost.isSpotRecord]'s doc comment).
+      isSpotRecord: false,
+      heightM: (metrics?['max_jump_m'] as num?)?.toDouble(),
+      // `session_metrics.total_airtime_s` is the *whole session's* summed
+      // airtime (sync_service.dart's `_publish`), not one jump's — using it
+      // here would misrepresent what this field means on a feed post, so it
+      // stays honestly absent rather than borrowing the wrong number.
+      airtimeS: null,
+      foilTimeS: (metrics?['foil_time_s'] as num?)?.round(),
+      topSpeedKt: (metrics?['max_speed_kn'] as num?)?.toDouble(),
+      // No pump-rate column exists in `session_metrics` — same reasoning.
+      pumpPerMin: null,
+      jumpsCount: (metrics?['jump_count'] as num?)?.toInt(),
+      ridingTimeLabel: _ridingTimeLabel(durationS),
+      captionIt: row['notes'] as String?,
+      sendItCount: _extractCount(row['reactions']),
+      commentCount: _extractCount(row['comments']),
+    );
+  }
+
+  Comment _parseComment(Map<String, dynamic> row, DateTime now) {
+    final Map<String, dynamic>? profile = _asMap(row['profiles']);
+    final Map<String, dynamic>? session = _asMap(row['sessions']);
+    return Comment(
+      id: row['id'] as String,
+      authorName: _authorName(profile),
+      isAuthor: session != null && session['user_id'] == row['user_id'],
+      timeAgoLabel: _timeAgoLabel(DateTime.parse(row['created_at'] as String).toUtc(), now),
+      bodyText: row['body'] as String,
+    );
+  }
+
+  static String _authorName(Map<String, dynamic>? profile) {
+    final String? displayName = profile?['display_name'] as String?;
+    if (displayName != null && displayName.trim().isNotEmpty) return displayName;
+    final String? username = profile?['username'] as String?;
+    if (username != null && username.trim().isNotEmpty) return username;
+    return 'Rider';
+  }
+
+  static Map<String, dynamic>? _asMap(dynamic value) {
+    if (value is Map) return value.cast<String, dynamic>();
+    return null;
+  }
+
+  /// A to-one PostgREST embed (`session_metrics(*)`, `spots(name)`,
+  /// `sessions(user_id)`) is a `Map` on every observed Supabase response
+  /// shape, but this defensively also accepts a single-element `List` in
+  /// case a given PostgREST/Supabase version represents it that way —
+  /// there's no way to exercise a live server from this codebase's tests to
+  /// pin the exact wire shape down further.
+  static Map<String, dynamic>? _extractToOne(dynamic value) {
+    if (value == null) return null;
+    if (value is Map) return value.cast<String, dynamic>();
+    if (value is List) return value.isEmpty ? null : _asMap(value.first);
+    return null;
+  }
+
+  /// A `reactions(count)`/`comments(count)` aggregate embed — accepts every
+  /// shape PostgREST is documented to use for this (`{'count': N}` or
+  /// `[{'count': N}]`) plus a bare number, same defensive reasoning as
+  /// [_extractToOne].
+  static int _extractCount(dynamic value) {
+    if (value == null) return 0;
+    if (value is num) return value.toInt();
+    if (value is Map) return (value['count'] as num?)?.toInt() ?? 0;
+    if (value is List && value.isNotEmpty) {
+      final dynamic first = value.first;
+      if (first is Map) return (first['count'] as num?)?.toInt() ?? 0;
+    }
+    return 0;
+  }
+
+  /// `2H AGO`/`45M AGO`/`3D AGO`/`NOW` — mono-caption style token, matching
+  /// the existing all-caps `Nh AGO`/`N DAYS AGO` idiom already used
+  /// elsewhere in this codebase (`home_screen.dart`'s `_relativeDayLabel`),
+  /// not translated prose (same non-localized convention as `SSE`/`GUST 27`
+  /// wind labels).
+  static String _timeAgoLabel(DateTime from, DateTime now) {
+    final Duration diff = now.difference(from);
+    if (diff.inMinutes < 1) return 'NOW';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}M AGO';
+    if (diff.inHours < 24) return '${diff.inHours}H AGO';
+    if (diff.inDays < 7) return '${diff.inDays}D AGO';
+    return '${diff.inDays ~/ 7}W AGO';
+  }
+
+  /// `2H04` from a session's `duration_s` — identical format/logic to
+  /// `providers.dart`'s own `_durationLabel` (home_screen.dart), duplicated
+  /// rather than shared: `data/` doesn't depend on `ui/` in this codebase
+  /// (layering convention, see `sync_service.dart`'s `_kMsToKt` comment for
+  /// the same rationale).
+  static String _ridingTimeLabel(int durationS) {
+    final int h = durationS ~/ 3600;
+    final int m = (durationS % 3600) ~/ 60;
+    return '${h}H${m.toString().padLeft(2, '0')}';
+  }
+}

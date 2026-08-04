@@ -1,40 +1,49 @@
-/// S6 Community feed (ui-spec §3 5.1). Rewritten in place by the S6
-/// screen-agent; class name below is frozen (referenced by `router.dart`).
+/// S6 Community feed (ui-spec §3 5.1) — real Supabase-backed feed (T10).
+/// Class name below is frozen (referenced by `router.dart`).
 ///
-/// MOCK per ui-spec §3 5.1's own classification: the entire community
-/// backend (feed, presence, reactions) has no backing code in `lib/` today —
-/// every value here comes from `data/mock/mock_providers.dart`, and the
-/// SPOT/FOLLOWING chip pair only toggles its own visual selection state
-/// (task rule), it never actually re-filters `feedPostsProvider`'s fixed
-/// sample list.
+/// REAL per T10: every post comes from `data/community/feed_providers.dart`
+/// (`feedPostsProvider`), itself backed by `sessions`/`profiles`/
+/// `session_metrics`/`spots`/`reactions`/`comments` via
+/// `FeedRepository`/`SupabaseFeedApi` — RLS is the *visibility* filter (own
+/// + public + followers), never a client-side one. The card layout/anatomy
+/// below is unchanged from fase 1c (ui-spec §2 "Feed card") — only the data
+/// source moved, so the `ANTEPRIMA` mock-preview banner and the (never-real,
+/// data-honesty) live-presence strip are both gone (global-constraints.md:
+/// "Le schermate che passano a dati reali PERDONO il banner ANTEPRIMA").
 ///
-/// Required self-identification (controller decision, not itself drawn in
-/// the mockup): a small `ANTEPRIMA · COMMUNITY IN ARRIVO` mono chip up top
-/// so a user landing here never mistakes sample posts for a real feed.
+/// The SPOT/FOLLOWING chip pair still only toggles its own visual selection
+/// state — the feed query itself is a single "own + public + followers"
+/// stream the server's RLS already merges; splitting that server-side by
+/// spot/following is out of this task's contract.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../data/mock/mock_data.dart';
-import '../../../data/mock/mock_providers.dart';
+import '../../../data/community/feed_providers.dart';
+import '../../../data/remote/supabase_providers.dart';
+import '../../../domain/community_models.dart';
 import '../../../domain/sport.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
+import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
-import '../../foundation/widgets/preview_banner.dart';
 import '../../foundation/widgets/spark_arc.dart';
 import '../../shell/router.dart';
 
-/// Required self-identification banner text (controller decision — see this
-/// file's library doc comment). Same literal copy as `post_detail_screen.
-/// dart`'s; the banner widget itself is `PreviewBanner`
-/// (`foundation/widgets/preview_banner.dart`).
-const String _kPreviewBannerText = 'Anteprima · community in arrivo';
+/// Contract's exact empty-feed copy — same text whether signed in or out,
+/// only the CTA below it changes.
+const String _kEmptyFeedText = 'Il feed è vuoto — segui altri rider o pubblica una sessione';
+
+const String _kOfflineText =
+    'Serve una connessione per il feed — il tracking resta libero offline.';
+
+const String _kLoadErrorText = 'Non è stato possibile caricare il feed.';
 
 final class FeedScreen extends ConsumerStatefulWidget {
   const FeedScreen({super.key});
@@ -45,82 +54,189 @@ final class FeedScreen extends ConsumerStatefulWidget {
 
 class _FeedScreenState extends ConsumerState<FeedScreen> {
   /// 0 = SPOT (default, matches the mockup's filled chip), 1 = FOLLOWING.
-  /// Visual only — ui-spec §3 5.1 task rule: "toggle visual state only",
-  /// `feedPostsProvider`'s sample list never actually changes.
+  /// Visual only — see this file's library doc comment.
   int _filterIndex = 0;
+  bool _loadingMoreTap = false;
+
+  Future<void> _handleSignIn() async {
+    final bool signedIn = await ensureSignedIn(context, ref);
+    if (signedIn) await ref.read(feedPostsProvider.notifier).refresh();
+  }
+
+  Future<void> _handleLoadMore() async {
+    setState(() => _loadingMoreTap = true);
+    try {
+      await ref.read(feedPostsProvider.notifier).loadMore();
+    } finally {
+      if (mounted) setState(() => _loadingMoreTap = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = context.kiteColors;
-    final List<FeedPost> posts = ref.watch(feedPostsProvider);
-    final ({int riderCount, String spotName}) presence = ref.watch(
-      feedPresenceProvider,
-    );
+    // `feedRepositoryProvider` is `null` exactly when the backend isn't
+    // configured (mirrors `supabaseClientProvider`) — checked here rather
+    // than `supabaseClientProvider` directly so a widget test can put this
+    // screen in its "online" state with a `feedRepositoryProvider` override
+    // alone, without needing a real/fake `SupabaseClient`.
+    final bool offline = ref.watch(feedRepositoryProvider) == null;
+    final bool isSignedIn = ref.watch(isSignedInProvider);
+    final AsyncValue<FeedPostsState> feedAsync = ref.watch(feedPostsProvider);
 
     return Scaffold(
       backgroundColor: colors.bgInk,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-            KiteSpacing.s5,
-            KiteSpacing.s3,
-            KiteSpacing.s5,
-            KiteSpacing.s8,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Feed', style: KiteText.titleLg(color: colors.textPrimary)),
-                  KiteFilterRow(
+        child: RefreshIndicator(
+          color: colors.signal,
+          onRefresh: () => ref.read(feedPostsProvider.notifier).refresh(),
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(
+              KiteSpacing.s5,
+              KiteSpacing.s3,
+              KiteSpacing.s5,
+              KiteSpacing.s8,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Feed', style: KiteText.titleLg(color: colors.textPrimary)),
+                    KiteFilterRow(
+                      colors: colors,
+                      labels: const ['SPOT', 'FOLLOWING'],
+                      selectedIndex: _filterIndex,
+                      onChanged: (int i) => setState(() => _filterIndex = i),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                // Entry point into `/leaderboard` — otherwise a dead route
+                // (nothing else in the app navigates there). Right-aligned
+                // under the filter chips, matching the mockup's own
+                // Feed↔Leaderboards association; `text.secondary`, not amber
+                // — this is chrome navigation, not the screen's one signal
+                // moment.
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: _LeaderboardLink(
                     colors: colors,
-                    labels: const ['SPOT', 'FOLLOWING'],
-                    selectedIndex: _filterIndex,
-                    onChanged: (int i) => setState(() => _filterIndex = i),
+                    onTap: () => context.push(KiteRoutes.leaderboard),
                   ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              // Entry point into `/leaderboard` — otherwise a dead route
-              // (nothing else in the app navigates there). Right-aligned
-              // under the filter chips, matching the mockup's own
-              // Feed↔Leaderboards association; `text.secondary`, not amber
-              // — this is chrome navigation, not the screen's one signal
-              // moment.
-              Align(
-                alignment: Alignment.centerRight,
-                child: _LeaderboardLink(
-                  colors: colors,
-                  onTap: () => context.push(KiteRoutes.leaderboard),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: PreviewBanner(colors: colors, text: _kPreviewBannerText),
-              ),
-              const SizedBox(height: 14),
-              _PresenceStrip(
-                colors: colors,
-                riderCount: presence.riderCount,
-                spotName: presence.spotName,
-              ),
-              const SizedBox(height: 12),
-              for (int i = 0; i < posts.length; i++) ...[
-                if (i > 0) const SizedBox(height: 12),
-                _FeedCard(
-                  colors: colors,
-                  post: posts[i],
-                  // push, not go — preserves the Feed stack so back from
-                  // Post Detail returns here.
-                  onTap: () => context.push(KiteRoutes.post(posts[i].id)),
-                ),
+                const SizedBox(height: 18),
+                if (offline)
+                  _FeedMessage(colors: colors, text: _kOfflineText)
+                else
+                  feedAsync.when(
+                    loading: () => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 40),
+                      child: Center(child: CircularProgressIndicator(color: colors.signal)),
+                    ),
+                    error: (Object error, StackTrace stack) =>
+                        _FeedMessage(colors: colors, text: _kLoadErrorText),
+                    data: (FeedPostsState state) {
+                      if (state.posts.isEmpty) {
+                        return _EmptyFeed(
+                          colors: colors,
+                          isSignedIn: isSignedIn,
+                          onSignIn: _handleSignIn,
+                          onGoToSessions: () => context.push(KiteRoutes.history),
+                        );
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (int i = 0; i < state.posts.length; i++) ...[
+                            if (i > 0) const SizedBox(height: 12),
+                            _FeedCard(
+                              colors: colors,
+                              post: state.posts[i],
+                              // push, not go — preserves the Feed stack so
+                              // back from Post Detail returns here.
+                              onTap: () => context.push(KiteRoutes.post(state.posts[i].id)),
+                            ),
+                          ],
+                          if (state.hasMore) ...[
+                            const SizedBox(height: 14),
+                            KiteOutlineButton(
+                              colors: colors,
+                              label: _loadingMoreTap ? 'Caricamento…' : 'Carica altri',
+                              onPressed: _loadingMoreTap ? null : _handleLoadMore,
+                            ),
+                          ],
+                        ],
+                      );
+                    },
+                  ),
               ],
-            ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ── Offline / empty / error states ─────────────────────────────────────────
+
+class _FeedMessage extends StatelessWidget {
+  const _FeedMessage({required this.colors, required this.text});
+
+  final KiteColors colors;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 40),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: KiteText.note(color: colors.textTertiary),
+      ),
+    );
+  }
+}
+
+/// Contract: constant copy either way, only the CTA changes — "Vai alle
+/// sessioni" (signed in, closest real flow to "publish a session": History
+/// is where an existing local session gets published) vs "Accedi" (signed
+/// out).
+class _EmptyFeed extends StatelessWidget {
+  const _EmptyFeed({
+    required this.colors,
+    required this.isSignedIn,
+    required this.onSignIn,
+    required this.onGoToSessions,
+  });
+
+  final KiteColors colors;
+  final bool isSignedIn;
+  final VoidCallback onSignIn;
+  final VoidCallback onGoToSessions;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 40),
+      child: Column(
+        children: [
+          Text(
+            _kEmptyFeedText,
+            textAlign: TextAlign.center,
+            style: KiteText.note(color: colors.textTertiary),
+          ),
+          const SizedBox(height: KiteSpacing.s4),
+          KiteOutlineButton(
+            colors: colors,
+            label: isSignedIn ? 'Vai alle sessioni' : 'Accedi',
+            onPressed: isSignedIn ? onGoToSessions : onSignIn,
+          ),
+        ],
       ),
     );
   }
@@ -154,124 +270,6 @@ class _LeaderboardLink extends StatelessWidget {
             child: MonoLabel('Leaderboards ›', color: colors.textSecondary),
           ),
         ),
-      ),
-    );
-  }
-}
-
-// ── Presence strip ─────────────────────────────────────────────────────────
-
-/// ui-spec §3 5.1: "stacked avatars + text, cyan-tinted border". The mockup
-/// itself (~line 543) draws the 3 stacked circles as flat decorative colour
-/// blocks with **no** initials/identity (`mockFeedPresence` only carries a
-/// rider *count* + spot name, no names to letter) — this reproduces that
-/// literally rather than fabricating rider identities the mock model doesn't
-/// have.
-class _PresenceStrip extends StatelessWidget {
-  const _PresenceStrip({
-    required this.colors,
-    required this.riderCount,
-    required this.spotName,
-  });
-
-  final KiteColors colors;
-  final int riderCount;
-  final String spotName;
-
-  /// Decorative avatar-stack placeholder fills — literal mockup hexes for
-  /// the 2nd/3rd circles (ui-spec §1.1: "one avatar-stack placeholder fill"
-  /// / "a light-mode `measure` token bleeding into a dark composition ...
-  /// decorative, not semantic"), so these two intentionally bypass
-  /// [KiteColors] rather than reusing a semantic token.
-  static const Color _avatar2 = Color(0xFF0E7C88);
-  static const Color _avatar3 = Color(0xFF2B3A42);
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.measure.withValues(alpha: 0.35)),
-        borderRadius: BorderRadius.circular(KiteRadii.r2),
-      ),
-      child: Row(
-        children: [
-          _AvatarStack(colors: colors, avatar2: _avatar2, avatar3: _avatar3),
-          const SizedBox(width: 11),
-          Expanded(
-            child: Text(
-              '$riderCount riders on the water at $spotName now',
-              style: TextStyle(
-                fontFamily: 'Archivo',
-                fontWeight: FontWeight.w400,
-                fontSize: 11.5,
-                height: 1.4,
-                color: colors.textSecondary,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 3 overlapping 24px avatar circles — a [Stack] rather than a [Row] with
-/// negative spacing: [Container.margin] asserts non-negative, and
-/// [Transform.translate] only shifts paint position without reclaiming the
-/// layout width the overlap is meant to remove, so neither reproduces the
-/// mockup's actual `margin-left:-8px` stacking on its own.
-class _AvatarStack extends StatelessWidget {
-  const _AvatarStack({
-    required this.colors,
-    required this.avatar2,
-    required this.avatar3,
-  });
-
-  final KiteColors colors;
-  final Color avatar2;
-  final Color avatar3;
-
-  static const double _diameter = 24;
-  static const double _step = 16; // 24px circle − 8px overlap.
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: _diameter + _step * 2,
-      height: _diameter,
-      child: Stack(
-        children: [
-          _AvatarDot(color: colors.bgRaised, borderColor: colors.bgInk),
-          Positioned(
-            left: _step,
-            child: _AvatarDot(color: avatar2, borderColor: colors.bgInk),
-          ),
-          Positioned(
-            left: _step * 2,
-            child: _AvatarDot(color: avatar3, borderColor: colors.bgInk),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AvatarDot extends StatelessWidget {
-  const _AvatarDot({required this.color, required this.borderColor});
-
-  final Color color;
-  final Color borderColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 24,
-      height: 24,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: color,
-        border: Border.all(color: borderColor, width: 2),
       ),
     );
   }

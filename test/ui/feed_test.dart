@@ -2,194 +2,553 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:kite/data/mock/mock_data.dart';
+import 'package:kite/data/community/feed_providers.dart';
+import 'package:kite/data/community/feed_repository.dart';
+import 'package:kite/data/remote/auth_repository.dart';
+import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/feed/feed_screen.dart';
 import 'package:kite/ui/screens/feed/post_detail_screen.dart';
 import 'package:kite/ui/screens/leaderboard/leaderboard_screen.dart';
 import 'package:kite/ui/shell/router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Both screens are pure MOCK (ui-spec §3 5.1/5.2) — every value comes from
-/// `data/mock/mock_providers.dart`'s `Provider`s, none of which touch the
-/// DB, so (unlike Home/Session Detail's tests) no `kiteDbProvider` override
-/// is needed here, just a bare `ProviderScope`. No go_router ancestor
-/// either: `context.go`/`context.pop` only run inside `onTap` closures
-/// (card tap, back chevron), never during build, and none of these tests
-/// tap them.
-Widget _wrap(Widget child) {
-  return ProviderScope(child: MaterialApp(theme: kiteDarkTheme, home: child));
+/// Fake [FeedApi] — no network at all, same technique
+/// `test/data/feed_repository_test.dart`'s own fake uses (and
+/// `sync_service_test.dart`'s `FakeSyncApi` before it): each `_test.dart`
+/// file that needs one defines its own, matching this codebase's
+/// established convention rather than sharing a cross-file fixture.
+class _FakeFeedApi implements FeedApi {
+  final List<Map<String, dynamic>> sessions = [];
+  final Map<String, List<Map<String, dynamic>>> commentsBySession = {};
+
+  /// Extra reactors toggled *during* a test, on top of whatever baseline
+  /// `_row(reactionCount: ...)` baked into the row — [_withLiveCounts] adds
+  /// this set's size to that baseline so `addReaction`/`removeReaction`
+  /// visibly move the count a real server's live `reactions(count)` embed
+  /// would also move after the same mutation.
+  final Map<String, Set<String>> reactions = {};
+
+  Map<String, dynamic> _withLiveCounts(Map<String, dynamic> row) {
+    final String id = row['id'] as String;
+    final List<dynamic> baseline = row['reactions'] as List<dynamic>;
+    final int base = baseline.isEmpty ? 0 : (baseline.first as Map)['count'] as int;
+    final int live = base + (reactions[id]?.length ?? 0);
+    return {...row, 'reactions': [{'count': live}]};
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFeedPage({DateTime? before, required int limit}) async {
+    final List<Map<String, dynamic>> sorted = List.of(sessions)
+      ..sort((a, b) => (b['started_at'] as String).compareTo(a['started_at'] as String));
+    final List<Map<String, dynamic>> filtered = before == null
+        ? sorted
+        : [
+            for (final row in sorted)
+              if (DateTime.parse(row['started_at'] as String).isBefore(before)) row,
+          ];
+    return filtered.take(limit).map(_withLiveCounts).toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fetchSession(String sessionId) async {
+    for (final row in sessions) {
+      if (row['id'] == sessionId) return _withLiveCounts(row);
+    }
+    return null;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchComments(String sessionId) async {
+    return List.of(commentsBySession[sessionId] ?? const []);
+  }
+
+  @override
+  Future<Set<String>> fetchReactedSessionIds({
+    required String userId,
+    required List<String> sessionIds,
+  }) async {
+    return {
+      for (final id in sessionIds)
+        if (reactions[id]?.contains(userId) == true) id,
+    };
+  }
+
+  @override
+  Future<Set<String>> fetchBlockedUserIds(String userId) async => const {};
+
+  @override
+  Future<void> addReaction({required String sessionId, required String userId}) async {
+    (reactions[sessionId] ??= {}).add(userId);
+  }
+
+  @override
+  Future<void> removeReaction({required String sessionId, required String userId}) async {
+    reactions[sessionId]?.remove(userId);
+  }
+
+  @override
+  Future<void> addComment({
+    required String sessionId,
+    required String userId,
+    required String body,
+  }) async {
+    if (body.toLowerCase().contains('banned')) {
+      throw const FeedModerationException('violates check constraint "comments_clean"');
+    }
+    final String authorId = sessions.firstWhere((s) => s['id'] == sessionId)['user_id'] as String;
+    (commentsBySession[sessionId] ??= []).add({
+      'id': 'comment-${commentsBySession[sessionId]!.length}',
+      'user_id': userId,
+      'body': body,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+      'profiles': {'username': 'you', 'display_name': 'You'},
+      'sessions': {'user_id': authorId},
+    });
+  }
 }
 
-/// A minimal real `GoRouter` (unlike [_wrap]'s bare `MaterialApp`) — only
-/// needed by the LEADERBOARDS-link test below, which actually taps a
-/// `context.push` navigation and must land on a real pushed route to assert
-/// against (and to prove it's a *push*, not a `go`, via `canPop`).
-Widget _wrapWithRouter() {
+Map<String, dynamic> _row({
+  required String id,
+  required String userId,
+  String sport = 'wing',
+  String? spotName = 'Lo Stagnone',
+  required DateTime startedAt,
+  int durationS = 8460,
+  String? notes,
+  String authorName = 'Marco Fadda',
+  Map<String, dynamic>? metrics,
+  int reactionCount = 0,
+  int commentCount = 0,
+}) {
+  return {
+    'id': id,
+    'user_id': userId,
+    'sport': sport,
+    'started_at': startedAt.toIso8601String(),
+    'duration_s': durationS,
+    'notes': notes,
+    'profiles': {'username': authorName.toLowerCase(), 'display_name': authorName, 'avatar_url': null},
+    'session_metrics': metrics,
+    'spots': spotName == null ? null : {'name': spotName},
+    'reactions': [
+      {'count': reactionCount},
+    ],
+    'comments': [
+      {'count': commentCount},
+    ],
+  };
+}
+
+/// Signed-in [AuthClient] fixture — the "SEND IT"/composer mutation tests
+/// need `authRepositoryProvider` to resolve to a non-null current user id
+/// (`ensureSignedIn` short-circuits true via `isSignedInProvider`, which is
+/// itself derived from this fake's `userChanges` stream — no separate
+/// `authUserProvider`/`isSignedInProvider` override needed).
+class _FakeAuthClient implements AuthClient {
+  _FakeAuthClient(this._user);
+
+  final User _user;
+
+  @override
+  User? get currentUser => _user;
+
+  @override
+  Stream<AuthState> get onAuthStateChange => Stream.value(
+    AuthState(
+      AuthChangeEvent.signedIn,
+      Session(accessToken: 'test-access-token', tokenType: 'bearer', user: _user),
+    ),
+  );
+
+  @override
+  Future<AuthResponse> signInWithIdToken({
+    required OAuthProvider provider,
+    required String idToken,
+    String? nonce,
+  }) => throw UnimplementedError('not exercised by these tests');
+
+  @override
+  Future<void> signOut() async {}
+}
+
+User _fakeUser(String id) => User(
+  id: id,
+  appMetadata: const {},
+  userMetadata: const {},
+  aud: 'authenticated',
+  createdAt: '2026-08-04T00:00:00.000Z',
+);
+
+List<Override> _signedInOverrides(String userId) => [
+  authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient(_fakeUser(userId)))),
+];
+
+Widget _wrap(Widget child, {List<Override> overrides = const []}) {
+  return ProviderScope(
+    overrides: overrides,
+    child: MaterialApp(theme: kiteDarkTheme, home: child),
+  );
+}
+
+/// A minimal real `GoRouter` — needed by the tests that actually navigate
+/// (LEADERBOARDS link, the empty-feed "go to sessions" CTA).
+Widget _wrapWithRouter({required Widget home, List<Override> overrides = const []}) {
   final GoRouter router = GoRouter(
     initialLocation: '/',
     routes: [
-      GoRoute(path: '/', builder: (context, state) => const FeedScreen()),
+      GoRoute(path: '/', builder: (context, state) => home),
       GoRoute(
         path: KiteRoutes.leaderboard,
         builder: (context, state) => const LeaderboardScreen(),
       ),
+      GoRoute(
+        path: KiteRoutes.history,
+        builder: (context, state) => const Scaffold(body: Text('HISTORY SCREEN')),
+      ),
     ],
   );
   return ProviderScope(
+    overrides: overrides,
     child: MaterialApp.router(theme: kiteDarkTheme, routerConfig: router),
   );
 }
 
 void main() {
-  group('FeedScreen (ui-spec §3 5.1)', () {
-    testWidgets('renders both sample cards with their exact values', (
+  final DateTime fixedNow = DateTime.utc(2026, 8, 4, 12);
+
+  List<Override> repoOverride(_FakeFeedApi api) => [
+    feedRepositoryProvider.overrideWithValue(FeedRepository(api, now: () => fixedNow)),
+  ];
+
+  group('FeedScreen (ui-spec §3 5.1) — offline/empty', () {
+    testWidgets('backend not configured: shows the dedicated offline copy, no crash', (
       tester,
     ) async {
       await tester.pumpWidget(_wrap(const FeedScreen()));
       await tester.pumpAndSettle();
 
-      // Marco Fadda card — height (7.90), + an IT caption fragment.
-      expect(find.text('7.90'), findsOneWidget);
       expect(
-        find.textContaining('Finalmente il gybe in toeside'),
-        findsOneWidget,
-      );
-
-      // Sofia Marino card — hero record variant (13.2, spot record).
-      expect(find.text('13.2'), findsOneWidget);
-      expect(find.text('M · SPOT RECORD'), findsOneWidget);
-
-      expect(find.text('Marco Fadda'), findsOneWidget);
-      expect(find.text('Sofia Marino'), findsOneWidget);
-    });
-
-    testWidgets('renders the live-presence strip', (tester) async {
-      await tester.pumpWidget(_wrap(const FeedScreen()));
-      await tester.pumpAndSettle();
-
-      // mockFeedPresence (data/mock/mock_data.dart): 11 riders · Lo Stagnone.
-      expect(
-        find.text('11 riders on the water at Lo Stagnone now'),
+        find.textContaining('Serve una connessione per il feed'),
         findsOneWidget,
       );
     });
 
-    testWidgets('shows the required ANTEPRIMA mock-preview banner', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrap(const FeedScreen()));
+    testWidgets('empty feed, signed out: shows the empty copy + Accedi CTA', (tester) async {
+      final _FakeFeedApi api = _FakeFeedApi();
+      await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
       await tester.pumpAndSettle();
 
-      expect(find.text('ANTEPRIMA · COMMUNITY IN ARRIVO'), findsOneWidget);
+      expect(
+        find.text('Il feed è vuoto — segui altri rider o pubblica una sessione'),
+        findsOneWidget,
+      );
+      expect(find.text('ACCEDI'), findsOneWidget);
+      expect(find.text('VAI ALLE SESSIONI'), findsNothing);
     });
 
     testWidgets(
-      'LEADERBOARDS link pushes /leaderboard (not a stack-replacing go) — '
-      'otherwise /leaderboard is a dead route',
+      'empty feed, signed in: shows the "go to sessions" CTA and it navigates to History',
       (tester) async {
-        await tester.pumpWidget(_wrapWithRouter());
-        await tester.pumpAndSettle();
-
-        expect(find.text('LEADERBOARDS ›'), findsOneWidget);
-        expect(find.byType(LeaderboardScreen), findsNothing);
-
-        await tester.tap(find.text('LEADERBOARDS ›'));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(LeaderboardScreen), findsOneWidget);
-        // A genuine push, not `go` — Feed is still underneath on the stack,
-        // so Leaderboard's own back chevron (`context.canPop()`) has
-        // somewhere to return to instead of falling back to `/home`.
-        final BuildContext leaderboardContext = tester.element(
-          find.byType(LeaderboardScreen),
+        final _FakeFeedApi api = _FakeFeedApi();
+        await tester.pumpWidget(
+          _wrapWithRouter(
+            home: const FeedScreen(),
+            overrides: [...repoOverride(api), ..._signedInOverrides('me')],
+          ),
         );
-        expect(Navigator.of(leaderboardContext).canPop(), isTrue);
+        await tester.pumpAndSettle();
+
+        expect(find.text('VAI ALLE SESSIONI'), findsOneWidget);
+
+        await tester.tap(find.text('VAI ALLE SESSIONI'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('HISTORY SCREEN'), findsOneWidget);
       },
     );
   });
 
-  group('PostDetailScreen (ui-spec §3 5.2)', () {
-    // Sofia's post is the only one with sample comments wired up
-    // (`postCommentsProvider`) and a spot-record hero value.
-    final String postId = mockFeedPostSofia.id;
+  group('FeedScreen (ui-spec §3 5.1) — real cards', () {
+    testWidgets('renders a real post with the contract field mapping', (tester) async {
+      final _FakeFeedApi api = _FakeFeedApi()
+        ..sessions.add(
+          _row(
+            id: 'feed-marco-1',
+            userId: 'marco-id',
+            authorName: 'Marco Fadda',
+            startedAt: fixedNow.subtract(const Duration(hours: 2)),
+            notes: 'Finalmente il gybe in toeside senza cadere...',
+            metrics: {'max_jump_m': 7.90, 'max_speed_kn': 24.8, 'foil_time_s': 1862},
+            reactionCount: 42,
+            commentCount: 7,
+          ),
+        );
 
-    testWidgets('renders the spot-record hero numeral', (tester) async {
-      await tester.pumpWidget(_wrap(PostDetailScreen(postId: postId)));
+      await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
       await tester.pumpAndSettle();
 
-      expect(find.text('13.2'), findsOneWidget);
-      expect(find.text('METRES ±0.2'), findsOneWidget);
+      expect(find.text('Marco Fadda'), findsOneWidget);
+      expect(find.text('LO STAGNONE · 2H AGO'), findsOneWidget);
+      expect(find.text('7.90'), findsOneWidget);
+      expect(find.text('31:02'), findsOneWidget); // foilTimeLabel from foil_time_s=1862
+      expect(find.text('24.8'), findsOneWidget);
+      expect(
+        find.textContaining('Finalmente il gybe in toeside'),
+        findsOneWidget,
+      );
+      expect(find.text('△ 42'), findsOneWidget);
+      expect(find.text('◻ 7'), findsOneWidget);
+      // No pump-rate column exists server-side (data honesty) — PUMP/MIN is
+      // always the dash fallback for real posts, never a fabricated number.
+      expect(find.text('—'), findsOneWidget);
+      // Never fabricated (no spot-record backend in fase 2): the hero
+      // "M · SPOT RECORD" card variant never renders for real data.
+      expect(find.text('M · SPOT RECORD'), findsNothing);
     });
 
-    testWidgets('SEND IT reaction increments the local count on tap', (
+    testWidgets('missing spot/metrics render the honest "—" fallback, not zeros', (tester) async {
+      final _FakeFeedApi api = _FakeFeedApi()
+        ..sessions.add(
+          _row(
+            id: 's1',
+            userId: 'u1',
+            spotName: null,
+            startedAt: fixedNow,
+            metrics: null,
+          ),
+        );
+
+      await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('— · NOW'), findsOneWidget);
+      // heightM/foilTimeLabel/topSpeedKt/pumpPerMin all null → 4 dashes.
+      expect(find.text('—'), findsNWidgets(4));
+    });
+
+    testWidgets('LEADERBOARDS link pushes /leaderboard (a genuine push, not go)', (tester) async {
+      final _FakeFeedApi api = _FakeFeedApi();
+      await tester.pumpWidget(
+        _wrapWithRouter(home: const FeedScreen(), overrides: repoOverride(api)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('LEADERBOARDS ›'), findsOneWidget);
+      expect(find.byType(LeaderboardScreen), findsNothing);
+
+      await tester.tap(find.text('LEADERBOARDS ›'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LeaderboardScreen), findsOneWidget);
+      final BuildContext leaderboardContext = tester.element(find.byType(LeaderboardScreen));
+      expect(Navigator.of(leaderboardContext).canPop(), isTrue);
+    });
+
+    testWidgets('shows Carica altri when there are more pages, and loadMore appends them', (
       tester,
     ) async {
-      await tester.pumpWidget(_wrap(PostDetailScreen(postId: postId)));
+      final _FakeFeedApi api = _FakeFeedApi();
+      for (int i = 0; i < 25; i++) {
+        api.sessions.add(
+          _row(
+            id: 'session-$i',
+            userId: 'u$i',
+            authorName: 'Rider $i',
+            startedAt: fixedNow.subtract(Duration(hours: i)),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
+      await tester.pumpAndSettle();
+
+      // First page is `FeedRepository.pageSize` (20) posts.
+      expect(find.text('Rider 0'), findsOneWidget);
+      expect(find.text('Rider 19'), findsOneWidget);
+      expect(find.text('Rider 20'), findsNothing);
+      expect(find.text('CARICA ALTRI'), findsOneWidget);
+
+      // 20 stacked cards push the button below the test viewport's default
+      // 800×600 — scroll it into view before tapping (`ensureVisible` finds
+      // the ancestor `Scrollable`, same technique any long-list widget test
+      // in this codebase would need).
+      await tester.ensureVisible(find.text('CARICA ALTRI'));
+      await tester.tap(find.text('CARICA ALTRI'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Rider 20'), findsOneWidget);
+      expect(find.text('Rider 24'), findsOneWidget);
+      // Only 25 total sessions — no more pages left.
+      expect(find.text('CARICA ALTRI'), findsNothing);
+    });
+  });
+
+  group('PostDetailScreen (ui-spec §3 5.2) — offline/not-found', () {
+    testWidgets('backend not configured: shows the dedicated offline copy', (tester) async {
+      await tester.pumpWidget(_wrap(const PostDetailScreen(postId: 'any')));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Serve una connessione per questo post'), findsOneWidget);
+    });
+
+    testWidgets('unknown post id: shows the not-found status message', (tester) async {
+      final _FakeFeedApi api = _FakeFeedApi();
+      await tester.pumpWidget(
+        _wrap(const PostDetailScreen(postId: 'does-not-exist'), overrides: repoOverride(api)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Post non trovato.'), findsOneWidget);
+    });
+  });
+
+  group('PostDetailScreen (ui-spec §3 5.2) — real post', () {
+    _FakeFeedApi apiWithSofia() {
+      final _FakeFeedApi api = _FakeFeedApi();
+      api.sessions.add(
+        _row(
+          id: 'feed-sofia-1',
+          userId: 'sofia-id',
+          sport: 'kite',
+          authorName: 'Sofia Marino',
+          startedAt: fixedNow.subtract(const Duration(hours: 5)),
+          metrics: {'max_jump_m': 13.2, 'max_speed_kn': 34.2, 'jump_count': 31},
+          durationS: 7440, // 2H04
+          reactionCount: 168,
+          commentCount: 1,
+        ),
+      );
+      api.commentsBySession['feed-sofia-1'] = [
+        {
+          'id': 'c1',
+          'user_id': 'luca-id',
+          'body': 'Mostruoso. Che kite avevi su?',
+          'created_at': fixedNow.subtract(const Duration(hours: 4)).toIso8601String(),
+          'profiles': {'username': 'lucaf', 'display_name': 'Luca Ferrari'},
+          'sessions': {'user_id': 'sofia-id'},
+        },
+        {
+          'id': 'c2',
+          'user_id': 'sofia-id',
+          'body': '9 m North Reach, con 24 nodi era al limite',
+          'created_at': fixedNow.subtract(const Duration(hours: 3)).toIso8601String(),
+          'profiles': {'username': 'sofiam', 'display_name': 'Sofia Marino'},
+          'sessions': {'user_id': 'sofia-id'},
+        },
+      ];
+      return api;
+    }
+
+    testWidgets('renders header/stats/reaction count/comments for a real post', (tester) async {
+      final _FakeFeedApi api = apiWithSofia();
+      await tester.pumpWidget(
+        _wrap(const PostDetailScreen(postId: 'feed-sofia-1'), overrides: repoOverride(api)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sofia Marino'), findsWidgets);
+      expect(find.text('13.2'), findsOneWidget);
+      expect(find.text('31'), findsOneWidget); // jumps
+      expect(find.text('34.2'), findsOneWidget); // kt top
+      expect(find.text('2H04'), findsOneWidget); // riding time
+      expect(find.textContaining('SEND IT · 168'), findsOneWidget);
+      expect(find.text('Mostruoso. Che kite avevi su?'), findsOneWidget);
+      expect(find.text('9 m North Reach, con 24 nodi era al limite'), findsOneWidget);
+      // Sofia is both the post author and the 2nd comment's author.
+      expect(find.text('AUTHOR'), findsOneWidget);
+      // `MonoLabel` uppercases its text.
+      expect(find.text('2 COMMENTS'), findsOneWidget);
+    });
+
+    testWidgets('signed out: tapping SEND IT opens the sign-in sheet instead of reacting', (
+      tester,
+    ) async {
+      final _FakeFeedApi api = apiWithSofia();
+      await tester.pumpWidget(
+        _wrap(const PostDetailScreen(postId: 'feed-sofia-1'), overrides: repoOverride(api)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('SEND IT · 168'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Accedi'), findsOneWidget);
+      expect(api.reactions['feed-sofia-1'], isNull);
+    });
+
+    testWidgets('signed in: SEND IT toggles a real reaction on then off', (tester) async {
+      final _FakeFeedApi api = apiWithSofia();
+      await tester.pumpWidget(
+        _wrap(
+          const PostDetailScreen(postId: 'feed-sofia-1'),
+          overrides: [...repoOverride(api), ..._signedInOverrides('me')],
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.textContaining('SEND IT · 168'), findsOneWidget);
 
       await tester.tap(find.textContaining('SEND IT · 168'));
-      await tester.pump();
-
-      expect(find.textContaining('SEND IT · 169'), findsOneWidget);
-      expect(find.textContaining('SEND IT · 168'), findsNothing);
-    });
-
-    testWidgets('renders the sample IT/EN comments', (tester) async {
-      await tester.pumpWidget(_wrap(PostDetailScreen(postId: postId)));
       await tester.pumpAndSettle();
 
-      expect(find.text('Mostruoso. Che kite avevi su?'), findsOneWidget);
-      expect(
-        find.text('9 m North Reach, con 24 nodi era al limite 🙂'),
-        findsOneWidget,
-      );
-      expect(find.text('That landing grade though. Textbook.'), findsOneWidget);
-      // Sofia is the post author — her reply carries the AUTHOR badge.
-      expect(find.text('AUTHOR'), findsOneWidget);
+      expect(find.textContaining('SEND IT · 169'), findsOneWidget);
+      expect(api.reactions['feed-sofia-1'], contains('me'));
+
+      await tester.tap(find.textContaining('SEND IT · 169'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('SEND IT · 168'), findsOneWidget);
+      expect(api.reactions['feed-sofia-1']!.contains('me'), isFalse);
     });
 
-    testWidgets('composer appends a local, ephemeral comment', (
+    testWidgets('signed in: composer posts a real comment and it appears in the list', (
       tester,
     ) async {
-      await tester.pumpWidget(_wrap(PostDetailScreen(postId: postId)));
+      final _FakeFeedApi api = apiWithSofia();
+      await tester.pumpWidget(
+        _wrap(
+          const PostDetailScreen(postId: 'feed-sofia-1'),
+          overrides: [...repoOverride(api), ..._signedInOverrides('me')],
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('Bello davvero, complimenti!'), findsNothing);
 
-      await tester.enterText(
-        find.byType(TextField),
-        'Bello davvero, complimenti!',
-      );
+      await tester.enterText(find.byType(TextField), 'Bello davvero, complimenti!');
       await tester.tap(find.byKey(const Key('postDetailSendButton')));
-      await tester.pump();
+      await tester.pumpAndSettle();
 
       expect(find.text('Bello davvero, complimenti!'), findsOneWidget);
-      // The original sample comments are still there — appended, not
-      // replaced — and the header count grows to reflect the addition.
+      // The original two comments are still there — appended, not replaced.
       expect(find.text('Mostruoso. Che kite avevi su?'), findsOneWidget);
-      expect(find.text('35 COMMENTS'), findsOneWidget);
+      expect(find.text('3 COMMENTS'), findsOneWidget);
+      expect(api.commentsBySession['feed-sofia-1'], hasLength(3));
     });
 
-    testWidgets('shows the required ANTEPRIMA mock-preview banner', (
+    testWidgets('signed in: a banned-word comment is rejected with the required copy', (
       tester,
     ) async {
-      await tester.pumpWidget(_wrap(PostDetailScreen(postId: postId)));
-      await tester.pumpAndSettle();
-
-      expect(find.text('ANTEPRIMA · COMMUNITY IN ARRIVO'), findsOneWidget);
-    });
-
-    testWidgets('shows a status message for an unknown post id', (
-      tester,
-    ) async {
+      final _FakeFeedApi api = apiWithSofia();
       await tester.pumpWidget(
-        _wrap(const PostDetailScreen(postId: 'does-not-exist')),
+        _wrap(
+          const PostDetailScreen(postId: 'feed-sofia-1'),
+          overrides: [...repoOverride(api), ..._signedInOverrides('me')],
+        ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Post not found.'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'you are banned from here');
+      await tester.tap(find.byKey(const Key('postDetailSendButton')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Linguaggio non consentito.'), findsOneWidget);
+      // Never persisted — still just the original 2 seeded comments.
+      expect(api.commentsBySession['feed-sofia-1'], hasLength(2));
+      // The composer keeps the rejected text (not cleared) so the user can
+      // edit and resubmit, rather than losing what they typed.
+      expect(find.text('you are banned from here'), findsOneWidget);
     });
   });
 }

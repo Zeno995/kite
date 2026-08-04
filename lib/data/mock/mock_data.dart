@@ -11,7 +11,15 @@
 // Nessuna chiamata di rete da questo file o da `mock_providers.dart`.
 library;
 
+import '../../domain/community_models.dart';
 import '../../domain/sport.dart';
+
+// `FeedPost`/`Comment` (community feed models, ui-spec §3 5.1/5.2) moved to
+// `domain/community_models.dart` (T10) so the real Supabase-backed feed can
+// share them — re-exported here so every existing mock call site
+// (`mock_providers.dart`, `spot_screen.dart`'s `SpotInfo.todaySessions`,
+// this file's own sample instances below) keeps working unchanged.
+export '../../domain/community_models.dart' show Comment, FeedPost;
 
 // ── 2.1 Home / 7.1 Spot — meteo live ───────────────────────────────────────
 
@@ -274,62 +282,9 @@ final Map<String, SpotInfo> mockSpotsById = {
 };
 
 // ── 5.1/5.2 Community feed ─────────────────────────────────────────────────
-
-/// Un post del feed — copre sia la card lista (5.1) sia i campi aggiuntivi
-/// mostrati solo in dettaglio (5.2). I campi non forniti da un post
-/// restano `null` (es. Marco non ha uno `jumpsCount` di dettaglio, Sofia
-/// non ha un `pumpPerMin` di card).
-class FeedPost {
-  const FeedPost({
-    required this.id,
-    required this.authorName,
-    required this.sport,
-    required this.spotName,
-    required this.timeAgoLabel,
-    required this.isSpotRecord,
-    required this.sendItCount,
-    required this.commentCount,
-    this.heightM,
-    this.airtimeS,
-    this.foilTimeS,
-    this.topSpeedKt,
-    this.pumpPerMin,
-    this.jumpsCount,
-    this.ridingTimeLabel,
-    this.captionIt,
-  });
-
-  final String id;
-  final String authorName;
-  final Sport sport;
-  final String spotName;
-  final String timeAgoLabel;
-
-  /// Sofia's card (5.1) usa la variante "hero jump card" invece della
-  /// griglia 4-metriche di Marco.
-  final bool isSpotRecord;
-
-  final double? heightM;
-  final double? airtimeS;
-  final int? foilTimeS;
-  final double? topSpeedKt;
-  final int? pumpPerMin;
-  final int? jumpsCount;
-  final String? ridingTimeLabel;
-  final String? captionIt;
-  final int sendItCount;
-  final int commentCount;
-
-  /// `31:02` da `foilTimeS` — mm:ss, nessuna schermata deve reimplementare
-  /// la formattazione.
-  String? get foilTimeLabel {
-    final int? seconds = foilTimeS;
-    if (seconds == null) return null;
-    final int m = seconds ~/ 60;
-    final int s = seconds % 60;
-    return '$m:${s.toString().padLeft(2, '0')}';
-  }
-}
+//
+// `FeedPost`/`Comment` themselves now live in `domain/community_models.dart`
+// (T10) — re-exported above. Only the mock sample instances stay here.
 
 /// Feed 5.1 card 1, valori esatti: WING · 2H AGO ·
 /// `7.90 M MAX / 31:02 FOIL / 24.8 KT TOP / 44 PUMP/MIN` ·
@@ -406,25 +361,6 @@ const ({int riderCount, String spotName}) mockFeedPresence = (
   riderCount: 11,
   spotName: 'Lo Stagnone',
 );
-
-/// Un commento sotto un post (5.2).
-class Comment {
-  const Comment({
-    required this.id,
-    required this.authorName,
-    required this.isAuthor,
-    required this.timeAgoLabel,
-    required this.bodyText,
-  });
-
-  final String id;
-  final String authorName;
-
-  /// Badge `AUTHOR` — il commento è dell'autore del post.
-  final bool isAuthor;
-  final String timeAgoLabel;
-  final String bodyText;
-}
 
 /// Post detail 5.2 — 3 commenti campione (IT/EN misti, testo esatto dalla
 /// spec; autori/timestamp non specificati lì, quindi plausibili non

@@ -1,28 +1,31 @@
-/// S6 Post detail (ui-spec §3 5.2). Rewritten in place by the S6
-/// screen-agent; class name + constructor signature below are frozen
-/// (referenced by `router.dart`, route `/post/:id`).
+/// S6 Post detail (ui-spec §3 5.2) — real Supabase-backed post (T10). Class
+/// name + constructor signature below are frozen (referenced by
+/// `router.dart`, route `/post/:id`).
 ///
-/// MOCK per ui-spec §3 5.2's own classification — same community-backend gap
-/// as 5.1. Two things on this screen are deliberately *not* wired to any
-/// backend, and both say so explicitly rather than pretending otherwise:
-/// - `▶ REPLAY THIS JUMP` is non-functional — tapping it surfaces a mono
-///   toast explaining replay ships with the real community feature later.
-/// - The comment composer appends a comment to local widget state only
-///   ("ephemeral" — see `_PostDetailScreenState`'s doc comment); it is never
-///   persisted anywhere and is gone the moment this screen is popped.
+/// REAL per T10: post + comments + reactions all come from
+/// `data/community/feed_providers.dart`, itself backed by
+/// `FeedRepository`/`SupabaseFeedApi`. `SEND IT` toggles a real per-user
+/// reaction row (insert/delete on `reactions`) and the comment composer
+/// posts a real row to `comments` — both gated behind `ensureSignedIn`
+/// (contract: "Mutazioni passano da ensureSignedIn") and both refresh via
+/// realtime (`subscribePostRealtime`, `comments`/`reactions` filtered to
+/// this post) so a comment/reaction from another device shows up live while
+/// this screen is open. `▶ REPLAY THIS JUMP` stays non-functional (out of
+/// this task's contract) — tapping it surfaces a toast saying so.
 ///
-/// Required self-identification (controller decision, not itself drawn in
-/// the mockup): `PreviewBanner` (`foundation/widgets/preview_banner.dart`)
-/// with the `ANTEPRIMA · COMMUNITY IN ARRIVO` text (same as
-/// `feed_screen.dart`'s).
+/// Card layout/anatomy below is unchanged from fase 1c (ui-spec §2/§3 5.2)
+/// — only the data source moved, so the `ANTEPRIMA` mock-preview banner is
+/// gone (global-constraints.md: "Le schermate che passano a dati reali
+/// PERDONO il banner ANTEPRIMA").
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../data/mock/mock_data.dart';
-import '../../../data/mock/mock_providers.dart';
+import '../../../data/community/feed_providers.dart';
+import '../../../data/community/feed_repository.dart';
+import '../../../domain/community_models.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
@@ -30,13 +33,20 @@ import '../../foundation/widgets/back_chevron.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
-import '../../foundation/widgets/preview_banner.dart';
 import '../../shell/router.dart';
 
-const String _kPreviewBannerText = 'Anteprima · community in arrivo';
+const String _kReplayToastText = 'Il replay dei salti arriva con la community.';
 
-const String _kReplayToastText = 'Replay is coming with community.';
+const String _kMoreToastText = 'Altre azioni non ancora disponibili.';
+
+const String _kOfflineText =
+    'Serve una connessione per questo post — il tracking resta libero offline.';
+
+const String _kLoadErrorText = 'Non è stato possibile caricare il post.';
+
+const String _kNotFoundText = 'Post non trovato.';
 
 void _goBack(BuildContext context) {
   if (context.canPop()) {
@@ -55,55 +65,59 @@ final class PostDetailScreen extends ConsumerStatefulWidget {
   ConsumerState<PostDetailScreen> createState() => _PostDetailScreenState();
 }
 
-/// [_comments]/[_localCommentCount]/[_sendItDelta] are all plain widget
-/// state, not Riverpod state — nothing here is meant to survive navigating
-/// away (ui-spec §3 5.2 is MOCK; there is no backend to persist a comment or
-/// a reaction to). Seeded once from `postCommentsProvider`/`FeedPost.
-/// sendItCount` in [initState] and mutated locally from then on.
 class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
-  late List<Comment> _comments;
-  int _localCommentCount = 0;
-  int _sendItDelta = 0;
   final TextEditingController _composerController = TextEditingController();
+  VoidCallback? _unsubscribeRealtime;
+  bool _sending = false;
+  bool _reacting = false;
 
   @override
   void initState() {
     super.initState();
-    _comments = List.of(ref.read(postCommentsProvider(widget.postId)));
+    // Realtime only for *this* open post (contract: "solo nel post
+    // aperto") — subscribed once here, unsubscribed in [dispose]. A no-op
+    // callback when offline/not configured (see `subscribePostRealtime`'s
+    // own doc comment).
+    _unsubscribeRealtime = subscribePostRealtime(ref, widget.postId);
   }
 
   @override
   void dispose() {
+    _unsubscribeRealtime?.call();
     _composerController.dispose();
     super.dispose();
   }
 
-  void _handleSendIt() => setState(() => _sendItDelta++);
-
-  /// Appends a local-only ("ephemeral" — see this class's doc comment)
-  /// comment from whatever's currently typed. No-ops on empty/whitespace
-  /// input.
-  void _handleSend() {
-    final String text = _composerController.text.trim();
-    if (text.isEmpty) return;
-    setState(() {
-      _comments = [
-        ..._comments,
-        Comment(
-          id: 'local-${DateTime.now().microsecondsSinceEpoch}',
-          authorName: 'You',
-          isAuthor: false,
-          timeAgoLabel: 'NOW',
-          bodyText: text,
-        ),
-      ];
-      _localCommentCount++;
-    });
-    _composerController.clear();
-    FocusScope.of(context).unfocus();
+  Future<void> _handleSendIt(bool currentlyReacted) async {
+    if (_reacting) return;
+    final bool signedIn = await ensureSignedIn(context, ref);
+    if (!signedIn || !mounted) return;
+    setState(() => _reacting = true);
+    try {
+      await toggleReaction(ref, widget.postId, currentlyReacted: currentlyReacted);
+    } finally {
+      if (mounted) setState(() => _reacting = false);
+    }
   }
 
-  void _showComingSoonToast(BuildContext context, String text) {
+  Future<void> _handleSend() async {
+    final String text = _composerController.text.trim();
+    if (text.isEmpty || _sending) return;
+    final bool signedIn = await ensureSignedIn(context, ref);
+    if (!signedIn || !mounted) return;
+    setState(() => _sending = true);
+    try {
+      await addFeedComment(ref, widget.postId, text);
+      _composerController.clear();
+      if (mounted) FocusScope.of(context).unfocus();
+    } on FeedValidationException catch (e) {
+      if (mounted) _showToast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  void _showToast(BuildContext context, String text) {
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -113,100 +127,113 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     );
   }
 
+  Scaffold _statusScaffold(KiteColors colors, String message) {
+    return Scaffold(
+      backgroundColor: colors.bgInk,
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(KiteSpacing.s5),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: KiteText.note(color: colors.textTertiary),
+                ),
+                const SizedBox(height: KiteSpacing.s4),
+                BackChevron(colors: colors, onTap: () => _goBack(context)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = context.kiteColors;
-    final FeedPost? post = ref.watch(feedPostProvider(widget.postId));
+    // See `feed_screen.dart`'s identical comment — `feedRepositoryProvider`
+    // (not `supabaseClientProvider` directly) so widget tests can force the
+    // "online" state via a single override.
+    final bool offline = ref.watch(feedRepositoryProvider) == null;
+    if (offline) return _statusScaffold(colors, _kOfflineText);
 
-    if (post == null) {
-      return Scaffold(
+    final AsyncValue<PostDetail?> postAsync = ref.watch(feedPostProvider(widget.postId));
+
+    return postAsync.when(
+      loading: () => Scaffold(
         backgroundColor: colors.bgInk,
         body: SafeArea(
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(KiteSpacing.s5),
+          child: Center(child: CircularProgressIndicator(color: colors.signal)),
+        ),
+      ),
+      error: (Object error, StackTrace stack) => _statusScaffold(colors, _kLoadErrorText),
+      data: (PostDetail? detail) {
+        if (detail == null) return _statusScaffold(colors, _kNotFoundText);
+
+        final List<Comment> comments =
+            ref.watch(postCommentsProvider(widget.postId)).valueOrNull ?? const [];
+        final FeedPost post = detail.post;
+
+        return Scaffold(
+          backgroundColor: colors.bgInk,
+          body: SafeArea(
+            bottom: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(
+                KiteSpacing.s5,
+                6,
+                KiteSpacing.s5,
+                KiteSpacing.s8,
+              ),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'Post not found.',
-                    style: KiteText.note(color: colors.textTertiary),
+                  _Header(
+                    colors: colors,
+                    post: post,
+                    onBack: () => _goBack(context),
+                    onMore: () => _showToast(context, _kMoreToastText),
                   ),
-                  const SizedBox(height: KiteSpacing.s4),
-                  BackChevron(colors: colors, onTap: () => _goBack(context)),
+                  const SizedBox(height: 18),
+                  _RecordCard(
+                    colors: colors,
+                    post: post,
+                    onReplay: () => _showToast(context, _kReplayToastText),
+                  ),
+                  const SizedBox(height: 14),
+                  _StatsRow(colors: colors, post: post),
+                  const SizedBox(height: 16),
+                  _ReactionBar(
+                    colors: colors,
+                    sendItCount: post.sendItCount,
+                    commentCount: comments.length,
+                    onSendIt: _reacting ? null : () => _handleSendIt(detail.reacted),
+                  ),
+                  const SizedBox(height: 22),
+                  MonoLabel('${comments.length} comments', color: colors.textTertiary),
+                  const SizedBox(height: 14),
+                  for (int i = 0; i < comments.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 14),
+                    _CommentRow(colors: colors, comment: comments[i]),
+                  ],
                 ],
               ),
             ),
           ),
-        ),
-      );
-    }
-
-    final int sendItCount = post.sendItCount + _sendItDelta;
-    final int commentCount = post.commentCount + _localCommentCount;
-
-    return Scaffold(
-      backgroundColor: colors.bgInk,
-      body: SafeArea(
-        bottom: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-            KiteSpacing.s5,
-            6,
-            KiteSpacing.s5,
-            KiteSpacing.s8,
+          bottomNavigationBar: SafeArea(
+            top: false,
+            child: _Composer(
+              colors: colors,
+              controller: _composerController,
+              onSend: _handleSend,
+            ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Header(
-                colors: colors,
-                post: post,
-                onBack: () => _goBack(context),
-                onMore: () => _showComingSoonToast(
-                  context,
-                  'More actions — coming with community.',
-                ),
-              ),
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: PreviewBanner(colors: colors, text: _kPreviewBannerText),
-              ),
-              const SizedBox(height: 18),
-              _RecordCard(
-                colors: colors,
-                post: post,
-                onReplay: () => _showComingSoonToast(context, _kReplayToastText),
-              ),
-              const SizedBox(height: 14),
-              _StatsRow(colors: colors, post: post),
-              const SizedBox(height: 16),
-              _ReactionBar(
-                colors: colors,
-                sendItCount: sendItCount,
-                commentCount: commentCount,
-                onSendIt: _handleSendIt,
-              ),
-              const SizedBox(height: 22),
-              MonoLabel('$commentCount comments', color: colors.textTertiary),
-              const SizedBox(height: 14),
-              for (int i = 0; i < _comments.length; i++) ...[
-                if (i > 0) const SizedBox(height: 14),
-                _CommentRow(colors: colors, comment: _comments[i]),
-              ],
-            ],
-          ),
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: _Composer(
-          colors: colors,
-          controller: _composerController,
-          onSend: _handleSend,
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -544,8 +571,10 @@ class _StatCell extends StatelessWidget {
 /// primary, count-only outline buttons for the other two)". `SEND IT` is
 /// this screen's single primary action + the other half of its two
 /// permitted amber instances (see `_RecordCard`'s doc comment) — tapping it
-/// increments [sendItCount] purely locally (ui-spec task rule), never a real
-/// reaction write.
+/// toggles a real reaction row (T10: `toggleReaction`) and [sendItCount]
+/// reflects the server's count after that mutation invalidates the post.
+/// [onSendIt] is `null` while a reaction request is already in flight
+/// (disables the button — no double-toggle from a fast double tap).
 class _ReactionBar extends StatelessWidget {
   const _ReactionBar({
     required this.colors,
@@ -557,7 +586,7 @@ class _ReactionBar extends StatelessWidget {
   final KiteColors colors;
   final int sendItCount;
   final int commentCount;
-  final VoidCallback onSendIt;
+  final VoidCallback? onSendIt;
 
   @override
   Widget build(BuildContext context) {

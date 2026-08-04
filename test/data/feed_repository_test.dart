@@ -1,0 +1,460 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/data/community/feed_repository.dart';
+import 'package:kite/domain/community_models.dart';
+import 'package:kite/domain/sport.dart';
+
+/// Fake [FeedApi] — no network, hits none of `supabase_flutter`. Rows are
+/// plain `Map<String, dynamic>` matching exactly the shape
+/// `SupabaseFeedApi`'s real queries decode PostgREST JSON into (contract's
+/// embed shape: `profiles`, `session_metrics`, `spots`, `reactions(count)`,
+/// `comments(count)`), same technique `sync_service_test.dart`'s
+/// `FakeSyncApi` uses for `SyncApi`.
+class FakeFeedApi implements FeedApi {
+  final List<Map<String, dynamic>> sessions = [];
+  final Map<String, List<Map<String, dynamic>>> commentsBySession = {};
+
+  /// sessionId -> set of userIds who reacted.
+  final Map<String, Set<String>> reactions = {};
+
+  /// blockerId -> set of blockedIds.
+  final Map<String, Set<String>> blocked = {};
+
+  final List<String> callLog = [];
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFeedPage({DateTime? before, required int limit}) async {
+    callLog.add('fetchFeedPage');
+    final List<Map<String, dynamic>> sorted = List.of(sessions)
+      ..sort((a, b) => (b['started_at'] as String).compareTo(a['started_at'] as String));
+    final List<Map<String, dynamic>> filtered = before == null
+        ? sorted
+        : [
+            for (final row in sorted)
+              if (DateTime.parse(row['started_at'] as String).isBefore(before)) row,
+          ];
+    return filtered.take(limit).toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fetchSession(String sessionId) async {
+    callLog.add('fetchSession:$sessionId');
+    for (final row in sessions) {
+      if (row['id'] == sessionId) return row;
+    }
+    return null;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchComments(String sessionId) async {
+    callLog.add('fetchComments:$sessionId');
+    return List.of(commentsBySession[sessionId] ?? const []);
+  }
+
+  @override
+  Future<Set<String>> fetchReactedSessionIds({
+    required String userId,
+    required List<String> sessionIds,
+  }) async {
+    callLog.add('fetchReactedSessionIds:$userId:${sessionIds.join(',')}');
+    return {
+      for (final id in sessionIds)
+        if (reactions[id]?.contains(userId) == true) id,
+    };
+  }
+
+  @override
+  Future<Set<String>> fetchBlockedUserIds(String userId) async {
+    callLog.add('fetchBlockedUserIds:$userId');
+    return Set.of(blocked[userId] ?? const {});
+  }
+
+  @override
+  Future<void> addReaction({required String sessionId, required String userId}) async {
+    callLog.add('addReaction:$sessionId:$userId');
+    (reactions[sessionId] ??= {}).add(userId);
+  }
+
+  @override
+  Future<void> removeReaction({required String sessionId, required String userId}) async {
+    callLog.add('removeReaction:$sessionId:$userId');
+    reactions[sessionId]?.remove(userId);
+  }
+
+  @override
+  Future<void> addComment({
+    required String sessionId,
+    required String userId,
+    required String body,
+  }) async {
+    callLog.add('addComment:$sessionId:$userId');
+    // Mimics the server's `comments_clean` CHECK constraint — any body
+    // containing the word "banned" is rejected, matching `admin`/
+    // `moderator`/etc. in `supabase/migrations/20260804114313_social.sql`'s
+    // seed list.
+    if (body.toLowerCase().contains('banned')) {
+      throw const FeedModerationException('new row violates check constraint "comments_clean"');
+    }
+    (commentsBySession[sessionId] ??= []).add({
+      'id': 'comment-${commentsBySession[sessionId]!.length}',
+      'user_id': userId,
+      'body': body,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+      'profiles': {'username': 'commenter', 'display_name': 'Commenter'},
+      'sessions': {'user_id': sessions.firstWhere((s) => s['id'] == sessionId)['user_id']},
+    });
+  }
+}
+
+/// Builds a `sessions` row exactly matching the contract's embed shape.
+Map<String, dynamic> _row({
+  required String id,
+  required String userId,
+  String sport = 'kite',
+  String? spotName = 'Lo Stagnone',
+  required String startedAt,
+  int durationS = 3600,
+  String? notes,
+  Map<String, dynamic>? profile,
+  Map<String, dynamic>? metrics,
+  dynamic reactionsField,
+  dynamic commentsField,
+}) {
+  return {
+    'id': id,
+    'user_id': userId,
+    'sport': sport,
+    'started_at': startedAt,
+    'duration_s': durationS,
+    'notes': notes,
+    'profiles': profile ?? {'username': 'rider1', 'display_name': 'Rider One', 'avatar_url': null},
+    'session_metrics': metrics,
+    'spots': spotName == null ? null : {'name': spotName},
+    'reactions': reactionsField ?? const [],
+    'comments': commentsField ?? const [],
+  };
+}
+
+void main() {
+  late FakeFeedApi api;
+  late FeedRepository repo;
+  final DateTime fixedNow = DateTime.utc(2026, 8, 4, 12);
+
+  setUp(() {
+    api = FakeFeedApi();
+    repo = FeedRepository(api, now: () => fixedNow);
+  });
+
+  group('fetchFeed — parsing', () {
+    test('maps every field from the contract embed shape', () async {
+      api.sessions.add(
+        _row(
+          id: 's1',
+          userId: 'u1',
+          sport: 'wing',
+          spotName: 'Lo Stagnone',
+          startedAt: fixedNow.subtract(const Duration(hours: 2)).toIso8601String(),
+          durationS: 7200 + 240, // 2H04
+          notes: 'Bella sessione',
+          profile: {'username': 'marcof', 'display_name': 'Marco Fadda'},
+          metrics: {
+            'max_jump_m': 7.9,
+            'max_speed_kn': 24.8,
+            'jump_count': 12,
+            'foil_time_s': 1862.4,
+          },
+          reactionsField: [
+            {'count': 42},
+          ],
+          commentsField: [
+            {'count': 7},
+          ],
+        ),
+      );
+
+      final FeedPage page = await repo.fetchFeed();
+      expect(page.posts, hasLength(1));
+      final FeedPost post = page.posts.single;
+
+      expect(post.id, 's1');
+      expect(post.authorName, 'Marco Fadda');
+      expect(post.sport, Sport.wing);
+      expect(post.spotName, 'Lo Stagnone');
+      expect(post.timeAgoLabel, '2H AGO');
+      expect(post.isSpotRecord, isFalse);
+      expect(post.heightM, 7.9);
+      expect(post.airtimeS, isNull);
+      expect(post.foilTimeS, 1862);
+      expect(post.topSpeedKt, 24.8);
+      expect(post.pumpPerMin, isNull);
+      expect(post.jumpsCount, 12);
+      expect(post.ridingTimeLabel, '2H04');
+      expect(post.captionIt, 'Bella sessione');
+      expect(post.sendItCount, 42);
+      expect(post.commentCount, 7);
+    });
+
+    test('falls back to username when display_name is missing/blank', () async {
+      api.sessions.add(
+        _row(
+          id: 's1',
+          userId: 'u1',
+          startedAt: fixedNow.toIso8601String(),
+          profile: {'username': 'kimlarsen', 'display_name': null},
+        ),
+      );
+      final FeedPage page = await repo.fetchFeed();
+      expect(page.posts.single.authorName, 'kimlarsen');
+    });
+
+    test('falls back to "Rider" when no profile name at all', () async {
+      api.sessions.add(
+        _row(id: 's1', userId: 'u1', startedAt: fixedNow.toIso8601String(), profile: {}),
+      );
+      final FeedPage page = await repo.fetchFeed();
+      expect(page.posts.single.authorName, 'Rider');
+    });
+
+    test('spotName falls back to "—" (data honesty) when no spot linked', () async {
+      api.sessions.add(
+        _row(id: 's1', userId: 'u1', startedAt: fixedNow.toIso8601String(), spotName: null),
+      );
+      final FeedPage page = await repo.fetchFeed();
+      expect(page.posts.single.spotName, '—');
+    });
+
+    test('null session_metrics leaves numeric fields null, not fabricated zeros', () async {
+      api.sessions.add(
+        _row(id: 's1', userId: 'u1', startedAt: fixedNow.toIso8601String(), metrics: null),
+      );
+      final FeedPost post = (await repo.fetchFeed()).posts.single;
+      expect(post.heightM, isNull);
+      expect(post.foilTimeS, isNull);
+      expect(post.topSpeedKt, isNull);
+      expect(post.jumpsCount, isNull);
+      // durationS is a session-level field, always computable regardless of
+      // whether metrics exist.
+      expect(post.ridingTimeLabel, isNotNull);
+    });
+
+    test('accepts a bare-map count aggregate as well as the list-of-one form', () async {
+      api.sessions.add(
+        _row(
+          id: 's1',
+          userId: 'u1',
+          startedAt: fixedNow.toIso8601String(),
+          reactionsField: {'count': 5},
+          commentsField: {'count': 2},
+        ),
+      );
+      final FeedPost post = (await repo.fetchFeed()).posts.single;
+      expect(post.sendItCount, 5);
+      expect(post.commentCount, 2);
+    });
+
+    test('missing/empty count aggregates default to 0', () async {
+      api.sessions.add(
+        _row(
+          id: 's1',
+          userId: 'u1',
+          startedAt: fixedNow.toIso8601String(),
+          reactionsField: const [],
+          commentsField: null,
+        ),
+      );
+      final FeedPost post = (await repo.fetchFeed()).posts.single;
+      expect(post.sendItCount, 0);
+      expect(post.commentCount, 0);
+    });
+
+    test('time-ago label steps through minutes/hours/days', () async {
+      api.sessions.addAll([
+        _row(
+          id: 'now',
+          userId: 'u1',
+          startedAt: fixedNow.subtract(const Duration(seconds: 10)).toIso8601String(),
+        ),
+        _row(
+          id: 'mins',
+          userId: 'u1',
+          startedAt: fixedNow.subtract(const Duration(minutes: 45)).toIso8601String(),
+        ),
+        _row(
+          id: 'days',
+          userId: 'u1',
+          startedAt: fixedNow.subtract(const Duration(days: 3)).toIso8601String(),
+        ),
+      ]);
+      final List<FeedPost> posts = (await repo.fetchFeed()).posts;
+      final Map<String, String> byId = {for (final p in posts) p.id: p.timeAgoLabel};
+      expect(byId['now'], 'NOW');
+      expect(byId['mins'], '45M AGO');
+      expect(byId['days'], '3D AGO');
+    });
+  });
+
+  group('fetchFeed — pagination & ordering', () {
+    test('newest first, hasMore true when the server has more than limit', () async {
+      api.sessions.addAll([
+        _row(id: 's1', userId: 'u1', startedAt: fixedNow.subtract(const Duration(hours: 1)).toIso8601String()),
+        _row(id: 's2', userId: 'u1', startedAt: fixedNow.subtract(const Duration(hours: 2)).toIso8601String()),
+        _row(id: 's3', userId: 'u1', startedAt: fixedNow.subtract(const Duration(hours: 3)).toIso8601String()),
+      ]);
+      final FeedPage page = await repo.fetchFeed(limit: 2);
+      expect(page.posts.map((p) => p.id).toList(), ['s1', 's2']);
+      expect(page.hasMore, isTrue);
+      expect(page.nextCursor, fixedNow.subtract(const Duration(hours: 2)));
+    });
+
+    test('hasMore false when the server page is exactly the tail', () async {
+      api.sessions.addAll([
+        _row(id: 's1', userId: 'u1', startedAt: fixedNow.subtract(const Duration(hours: 1)).toIso8601String()),
+        _row(id: 's2', userId: 'u1', startedAt: fixedNow.subtract(const Duration(hours: 2)).toIso8601String()),
+      ]);
+      final FeedPage page = await repo.fetchFeed(limit: 5);
+      expect(page.posts, hasLength(2));
+      expect(page.hasMore, isFalse);
+    });
+
+    test('a second page passes the first page cursor as `before`', () async {
+      api.sessions.addAll([
+        _row(id: 's1', userId: 'u1', startedAt: fixedNow.subtract(const Duration(hours: 1)).toIso8601String()),
+        _row(id: 's2', userId: 'u1', startedAt: fixedNow.subtract(const Duration(hours: 2)).toIso8601String()),
+        _row(id: 's3', userId: 'u1', startedAt: fixedNow.subtract(const Duration(hours: 3)).toIso8601String()),
+      ]);
+      final FeedPage first = await repo.fetchFeed(limit: 2);
+      final FeedPage second = await repo.fetchFeed(before: first.nextCursor, limit: 2);
+      expect(second.posts.map((p) => p.id).toList(), ['s3']);
+      expect(second.hasMore, isFalse);
+    });
+  });
+
+  group('fetchFeed — block filtering', () {
+    test('hides rows authored by a blocked user', () async {
+      api.sessions.addAll([
+        _row(id: 's1', userId: 'good', startedAt: fixedNow.subtract(const Duration(hours: 1)).toIso8601String()),
+        _row(id: 's2', userId: 'bad', startedAt: fixedNow.subtract(const Duration(hours: 2)).toIso8601String()),
+      ]);
+      final FeedPage page = await repo.fetchFeed(blockedUserIds: {'bad'});
+      expect(page.posts.map((p) => p.id).toList(), ['s1']);
+    });
+  });
+
+  group('fetchPost', () {
+    test('null when the session does not exist / is not visible', () async {
+      final PostDetail? detail = await repo.fetchPost('missing');
+      expect(detail, isNull);
+    });
+
+    test('reacted is false with no current user (signed out/offline)', () async {
+      api.sessions.add(_row(id: 's1', userId: 'u1', startedAt: fixedNow.toIso8601String()));
+      final PostDetail? detail = await repo.fetchPost('s1');
+      expect(detail, isNotNull);
+      expect(detail!.reacted, isFalse);
+    });
+
+    test('reacted reflects the current user\'s own reaction row', () async {
+      api.sessions.add(_row(id: 's1', userId: 'u1', startedAt: fixedNow.toIso8601String()));
+      api.reactions['s1'] = {'me'};
+      final PostDetail? detail = await repo.fetchPost('s1', currentUserId: 'me');
+      expect(detail!.reacted, isTrue);
+
+      final PostDetail? otherDetail = await repo.fetchPost('s1', currentUserId: 'someone-else');
+      expect(otherDetail!.reacted, isFalse);
+    });
+  });
+
+  group('fetchComments', () {
+    test('isAuthor is true only for the post owner\'s own comment', () async {
+      api.sessions.add(_row(id: 's1', userId: 'author-id', startedAt: fixedNow.toIso8601String()));
+      api.commentsBySession['s1'] = [
+        {
+          'id': 'c1',
+          'user_id': 'someone-else',
+          'body': 'Nice one!',
+          'created_at': fixedNow.subtract(const Duration(hours: 1)).toIso8601String(),
+          'profiles': {'username': 'luca', 'display_name': 'Luca Ferrari'},
+          'sessions': {'user_id': 'author-id'},
+        },
+        {
+          'id': 'c2',
+          'user_id': 'author-id',
+          'body': 'Grazie!',
+          'created_at': fixedNow.toIso8601String(),
+          'profiles': {'username': 'author', 'display_name': 'The Author'},
+          'sessions': {'user_id': 'author-id'},
+        },
+      ];
+
+      final List<Comment> comments = await repo.fetchComments('s1');
+      expect(comments, hasLength(2));
+      expect(comments[0].authorName, 'Luca Ferrari');
+      expect(comments[0].isAuthor, isFalse);
+      expect(comments[1].authorName, 'The Author');
+      expect(comments[1].isAuthor, isTrue);
+    });
+  });
+
+  group('toggleReaction', () {
+    test('inserts when not currently reacted', () async {
+      await repo.toggleReaction(sessionId: 's1', userId: 'me', currentlyReacted: false);
+      expect(api.callLog, contains('addReaction:s1:me'));
+      expect(api.callLog.any((c) => c.startsWith('removeReaction')), isFalse);
+    });
+
+    test('deletes when already reacted', () async {
+      await repo.toggleReaction(sessionId: 's1', userId: 'me', currentlyReacted: true);
+      expect(api.callLog, contains('removeReaction:s1:me'));
+      expect(api.callLog.any((c) => c.startsWith('addReaction')), isFalse);
+    });
+  });
+
+  group('addComment — validation', () {
+    test('rejects an empty/whitespace-only body without ever calling the API', () async {
+      await expectLater(
+        () => repo.addComment(sessionId: 's1', userId: 'me', rawBody: '   '),
+        throwsA(isA<FeedValidationException>()),
+      );
+      expect(api.callLog, isEmpty);
+    });
+
+    test('rejects a body over 500 characters without ever calling the API', () async {
+      final String tooLong = 'a' * 501;
+      await expectLater(
+        () => repo.addComment(sessionId: 's1', userId: 'me', rawBody: tooLong),
+        throwsA(isA<FeedValidationException>()),
+      );
+      expect(api.callLog, isEmpty);
+    });
+
+    test('accepts exactly 500 characters (inclusive boundary)', () async {
+      api.sessions.add(_row(id: 's1', userId: 'author', startedAt: fixedNow.toIso8601String()));
+      final String exactly500 = 'a' * 500;
+      await repo.addComment(sessionId: 's1', userId: 'me', rawBody: exactly500);
+      expect(api.commentsBySession['s1'], hasLength(1));
+    });
+
+    test('translates a banned-word server rejection to the exact required copy', () async {
+      api.sessions.add(_row(id: 's1', userId: 'author', startedAt: fixedNow.toIso8601String()));
+      await expectLater(
+        () => repo.addComment(sessionId: 's1', userId: 'me', rawBody: 'you are banned'),
+        throwsA(
+          isA<FeedValidationException>().having((e) => e.message, 'message', 'Linguaggio non consentito.'),
+        ),
+      );
+    });
+
+    test('trims surrounding whitespace before sending', () async {
+      api.sessions.add(_row(id: 's1', userId: 'author', startedAt: fixedNow.toIso8601String()));
+      await repo.addComment(sessionId: 's1', userId: 'me', rawBody: '  hello there  ');
+      expect(api.commentsBySession['s1']!.single['body'], 'hello there');
+    });
+  });
+
+  group('fetchBlockedUserIds', () {
+    test('delegates straight through to the API', () async {
+      api.blocked['me'] = {'a', 'b'};
+      final Set<String> ids = await repo.fetchBlockedUserIds('me');
+      expect(ids, {'a', 'b'});
+    });
+  });
+}
