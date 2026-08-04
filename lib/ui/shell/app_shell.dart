@@ -109,6 +109,11 @@ class _KiteTabBar extends StatelessWidget {
           // ui-spec §1.5: min tap target 48×48.
           constraints: const BoxConstraints(minHeight: 48),
           child: Column(
+            // `Scaffold` measures its `bottomNavigationBar` under loose
+            // constraints, so a default (`max`) column here would stretch the
+            // bar to the full screen height — body squeezed to 0px, taps
+            // anywhere landing on a tab.
+            mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               item.icon(color: color, size: 21),
