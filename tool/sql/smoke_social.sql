@@ -266,8 +266,13 @@ insert into public.spot_groups (id, spot_id, name, created_by) values
   ('66666666-6666-6666-6666-666666666666', 'dddddddd-dddd-dddd-dddd-dddddddddddd',
    'Smoke Group', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
 
-insert into public.group_members (group_id, user_id, role) values
-  ('66666666-6666-6666-6666-666666666666', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'admin');
+-- A si aggiunge come 'member' (default): dopo l'hardening (fix round 1,
+-- finding 1) members_join vincola role = 'member', l'auto-promozione ad
+-- admin del creatore non e'' piu'' permessa via client autenticato — vedi
+-- smoke_social_hardening.sql per il caso negativo esplicito e la nota sulla
+-- RPC dedicata prevista in T12.
+insert into public.group_members (group_id, user_id) values
+  ('66666666-6666-6666-6666-666666666666', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
 
 reset role;
 
