@@ -734,7 +734,7 @@ git add docs/legal/style.css docs/legal/index.html docs/legal/privacy.html \
         lib/config/legal_urls.dart test/legal/legal_docs_test.dart DEPLOY.md
 git commit -m "docs(legal): privacy policy, termini e supporto IT/EN pubblicabili + LegalUrls (C2)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1050,7 +1050,7 @@ git add supabase/migrations/20260905190000_account_privacy.sql \
         tool/sql/smoke_account_privacy.sql docs/notes/dev-setup.md
 git commit -m "feat(db): retention e accesso alle segnalazioni, FK spot_groups sbloccata, colonne di consenso (N248)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1656,7 +1656,7 @@ git add supabase/functions/delete-account/lib.ts \
         supabase/config.toml DEPLOY.md
 git commit -m "feat(supabase): Edge Function delete-account con revoca Apple e pulizia Storage (N93)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2529,7 +2529,7 @@ git add lib/data/remote/account_deletion.dart lib/data/remote/auth_repository.da
         test/data/account_deletion_test.dart test/ui/profile_paywall_test.dart
 git commit -m "feat(account): cancellazione account in-app con conferma digitata, revoca Apple e pulizia locale (N140, N237)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -3133,7 +3133,7 @@ git add pubspec.yaml pubspec.lock ios/Podfile.lock lib/config/legal_urls.dart \
         test/ui/legal_links_test.dart test/ui/profile_paywall_test.dart
 git commit -m "feat(profile): informativa, termini e supporto raggiungibili dall'app (A76, N63)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -3632,7 +3632,7 @@ git add lib/data/providers.dart lib/data/community/profile_repository.dart \
         test/ui/login_sheet_test.dart test/data/profile_repository_test.dart
 git commit -m "feat(auth): consenso esplicito, età minima 16 e trasparenza su cosa diventa pubblico al primo accesso (N243, N247)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -3765,7 +3765,7 @@ git add lib/data/community/profile_repository.dart lib/ui/screens/profile/profil
         test/data/profile_repository_test.dart
 git commit -m "fix(privacy): avatar caricato senza EXIF/GPS della foto originale (N238)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -4253,5 +4253,5 @@ git add ios/Runner/PrivacyInfo.xcprivacy ios/KiteWatch/PrivacyInfo.xcprivacy \
         tool/add_privacy_manifests.rb test/tool/ios_privacy_test.dart test/tool/ios_l10n_test.dart
 git commit -m "feat(ios): PrivacyInfo.xcprivacy per Runner e KiteWatch, export compliance e purpose string HealthKit veritiere (N134, N60, N241)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```

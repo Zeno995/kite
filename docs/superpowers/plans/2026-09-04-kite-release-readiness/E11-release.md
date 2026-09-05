@@ -171,7 +171,7 @@ L'app resta installabile su iPad in "Designed for iPhone".
 
 Chiude: N131
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -887,7 +887,7 @@ la submission per placeholder artwork, non esistono più.
 
 Chiude: N33, N212
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -1278,7 +1278,7 @@ al posto dei tre PNG 1×1 trasparenti da 68 byte. Android: splash su
 
 Chiude: N135
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -1667,7 +1667,7 @@ backup.
 
 Chiude: A28, A86
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -1948,7 +1948,7 @@ L'attivazione resta un passo utente: docs/notes/apple-signin-setup.md.
 
 Chiude: N130
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -2419,7 +2419,7 @@ suo pannello admin escono da script e DEPLOY.md: repo pubblico.
 
 Chiude: N123, N205, N206
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -2708,7 +2708,7 @@ diversi con lo stesso CFBundleVersion.
 
 Chiude: N119, N120, N204
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -3202,7 +3202,7 @@ dai due script.
 
 Chiude: N197
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -3511,7 +3511,7 @@ fallisce se pbxproj e generatori tornano a divergere.
 
 Chiude: N117
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -4110,7 +4110,7 @@ automatizza e la checklist verificabile comando per comando.
 
 Chiude: N136
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```

@@ -273,7 +273,7 @@ Atteso: tutti verdi; `flutter analyze` 0 issue.
 git add pubspec.yaml pubspec.lock lib/data/db.dart lib/data/db.g.dart drift_schemas test/drift test/data/migration_schema_test.dart test/data/migration_v2_interrupted_test.dart
 git commit -m "feat(db): schema v3 (sync_error, published_by, conditions, outbox user) + snapshot drift_dev e migrazione FK-safe
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -766,7 +766,7 @@ Atteso: verdi, 0 issue.
 git add lib/data/session_dao.dart lib/data/session_dao.g.dart lib/data/session_providers.dart lib/domain/session_metrics.dart lib/domain/track_codec.dart lib/main.dart lib/ui/screens/home/home_screen.dart test/
 git commit -m "perf(data): proiezioni DAO senza track_json, cache lista sessioni, parser metriche versionato, clock invalidabile
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -999,7 +999,7 @@ flutter analyze && flutter test
 git add lib/data/session_repository.dart lib/data/session_dao.dart lib/domain/track_codec.dart test/domain/track_codec_test.dart test/data/session_repository_test.dart
 git commit -m "perf(ingest): analisi watch in Isolate.run e traccia persistita compatta
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1648,7 +1648,7 @@ Atteso: prova in transazione senza errori, push applica una sola migration nuova
 git add supabase/migrations/20260905120000_publish_session_rpc.sql tool/sql/smoke_publish_session.sql lib/data/sync lib/metrics/thresholds.dart test/fixtures/fake_sync_api.dart test/data/supabase_sync_api_test.dart test/data/sync_service_test.dart test/data/sync_resume_provider_test.dart
 git commit -m "fix(sync): classificazione auth/permanente/transitoria, RPC publish_session atomica, cap metriche client
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2267,7 +2267,7 @@ flutter analyze && flutter test
 git add lib/data/sync lib/data/remote lib/main.dart test/data
 git commit -m "fix(sync): ripresa dopo 401 su tokenRefreshed, dead-letter con syncError, owner dell'outbox, scheduler retry, gzip in isolate
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2564,7 +2564,7 @@ flutter analyze && flutter test
 git add lib/ui/screens/session/session_detail_screen.dart test/ui/session_publish_test.dart
 git commit -m "feat(session): stato di pubblicazione fallita con motivo, Riprova e Riporta a locale + widget test del publish
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -3047,7 +3047,7 @@ flutter build ios --no-codesign --dart-define-from-file=.env.app   # verifica ch
 git add pubspec.yaml pubspec.lock ios/Podfile.lock lib/data/remote lib/data/providers.dart lib/data/community/profile_repository.dart lib/main.dart test/
 git commit -m "feat(auth): seam per Sign in with Apple, sessione in Keychain, SupabaseEnv iniettabile, owner delle prefs di onboarding
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -3901,7 +3901,7 @@ deve mostrare `utcOffsetSeconds: -10800` e `localTime` su ogni riga.
 git add supabase/functions/weather lib/data/community/weather_providers.dart lib/domain/weather_utils.dart lib/main.dart lib/ui/screens/home/home_screen.dart lib/ui/screens/spot/spot_screen.dart test/data/weather_providers_test.dart test/domain/weather_utils_test.dart test/ui/spot_test.dart test/ui/home_test.dart
 git commit -m "fix(weather): ore e bucket nel fuso dello spot, parsing tollerante, best window rispetto ad ora, cache che non congela Now
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -4369,7 +4369,7 @@ flutter analyze && flutter test
 git add lib/data/community/spot_repository.dart lib/ui/screens/spot/spot_screen.dart lib/ui/screens/onboarding/step3_home_spot.dart lib/ui/screens/home/home_screen.dart test/data/spot_repository_test.dart test/ui/spot_test.dart test/ui/onboarding_test.dart
 git commit -m "fix(spot): provider autoDispose, errori di rete distinti da 'non trovato', una sola lettura della riga spot
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -5237,7 +5237,7 @@ tool/db.sh psql -c "select id, spot_id, conditions is not null as has_conditions
 git add lib/domain/session_conditions.dart lib/data/session_enricher.dart lib/data/session_dao.dart lib/data/community/spot_repository.dart lib/data/community/weather_providers.dart lib/data/session_providers.dart lib/data/sync/sync_api.dart lib/data/sync/sync_service.dart lib/main.dart lib/ui/screens/session/session_detail_screen.dart test/
 git commit -m "feat(session): spot risolto all'ingest e snapshot condizioni per sessione, quad WIND/GUST/DIR/AIR reale
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -5818,7 +5818,7 @@ tool/db.sh psql -c "select visibility, count(*) from sessions group by visibilit
 git add lib/domain/community_models.dart lib/data/community/feed_repository.dart lib/data/community/feed_providers.dart lib/ui/screens/feed/feed_screen.dart test/data/feed_repository_test.dart test/ui/feed_test.dart
 git commit -m "fix(feed): refresh non distruttivo con recupero dagli errori, loadMore senza corsa, contatori allineati, sessioni private fuori dal feed
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -6531,7 +6531,7 @@ Verifica manuale del realtime (due dispositivi/simulatori sullo stesso post, uno
 git add lib/data/community/post_realtime.dart lib/data/community/feed_providers.dart lib/data/community/feed_repository.dart lib/data/community/profile_repository.dart lib/ui/screens/feed/post_detail_screen.dart lib/ui/foundation/widgets/mini_profile_sheet.dart test/data/post_realtime_test.dart test/fixtures/fake_feed_api.dart test/ui/feed_test.dart test/data/profile_repository_test.dart
 git commit -m "fix(feed): realtime del post dietro un seam testabile e in-place, invalidate su ProviderContainer, blocco che aggiorna il mini profilo
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -7108,7 +7108,7 @@ git add lib/data/community/profile_repository.dart lib/data/community/feed_provi
         test/data/profile_repository_test.dart test/ui/profile_paywall_test.dart
 git commit -m "fix(profile): errori del profilo non più cacheati come 0 follower, FOLLOWING del follower aggiornato, family autoDispose, round trip paralleli
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -7627,7 +7627,7 @@ git add lib/data/providers.dart lib/data/community/leaderboard_providers.dart \
         test/ui/leaderboard_test.dart test/data/leaderboard_providers_test.dart
 git commit -m "feat(leaderboard): selettore KITE/WING, scope spot cablato e classifica non più congelata al primo fetch
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -8306,7 +8306,7 @@ git add lib/ui/foundation/widgets/kite_avatar.dart lib/domain/community_models.d
         test/ui/leaderboard_test.dart
 git commit -m "feat(community): avatar reali in feed/post/commenti/classifica e commenti paginati a 50
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -8969,7 +8969,7 @@ git add supabase/migrations/20260905130000_pull_own_sessions.sql tool/sql/smoke_
         test/fixtures/fake_sync_api.dart test/data/sync_pull_test.dart
 git commit -m "feat(sync): pull delle proprie sessioni dal server, storico e gear ripopolati dopo un reinstall
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -9347,5 +9347,5 @@ Atteso: 12 test verdi, nessun timer pendente (`autoRefreshToken: false` + `mock.
 git add test/fixtures/mock_supabase.dart test/data/supabase_contract_test.dart
 git commit -m "test(supabase): contract test su select/or/order/rpc di feed, profilo, spot, gruppo, classifica, meteo e pull
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```

@@ -253,7 +253,7 @@ puts "OK: #{file_path} → #{target_name}"
 git add ios/KiteWatchCore/Sources/KiteWatchCore/LocationSampleMapper.swift ios/KiteWatchCore/Sources/KiteWatchCore/Geo.swift ios/KiteWatchCore/Tests/KiteWatchCoreTests/LocationSampleMapperTests.swift ios/KiteWatch/Sensors/LocationProvider.swift tool/add_source_file.rb
 git commit -m "fix(watch): scarta fix GPS anteriori/vecchi, emetti tutto il batch, deriva speed invalida (A5, A30, N232)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -604,7 +604,7 @@ struct KiteWatchApp: App {
 git add ios/KiteWatchCore ios/KiteWatch ios/Runner.xcodeproj/project.pbxproj
 git commit -m "fix(watch): errore HKWorkoutSession propagato, recovery workout dopo crash, builder catturato (A6, N151, N169)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -813,7 +813,7 @@ public enum WatchError: Equatable {
 git add ios/KiteWatchCore ios/KiteWatch
 git commit -m "fix(watch): attende i permessi prima di registrare e mostra gli errori di avvio (N55, N156, N307)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1167,7 +1167,7 @@ public enum SessionRecovery {
 git add ios/KiteWatchCore ios/KiteWatch/AppModel.swift
 git commit -m "fix(watch): sweep di recovery nel package, esclusiva dalla sessione viva; flush con rollback (A29, N230)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1421,7 +1421,7 @@ public enum StopPrompt: Equatable {
 git add ios/KiteWatchCore ios/KiteWatch
 git commit -m "feat(watch): auto-stop intelligente con conferma al polso e Stop a due passi (N36, N168)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1639,7 +1639,7 @@ public enum SessionState: Equatable { case idle, requestingPermissions, recordin
 git add ios/KiteWatchCore ios/KiteWatch lib/data/session_repository.dart test/data/session_repository_test.dart
 git commit -m "fix(watch): scarta sessioni vuote/brevi, stop asincrono con stato salvataggio (N167, N231, N268)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2244,7 +2244,7 @@ struct StartView: View {
 git add ios/KiteWatchCore/Sources/KiteWatchCore/LiveStats.swift ios/KiteWatchCore/Sources/KiteWatchCore/WatchThresholds.swift ios/KiteWatchCore/Sources/KiteWatchCore/SessionRecorder.swift ios/KiteWatchCore/Tests/KiteWatchCoreTests/LiveStatsTests.swift ios/KiteWatchCore/Tests/KiteWatchCoreTests/SessionRecorderTests.swift ios/KiteWatch/WatchTheme.swift ios/KiteWatch/AppModel.swift ios/KiteWatch/Views ios/Runner.xcodeproj/project.pbxproj
 git commit -m "feat(watch): live 1 Hz indipendente dal GPS, stato fix, haptic al salto e durata con ore (N157, N158, N59, N164)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2651,7 +2651,7 @@ Verifica manuale dei tap target sul simulatore 41 mm (il più stretto): i tre bo
 git add ios/KiteWatchCore/Sources/KiteWatchCore/SyncBadge.swift ios/KiteWatchCore/Sources/KiteWatchCore/SportPreference.swift ios/KiteWatchCore/Sources/KiteWatchCore/TransferOutbox.swift ios/KiteWatchCore/Tests/KiteWatchCoreTests/WatchUiStateTests.swift ios/KiteWatchCore/Tests/KiteWatchCoreTests/TransferOutboxTests.swift ios/KiteWatch/Transfer/TransferManager.swift ios/KiteWatch/AppModel.swift ios/KiteWatch/Views ios/Runner.xcodeproj/project.pbxproj
 git commit -m "fix(watch): tap target 56 pt, sport ricordato, altezze come stima, stato di sync a schermo (N163, N172, N236, N166)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -3457,7 +3457,7 @@ Controprova consumo (spec §12, misura reale non stimata): sessione di 30 min su
 git add ios/KiteWatchCore ios/KiteWatch lib/domain/session_summary.dart lib/domain/session_metrics.dart lib/domain/imu_window.dart lib/metrics/metrics_engine.dart lib/metrics/jump_refiner.dart lib/metrics/error_detector.dart lib/ui/screens/session/session_detail_screen.dart test/metrics/metrics_engine_test.dart test/domain/watch_payload_test.dart test/ui/session_detail_test.dart ios/Runner.xcodeproj/project.pbxproj
 git commit -m "feat(watch): campionamento adattivo sotto soglia e nessuna altezza inventata senza altimetro (N152, N317)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -3985,7 +3985,7 @@ xcodebuild test -project ios/Runner.xcodeproj -scheme Runner \
 git add ios/Runner/WatchInbox.swift ios/Runner/AppDelegate.swift ios/Runner/SceneDelegate.swift ios/RunnerTests/WatchInboxTests.swift ios/Runner.xcodeproj/project.pbxproj lib/platform/watch_sync.dart test/platform/watch_sync_test.dart
 git commit -m "fix(ios): quarantena inbox watch, ack serializzato, drain su scene con handshake ready (A32, A87, N4, N154, N155)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -4436,7 +4436,7 @@ xcodebuild test -project ios/Runner.xcodeproj -scheme KiteWatch \
 git add ios/KiteWatchCore/Sources/KiteWatchCore/TransferRetryPolicy.swift ios/KiteWatchCore/Sources/KiteWatchCore/AckParser.swift ios/KiteWatchCore/Sources/KiteWatchCore/TransferOutbox.swift ios/KiteWatchCore/Tests/KiteWatchCoreTests/TransferRetryPolicyTests.swift ios/KiteWatchCore/Tests/KiteWatchCoreTests/TransferOutboxTests.swift ios/KiteWatch/Transfer/TransferManager.swift ios/KiteWatchTests tool/add_watch_test_target.rb ios/Runner.xcodeproj
 git commit -m "fix(watch): esito dei transfer loggato, backoff su retry, target KiteWatchTests (N160, N161, N5)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -4912,7 +4912,7 @@ Aggiungere in testa a `home_screen.dart` l'import `import '../../../platform/wat
 git add ios/Runner/WatchStatusSnapshot.swift ios/Runner/AppDelegate.swift ios/Runner.xcodeproj/project.pbxproj lib/platform/watch_status.dart lib/ui/screens/home/home_screen.dart test/platform/watch_status_test.dart test/ui/home_test.dart
 git commit -m "feat(watch): stato reale del Watch via kite/watch_status, empty state Home a tre rami (C1)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 Prima del commit: `ruby tool/add_source_file.rb Runner Runner Runner/WatchStatusSnapshot.swift`.
@@ -5057,7 +5057,7 @@ rm /tmp/rotto.plist
 git add tool/check_watch_plist.sh ios/KiteWatch/Info.plist scripts/deploy_adhoc.sh docs/notes/fase1b-vincoli-da-review.md
 git commit -m "fix(watch): togli location da WKBackgroundModes con guardia sul plist; datazione decisioni Action Button e summary-first (N118, N57, N62)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -5755,5 +5755,5 @@ test/fixtures/cross/gps_dropout_track.json letta da flutter test e swift test.
 
 Chiude: N165
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```

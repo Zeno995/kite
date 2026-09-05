@@ -315,7 +315,7 @@ Aggiorna il doc comment di libreria (righe 38-45, "no tap action yet") e il test
 git add lib/data/remote/auth_actions.dart lib/ui/screens/profile/profile_screen.dart test/ui/profile_paywall_test.dart
 git commit -m "feat(profile): logout dalla riga account con sheet e invalidazione cache (A18)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -955,7 +955,7 @@ e il `Container` decorativo (righe 289-304) diventa:
 git add lib/data/providers.dart lib/ui/foundation/widgets/choice_sheet.dart lib/ui/foundation/widgets/spot_picker_sheet.dart lib/ui/screens/profile/profile_screen.dart lib/ui/screens/home/home_screen.dart lib/ui/screens/session/session_detail_screen.dart test/ui/profile_paywall_test.dart test/ui/home_test.dart test/ui/session_detail_test.dart
 git commit -m "feat(profile): sport, livello, home spot e privacy default modificabili; CTA home spot in Home (A17, A75, N84)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1206,7 +1206,7 @@ righe della `_SettingsCard` (dopo le 4 di E4.2):
 git add lib/domain/units.dart lib/data/providers.dart lib/ui/screens/profile/profile_screen.dart lib/ui/screens/session/session_detail_screen.dart lib/ui/screens/history/history_screen.dart lib/ui/screens/home/home_screen.dart test/domain/units_test.dart test/ui/profile_paywall_test.dart
 git commit -m "feat(settings): righe inerti senza chevron, Appearance rimossa, unità metric/imperial applicate ai numeri (A73)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1635,7 +1635,7 @@ class _AddButton extends StatelessWidget {
 git add lib/data/db.dart lib/data/db.g.dart lib/data/gear_dao.dart lib/data/gear_dao.g.dart lib/ui/screens/gear/gear_edit_sheet.dart lib/ui/screens/gear/gear_screen.dart test/data/gear_dao_test.dart test/ui/gear_test.dart
 git commit -m "feat(gear): GearDao + editor quiver dietro + e + ADD GEAR, modifica/elimina da riga (A64)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2002,7 +2002,7 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
 git add lib/data/session_dao.dart lib/data/session_providers.dart lib/data/session_meta_actions.dart lib/data/sync/sync_service.dart lib/ui/screens/session/session_detail_screen.dart test/data/sync_service_test.dart test/ui/session_detail_test.dart
 git commit -m "feat(session): diario note/feeling/gear con SessionDao.updateMeta e sync dei link gear (A16)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2172,7 +2172,7 @@ Nota: `widget.visibility` cambia via stream dopo il salvataggio; aggiungi `didUp
 git add lib/data/sync/sync_service.dart lib/ui/screens/session/session_detail_screen.dart test/data/sync_service_test.dart test/ui/session_detail_test.dart
 git commit -m "feat(session): visibilità modificabile dopo publish, una sola entry update_session_meta in outbox (A20)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2444,7 +2444,7 @@ const String _kKindDeleteSessionRemote = 'delete_session_remote';
 git add lib/data/sync/sync_api.dart lib/data/sync/supabase_sync_api.dart lib/data/sync/outbox_dao.dart lib/data/sync/sync_service.dart lib/ui/screens/session/session_detail_screen.dart test/data/sync_service_test.dart test/data/sync_resume_provider_test.dart test/ui/session_detail_test.dart
 git commit -m "feat(sync): rimozione dalla community via outbox delete_session_remote (A22)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2786,7 +2786,7 @@ call site (riga 213-221): `onMore: () => showSessionMoreSheet(context, ref, sess
 git add lib/data/session_dao.dart lib/data/session_delete_action.dart lib/ui/screens/session/session_more_sheet.dart lib/ui/screens/session/session_detail_screen.dart lib/ui/screens/history/history_screen.dart test/data/session_dao_test.dart test/ui/session_detail_test.dart test/ui/history_test.dart
 git commit -m "feat(session): elimina sessione locale da dettaglio (⋯) e swipe in History, con delete remota se pubblicata (N65)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -3110,7 +3110,7 @@ Rigenera con `dart run build_runner build --delete-conflicting-outputs`. Verific
 git add lib/data/db.dart lib/data/db.g.dart lib/data/session_dao.dart lib/data/session_dao.g.dart lib/data/session_repository.dart test/data/migration_v3_test.dart test/data/session_repository_test.dart
 git commit -m "feat(data): schema v3 con payload grezzo e finestra di crop; SessionRepository.reanalyze su intervallo (N235)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -3439,7 +3439,7 @@ class _CropPreviewPainter extends CustomPainter {
 git add lib/ui/screens/session/track_edit_sheet.dart lib/ui/screens/session/session_more_sheet.dart lib/ui/screens/session/session_detail_screen.dart lib/data/session_providers.dart test/ui/track_edit_sheet_test.dart test/ui/session_detail_test.dart
 git commit -m "feat(session): sheet Modifica traccia con anteprima e ricalcolo metriche sull'intervallo (N37)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -3800,7 +3800,7 @@ Aggiorna `docs/design/ui-spec.md:281` (`Export my data` → `GPX · JSON`, non C
 git add pubspec.yaml pubspec.lock ios/Podfile.lock lib/export/gpx_writer.dart lib/export/session_export.dart lib/ui/screens/profile/profile_screen.dart lib/ui/screens/session/session_more_sheet.dart docs/design/ui-spec.md test/export/gpx_writer_test.dart test/export/session_export_test.dart test/ui/profile_paywall_test.dart
 git commit -m "feat(export): GPX 1.1 + JSON per sessione e export completo con share sheet (N240)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -4070,7 +4070,7 @@ Rimuovi `_filterIndex` (righe 57-59) e aggiorna il doc comment di libreria (righ
 git add lib/data/community/feed_repository.dart lib/data/community/feed_providers.dart lib/ui/screens/feed/feed_screen.dart docs/design/ui-spec.md test/ui/feed_test.dart test/data/feed_repository_test.dart
 git commit -m "feat(feed): filtri ALL/SPOT/FOLLOWING reali (spot_id, follows) nel feed (A60)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -4223,7 +4223,7 @@ Aggiorna il commento "visual only" (righe 161-162) e `test/data/leaderboard_prov
 git add lib/data/community/leaderboard_providers.dart lib/ui/screens/leaderboard/leaderboard_screen.dart test/ui/leaderboard_test.dart test/data/leaderboard_providers_test.dart
 git commit -m "feat(leaderboard): scope spot selezionabile (tutti / home / ricerca) dalla riga CHANGE (A102)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -4562,7 +4562,7 @@ Fake da aggiornare con i due metodi (`unblock` no-op, `fetchBlockedProfiles` →
 git add lib/data/community/profile_repository.dart lib/data/community/feed_providers.dart lib/ui/screens/profile/blocked_users_screen.dart lib/ui/screens/profile/profile_screen.dart lib/ui/foundation/widgets/report_block_sheet.dart lib/ui/shell/router.dart test/data/profile_repository_test.dart test/ui/blocked_users_test.dart test/ui/feed_test.dart test/ui/profile_paywall_test.dart
 git commit -m "feat(community): lista utenti bloccati con sblocco e refresh feed (A56)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -4892,7 +4892,7 @@ Fake da aggiornare con i 3 metodi (ritornano `const []`): `test/ui/feed_test.dar
 git add lib/data/community/profile_repository.dart lib/ui/screens/feed/rider_search_screen.dart lib/ui/screens/profile/follow_list_screen.dart lib/ui/screens/feed/feed_screen.dart lib/ui/screens/profile/profile_screen.dart lib/ui/foundation/widgets/mini_profile_sheet.dart lib/ui/shell/router.dart test/data/profile_repository_test.dart test/ui/rider_search_test.dart test/ui/follow_list_test.dart test/ui/feed_test.dart test/ui/profile_paywall_test.dart
 git commit -m "feat(community): ricerca rider per nome/username e liste follower/following (N53)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -5090,5 +5090,5 @@ class _PermissionCard extends StatelessWidget {
 git add lib/ui/screens/onboarding/step4_permissions.dart lib/ui/screens/onboarding/onboarding_flow.dart lib/data/providers.dart docs/design/ui-spec.md test/ui/onboarding_test.dart
 git commit -m "fix(onboarding): step permessi onesto — location/health richiesti dal Watch, niente toggle né notifiche (A70, N242)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```

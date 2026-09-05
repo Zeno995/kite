@@ -791,7 +791,7 @@ git commit -m "test(metrics): fixture difficili (offset di secondo, virate lente
 
 Chiude N233.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1130,7 +1130,7 @@ git commit -m "fix(metrics): traccia pulita — fix non validi scartati, mediano
 
 Chiude A48, A49, A53, A54.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1529,7 +1529,7 @@ git commit -m "fix(watch): airtime = volo misurato, atterraggi morbidi chiudono 
 
 Chiude N227, N228, N229.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2149,7 +2149,7 @@ git commit -m "fix(metrics): quota per finestra con min/max e finestre di salto 
 
 Chiude N219, N315, N218, A51.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2434,7 +2434,7 @@ git commit -m "fix(metrics): altezza salto fusa con stima balistica, tetto di pl
 
 Chiude N220.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -3225,7 +3225,7 @@ Atteso: tutti verdi, `flutter analyze` 0 issue. Verifica manuale del round-trip 
 git add lib/metrics/maneuver_detector.dart lib/metrics/foil_metrics.dart lib/metrics/thresholds.dart lib/metrics/metrics_engine.dart lib/domain/maneuver.dart lib/domain/session_metrics.dart lib/ui/screens/session/session_detail_screen.dart lib/ui/screens/history/history_screen.dart test/metrics/maneuver_detector_test.dart test/metrics/foil_metrics_test.dart test/metrics/metrics_engine_test.dart test/ui/session_detail_test.dart test/ui/history_test.dart
 git commit -m "fix(metrics): manovre con gate di velocità e uscita opzionale, foil assente invece che zero (A14, A52, N224, A50, N319)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -4027,7 +4027,7 @@ Atteso: tutti verdi, 0 issue. Controllo aggiuntivo di non-regressione sul resto 
 git add lib/domain/session_wind.dart lib/metrics/wind.dart lib/metrics/maneuver_detector.dart lib/metrics/metrics_engine.dart lib/metrics/error_detector.dart lib/metrics/thresholds.dart lib/domain/maneuver.dart lib/domain/session_metrics.dart lib/data/session_dao.dart lib/data/session_enricher.dart lib/ui/screens/session/session_detail_screen.dart test/metrics/wind_test.dart test/metrics/maneuver_detector_test.dart test/metrics/metrics_engine_test.dart test/data/session_enricher_test.dart test/ui/session_detail_test.dart
 git commit -m "feat(metrics): vento reale dal forecast dello spot come sorgente di tack/gybe (N222)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -4689,7 +4689,7 @@ Atteso: suite verde (inclusi `test/metrics/upwind_test.dart` e i casi N225/N226 
 git add lib/metrics/upwind.dart lib/metrics/maneuver_detector.dart lib/metrics/error_detector.dart lib/metrics/metrics_engine.dart lib/metrics/thresholds.dart lib/domain/session_metrics.dart lib/ui/screens/session/session_detail_screen.dart test/metrics/upwind_test.dart test/metrics/error_detector_test.dart test/metrics/maneuver_detector_test.dart test/metrics/metrics_engine_test.dart test/ui/session_detail_test.dart test/fixtures/upwind.dart
 git commit -m "feat(metrics): VMG e angolo al vento come metrica persistita; issue di bolina e touch-down oneste (N223, N225, N226)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -5312,5 +5312,5 @@ Atteso: `nessun claim inventato`.
 git add lib/domain/measurement_profile.dart lib/metrics/track_analysis.dart lib/metrics/imu_index.dart lib/ui/foundation/widgets/tolerance_note.dart lib/ui/foundation/widgets/hero_numeral.dart lib/ui/screens/session/session_detail_screen.dart lib/ui/screens/session/jump_replay_screen.dart lib/ui/screens/feed/post_detail_screen.dart lib/metrics/maneuver_detector.dart lib/metrics/upwind.dart lib/metrics/error_detector.dart lib/metrics/jump_refiner.dart lib/metrics/foil_metrics.dart lib/metrics/metrics_engine.dart test/ui/tolerance_note_test.dart test/metrics/track_analysis_test.dart test/metrics/metrics_engine_test.dart
 git commit -m "fix(metrics): nota di tolleranza derivata dai parametri reali e motore in una passata (N221, N266)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```

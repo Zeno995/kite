@@ -67,19 +67,19 @@ git add android/app/src/main/AndroidManifest.xml ios/KiteWatch/Info.plist ios/Ru
         lib/data/db.dart test/data/migration_v2_interrupted_test.dart
 git commit -m "fix(audit): background location + motion usage sul watch, INTERNET Android, photo library, migrazione v1→v2 atomica e idempotente (A1 A2 A3 A4 A7)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 
 git add lib/ui/screens/home/home_screen.dart lib/ui/screens/onboarding/step3_home_spot.dart \
         test/ui/home_test.dart test/ui/onboarding_test.dart
 git commit -m "fix(home): fascia spot collassata senza home spot, onboarding step 3 con 'Continue without one' (A101)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 
 git add DEPLOY.md scripts/deploy_adhoc.sh ios/ExportOptions-AdHoc.plist ios/Flutter/Watch.xcconfig \
         ios/KiteWatch/Assets.xcassets ios/Runner.xcodeproj/project.pbxproj tool/add_watch_target.rb
 git commit -m "build(ios): deploy Ad Hoc OTA con watch app, versione watch allineata a FLUTTER_BUILD_NUMBER (A31)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -323,7 +323,7 @@ git add supabase/migrations/20260828090000_integrity_hardening.sql \
         tool/sql/smoke_integrity_hardening.sql tool/sql/bonifica_session_metrics.sql
 git commit -m "feat(db): CHECK plausibilità session_metrics validati e blocco che recide le follow, pushati al DB live (N111, A25, A26)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -708,7 +708,7 @@ Se `tool/db.sh push --dry-run` fallisse con errore di autenticazione (driver che
 git add tool/db.sh tool/gen_env_app.sh .github/workflows/db-backup.yml .gitignore DEPLOY.md docs/notes/dev-setup.md test/tool/db_sh_test.dart
 git commit -m "fix(tooling): db.sh senza password in argv né source .env, dump/restore e backup settimanale cifrato (N110, N195)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -872,7 +872,7 @@ git add analysis_options.yaml lib/main.dart lib/ui/screens/profile/profile_scree
         lib/data/sync/supabase_sync_api.dart test/data/feed_repository_test.dart test/data/session_providers_test.dart
 git commit -m "chore(analyzer): strict-casts/inference/raw-types + unawaited/discarded_futures, 16 punti sistemati (N17)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1079,7 +1079,7 @@ git add .fvmrc .github/workflows/ci.yml .github/dependabot.yml pubspec.yaml pubs
         scripts/deploy_adhoc.sh test/tool/flutter_pin_test.dart
 git commit -m "ci: workflow analyze/test Dart, Swift, Deno, shellcheck; Flutter 3.41.7 pinnato; dependabot; upgrade patch supabase/drift/go_router (A85, N202, N203)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1346,7 +1346,7 @@ git add lib/app_bootstrap.dart lib/ui/screens/misconfigured_build_screen.dart li
         lib/ui/foundation/widgets/login_sheet.dart test/app_bootstrap_test.dart test/ui/login_sheet_test.dart docs/notes/dev-setup.md
 git commit -m "fix(bootstrap): release senza dart-define mostra 'Build non configurata', login sheet non finge di essere offline (A46)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1734,7 +1734,7 @@ flutter analyze --fatal-infos && flutter test   # atteso: 0 issue, suite verde (
 git add lib/core/kite_log.dart lib/ui lib/data test/core docs/notes/fase1b-vincoli-da-review.md
 git commit -m "feat(log): KiteLog strutturato con sink, 17 catch (_) sostituiti da catch (e, st) + log, test anti-catch-muto (N191)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2081,7 +2081,7 @@ git add pubspec.yaml pubspec.lock ios/Podfile.lock lib/core/crash_reporting.dart
         test/core/crash_reporting_test.dart
 git commit -m "feat(observability): Sentry via SENTRY_DSN, handler globali FlutterError/PlatformDispatcher su KiteLog, dSYM upload nel deploy (N191)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2319,5 +2319,5 @@ git add .github/workflows/supabase-keepalive.yml docs/ops/n8n-supabase-keepalive
         docs/notes/secrets-rotation.md .env.example DEPLOY.md docs/notes/dev-setup.md
 git commit -m "ops: keep-alive con retry e issue su fallimento, ping n8n importabile, runbook rotazione segreti (N196, N192)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```

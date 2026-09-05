@@ -276,7 +276,7 @@ git commit -m "fix(profile,paywall): abbonamento mock inattivo dietro ANTEPRIMA,
 
 Chiude A19, C3.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -615,7 +615,7 @@ git commit -m "fix(home,history): nome rider reale, saluto onesto sul vento, nie
 
 Chiude A66, A67, A100, N182.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -850,7 +850,7 @@ git commit -m "fix(profile): home spot reale in caption, riga account senza chev
 
 Chiude A74, N85, N173.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1232,7 +1232,7 @@ git commit -m "feat(profile): stato reale dell'Apple Watch via WCSession al post
 
 Chiude A103.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1421,7 +1421,7 @@ git commit -m "fix(spot,home): tab forecast relative al giorno reale, vento etic
 
 Chiude A24, N183.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1548,7 +1548,7 @@ git commit -m "fix(feed): rimossi tracciato e arco trascritti dal mockup, etiche
 
 Chiude A58, A61, N179.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1747,7 +1747,7 @@ git commit -m "fix(session,history): toggle FOIL solo wing, caption replay onest
 
 Chiude N87, N178, N180.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2039,7 +2039,7 @@ git commit -m "feat(session): modello del Watch nel payload e nell'header sessio
 
 Chiude N181.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2221,7 +2221,7 @@ git commit -m "fix(dev): DB debug separato, purge del seed in release, publish r
 
 Chiude N177.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2354,5 +2354,5 @@ git commit -m "fix(onboarding,gear): copy livello senza promesse sulle leaderboa
 
 Chiude N74, N187.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```

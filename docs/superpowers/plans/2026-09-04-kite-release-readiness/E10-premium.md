@@ -323,7 +323,7 @@ giornaliero, incremento atomico via coach_quota_consume) e coach_consent
 (opt-in/revoca, RLS own-only invece di una colonna su profiles, che è
 leggibile da anon). Chiude N94.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -1062,7 +1062,7 @@ coordinate), id pseudonimo salato al posto dell'user id, cache per
 (utente, scope, hash prompt), cap di 20 chiamate/giorno e gate su
 entitlement premium + consenso esplicito. Chiude N40.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -2057,7 +2057,7 @@ il telefono; consenso persistito su coach_consent e revocabile; repository
 che costruisce un payload di sole metriche whitelisted e traduce
 402/403/429/502 in eccezioni tipizzate. Chiude N253.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -2715,7 +2715,7 @@ con catalogo che espone solo i prezzi letti dallo store: nessuna cifra nel
 codice. File StoreKit locale + script xcodeproj per provare acquisti sul
 simulatore.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -3133,7 +3133,7 @@ leggibile solo dal titolare. has_premium()/has_premium_for() sono il gate
 usato da client e Edge Function; upsert_entitlement è idempotente, monotono
 su signedDate e rifiuta il trasferimento di un abbonamento ancora attivo.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -3665,7 +3665,7 @@ nessun intermediario di terze parti), controlla bundle id e allowlist
 prodotti, e scrive l'entitlement con service_role. L'utente arriva dal JWT
 Supabase, mai dal body; la logica di mappatura è pura e testata con deno.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -5073,7 +5073,7 @@ Atteso: 6+4+... tutti i test dei due file verdi (`+21: All tests passed`), `flut
 git add lib/data/coach/coach_providers.dart lib/ui/screens/coach/coach_screen.dart lib/ui/screens/coach/coach_chat_screen.dart lib/data/mock/mock_data.dart lib/data/mock/mock_providers.dart test/data/coach_providers_test.dart test/ui/coach_test.dart
 git commit -m "feat(coach): schermata e chat Coach reali su Edge Function, stati onesti, PRO solo con entitlement (N175)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -6260,7 +6260,7 @@ Atteso: 10 test verdi in `trends_providers_test.dart`, `history_test.dart` verde
 git add lib/data/trends_providers.dart lib/ui/screens/history/history_screen.dart test/data/trends_providers_test.dart test/ui/history_test.dart
 git commit -m "feat(history): trend avanzati premium — metriche, media mobile, breakdown per spot, timeline PB (N50)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -7432,7 +7432,7 @@ Atteso: la prova in transazione stampa `CREATE FUNCTION`×2 e `ROLLBACK`; `push`
 git add supabase/migrations/20260911090000_spot_intelligence.sql tool/sql/smoke_spot_intelligence.sql lib/data/community/spot_stats_repository.dart lib/ui/screens/spot/spot_screen.dart lib/domain/community_models.dart lib/data/mock/mock_data.dart test/data/spot_stats_repository_test.dart test/ui/spot_test.dart
 git commit -m "feat(spot): spot intelligence — RPC statistiche con soglia di privacy e sessioni di oggi reali (N51)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -8714,7 +8714,7 @@ Atteso: la prova in transazione stampa `CREATE TABLE`×2, `CREATE POLICY`×4, `C
 git add supabase/migrations/20260912090000_notifications.sql tool/sql/smoke_notifications.sql supabase/functions/push/lib.ts supabase/functions/push/index.ts supabase/functions/push/lib_test.ts supabase/config.toml tool/add_push_capability.rb ios/Runner/Runner.entitlements ios/Runner/RunnerRelease.entitlements ios/Runner/AppDelegate.swift ios/Runner.xcodeproj/project.pbxproj lib/platform/push_notifications.dart lib/data/push/push_repository.dart test/platform/push_notifications_test.dart test/data/push_repository_test.dart
 git commit -m "feat(push): infrastruttura notifiche APNs — capability, device_tokens, outbox, Edge Function push (N47)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -10509,7 +10509,7 @@ Atteso: `deno test` 10 test verdi; la prova in transazione stampa `CREATE TABLE`
 git add supabase/migrations/20260913090000_wind_alerts.sql tool/sql/smoke_wind_alerts.sql supabase/functions/wind_alerts/lib.ts supabase/functions/wind_alerts/index.ts supabase/functions/wind_alerts/lib_test.ts supabase/config.toml lib/data/alerts/wind_alert_repository.dart lib/ui/screens/spot/wind_alert_sheet.dart lib/ui/screens/alerts/wind_alerts_screen.dart lib/ui/screens/spot/spot_screen.dart lib/ui/screens/profile/profile_screen.dart lib/ui/shell/router.dart test/data/wind_alert_repository_test.dart test/ui/wind_alert_sheet_test.dart
 git commit -m "feat(alerts): alert vento — soglia per spot, job orario e consegna push (N49)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -10753,7 +10753,7 @@ Atteso: i due test nuovi verdi e i test esistenti sulla card gruppo verdi dopo l
 git add docs/notes/2026-09-05-gruppi-spot-scope.md docs/design/ui-spec.md lib/domain/community_models.dart lib/data/mock/mock_data.dart lib/ui/screens/spot/spot_screen.dart test/ui/spot_test.dart
 git commit -m "docs(community): gruppi spot — rinvio documentato di avatar e feed, UI e spec allineate al reale (N52)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -11870,7 +11870,7 @@ per notificationUUID con retry non distruttivi, ordinamento sulla signedDate
 della notifica, attribuzione all'utente Kite via entitlement_owner. La
 mappatura notifica -> stato e' pura e testata con deno.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -12885,7 +12885,7 @@ fallimento di rete lascia la transazione aperta perche' StoreKit la riproponga.
 premiumEntitlementProvider legge has_premium() ed e' il gate che consumano
 Coach, trend, spot intelligence e alert vento.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -14252,7 +14252,7 @@ promessa di trial e la riga "Cancel in two taps, in this app.". La card
 abbonamento del Profilo legge ora has_premium(); i provider mock del paywall
 sono stati cancellati.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```

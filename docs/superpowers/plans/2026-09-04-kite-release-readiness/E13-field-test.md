@@ -498,7 +498,7 @@ profili Ad Hoc per il field test, chiavi SIWA/APNs/App Store Server API,
 prodotti IAP, keystore Android. Il checker verifica che ogni riga
 "Prerequisito [UTENTE]" del piano abbia una voce e che i task citati esistano.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -1069,7 +1069,7 @@ autonomia su 5 ore, salti contro un riferimento. Ogni scenario dichiara gli
 uid dell'audit che verifica sul campo; il checker impone la struttura e che
 quegli uid esistano davvero.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -1396,7 +1396,7 @@ cancellazione account con revoca del token Apple, acquisto in sandbox con
 ripristino e scadenza. Il checker ora impone 14 scenari e una riga nel modulo
 di rapporto per ciascuno.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```

@@ -288,7 +288,7 @@ class _SessionsPerMonthChart extends StatelessWidget {
 git add test/ui/harness lib/data/providers.dart lib/data/session_providers.dart lib/ui/screens/history/history_screen.dart lib/ui/screens/home/home_screen.dart lib/ui/screens/gear/gear_screen.dart test/ui/home_test.dart
 git commit -m "test(ui): harness telefono/a11y + clockProvider iniettabile (N7, N295, N12)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -545,7 +545,7 @@ Testo tertiary sulle superfici `bgRaised` → `textMuted`: `session_detail_scree
 git add lib/ui/foundation/tokens.dart lib/ui/foundation/widgets/kite_buttons.dart lib/ui/foundation/widgets/grade_badge.dart lib/ui/screens/session lib/ui/screens/profile/profile_screen.dart lib/ui/foundation/widgets/mini_profile_sheet.dart lib/ui/foundation/widgets/report_block_sheet.dart docs/design/ui-spec.md test/ui/tokens_test.dart test/ui/widgets_test.dart
 git commit -m "fix(ui): token light/dark a contrasto WCAG, onSignal, hairlineStrong ≥3:1 (A94, N273, N274, N292)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -915,7 +915,7 @@ Stesso schema per `_TrackPainter` (`session_detail_screen.dart:828-850`, label s
 git add lib/main.dart lib/ui test/ui/font_floor_test.dart test/ui/history_test.dart test/ui/leaderboard_test.dart test/ui/feed_test.dart test/ui/home_test.dart
 git commit -m "fix(ui): clamp text scaling 1.6x, header flessibili, floor 9px e painter scalati (N278, N275, N280)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1258,7 +1258,7 @@ void main() async {
 git add lib/ui/shell lib/ui/screens/feed/feed_screen.dart lib/ui/screens/onboarding/onboarding_flow.dart lib/main.dart ios/Runner/Info.plist android/app/src/main/AndroidManifest.xml test/ui/router_test.dart test/ui/feed_test.dart test/ui/onboarding_test.dart
 git commit -m "fix(nav): route parsing sicuro + error screen, go dal Feed, PopScope onboarding, lock portrait (A15, A108, N16, N75, N132, N216)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1573,7 +1573,7 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
 git add pubspec.yaml pubspec.lock lib/ui/foundation/widgets/login_sheet.dart test/ui/login_sheet_test.dart
 git commit -m "fix(auth): LoginSheet non scartabile in volo, riconciliazione con currentUser, guard mounted (A55, A95, A96)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2159,7 +2159,7 @@ class _ActionCell extends StatelessWidget {
 git add lib/domain/community_models.dart lib/data/community/feed_repository.dart lib/data/community/feed_providers.dart lib/ui/screens/feed/feed_screen.dart test/ui/feed_test.dart test/data/feed_repository_test.dart
 git commit -m "fix(feed): pagine bloccate saltate, errore loadMore con SnackBar, send-it reale dalla card, lista lazy (A57, A59, A98, N256)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2632,7 +2632,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
 git add lib/ui/screens/feed/post_detail_screen.dart lib/ui/screens/coach/coach_chat_screen.dart test/ui/feed_test.dart test/ui/coach_test.dart
 git commit -m "fix(post): composer sopra la tastiera, errori commenti con retry/toast, stato invio, reacted esplicito; auto-scroll chat coach (N320, A62, A63, N82, N322, A97)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2952,7 +2952,7 @@ class _CommentRow extends StatelessWidget {
 git add lib/ui/screens/feed/post_detail_screen.dart test/ui/feed_test.dart
 git commit -m "fix(post): header/commenti senza overflow, niente self-report, CTA replay onesta, mini profilo dai commenti, tap target 48 (N66, N80, N81, N79, N277, N293)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -3621,7 +3621,7 @@ class _RankedRow extends StatelessWidget {
 git add lib/domain/community_models.dart lib/data/community/leaderboard_providers.dart lib/ui/screens/leaderboard/leaderboard_screen.dart test/ui/leaderboard_test.dart
 git commit -m "fix(leaderboard): stati loading/errore/vuoto reali, card senza rank, righe tappabili e valori con unità (A68, N77, N78, N314)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -4503,7 +4503,7 @@ e la didascalia sotto il selettore, nella `build` di E4.6:
 git add lib/ui/foundation/track_geometry.dart lib/ui/screens/session/session_detail_screen.dart lib/ui/screens/home/home_screen.dart test/ui/track_geometry_test.dart test/ui/session_detail_test.dart
 git commit -m "fix(session): foglio salti scrollabile, publish con default onesto e catch, righe senza overflow, mappe fuori dal repaint di scroll (A21, A23, N89, A77, A107, N254)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -5676,7 +5676,7 @@ Infine, i due test preesistenti che dipendevano dal ciclo dei rate vanno riscrit
 git add lib/ui/screens/session/jump_stats.dart lib/ui/screens/session/jump_replay_screen.dart test/ui/jump_stats_test.dart test/ui/jump_replay_test.dart
 git commit -m "fix(replay): scrub/play prendono il comando, play↔pausa con rate separato, share disabilitato, stati con Close, numerale e slider accessibili, Reduce Motion, tick senza rebuild globale (A104, A105, A106, N70, N279, N289, N283, N255)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -6227,7 +6227,7 @@ git commit -m "perf(history): lista pigra a slivers, SEASON senza overflow di me
 
 Chiude A65, A99, N288.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -7009,7 +7009,7 @@ git commit -m "fix(home,spot,gear): meteo in caricamento distinto dall'assenza d
 
 Chiude N71, N189, N312, N294, N311.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -7522,7 +7522,7 @@ git commit -m "fix(profile): identità con loading/errore reali, foglio Modifica
 
 Chiude A71, A72, N301, N285.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -7829,7 +7829,7 @@ Firma del callback (righe 46-49):
 git add lib/ui/screens/onboarding/step3_home_spot.dart lib/ui/screens/onboarding/onboarding_flow.dart test/ui/onboarding_test.dart
 git commit -m "fix(onboarding): step 3 — la selezione decade col cambio ricerca, SKIP la scarta, ricerca in corso visibile (A69, N113, N306)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -8334,7 +8334,7 @@ class KiteToggle extends StatelessWidget {
 git add lib/ui/foundation/widgets/kite_toggle.dart lib/ui/foundation/widgets/kite_chips.dart lib/ui/foundation/widgets/step_indicator.dart lib/ui/screens/onboarding/onboarding_common.dart lib/ui/screens/onboarding/step4_permissions.dart lib/ui/screens/onboarding/step1_sport.dart test/ui/widgets_test.dart test/ui/onboarding_test.dart
 git commit -m "fix(a11y): toggle, chip, segmenti, card e step indicator con nome, stato e tap target 48 (N271, N276, N284, N286)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -9030,7 +9030,7 @@ Infine `flutter analyze` → 0 issue.
 git add lib/ui/foundation/widgets/kite_semantics.dart lib/ui/foundation/widgets/mono_label.dart lib/ui/foundation/widgets/forecast_bars.dart lib/ui/foundation/widgets/wind_rose.dart lib/ui/foundation/widgets/metric_tile.dart lib/ui/foundation/widgets/delta_chip.dart lib/domain/weather_utils.dart lib/ui/shell/app_shell.dart lib/ui/screens/home/home_screen.dart lib/ui/screens/spot/spot_screen.dart lib/ui/screens/history/history_screen.dart lib/ui/screens/feed/feed_screen.dart lib/ui/screens/feed/post_detail_screen.dart lib/ui/screens/leaderboard/leaderboard_screen.dart lib/ui/screens/gear/gear_screen.dart lib/ui/screens/coach/coach_screen.dart lib/ui/screens/session/session_detail_screen.dart lib/ui/screens/session/jump_replay_screen.dart lib/ui/screens/profile/profile_screen.dart test/domain/weather_utils_test.dart test/ui/a11y_semantics_test.dart
 git commit -m "fix(a11y): intestazioni navigabili, grafici con riassunto parlato, glifi con label, niente doppie letture (N272, N281, N282, N287)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---

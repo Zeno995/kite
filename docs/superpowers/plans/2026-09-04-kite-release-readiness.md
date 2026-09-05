@@ -27,7 +27,7 @@ I numeri di riga citati in **Files** sono stati letti sul commit `c54f8ce` più 
 - **Coach:** a DeepSeek vanno solo metriche pseudonimizzate, mai dati personali, con opt-in esplicito e disclosure. **IAP nativi** con StoreKit 2 e validazione lato nostro: niente RevenueCat né altri intermediari. Prezzi 34,99 €/anno e 4,99 €/mese. Mai paywall su tracking, storico, community e meteo base.
 - **UI:** regole di `docs/design/ui-spec.md` §1.3 e §4 — un solo amber per schermata, tap target ≥48, colori solo da token, numerali tabulari. Da E7 in poi ogni stringa nuova nasce localizzata in ARB `it` ed `en`.
 - **Errori:** mai `catch (_)` muto. Sempre `catch (e, st)` con log strutturato e, dove l'utente è coinvolto, uno stato di errore con possibilità di riprovare.
-- **Fine di ogni task:** `flutter analyze` senza issue, `flutter test` verde, `swift test` in `ios/KiteWatchCore` se il task tocca la watch, `deno test` se tocca una Edge Function. Commit locale sul branch `feat/release-readiness` con trailer `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`. Nessun push senza richiesta esplicita dell'utente.
+- **Fine di ogni task:** `flutter analyze` senza issue, `flutter test` verde, `swift test` in `ios/KiteWatchCore` se il task tocca la watch, `deno test` se tocca una Edge Function. Commit locale sul branch `feat/release-readiness` con trailer `Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>`. Il trailer deve nominare il modello che ha davvero scritto il commit: se l'harness della sessione impone un'attribuzione diversa da quella scritta nei brief, vince l'harness e il brief va aggiornato, non il commit. Nessun push senza richiesta esplicita dell'utente.
 
 ## Esecuzione e stato di avanzamento
 

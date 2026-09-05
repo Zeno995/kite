@@ -517,7 +517,7 @@ companion, Wear OS) con costi e conseguenze più la checklist Play Store.
 
 Chiude N209.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -844,7 +844,7 @@ non viene mai sovrascritto e un errore di scrittura non fa fallire il login.
 
 Chiude A91.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -1344,7 +1344,7 @@ affatto: al suo posto c'è la ragione.
 
 Chiude A92.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -1911,7 +1911,7 @@ nome, e un bottone che compare solo dove i client id sono configurati.
 
 Chiude N46.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -2207,7 +2207,7 @@ device-to-device, mai le credenziali.
 
 Chiude N213, N215.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -2656,7 +2656,7 @@ impedisce a "WATCH ULTRA" di tornare come letterale.
 
 Chiude N214.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```

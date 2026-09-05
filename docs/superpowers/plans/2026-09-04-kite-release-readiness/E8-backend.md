@@ -791,7 +791,7 @@ git add supabase/migrations/20260906100000_sessions_integrity.sql tool/sql/smoke
         test/data/sync_service_test.dart
 git commit -m "feat(db): sessioni plausibili, jsonb con tetto, conditions dal meteo reale e LWW con esito (N96, A112, N108, N148)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1148,7 +1148,7 @@ git add supabase/migrations/20260906101000_spot_groups_unique.sql tool/sql/smoke
         lib/data/community/spot_repository.dart lib/ui/screens/spot/spot_screen.dart test/ui/spot_test.dart
 git commit -m "fix(db): un solo gruppo per spot creato solo dalla RPC, creatore cancellabile, card nascosta su errore (A27, A82)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -1725,7 +1725,7 @@ risposta (N105), una reason su ogni 502 con la riga di log corrispondente,
 [functions.weather] verify_jwt = true in config.toml e la sezione Edge
 Functions in DEPLOY.md (N207).
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2023,7 +2023,7 @@ undefined servito dalla cache per 30 minuti (A81). buildForecastUrl inoltra a
 Open-Meteo le coordinate arrotondate a 0.05°, le stesse a cui la cache key è
 associata (N251).
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2232,7 +2232,7 @@ conseguenza (A109). tzOffsetSeconds ricava l'offset del momento via
 Intl.DateTimeFormat e localNaiveToUtcIso itera fino al punto fisso, con
 fallback all'offset scalare se la tz manca o è sconosciuta.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -2733,7 +2733,7 @@ stale:true e il fetchedAt originale invece di un 502 (A79). Client: invoke
 con timeout di 10 s (A80), WeatherPayload/WeatherSnapshot portano l'età del
 dato e Home/Spot la dichiarano nella caption invece di spacciarlo per fresco.
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -3265,7 +3265,7 @@ il meteo a nessuno. Due job pg_cron cancellano le righe scadute di
 weather_cache (24 h) e weather_rate_limit (2 h), con l'indice su fetched_at
 che mancava (N104).
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -3577,7 +3577,7 @@ git add supabase/migrations/20260906102000_session_metrics_checks_idempotent.sql
         tool/sql/smoke_integrity_hardening.sql
 git commit -m "fix(db): CHECK di session_metrics ri-dichiarati in forma idempotente e smoke esteso ai rami scoperti (N122, N102)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -4157,7 +4157,7 @@ git add supabase/migrations/20260906103000_leaderboard_blocks_enums.sql \
         test/data/leaderboard_providers_test.dart
 git commit -m "fix(leaderboard): valori non finiti scartati, enum validati e blocchi rispettati da get_leaderboard/get_my_rank (A25, N330)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -4714,7 +4714,7 @@ git add supabase/migrations/20260906104000_follows_privacy_comments_realtime.sql
         test/ui/feed_test.dart test/ui/profile_paywall_test.dart
 git commit -m "fix(social): grafo delle follow non più esportabile, follower rimovibile dal followee, DELETE dei commenti consegnate in realtime (N249, A26, N109)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -5475,7 +5475,7 @@ git add supabase/migrations/20260906105000_profiles_privacy_avatars.sql \
         test/ui/profile_paywall_test.dart test/ui/feed_test.dart
 git commit -m "fix(profiles): home spot/livello/sport non più leggibili da anon, avatar_url e sports vincolati al dominio, foto profilo rimovibile (N239, N97, N252)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -6118,7 +6118,7 @@ git add supabase/migrations/20260906106000_social_moderation.sql tool/sql/smoke_
         test/data/profile_repository_test.dart test/ui/feed_test.dart test/ui/profile_paywall_test.dart
 git commit -m "fix(db): conteggi follow via RPC leggibile dal guest, moderazione a parola intera IT+EN, report deduplicati, leaderboard sulla visibilità corrente (A83, A84, N30, A113, N329)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -6463,7 +6463,7 @@ git add supabase/migrations/20260906107000_storage_limits.sql tool/sql/smoke_sto
         docs/notes/dev-setup.md
 git commit -m "fix(db): limiti di dimensione/mime/nome sui bucket Storage, avatar cancellabile, traccia leggibile da chi vede la sessione (N98, N44)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -7218,7 +7218,7 @@ git add supabase/migrations/20260906108000_spots_fk_indexes_nearby.sql \
         .github/workflows/ci.yml tool/sql/smoke_core.sql docs/notes/dev-setup.md
 git commit -m "test(db): suite pgTAP su RLS/RPC in CI da database vergine; nearby_spots rispetta il raggio, indice keyset del feed, FK spots ON DELETE SET NULL (N1, A110, A111, N103)
 
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
