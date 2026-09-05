@@ -36,11 +36,22 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   flutter_riverpod: ^2.6.1
-  # Pin esatto: drift_dev >= 2.34.1 richiede analyzer >= 13 (meta ^1.18.0),
-  # mentre il Flutter SDK in uso pinna meta 1.17.0; e drift >= 2.34.1 rompe la
-  # compilazione di drift_dev 2.34.0 (verifier_common risolve GeneratedDatabase
-  # su drift3_preview). 2.34.0/2.34.0 è l'unica coppia con cui
-  # `dart run drift_dev schema` e SchemaVerifier compilano.
+  # Pin esatto (non caret: `^2.34.0` risolverebbe 2.34.4 al primo
+  # `pub upgrade` e romperebbe di nuovo drift_dev). drift_dev >= 2.34.1
+  # richiede analyzer >= 13 (meta ^1.18.0) mentre il Flutter SDK in uso pinna
+  # meta 1.17.0, quindi l'unico drift_dev installabile è 2.34.0; e drift >=
+  # 2.34.1 rompe la compilazione di drift_dev 2.34.0 (verifier_common risolve
+  # GeneratedDatabase su drift3_preview: `allSchemaEntities` non esiste più).
+  # 2.34.0/2.34.0 è l'unica coppia con cui `dart run drift_dev schema` e
+  # SchemaVerifier compilano — verificato su drift 2.34.1/2/3/4.
+  #
+  # DECISIONE APERTA (E1.1, rilievo review round 1): il brief prescriveva
+  # drift ^2.34.4 / drift_dev ^2.34.6, non installabili su Flutter 3.41.7.
+  # Il downgrade di `drift` (dipendenza runtime) per sbloccare un tool di dev
+  # è una scelta a monte del task e attende la firma del controller. Le tre
+  # alternative sono: (a) questo pin; (b) drift ^2.34.4 rinunciando del tutto
+  # a `drift_dev schema` — quindi niente snapshot né SchemaVerifier (N8);
+  # (c) bump del Flutter SDK a una versione che non pinni meta 1.17.0.
   drift: 2.34.0
   path_provider: ^2.1.6
   uuid: ^4.6.0
