@@ -85,7 +85,7 @@ class SupabaseSyncApi implements SyncApi {
     required String visibility,
     required DateTime clientUpdatedAt,
   }) => _guarded(() async {
-    await _client.rpc(
+    await _client.rpc<dynamic>(
       'update_session_meta',
       params: {
         'p_session_id': sessionId,

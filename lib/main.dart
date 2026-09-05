@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -96,7 +98,7 @@ class _KiteAppState extends ConsumerState<KiteApp> with WidgetsBindingObserver {
   /// No-op when the backend isn't configured or nothing is queued —
   /// `SyncService.drainOnce` is cheap to call speculatively.
   void _kickSync() {
-    ref.read(syncServiceProvider)?.drainOnce();
+    unawaited(ref.read(syncServiceProvider)?.drainOnce());
   }
 
   @override

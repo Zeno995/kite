@@ -253,7 +253,7 @@ class SupabaseSpotGroupApi implements SpotGroupApi {
 
   @override
   Future<String> joinGroup(String spotId) async {
-    final dynamic result = await _client.rpc('join_spot_group', params: {'p_spot_id': spotId});
+    final dynamic result = await _client.rpc<dynamic>('join_spot_group', params: {'p_spot_id': spotId});
     return result as String;
   }
 

@@ -25,6 +25,7 @@
 /// instead (frame-by-frame replay), per the screen's own scrub interaction.
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -122,7 +123,7 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
       curve: const Interval(1100 / 1400, 1.0, curve: kiteCurve),
     );
     _entrance.addStatusListener(_maybeStartPbSweep);
-    _entrance.forward();
+    unawaited(_entrance.forward());
 
     _pbSweep = AnimationController(
       vsync: this,
@@ -154,7 +155,7 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
   void _maybeStartPbSweep(AnimationStatus status) {
     if (status == AnimationStatus.completed && !_pbSweepStarted && _isPbCache) {
       _pbSweepStarted = true;
-      _pbSweep.forward();
+      unawaited(_pbSweep.forward());
     }
   }
 
@@ -231,14 +232,14 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
       _rateIndex = nextRateIndex;
       _scrubProgress = startFrom;
     });
-    controller.forward();
+    unawaited(controller.forward());
   }
 
   /// ui-spec §1.7: "haptic tick at apex". Wrapped so an unmocked/absent
   /// platform channel (widget tests) can never crash playback.
   void _fireApexHaptic() {
     try {
-      HapticFeedback.lightImpact();
+      unawaited(HapticFeedback.lightImpact());
     } catch (_) {
       // Test-safe no-op — see doc comment above.
     }
@@ -340,7 +341,7 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
     if (isPb && _entrance.isCompleted && !_pbSweepStarted) {
       _pbSweepStarted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _pbSweep.forward();
+        if (mounted) unawaited(_pbSweep.forward());
       });
     }
 

@@ -51,6 +51,7 @@
 /// as required ("never hidden in a tooltip", ui-spec §4).
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -127,7 +128,7 @@ String _unitsLabel(String units) =>
 String _localeLabel(String? locale) => locale == 'en' ? 'ENGLISH' : 'ITALIANO';
 
 void _showToleranceSheet(BuildContext context, KiteColors colors) {
-  showModalBottomSheet<void>(
+  unawaited(showModalBottomSheet<void>(
     context: context,
     backgroundColor: colors.bgRaised,
     shape: const RoundedRectangleBorder(
@@ -152,7 +153,7 @@ void _showToleranceSheet(BuildContext context, KiteColors colors) {
         ),
       );
     },
-  );
+  ));
 }
 
 final class ProfileScreen extends ConsumerWidget {

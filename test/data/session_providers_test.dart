@@ -16,9 +16,9 @@ void main() {
       overrides: [kiteDbProvider.overrideWithValue(db)],
     );
   });
-  tearDown(() {
+  tearDown(() async {
     container.dispose();
-    db.close();
+    await db.close();
   });
 
   test('sessionsStreamProvider emits the 4 seeded dev sessions', () async {

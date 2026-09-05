@@ -21,6 +21,8 @@
 /// ui-spec's own recommended resolution for this ambiguity.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -1201,7 +1203,7 @@ void _showJumpsSheet(
   List<Jump> jumps,
   void Function(int index) onSelect,
 ) {
-  showModalBottomSheet<void>(
+  unawaited(showModalBottomSheet<void>(
     context: context,
     backgroundColor: colors.bgRaised,
     shape: const RoundedRectangleBorder(
@@ -1237,7 +1239,7 @@ void _showJumpsSheet(
         ),
       );
     },
-  );
+  ));
 }
 
 class _JumpRow extends StatelessWidget {

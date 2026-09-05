@@ -93,7 +93,7 @@ class SupabaseLeaderboardApi implements LeaderboardApi {
     String? spotId,
     int limit = 50,
   }) async {
-    final dynamic result = await _client.rpc(
+    final dynamic result = await _client.rpc<dynamic>(
       'get_leaderboard',
       params: {
         'p_period': period,
@@ -113,7 +113,7 @@ class SupabaseLeaderboardApi implements LeaderboardApi {
     required String metric,
     String? spotId,
   }) async {
-    final dynamic result = await _client.rpc(
+    final dynamic result = await _client.rpc<dynamic>(
       'get_my_rank',
       params: {'p_period': period, 'p_sport': sport, 'p_metric': metric, 'p_spot': spotId},
     );

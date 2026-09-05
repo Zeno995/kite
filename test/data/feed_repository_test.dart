@@ -148,8 +148,8 @@ Map<String, dynamic> _row({
     'profiles': profile ?? {'username': 'rider1', 'display_name': 'Rider One', 'avatar_url': null},
     'session_metrics': metrics,
     'spots': spotName == null ? null : {'name': spotName},
-    'reactions': reactionsField ?? const [],
-    'comments': commentsField ?? const [],
+    'reactions': reactionsField ?? const <dynamic>[],
+    'comments': commentsField ?? const <dynamic>[],
   };
 }
 
@@ -276,7 +276,7 @@ void main() {
           id: 's1',
           userId: 'u1',
           startedAt: fixedNow.toIso8601String(),
-          reactionsField: const [],
+          reactionsField: const <dynamic>[],
           commentsField: null,
         ),
       );
