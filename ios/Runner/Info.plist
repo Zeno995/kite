@@ -32,6 +32,8 @@
 	<string>Kite saves your sport sessions (kite/wing foil) as workouts in Health.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Kite uses your location while the app is open to track speed, distance and route during a sport session.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Kite needs access to your photos so you can choose a profile picture.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

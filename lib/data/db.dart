@@ -111,27 +111,40 @@ class KiteDb extends _$KiteDb {
         // dell'enum Sport in lib/domain/sport.dart (kite=0, wing=1): un
         // valore fuori da questo range fa fallire la migrazione invece di
         // scrivere un default silenzioso.
-        await m.alterTable(
-          TableMigration(
-            sessions,
-            newColumns: [
-              sessions.spotId,
-              sessions.visibility,
-              sessions.publishedAt,
-              sessions.clientUpdatedAt,
-              sessions.syncStatus,
-              sessions.feeling,
-              sessions.metricsVersion,
-              sessions.trackVersion,
-            ],
-            columnTransformer: {
-              sessions.sport: const CustomExpression<String>(
-                "CASE sport WHEN 0 THEN 'kite' WHEN 1 THEN 'wing' END",
-              ),
-            },
-          ),
-        );
-        await m.createTable(syncOutbox);
+        //
+        // I due passi stanno in una sola transazione: drift NON avvolge
+        // onUpgrade e scrive `user_version` solo dopo che beforeOpen è
+        // ritornato, quindi senza questa transazione un errore fra
+        // l'alterTable (che committa la propria) e la scrittura della
+        // versione lascerebbe `sessions` già in v2 con user_version = 1.
+        await m.database.transaction(() async {
+          await m.alterTable(
+            TableMigration(
+              sessions,
+              newColumns: [
+                sessions.spotId,
+                sessions.visibility,
+                sessions.publishedAt,
+                sessions.clientUpdatedAt,
+                sessions.syncStatus,
+                sessions.feeling,
+                sessions.metricsVersion,
+                sessions.trackVersion,
+              ],
+              columnTransformer: {
+                // Idempotente: su una `sessions` già convertita (sport TEXT)
+                // il valore passa invariato, invece di produrre NULL su una
+                // colonna NOT NULL e rendere il DB inapribile per sempre.
+                sessions.sport: const CustomExpression<String>(
+                  "CASE WHEN typeof(sport) = 'integer' "
+                  "THEN (CASE sport WHEN 0 THEN 'kite' WHEN 1 THEN 'wing' END) "
+                  "ELSE sport END",
+                ),
+              },
+            ),
+          );
+          await m.createTable(syncOutbox);
+        });
       }
     },
     beforeOpen: (details) async {
