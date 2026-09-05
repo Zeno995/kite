@@ -191,8 +191,10 @@ fi
 # ------------------------------------------------------------------ upload
 say "Upload su IPA Store (app id $APP_ID)"
 [[ -f "$CREDENTIALS_ENV" ]] || die "Credenziali non trovate in $CREDENTIALS_ENV"
+set -a
 # shellcheck source=/dev/null
-set -a; source "$CREDENTIALS_ENV"; set +a
+source "$CREDENTIALS_ENV"
+set +a
 [[ -n "${IPA_STORE_EMAIL:-}" && -n "${IPA_STORE_PASSWORD:-}" ]] \
   || die "IPA_STORE_EMAIL o IPA_STORE_PASSWORD mancanti in $CREDENTIALS_ENV"
 

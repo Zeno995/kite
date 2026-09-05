@@ -31,6 +31,7 @@ load_env() {
     fi
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     printf -v "$key" '%s' "$value"
+    # shellcheck disable=SC2163  # $key contiene il NOME della variabile da esportare, non un valore letterale: è voluto.
     export "$key"
   done < "$env_file"
 }
