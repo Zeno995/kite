@@ -49,6 +49,15 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Finds a UI label by the string the app passes it, not by the string that
+/// ends up on screen: `KiteSegmentedControl`/`KiteOutlineButton`/`MonoLabel`
+/// all render their label through `KiteText.uppercase()`, so `'Pubblica'` is
+/// painted as `'PUBBLICA'` and a literal `find.text('Pubblica')` matches
+/// nothing. The uppercasing is styling, not content — keeping the call sites
+/// spelled the way the brief (and the widget's own API) spells them keeps the
+/// copy under test readable and greppable against `session_detail_screen.dart`.
+Finder _label(String text) => find.text(text.toUpperCase());
+
 /// `_PublishSection._publish`/`_retry` gate on `isSignedInProvider`
 /// (`ref.read`, synchronous) inside their `onPressed` handler — unlike
 /// `FeedScreen`/`ProfileScreen`, `SessionDetailScreen` never `ref.watch`es
@@ -119,21 +128,21 @@ void main() {
     _warmUpAuth(tester);
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('PUBBLICA'));
-    await tester.tap(find.text('PUBBLICA'));
+    await tester.ensureVisible(_label('Pubblica'));
+    await tester.tap(_label('Pubblica'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('PUBBLICA SESSIONE'));
-    await tester.tap(find.text('PUBBLICA SESSIONE'));
+    await tester.ensureVisible(_label('Pubblica sessione'));
+    await tester.tap(_label('Pubblica sessione'));
     await tester.pumpAndSettle();
 
-    expect(find.text('IN CODA…'), findsOneWidget);
+    expect(_label('In coda…'), findsOneWidget);
     final SessionMeta queued = (await db.sessionDao.metaById(sessionId))!;
     expect(queued.syncStatus, 'queued');
     expect(queued.visibility, 'public');
     expect(queued.publishedByUserId, 'me');
 
     await _drainAndRemount(tester, db, sync, sessionId);
-    expect(find.text('PUBBLICATA'), findsOneWidget);
+    expect(_label('Pubblicata'), findsOneWidget);
     expect(api.sessions.keys, [sessionId]);
     await _settle(tester);
   });
@@ -145,12 +154,12 @@ void main() {
     _warmUpAuth(tester);
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('PUBBLICA SESSIONE'));
-    await tester.tap(find.text('PUBBLICA SESSIONE'));
+    await tester.ensureVisible(_label('Pubblica sessione'));
+    await tester.tap(_label('Pubblica sessione'));
     await tester.pumpAndSettle();
     await _drainAndRemount(tester, db, sync, sessionId);
 
-    expect(find.text('PUBBLICAZIONE NON RIUSCITA'), findsOneWidget);
+    expect(_label('Pubblicazione non riuscita'), findsOneWidget);
     expect(find.textContaining('23514'), findsOneWidget);
 
     _warmUpAuth(tester);
@@ -158,10 +167,10 @@ void main() {
     await tester.ensureVisible(find.text('RIPROVA'));
     await tester.tap(find.text('RIPROVA'));
     await tester.pumpAndSettle();
-    expect(find.text('IN CODA…'), findsOneWidget);
+    expect(_label('In coda…'), findsOneWidget);
 
     await _drainAndRemount(tester, db, sync, sessionId);
-    expect(find.text('PUBBLICATA'), findsOneWidget);
+    expect(_label('Pubblicata'), findsOneWidget);
     await _settle(tester);
   });
 
@@ -172,15 +181,15 @@ void main() {
     _warmUpAuth(tester);
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('PUBBLICA SESSIONE'));
-    await tester.tap(find.text('PUBBLICA SESSIONE'));
+    await tester.ensureVisible(_label('Pubblica sessione'));
+    await tester.tap(_label('Pubblica sessione'));
     await tester.pumpAndSettle();
     await _drainAndRemount(tester, db, sync, sessionId);
 
     await tester.ensureVisible(find.text('RIPORTA A LOCALE'));
     await tester.tap(find.text('RIPORTA A LOCALE'));
     await tester.pumpAndSettle();
-    expect(find.text('PUBBLICA SESSIONE'), findsOneWidget);
+    expect(_label('Pubblica sessione'), findsOneWidget);
     expect((await db.sessionDao.metaById(sessionId))!.syncStatus, 'local');
     await _settle(tester);
   });
