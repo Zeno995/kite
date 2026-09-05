@@ -170,9 +170,14 @@ ok "IPA: $IPA_PATH ($(du -h "$IPA_PATH" | cut -f1))"
 # (watch bridge, plugin) arrivano come indirizzi.
 if command -v sentry-cli >/dev/null && [[ -n "${SENTRY_AUTH_TOKEN:-}" && -n "${SENTRY_ORG:-}" && -n "${SENTRY_PROJECT:-}" ]]; then
   ARCHIVE=$(find build/ios/archive -name '*.xcarchive' -maxdepth 1 2>/dev/null | head -1)
-  [[ -n "$ARCHIVE" ]] && SENTRY_AUTH_TOKEN="$SENTRY_AUTH_TOKEN" sentry-cli debug-files upload \
-      --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" "$ARCHIVE/dSYMs" \
-    && ok "dSYM caricati su Sentry" || die "upload dSYM fallito"
+  if [[ -z "$ARCHIVE" ]]; then
+    echo "  – dSYM non caricati (nessun .xcarchive in build/ios/archive)"
+  elif SENTRY_AUTH_TOKEN="$SENTRY_AUTH_TOKEN" sentry-cli debug-files upload \
+      --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" "$ARCHIVE/dSYMs"; then
+    ok "dSYM caricati su Sentry"
+  else
+    die "upload dSYM fallito"
+  fi
 else
   echo "  – dSYM non caricati (sentry-cli o SENTRY_AUTH_TOKEN/ORG/PROJECT assenti)"
 fi
