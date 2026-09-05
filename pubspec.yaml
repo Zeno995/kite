@@ -72,6 +72,10 @@ dev_dependencies:
   drift_dev: ^2.34.6
   build_runner: ^2.15.1
   sqlite3: ^3.5.2
+  # Timer virtuali per i test che verificano scadenze (keepAlive dei provider
+  # autoDispose): già nell'albero come transitiva di flutter_test, dichiarata
+  # qui perché la importiamo direttamente.
+  fake_async: ^1.3.3
 
 # Il Flutter SDK pinna `meta 1.17.0`, ma `meta` è un pacchetto di sole
 # annotazioni: l'override a >= 1.18.3 serve solo a far risolvere analyzer 13

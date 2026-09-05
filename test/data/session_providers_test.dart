@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
@@ -227,15 +228,41 @@ void main() {
     expect(later.read(thirtyDayStatsProvider).sessionCount, 0);
   });
 
-  test('sessionDetailProvider è autoDispose: senza listener viene rilasciato (A40)', () async {
-    await seedDevDataIfEmpty(db);
-    final ProviderSubscription<AsyncValue<SessionDetail?>> sub =
-        container.listen(sessionDetailProvider('dev-seed-wing-pb'), (_, _) {});
-    await container.read(sessionDetailProvider('dev-seed-wing-pb').future);
-    sub.close();
-    // keepAlive di 2 minuti dopo l'ultimo listener, poi dispose.
-    expect(container.exists(sessionDetailProvider('dev-seed-wing-pb')), isTrue);
-  });
+  test(
+    'sessionDetailProvider è autoDispose con keepAlive di 2 minuti (A40)',
+    () async {
+      await seedDevDataIfEmpty(db);
+      final detail = sessionDetailProvider('dev-seed-wing-pb');
+      final ProviderSubscription<AsyncValue<SessionDetail?>> sub = container
+          .listen(detail, (_, _) {});
+      await container.read(detail.future);
+      expect(container.exists(detail), isTrue);
+
+      // `fakeAsync` guida il timer del keepAlive: la lettura dal DB è già
+      // completata qui sopra, dentro la zona non resta async reale.
+      fakeAsync((FakeAsync time) {
+        sub.close();
+        // Il back Jump Replay -> Session Detail non deve ripagare la
+        // decodifica: entro i 2 minuti lo stato è ancora lì.
+        time.elapse(const Duration(minutes: 1, seconds: 59));
+        expect(
+          container.exists(detail),
+          isTrue,
+          reason: 'il keepAlive di 2 minuti deve tenere in vita lo stato',
+        );
+
+        // Scaduto il keepAlive l'autoDispose libera la sessione: prima di
+        // A40 era un `FutureProvider.family` non-autoDispose e questa
+        // asserzione falliva (lo stato restava per sempre nel container).
+        time.elapse(const Duration(seconds: 2));
+        expect(
+          container.exists(detail),
+          isFalse,
+          reason: 'dopo il keepAlive la sessione va rilasciata',
+        );
+      });
+    },
+  );
 
   test('lastSessionTrackProvider sottocampiona la traccia a \u2264 240 punti', () async {
     await seedDevDataIfEmpty(db);
