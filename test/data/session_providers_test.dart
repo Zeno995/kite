@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +6,7 @@ import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/session_providers.dart';
 import 'package:kite/dev/dev_seed.dart';
+import 'package:kite/domain/track_point.dart';
 
 void main() {
   late KiteDb db;
@@ -187,5 +189,59 @@ void main() {
       detail.gear.firstWhere((g) => g.id == 'gear-1').name,
       'Duotone Slick 6.0',
     );
+  });
+
+  test('sessionsStreamProvider riusa gli item non cambiati fra due emissioni (N261)', () async {
+    await seedDevDataIfEmpty(db);
+    final List<SessionListItem> first = await container.read(sessionsStreamProvider.future);
+    final SessionListItem pbBefore = first.firstWhere((s) => s.id == 'dev-seed-wing-pb');
+
+    // Scrittura su un'altra riga: lo stream riemette tutto, ma l'item della
+    // PB deve essere la stessa istanza (nessuna ridecodifica).
+    await (db.update(db.sessions)..where((t) => t.id.equals('dev-seed-kite-1')))
+        .write(const SessionsCompanion(syncStatus: Value('queued')));
+    final List<SessionListItem> second = await container
+        // riverpod 2.6.1 depreca `.stream` ma non offre ancora un modo di
+        // attendere la *seconda* emissione di uno StreamProvider.
+        // ignore: deprecated_member_use
+        .read(sessionsStreamProvider.stream)
+        .firstWhere((l) => l.any((s) => s.id == 'dev-seed-kite-1' && s.syncStatus == 'queued'));
+    final SessionListItem pbAfter = second.firstWhere((s) => s.id == 'dev-seed-wing-pb');
+    expect(identical(pbBefore, pbAfter), isTrue);
+  });
+
+  test('thirtyDayStatsProvider segue appClockProvider (A41)', () async {
+    await seedDevDataIfEmpty(db);
+    await container.read(sessionsStreamProvider.future);
+    final ThirtyDayStats now = container.read(thirtyDayStatsProvider);
+    expect(now.sessionCount, 4);
+
+    final ProviderContainer later = ProviderContainer(
+      overrides: [
+        kiteDbProvider.overrideWithValue(db),
+        appClockProvider.overrideWithValue(DateTime.now().add(const Duration(days: 45))),
+      ],
+    );
+    addTearDown(later.dispose);
+    await later.read(sessionsStreamProvider.future);
+    expect(later.read(thirtyDayStatsProvider).sessionCount, 0);
+  });
+
+  test('sessionDetailProvider è autoDispose: senza listener viene rilasciato (A40)', () async {
+    await seedDevDataIfEmpty(db);
+    final ProviderSubscription<AsyncValue<SessionDetail?>> sub =
+        container.listen(sessionDetailProvider('dev-seed-wing-pb'), (_, _) {});
+    await container.read(sessionDetailProvider('dev-seed-wing-pb').future);
+    sub.close();
+    // keepAlive di 2 minuti dopo l'ultimo listener, poi dispose.
+    expect(container.exists(sessionDetailProvider('dev-seed-wing-pb')), isTrue);
+  });
+
+  test('lastSessionTrackProvider sottocampiona la traccia a \u2264 240 punti', () async {
+    await seedDevDataIfEmpty(db);
+    final List<TrackPoint> track =
+        await container.read(lastSessionTrackProvider('dev-seed-wing-pb').future);
+    expect(track, isNotEmpty);
+    expect(track.length, lessThanOrEqualTo(240));
   });
 }

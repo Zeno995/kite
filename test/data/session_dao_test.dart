@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
+import 'package:kite/data/session_dao.dart';
 import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/metrics/metrics_engine.dart';
 import '../fixtures/synth.dart';
@@ -60,5 +61,33 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(events.last, 1);
     await sub.cancel();
+  });
+
+  test('watchSessionMetas non legge track_json e proietta le colonne di stato', () async {
+    final s = buildKiteSession();
+    final r = analyzeSession(s.payload);
+    await db.sessionDao.insertFullSession(
+        summary: s.payload.summary, metrics: r.metrics, cleanedTrack: r.cleanedTrack, spotName: 'Talamone');
+
+    final List<SessionMeta> metas = await db.sessionDao.watchSessionMetas().first;
+    expect(metas.single.id, 'synth-kite-1');
+    expect(metas.single.spotName, 'Talamone');
+    expect(metas.single.syncStatus, 'local');
+    expect(metas.single.syncError, isNull);
+    expect(metas.single.metricsJson, contains('jumps'));
+  });
+
+  test('metaById e trackJsonById separano metadati e traccia', () async {
+    final s = buildKiteSession();
+    final r = analyzeSession(s.payload);
+    await db.sessionDao.insertFullSession(
+        summary: s.payload.summary, metrics: r.metrics, cleanedTrack: r.cleanedTrack);
+
+    final SessionMeta? meta = await db.sessionDao.metaById('synth-kite-1');
+    expect(meta!.durationS, s.payload.summary.durationS);
+    final String? track = await db.sessionDao.trackJsonById('synth-kite-1');
+    expect(track, startsWith('['));
+    expect(await db.sessionDao.metaById('nope'), isNull);
+    expect(await db.sessionDao.trackJsonById('nope'), isNull);
   });
 }

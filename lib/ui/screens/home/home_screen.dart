@@ -59,7 +59,7 @@ final class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final KiteColors colors = context.kiteColors;
-    final DateTime now = DateTime.now();
+    final DateTime now = ref.watch(appClockProvider);
 
     // REAL — home-spot hero (T11). `null` homeSpotId (unset, or a legacy
     // non-uuid mock pref) short-circuits both watches to a constant
@@ -85,11 +85,11 @@ final class HomeScreen extends ConsumerWidget {
     final SessionListItem? lastSession = sessions.isEmpty
         ? null
         : sessions.first; // already sorted desc by startedAt (DAO-side).
-    final AsyncValue<SessionDetail?> lastSessionDetail = lastSession == null
-        ? const AsyncValue.data(null)
-        : ref.watch(sessionDetailProvider(lastSession.id));
+    final AsyncValue<List<TrackPoint>> lastSessionTrackAsync = lastSession == null
+        ? const AsyncValue.data(<TrackPoint>[])
+        : ref.watch(lastSessionTrackProvider(lastSession.id));
     final List<TrackPoint> lastSessionTrack =
-        lastSessionDetail.valueOrNull?.track ?? const [];
+        lastSessionTrackAsync.valueOrNull ?? const [];
 
     // Same epsilon-equality PB check `isAllTimePbProvider` performs
     // (data/session_providers.dart) — watching the provider directly here
@@ -688,9 +688,10 @@ class _LastSessionCard extends StatelessWidget {
   final KiteColors colors;
   final SessionListItem session;
 
-  /// Decoded from `sessionDetailProvider(session.id)` — empty while that
-  /// `FutureProvider` is still loading (brief, in-memory/local DB) or if it
-  /// errors; the map plate just renders its grid with no track/dots then.
+  /// Decoded and downsampled by `lastSessionTrackProvider(session.id)` —
+  /// empty while that `FutureProvider` is still loading (decodifica in
+  /// `Isolate.run`) o se fallisce; the map plate just renders its grid with
+  /// no track/dots then.
   final List<TrackPoint> track;
   final bool isPB;
   final DateTime now;
@@ -931,8 +932,9 @@ class _SportBadge extends StatelessWidget {
 }
 
 /// Session-track sparkline — ui-spec §3 2.1's "map sparkline w/ jump dots"
-/// task rule, decoded from `SessionDetail.track` (itself decoded from the
-/// DB's `trackJson`, see `session_providers.dart`). Deliberately simplified
+/// task rule, su `lastSessionTrackProvider` (traccia sottocampionata a 240
+/// punti dal `trackJson` della riga, vedi `session_providers.dart`).
+/// Deliberately simplified
 /// (ui-spec §2 "Map overlays" calls for a full compass/scale/pill overlay
 /// set on the dedicated Session Detail map — S3's job): here it's just the
 /// route polyline + amber jump-takeoff dots, normalized to the card's own

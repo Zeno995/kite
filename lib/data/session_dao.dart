@@ -4,10 +4,57 @@ import 'package:drift/drift.dart';
 
 import '../domain/session_metrics.dart';
 import '../domain/session_summary.dart';
+import '../domain/sport.dart';
 import '../domain/track_point.dart';
 import 'db.dart';
 
 part 'session_dao.g.dart';
+
+/// Riga `Sessions` senza `trackJson`: tutto ciò che lista, Home, sync dei
+/// metadati e dettaglio (prima di aprire la traccia) leggono. Il blob della
+/// traccia (~1,3 MB per 3 h) viaggia solo via [SessionDao.trackJsonById] e
+/// [SessionDao.sessionById].
+class SessionMeta {
+  const SessionMeta({
+    required this.id,
+    required this.sport,
+    required this.startedAt,
+    required this.durationS,
+    required this.spotName,
+    required this.spotId,
+    required this.notes,
+    required this.feeling,
+    required this.metricsJson,
+    required this.metricsVersion,
+    required this.trackVersion,
+    required this.visibility,
+    required this.publishedAt,
+    required this.clientUpdatedAt,
+    required this.syncStatus,
+    required this.syncError,
+    required this.publishedByUserId,
+    required this.conditionsJson,
+  });
+
+  final String id;
+  final Sport sport;
+  final DateTime startedAt;
+  final int durationS;
+  final String? spotName;
+  final String? spotId;
+  final String? notes;
+  final int? feeling;
+  final String metricsJson;
+  final int metricsVersion;
+  final int trackVersion;
+  final String visibility;
+  final DateTime? publishedAt;
+  final DateTime? clientUpdatedAt;
+  final String syncStatus;
+  final String? syncError;
+  final String? publishedByUserId;
+  final String? conditionsJson;
+}
 
 @DriftAccessor(tables: [Sessions, GearItems, SessionGear])
 class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
@@ -49,4 +96,60 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
   Stream<List<SessionRow>> watchSessions() => (select(sessions)
         ..orderBy([(t) => OrderingTerm.desc(t.startedAt)]))
       .watch();
+
+  List<Expression<Object>> get _metaColumns => [
+        sessions.id, sessions.sport, sessions.startedAt, sessions.durationS,
+        sessions.spotName, sessions.spotId, sessions.notes, sessions.feeling,
+        sessions.metricsJson, sessions.metricsVersion, sessions.trackVersion,
+        sessions.visibility, sessions.publishedAt, sessions.clientUpdatedAt,
+        sessions.syncStatus, sessions.syncError, sessions.publishedByUserId,
+        sessions.conditionsJson,
+      ];
+
+  SessionMeta _metaFromRow(TypedResult r) => SessionMeta(
+        id: r.read(sessions.id)!,
+        sport: r.readWithConverter(sessions.sport)!,
+        startedAt: r.read(sessions.startedAt)!,
+        durationS: r.read(sessions.durationS)!,
+        spotName: r.read(sessions.spotName),
+        spotId: r.read(sessions.spotId),
+        notes: r.read(sessions.notes),
+        feeling: r.read(sessions.feeling),
+        metricsJson: r.read(sessions.metricsJson)!,
+        metricsVersion: r.read(sessions.metricsVersion)!,
+        trackVersion: r.read(sessions.trackVersion)!,
+        visibility: r.read(sessions.visibility)!,
+        publishedAt: r.read(sessions.publishedAt),
+        clientUpdatedAt: r.read(sessions.clientUpdatedAt),
+        syncStatus: r.read(sessions.syncStatus)!,
+        syncError: r.read(sessions.syncError),
+        publishedByUserId: r.read(sessions.publishedByUserId),
+        conditionsJson: r.read(sessions.conditionsJson),
+      );
+
+  /// Lista reattiva senza `track_json` (A39). Sostituisce [watchSessions]
+  /// per ogni consumer: la vecchia query resta solo per i test legacy.
+  Stream<List<SessionMeta>> watchSessionMetas() => (selectOnly(sessions)
+        ..addColumns(_metaColumns)
+        ..orderBy([OrderingTerm.desc(sessions.startedAt)]))
+      .watch()
+      .map((rows) => rows.map(_metaFromRow).toList());
+
+  /// Metadati di una sessione senza il blob traccia (N267).
+  Future<SessionMeta?> metaById(String id) async {
+    final TypedResult? r = await (selectOnly(sessions)
+          ..addColumns(_metaColumns)
+          ..where(sessions.id.equals(id)))
+        .getSingleOrNull();
+    return r == null ? null : _metaFromRow(r);
+  }
+
+  /// Solo il blob traccia (per gzip/upload, thumbnail, dettaglio).
+  Future<String?> trackJsonById(String id) async {
+    final TypedResult? r = await (selectOnly(sessions)
+          ..addColumns([sessions.trackJson])
+          ..where(sessions.id.equals(id)))
+        .getSingleOrNull();
+    return r?.read(sessions.trackJson);
+  }
 }

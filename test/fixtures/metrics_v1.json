@@ -1,0 +1,4 @@
+{"speed":{"maxSpeedMs":12.0,"avgMovingSpeedMs":9.4,"distanceM":2300.0,"movingTimeS":240},
+ "jumps":[{"tTakeoffMs":30000,"airtimeMs":1400,"heightM":2.8,"landingPeakG":2.1},
+          {"tTakeoffMs":90000,"airtimeMs":1500,"heightM":3.1,"landingPeakG":2.4}],
+ "maneuvers":[],"foil":null,"issues":[]}

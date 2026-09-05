@@ -4,7 +4,25 @@ import '../metrics/speed_stats.dart';
 import 'jump.dart';
 import 'maneuver.dart';
 
+/// Lanciata quando un blob dichiara una versione più recente di quella che
+/// questa build sa leggere (app downgrade, o riga sincronizzata da una
+/// versione futura via pull).
+class UnsupportedMetricsVersion implements Exception {
+  const UnsupportedMetricsVersion(this.found);
+
+  final int found;
+
+  @override
+  String toString() =>
+      'UnsupportedMetricsVersion: $found > ${SessionMetrics.currentVersion}';
+}
+
 class SessionMetrics {
+  /// Versione del formato di [toJson]. Alzarla a ogni modifica del blob e
+  /// gestire il vecchio formato in [fromJson] (lettura lazy, mai migrazione
+  /// di massa delle righe locali).
+  static const int currentVersion = 1;
+
   final SpeedStats speed;
   final List<Jump> jumps;
   final List<Maneuver> maneuvers;
@@ -27,19 +45,36 @@ class SessionMetrics {
         'issues': issues.map((i) => i.toJson()).toList(),
       };
 
-  factory SessionMetrics.fromJson(Map<String, dynamic> j) => SessionMetrics(
-        speed: SpeedStats.fromJson((j['speed'] as Map).cast<String, dynamic>()),
-        jumps: (j['jumps'] as List)
-            .map((e) => Jump.fromJson((e as Map).cast<String, dynamic>()))
-            .toList(),
-        maneuvers: (j['maneuvers'] as List)
-            .map((e) => Maneuver.fromJson((e as Map).cast<String, dynamic>()))
-            .toList(),
-        foil: j['foil'] == null
-            ? null
-            : FoilMetrics.fromJson((j['foil'] as Map).cast<String, dynamic>()),
-        issues: (j['issues'] as List)
-            .map((e) => RidingIssue.fromJson((e as Map).cast<String, dynamic>()))
-            .toList(),
-      );
+  /// [version] è `Sessions.metricsVersion` (o `metrics.v` lato server). I
+  /// campi lista assenti valgono `[]`, `foil` assente vale `null`: un blob
+  /// v1 scritto da una build precedente non può mai rendere illeggibile lo
+  /// storico (C4). Solo `speed` resta obbligatorio: senza velocità il blob è
+  /// corrotto, non "vecchio".
+  factory SessionMetrics.fromJson(
+    Map<String, dynamic> j, {
+    int version = currentVersion,
+  }) {
+    if (version > currentVersion) throw UnsupportedMetricsVersion(version);
+    final Object? speed = j['speed'];
+    if (speed is! Map) {
+      throw FormatException('metrics blob senza speed (version $version)');
+    }
+    return SessionMetrics(
+      speed: SpeedStats.fromJson(speed.cast<String, dynamic>()),
+      jumps: _list(j['jumps'], Jump.fromJson),
+      maneuvers: _list(j['maneuvers'], Maneuver.fromJson),
+      foil: j['foil'] is Map
+          ? FoilMetrics.fromJson((j['foil'] as Map).cast<String, dynamic>())
+          : null,
+      issues: _list(j['issues'], RidingIssue.fromJson),
+    );
+  }
+
+  static List<T> _list<T>(Object? raw, T Function(Map<String, dynamic>) parse) {
+    if (raw is! List) return const [];
+    return [
+      for (final Object? e in raw)
+        if (e is Map) parse(e.cast<String, dynamic>()),
+    ];
+  }
 }

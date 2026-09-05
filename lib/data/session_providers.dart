@@ -5,25 +5,32 @@
 /// l'unica superficie.
 library;
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/kite_log.dart';
 import '../domain/session_metrics.dart';
 import '../domain/sport.dart';
+import '../domain/track_codec.dart';
 import '../domain/track_point.dart';
 import 'db.dart';
 import 'providers.dart';
+import 'session_dao.dart';
 
 // ── Sessions list (Home "last session", History log) ──────────────────────
 
-/// Riga sessione + metriche già decodificate — evita che ogni schermata
-/// ripeta `jsonDecode(row.metricsJson)`. Le metriche sono decodificate
-/// eagerly qui (non lazy): il volume di sessioni locali è piccolo (centinaia,
-/// non migliaia) e le schermate che consumano questa lista (Home, History)
-/// leggono quasi sempre almeno un campo di [metrics], quindi il costo di
-/// decodifica "a volte inutile" è più semplice da ragionare di un getter
-/// lazy con caching manuale.
+/// Riga sessione (senza il blob traccia — [SessionMeta]) + metriche già
+/// decodificate: evita che ogni schermata ripeta
+/// `jsonDecode(row.metricsJson)`. Le metriche sono decodificate eagerly qui
+/// (non lazy): il volume di sessioni locali è piccolo (centinaia, non
+/// migliaia) e le schermate che consumano questa lista (Home, History)
+/// leggono quasi sempre almeno un campo di [metrics]. La ridecodifica a ogni
+/// emissione dello stream è invece evitata dalla cache per riga di
+/// [sessionsStreamProvider] (N261), che riusa l'istanza finché
+/// [matches] resta vero.
 class SessionListItem {
   const SessionListItem({
     required this.id,
@@ -31,17 +38,24 @@ class SessionListItem {
     required this.startedAt,
     required this.durationS,
     required this.spotName,
+    required this.spotId,
     required this.metrics,
     required this.visibility,
     required this.syncStatus,
+    required this.syncError,
     required this.publishedAt,
-  });
+    required int fingerprint,
+  }) : _fingerprint = fingerprint;
 
   final String id;
   final Sport sport;
   final DateTime startedAt;
   final int durationS;
   final String? spotName;
+
+  /// Id dello spot remoto collegato alla sessione, `null` finché la sessione
+  /// non è associata a uno spot noto.
+  final String? spotId;
   final SessionMetrics metrics;
 
   /// `'private'` (default) / `'followers'` / `'public'` — T2's `Sessions.
@@ -58,32 +72,83 @@ class SessionListItem {
   /// section, the first consumer).
   final String syncStatus;
 
+  /// Ultimo errore di sync leggibile dall'utente; valorizzato solo con
+  /// [syncStatus] = `failed`.
+  final String? syncError;
+
   /// `null` until the session's first publish; set once and never cleared
   /// (sessions are immutable after publish — spec §4.2).
   final DateTime? publishedAt;
 
-  factory SessionListItem.fromRow(SessionRow row) => SessionListItem(
-    id: row.id,
-    sport: row.sport,
-    startedAt: row.startedAt,
-    durationS: row.durationS,
-    spotName: row.spotName,
-    metrics: SessionMetrics.fromJson(
-      (jsonDecode(row.metricsJson) as Map).cast<String, dynamic>(),
-    ),
-    visibility: row.visibility,
-    syncStatus: row.syncStatus,
-    publishedAt: row.publishedAt,
+  /// Hash delle colonne da cui l'item è derivato — `sessionsStreamProvider`
+  /// riusa l'istanza quando coincide (N261: niente ridecodifica di
+  /// `metricsJson` per righe non toccate).
+  final int _fingerprint;
+
+  static int fingerprintOf(SessionMeta m) => Object.hash(
+    m.metricsJson.length, m.metricsJson.hashCode, m.metricsVersion, m.spotName,
+    m.spotId, m.visibility, m.syncStatus, m.syncError, m.publishedAt,
+    m.durationS, m.startedAt,
   );
+
+  bool matches(SessionMeta m) => _fingerprint == fingerprintOf(m);
+
+  /// `null` se il blob metriche non è decodificabile: la riga viene esclusa
+  /// dalla lista e loggata, invece di far saltare l'intera Home (C4).
+  static SessionListItem? tryFromMeta(SessionMeta m) {
+    try {
+      return SessionListItem(
+        id: m.id,
+        sport: m.sport,
+        startedAt: m.startedAt,
+        durationS: m.durationS,
+        spotName: m.spotName,
+        spotId: m.spotId,
+        metrics: SessionMetrics.fromJson(
+          (jsonDecode(m.metricsJson) as Map).cast<String, dynamic>(),
+          version: m.metricsVersion,
+        ),
+        visibility: m.visibility,
+        syncStatus: m.syncStatus,
+        syncError: m.syncError,
+        publishedAt: m.publishedAt,
+        fingerprint: fingerprintOf(m),
+      );
+    } catch (e, st) {
+      KiteLog.w(
+        'sessions',
+        'metricsJson illeggibile per ${m.id} (v${m.metricsVersion})',
+        error: e,
+        stackTrace: st,
+      );
+      return null;
+    }
+  }
 }
 
-/// Home "last session" + History log — `watchSessions()` reattivo, ordinato
-/// per data decrescente (già ordinato lato DAO).
+/// Home "last session" + History log — `watchSessionMetas()` reattivo (mai
+/// `track_json`, A39), ordinato per data decrescente (già ordinato lato
+/// DAO). La `cache` per id vive quanto la sottoscrizione: a ogni emissione
+/// solo le righe effettivamente cambiate vengono ridecodificate (N261).
 final sessionsStreamProvider = StreamProvider<List<SessionListItem>>((ref) {
   final KiteDb db = ref.watch(kiteDbProvider);
-  return db.sessionDao.watchSessions().map(
-    (rows) => rows.map(SessionListItem.fromRow).toList(),
-  );
+  final Map<String, SessionListItem> cache = {};
+  return db.sessionDao.watchSessionMetas().map((List<SessionMeta> metas) {
+    final List<SessionListItem> items = [];
+    final Set<String> seen = {};
+    for (final SessionMeta m in metas) {
+      seen.add(m.id);
+      final SessionListItem? cached = cache[m.id];
+      final SessionListItem? item = (cached != null && cached.matches(m))
+          ? cached
+          : SessionListItem.tryFromMeta(m);
+      if (item == null) continue;
+      cache[m.id] = item;
+      items.add(item);
+    }
+    cache.removeWhere((String id, _) => !seen.contains(id));
+    return items;
+  });
 });
 
 // ── Session detail (3.1 Session detail, 3.2 Jump replay) ──────────────────
@@ -131,10 +196,9 @@ class SessionDetail {
     notes: row.notes,
     metrics: SessionMetrics.fromJson(
       (jsonDecode(row.metricsJson) as Map).cast<String, dynamic>(),
+      version: row.metricsVersion,
     ),
-    track: (jsonDecode(row.trackJson) as List)
-        .map((e) => TrackPoint.fromJson((e as Map).cast<String, dynamic>()))
-        .toList(),
+    track: decodeTrack(row.trackJson),
     gear: gear,
   );
 }
@@ -146,10 +210,17 @@ class SessionDetail {
 /// `ref.watch` su uno [StreamProvider] qui dentro — vedi il doc comment su
 /// [gearRollupProvider] per perché quel mix specifico va evitato in un
 /// [FutureProvider].
-final sessionDetailProvider = FutureProvider.family<SessionDetail?, String>((
-  ref,
-  id,
-) async {
+final sessionDetailProvider = FutureProvider.autoDispose
+    .family<SessionDetail?, String>((ref, id) async {
+  // Vive 2 minuti oltre l'ultimo listener: il back Jump Replay → Session
+  // Detail non ripaga la decodifica, ma 20 sessioni aperte in fila non
+  // restano in memoria per sempre (A40).
+  final KeepAliveLink link = ref.keepAlive();
+  Timer? timer;
+  ref.onCancel(() => timer = Timer(const Duration(minutes: 2), link.close));
+  ref.onResume(() => timer?.cancel());
+  ref.onDispose(() => timer?.cancel());
+
   final KiteDb db = ref.watch(kiteDbProvider);
   final SessionRow? row = await db.sessionDao.sessionById(id);
   if (row == null) return null;
@@ -165,6 +236,22 @@ final sessionDetailProvider = FutureProvider.family<SessionDetail?, String>((
 
   return SessionDetail.fromRow(row, gear: gear);
 });
+
+/// Solo la traccia dell'ultima sessione, sottocampionata per la thumbnail
+/// della Home (88 px): decodifica fuori dall'isolate UI, nessuna
+/// `SessionDetail` completa trattenuta per un'anteprima.
+final lastSessionTrackProvider = FutureProvider.autoDispose
+    .family<List<TrackPoint>, String>((ref, id) async {
+  final KiteDb db = ref.watch(kiteDbProvider);
+  final String? json = await db.sessionDao.trackJsonById(id);
+  if (json == null) return const [];
+  return Isolate.run(() => downsampleTrack(decodeTrack(json), 240));
+});
+
+/// Istante corrente osservabile: `main.dart` lo invalida su resume, così i
+/// rollup temporali si ricalcolano invece di restare congelati al primo
+/// build (A41). Override nei test per un clock fisso.
+final appClockProvider = Provider<DateTime>((ref) => DateTime.now());
 
 // ── Gear rollup (9.1 Gear quiver) ──────────────────────────────────────────
 
@@ -443,7 +530,7 @@ final thirtyDayStatsProvider = Provider<ThirtyDayStats>((ref) {
       ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
   if (sessions.isEmpty) return ThirtyDayStats.empty;
 
-  final DateTime now = DateTime.now();
+  final DateTime now = ref.watch(appClockProvider);
   final DateTime cutoff30 = now.subtract(const Duration(days: 30));
   final DateTime cutoff60 = now.subtract(const Duration(days: 60));
 

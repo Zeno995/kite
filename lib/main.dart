@@ -14,6 +14,7 @@ import 'data/db.dart';
 import 'data/providers.dart';
 import 'data/remote/supabase_env.dart';
 import 'data/remote/supabase_providers.dart';
+import 'data/session_providers.dart';
 import 'data/session_repository.dart';
 import 'dev/dev_seed.dart';
 import 'platform/watch_sync.dart';
@@ -105,7 +106,13 @@ class _KiteAppState extends ConsumerState<KiteApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _kickSync();
+    if (state == AppLifecycleState.resumed) {
+      // A41: i rollup temporali (30 giorni) sono derivati da
+      // `appClockProvider`; senza questa invalidazione resterebbero
+      // congelati all'istante del primo build.
+      ref.invalidate(appClockProvider);
+      _kickSync();
+    }
   }
 
   /// No-op when the backend isn't configured or nothing is queued —
