@@ -1,0 +1,187 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/data/db.dart';
+import 'package:kite/data/providers.dart';
+import 'package:kite/data/remote/auth_repository.dart';
+import 'package:kite/data/remote/supabase_providers.dart';
+import 'package:kite/data/session_dao.dart';
+import 'package:kite/data/sync/sync_api.dart';
+import 'package:kite/data/sync/sync_service.dart';
+import 'package:kite/metrics/metrics_engine.dart';
+import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/screens/session/session_detail_screen.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../fixtures/fake_sync_api.dart';
+import '../fixtures/synth.dart';
+
+class _FakeAuthClient implements AuthClient {
+  _FakeAuthClient(this._user);
+  final User _user;
+  @override
+  User? get currentUser => _user;
+  @override
+  Stream<AuthState> get onAuthStateChange => Stream.value(
+    AuthState(AuthChangeEvent.signedIn, Session(accessToken: 't', tokenType: 'bearer', user: _user)),
+  );
+  @override
+  Future<AuthResponse> signInWithIdToken({required OAuthProvider provider, required String idToken, String? nonce}) =>
+      throw UnimplementedError();
+  @override
+  Future<void> signOut() async {}
+}
+
+User _user(String id) => User(id: id, appMetadata: const {}, userMetadata: const {}, aud: 'authenticated', createdAt: '2026-08-04T00:00:00.000Z');
+
+Widget _app(KiteDb db, SyncService sync, String sessionId) => ProviderScope(
+  overrides: [
+    kiteDbProvider.overrideWithValue(db),
+    syncServiceProvider.overrideWithValue(sync),
+    authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient(_user('me')))),
+  ],
+  child: MaterialApp(theme: kiteDarkTheme, home: SessionDetailScreen(sessionId: sessionId)),
+);
+
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
+}
+
+/// `_PublishSection._publish`/`_retry` gate on `isSignedInProvider`
+/// (`ref.read`, synchronous) inside their `onPressed` handler — unlike
+/// `FeedScreen`/`ProfileScreen`, `SessionDetailScreen` never `ref.watch`es
+/// auth state during build, so `authUserProvider` (a plain `StreamProvider`,
+/// backed here by a single-shot `Stream.value`) is created lazily on the
+/// very first tap: an `AsyncLoading` `ref.read` right there would open the
+/// (unrelated) sign-in sheet instead of publishing. `container.listen`
+/// starts that subscription eagerly, right after the initial pump, and the
+/// `pumpAndSettle` the caller does right after drains the one microtask hop
+/// the stream needs to land on its (already known) value before any button
+/// tap. Called again after every `_drainAndRemount` (below): each remount
+/// is a brand-new `ProviderScope`/container, so the previous warm-up doesn't
+/// carry over.
+void _warmUpAuth(WidgetTester tester) {
+  final ProviderContainer container = ProviderScope.containerOf(
+    tester.element(find.byType(SessionDetailScreen)),
+  );
+  container.listen(authUserProvider, (_, _) {}, fireImmediately: true);
+}
+
+/// Runs one real `SyncService.drainOnce()` and remounts `SessionDetailScreen`
+/// against the same `db`/`sync` so it renders whatever the drain left behind.
+///
+/// `drainOnce()`'s publish path always gzips the track via a real
+/// `Isolate.run` (A93) — under `testWidgets`'s fake-async zone that never
+/// completes without `tester.runAsync`. But `SessionDetailScreen` itself
+/// live-`.watch()`es this session's row (`sessionsStreamProvider`), and a
+/// write delivered through `runAsync`'s real zone to a *currently mounted*
+/// watcher deadlocks the test binding — reproduced with a bare widget doing
+/// nothing but `ref.watch(sessionsStreamProvider)`, so it's a binding
+/// limitation, not a bug in this screen. Unmounting for the drain and
+/// remounting fresh afterward sidesteps that deadlock while still exercising
+/// the real `SyncService` (`Isolate.run` included) and the real screen
+/// rendering the row it left behind.
+Future<void> _drainAndRemount(
+  WidgetTester tester,
+  KiteDb db,
+  SyncService sync,
+  String sessionId,
+) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
+  await tester.runAsync(sync.drainOnce);
+  await tester.pumpWidget(_app(db, sync, sessionId));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  late KiteDb db;
+  late FakeSyncApi api;
+  late SyncService sync;
+  late String sessionId;
+
+  setUp(() async {
+    db = KiteDb(NativeDatabase.memory());
+    final SynthSession s = buildKiteSession();
+    final analyzed = analyzeSession(s.payload);
+    await db.sessionDao.insertFullSession(summary: s.payload.summary, metrics: analyzed.metrics, cleanedTrack: analyzed.cleanedTrack, spotName: 'Talamone');
+    sessionId = s.payload.summary.id;
+    api = FakeSyncApi();
+    sync = SyncService(db: db, api: api, currentUserId: () => 'me', autoDrain: false);
+  });
+  tearDown(() => db.close());
+
+  testWidgets('Pubblica → In coda… → drain → Pubblicata (N3)', (tester) async {
+    await tester.pumpWidget(_app(db, sync, sessionId));
+    await tester.pumpAndSettle();
+    _warmUpAuth(tester);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('PUBBLICA'));
+    await tester.tap(find.text('PUBBLICA'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('PUBBLICA SESSIONE'));
+    await tester.tap(find.text('PUBBLICA SESSIONE'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('IN CODA…'), findsOneWidget);
+    final SessionMeta queued = (await db.sessionDao.metaById(sessionId))!;
+    expect(queued.syncStatus, 'queued');
+    expect(queued.visibility, 'public');
+    expect(queued.publishedByUserId, 'me');
+
+    await _drainAndRemount(tester, db, sync, sessionId);
+    expect(find.text('PUBBLICATA'), findsOneWidget);
+    expect(api.sessions.keys, [sessionId]);
+    await _settle(tester);
+  });
+
+  testWidgets('errore permanente → "Pubblicazione non riuscita" con motivo e RIPROVA', (tester) async {
+    api.failNextCall('publishSession', const SyncPermanentException('23514', 'max_jump_m fuori range'));
+    await tester.pumpWidget(_app(db, sync, sessionId));
+    await tester.pumpAndSettle();
+    _warmUpAuth(tester);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('PUBBLICA SESSIONE'));
+    await tester.tap(find.text('PUBBLICA SESSIONE'));
+    await tester.pumpAndSettle();
+    await _drainAndRemount(tester, db, sync, sessionId);
+
+    expect(find.text('PUBBLICAZIONE NON RIUSCITA'), findsOneWidget);
+    expect(find.textContaining('23514'), findsOneWidget);
+
+    _warmUpAuth(tester);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('RIPROVA'));
+    await tester.tap(find.text('RIPROVA'));
+    await tester.pumpAndSettle();
+    expect(find.text('IN CODA…'), findsOneWidget);
+
+    await _drainAndRemount(tester, db, sync, sessionId);
+    expect(find.text('PUBBLICATA'), findsOneWidget);
+    await _settle(tester);
+  });
+
+  testWidgets('RIPORTA A LOCALE riespone il selettore di visibilità', (tester) async {
+    api.failNextCall('publishSession', const SyncPermanentException('42501', 'rls'));
+    await tester.pumpWidget(_app(db, sync, sessionId));
+    await tester.pumpAndSettle();
+    _warmUpAuth(tester);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('PUBBLICA SESSIONE'));
+    await tester.tap(find.text('PUBBLICA SESSIONE'));
+    await tester.pumpAndSettle();
+    await _drainAndRemount(tester, db, sync, sessionId);
+
+    await tester.ensureVisible(find.text('RIPORTA A LOCALE'));
+    await tester.tap(find.text('RIPORTA A LOCALE'));
+    await tester.pumpAndSettle();
+    expect(find.text('PUBBLICA SESSIONE'), findsOneWidget);
+    expect((await db.sessionDao.metaById(sessionId))!.syncStatus, 'local');
+    await _settle(tester);
+  });
+}

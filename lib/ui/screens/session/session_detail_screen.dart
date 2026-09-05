@@ -154,6 +154,7 @@ class _SessionDetailBody extends ConsumerWidget {
     final SessionListItem? liveSelf = _findById(allSessions, sessionId);
     final String liveVisibility = liveSelf?.visibility ?? 'private';
     final String liveSyncStatus = liveSelf?.syncStatus ?? 'local';
+    final String? liveSyncError = liveSelf?.syncError;
 
     final List<Jump> jumps = detail.metrics.jumps;
     final bool hasJumps = jumps.isNotEmpty;
@@ -287,6 +288,7 @@ class _SessionDetailBody extends ConsumerWidget {
                   sessionId: sessionId,
                   visibility: liveVisibility,
                   syncStatus: liveSyncStatus,
+                  syncError: liveSyncError,
                 ),
               ],
             ),
@@ -1460,12 +1462,14 @@ class _PublishSection extends ConsumerStatefulWidget {
     required this.sessionId,
     required this.visibility,
     required this.syncStatus,
+    this.syncError,
   });
 
   final KiteColors colors;
   final String sessionId;
   final String visibility;
   final String syncStatus;
+  final String? syncError;
 
   @override
   ConsumerState<_PublishSection> createState() => _PublishSectionState();
@@ -1517,6 +1521,20 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
     }
   }
 
+  Future<void> _retry() async {
+    final SyncService? sync = ref.read(syncServiceProvider);
+    if (sync == null) return;
+    final bool signedIn = await ensureSignedIn(context, ref);
+    if (!signedIn || !mounted) return;
+    await sync.retryFailed(widget.sessionId);
+  }
+
+  Future<void> _discard() async {
+    final SyncService? sync = ref.read(syncServiceProvider);
+    if (sync == null) return;
+    await sync.discardFailed(widget.sessionId);
+  }
+
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = widget.colors;
@@ -1541,7 +1559,13 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
             onPressed: _submitting ? null : _publish,
           ),
         ] else
-          _SyncStatusRow(colors: colors, queued: widget.syncStatus == 'queued'),
+          _SyncStatusRow(
+            colors: colors,
+            syncStatus: widget.syncStatus,
+            syncError: widget.syncError,
+            onRetry: _retry,
+            onDiscard: _discard,
+          ),
       ],
     );
   }
@@ -1549,26 +1573,85 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
 
 /// "In coda…" (queued, neutral tertiary dot) / "Pubblicata" (synced,
 /// [colors.ok] dot — same green-dot idiom as `profile_screen.dart`'s signed-
-/// in account row).
+/// in account row) / "Pubblicazione non riuscita" ([colors.alert] — the same
+/// red token `profile_screen.dart`'s own error text and `grade_badge.dart`'s
+/// hard-landing badge already use, so this introduces no new colour) with
+/// the reason the worker persisted (`Sessions.syncError`) and two actions:
+/// RIPROVA re-enqueues (auth-gated, same as the initial publish); RIPORTA A
+/// LOCALE discards the failed attempt and re-exposes the visibility picker.
 class _SyncStatusRow extends StatelessWidget {
-  const _SyncStatusRow({required this.colors, required this.queued});
+  const _SyncStatusRow({
+    required this.colors,
+    required this.syncStatus,
+    required this.syncError,
+    required this.onRetry,
+    required this.onDiscard,
+  });
 
   final KiteColors colors;
-  final bool queued;
+  final String syncStatus;
+  final String? syncError;
+  final Future<void> Function() onRetry;
+  final Future<void> Function() onDiscard;
 
   @override
   Widget build(BuildContext context) {
-    final Color dotColor = queued ? colors.textTertiary : colors.ok;
-    final String label = queued ? 'In coda…' : 'Pubblicata';
-    return Row(
+    final bool failed = syncStatus == 'failed';
+    final bool queued = syncStatus == 'queued';
+    final Color dotColor = failed
+        ? colors.alert
+        : (queued ? colors.textTertiary : colors.ok);
+    final String label = failed
+        ? 'Pubblicazione non riuscita'
+        : (queued ? 'In coda…' : 'Pubblicata');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+        Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: dotColor,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 8),
+            MonoLabel(label, color: colors.textSecondary),
+          ],
         ),
-        const SizedBox(width: 8),
-        MonoLabel(label, color: colors.textSecondary),
+        if (failed) ...[
+          const SizedBox(height: 6),
+          Text(
+            syncError ?? '—',
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: KiteText.note(color: colors.textTertiary),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              TextButton(
+                onPressed: onRetry,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  foregroundColor: colors.textPrimary,
+                ),
+                child: const Text('RIPROVA'),
+              ),
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: onDiscard,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  foregroundColor: colors.textSecondary,
+                ),
+                child: const Text('RIPORTA A LOCALE'),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }
