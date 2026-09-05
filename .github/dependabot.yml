@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: pub
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    ignore:
+      # Migrazioni pianificate a parte (API breaking): riverpod 3, go_router 18.
+      - dependency-name: flutter_riverpod
+        update-types: ["version-update:semver-major"]
+      - dependency-name: go_router
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday

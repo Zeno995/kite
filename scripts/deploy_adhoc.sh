@@ -62,6 +62,13 @@ FREE_GB=$(df -g "$ROOT" | awk 'NR==2 {print $4}')
    Candidati: ~/Library/Developer/Xcode/DerivedData, ~/Library/Developer/Xcode/Archives, xcrun simctl delete unavailable"
 ok "disco: ${FREE_GB} GB liberi"
 
+EXPECTED_FLUTTER=$(sed -n 's/.*"flutter": *"\([0-9.]*\)".*/\1/p' .fvmrc)
+ACTUAL_FLUTTER=$(flutter --version 2>/dev/null | awk 'NR==1 {print $2}')
+[[ "$ACTUAL_FLUTTER" == "$EXPECTED_FLUTTER" ]] \
+  || die "Flutter $ACTUAL_FLUTTER installato, .fvmrc richiede $EXPECTED_FLUTTER.
+   Con un engine diverso Podfile.lock e Generated.xcconfig cambiano e l'IPA non è riproducibile."
+ok "flutter $ACTUAL_FLUTTER (= .fvmrc)"
+
 [[ -f "$ENV_APP" ]] \
   || die "$ENV_APP mancante: la build partirebbe senza SUPABASE_URL/SUPABASE_ANON_KEY.
    L'app si installa e si apre lo stesso, ma resta offline-only — niente login, niente feed, niente sync, e nessun errore visibile.
