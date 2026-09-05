@@ -2,8 +2,10 @@ import 'package:kite/data/sync/sync_api.dart';
 
 /// Fake fedele al contratto server (N14): `publishSession` è insert-or-
 /// ignore (una seconda chiamata per lo stesso id NON sovrascrive) e rifiuta
-/// con [SyncPermanentException] un id già registrato da un altro utente,
-/// come fa la RPC `publish_session`.
+/// con [SyncPermanentException] sia un id di sessione sia un id gear già
+/// registrati da un altro utente, come fa la RPC `publish_session`
+/// (migration `20260905140000_publish_session_gear_owner.sql`: gear altrui
+/// → `P0001`, mai un link scartato in silenzio).
 class FakeSyncApi implements SyncApi {
   final Map<String, RemoteSession> sessions = {};
   final Map<String, RemoteMetrics> metrics = {};
@@ -52,6 +54,12 @@ class FakeSyncApi implements SyncApi {
     final RemoteSession? existing = sessions[session.id];
     if (existing != null && existing.userId != session.userId) {
       throw const SyncPermanentException('42501', 'session owned by another user');
+    }
+    for (final String id in {...gearIds, for (final RemoteGear g in gear) g.id}) {
+      final RemoteGear? owned = this.gear[id];
+      if (owned != null && owned.userId != session.userId) {
+        throw const SyncPermanentException('P0001', 'gear already owned by another user');
+      }
     }
     sessions.putIfAbsent(session.id, () => session);
     this.metrics.putIfAbsent(session.id, () => metrics);

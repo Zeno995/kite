@@ -444,4 +444,71 @@ void main() {
       expect(fake.uploadTrackCalls, isEmpty);
     });
   });
+
+  // Il fake sostituisce il server in ogni test di SyncService: se mente sul
+  // contratto, tutti quei test valgono zero (N14). Qui si verifica la
+  // proprietà aggiunta dalla migration 20260905140000: un id gear già di un
+  // altro utente è un errore permanente e visibile, non un link perso in
+  // silenzio (gli id gear sono client-generated e non namespaced —
+  // `dev-seed-gear-wing-60` è identico su ogni installazione).
+  group('FakeSyncApi rispecchia publish_session (N14)', () {
+    RemoteSession sessionOf(String id, String userId) => RemoteSession(
+      id: id,
+      userId: userId,
+      sport: 'kite',
+      spotId: null,
+      startedAt: DateTime.utc(2026, 8),
+      durationS: 600,
+      visibility: 'public',
+      notes: null,
+      feeling: null,
+      conditions: null,
+      publishedAt: DateTime.utc(2026, 8),
+      clientUpdatedAt: DateTime.utc(2026, 8),
+    );
+    RemoteMetrics metricsOf(String id) => RemoteMetrics(
+      sessionId: id,
+      metricsVersion: 1,
+      distanceM: 0,
+      maxSpeedKn: 0,
+      avgSpeedKn: 0,
+      jumpCount: 0,
+      maxJumpM: null,
+      totalAirtimeS: 0,
+      foilTimeS: null,
+      metrics: const {'v': 1},
+      trackRef: 'u/$id.json.gz',
+      trackVersion: 1,
+    );
+
+    test('un id gear di un altro utente è permanente, non un link perso', () async {
+      final FakeSyncApi fake = FakeSyncApi();
+      await fake.publishSession(
+        session: sessionOf('sess-user-1', 'user-1'),
+        metrics: metricsOf('sess-user-1'),
+        gear: const [
+          RemoteGear(id: 'dev-seed-gear-wing-60', userId: 'user-1', kind: 'wing', name: 'Slick', sizeLabel: '6.0'),
+        ],
+        gearIds: const ['dev-seed-gear-wing-60'],
+      );
+
+      await expectLater(
+        fake.publishSession(
+          session: sessionOf('sess-user-2', 'user-2'),
+          metrics: metricsOf('sess-user-2'),
+          gear: const [
+            RemoteGear(id: 'dev-seed-gear-wing-60', userId: 'user-2', kind: 'wing', name: 'Slick', sizeLabel: '6.0'),
+          ],
+          gearIds: const ['dev-seed-gear-wing-60'],
+        ),
+        throwsA(
+          isA<SyncPermanentException>().having((SyncPermanentException e) => e.code, 'code', 'P0001'),
+        ),
+      );
+
+      expect(fake.gear['dev-seed-gear-wing-60']!.userId, 'user-1');
+      expect(fake.sessions.containsKey('sess-user-2'), isFalse);
+      expect(fake.sessionGearLinks.containsKey('sess-user-2'), isFalse);
+    });
+  });
 }
