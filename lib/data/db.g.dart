@@ -2719,7 +2719,7 @@ class $$SessionsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$SessionsTable, SessionRow>(table),
                   $$SessionsTableReferences(db, table, e),
                 ),
               )
@@ -3000,7 +3000,7 @@ class $$GearItemsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$GearItemsTable, GearRow>(table),
                   $$GearItemsTableReferences(db, table, e),
                 ),
               )
@@ -3322,7 +3322,7 @@ class $$SessionGearTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$SessionGearTable, SessionGearData>(table),
                   $$SessionGearTableReferences(db, table, e),
                 ),
               )
@@ -3628,7 +3628,16 @@ class $$SyncOutboxTableTableManager
                 createdAt: createdAt,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$SyncOutboxTable, SyncOutboxData>(table),
+                  BaseReferences<_$KiteDb, $SyncOutboxTable, SyncOutboxData>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
