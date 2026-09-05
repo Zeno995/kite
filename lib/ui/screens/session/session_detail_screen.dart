@@ -1573,12 +1573,13 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
 
 /// "In coda…" (queued, neutral tertiary dot) / "Pubblicata" (synced,
 /// [colors.ok] dot — same green-dot idiom as `profile_screen.dart`'s signed-
-/// in account row) / "Pubblicazione non riuscita" ([colors.alert] — the same
-/// red token `profile_screen.dart`'s own error text and `grade_badge.dart`'s
-/// hard-landing badge already use, so this introduces no new colour) with
-/// the reason the worker persisted (`Sessions.syncError`) and two actions:
-/// RIPROVA re-enqueues (auth-gated, same as the initial publish); RIPORTA A
-/// LOCALE discards the failed attempt and re-exposes the visibility picker.
+/// in account row) / "Pubblicazione non riuscita" ([colors.textPrimary] —
+/// `colors.danger` non esiste in `tokens.dart`; il brief prescrive alla
+/// lettera questo fallback e di lasciare il rosso fuori, quindi niente
+/// `colors.alert` qui anche se sarebbe un token valido) with the reason the
+/// worker persisted (`Sessions.syncError`) and two actions: RIPROVA
+/// re-enqueues (auth-gated, same as the initial publish); RIPORTA A LOCALE
+/// discards the failed attempt and re-exposes the visibility picker.
 class _SyncStatusRow extends StatelessWidget {
   const _SyncStatusRow({
     required this.colors,
@@ -1599,7 +1600,7 @@ class _SyncStatusRow extends StatelessWidget {
     final bool failed = syncStatus == 'failed';
     final bool queued = syncStatus == 'queued';
     final Color dotColor = failed
-        ? colors.alert
+        ? colors.textPrimary
         : (queued ? colors.textTertiary : colors.ok);
     final String label = failed
         ? 'Pubblicazione non riuscita'
