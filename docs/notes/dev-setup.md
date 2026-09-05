@@ -20,14 +20,18 @@ comunque: `SupabaseEnv.configured` è `false` e l'app resta offline-only
 
 ## Operazioni DB
 
-`tool/db.sh` sorgente `.env` e costruisce l'URL di connessione al progetto
-Supabase remoto (nessuno stack locale):
+`tool/db.sh` legge `.env` (parser chiave=valore, niente `source`) e passa la
+password SOLO via `PGPASSWORD`: l'URL di connessione non contiene credenziali,
+quindi non finisce in `ps` né nella history.
 
 ```sh
 tool/db.sh push               # applica supabase/migrations/*.sql
 tool/db.sh psql -c 'select 1' # passthrough di argomenti extra a psql
 tool/db.sh psql -f file.sql
+tool/db.sh dump               # backups/kite_<UTC>.dump — prima di ogni push
 ```
+
+Restore e backup settimanale: `DEPLOY.md` § Backup e restore.
 
 ## Migrations
 

@@ -144,3 +144,29 @@ eredita nulla, quindi `flutter run` non mostrava mai il problema.
 `Generated.xcconfig`. Con i valori fissi di prima, al secondo deploy
 l'iPhone saliva di build e il watch restava indietro: sul polso girava
 codice vecchio senza dirlo.
+
+## Backup e restore
+
+Il free tier Supabase non fa backup. Due livelli:
+
+- **Locale, a comando**: `tool/db.sh dump` → `backups/kite_<UTC>.dump`
+  (pg_dump custom format, schemi `public` + `auth`, senza owner/grant).
+  Da lanciare **prima di ogni `tool/db.sh push`** e prima di ogni script in
+  `tool/sql/` che scrive. `backups/` è gitignored.
+- **Settimanale, GitHub Actions**: `.github/workflows/db-backup.yml`
+  (domenica 03:00 UTC) — schema + dati + bucket `tracks`/`avatars`, cifrati
+  con `BACKUP_PASSPHRASE`, artifact 90 giorni. Richiede i secret
+  `SUPABASE_DB_PASSWORD`, `SUPABASE_ACCESS_TOKEN`, `BACKUP_PASSPHRASE` e le
+  variabili `SUPABASE_PROJECT_REF`, `DB_BACKUP_ENABLED=true`. Vale il vincolo
+  dei 60 giorni senza push dei workflow schedulati (vedi § Keep-alive).
+
+Restore da dump locale (DISTRUTTIVO, ricrea `public` dal dump):
+
+```bash
+KITE_CONFIRM_RESTORE=yes tool/db.sh restore backups/kite_<UTC>.dump
+```
+
+Restore da artifact GitHub: scaricare, `gpg -d kite-backup-<data>.tgz.gpg > b.tgz`,
+`tar xzf b.tgz`, poi `tool/db.sh psql -v ON_ERROR_STOP=1 -f backup/schema.sql`
+su un progetto vuoto e `-f backup/data.sql`; i file storage si ricaricano con
+`supabase storage cp -r backup/storage/tracks ss:///tracks --linked`.

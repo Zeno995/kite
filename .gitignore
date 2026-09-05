@@ -53,5 +53,8 @@ app.*.map.json
 !.env.example
 supabase/.temp/
 
+# Dump locali di tool/db.sh dump (contengono dati utente, mai committati)
+backups/
+
 # Playwright MCP tool artifacts (never committed)
 .playwright-mcp/

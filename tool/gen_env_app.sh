@@ -15,10 +15,26 @@ if [[ ! -f "$env_file" ]]; then
   exit 1
 fi
 
-set -a
-# shellcheck disable=SC1090
-source "$env_file"
-set +a
+load_env() {
+  local line key value
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"
+    value="${line#*=}"
+    key="${key%"${key##*[![:space:]]}"}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    if [[ ${#value} -ge 2 && ( "$value" == \"*\" || "$value" == \'*\' ) ]]; then
+      value="${value:1:${#value}-2}"
+    fi
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    printf -v "$key" '%s' "$value"
+    export "$key"
+  done < "$env_file"
+}
+load_env
 
 : "${SUPABASE_URL:?SUPABASE_URL mancante in .env}"
 : "${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY mancante in .env}"
