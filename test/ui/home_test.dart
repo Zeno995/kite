@@ -103,18 +103,24 @@ void main() {
   });
 
   group('Home spot hero (ui-spec §3 2.1) — real data as of T11', () {
-    testWidgets('no home spot set: shows the honest "—" placeholder, never a fabricated number', (
+    testWidgets('no home spot set: the whole spot band is absent, not a row of placeholders', (
       tester,
     ) async {
       final KitePreferences prefs = await _freshPrefs();
       await tester.pumpWidget(_appWith(db, prefs));
       await tester.pumpAndSettle();
 
-      expect(find.text('HOME SPOT'), findsOneWidget);
+      // Nothing about a spot renders: no label, no fallback caption, and no
+      // dashed add tile — the first screen goes straight to the sessions.
+      expect(find.text('HOME SPOT'), findsNothing);
       expect(find.text('HOME SPOT · DEMO'), findsNothing);
-      expect(find.textContaining('Meteo non disponibile'), findsOneWidget);
-      // The numeral itself reads '—', not a mock '22'.
+      expect(find.textContaining('Meteo non disponibile'), findsNothing);
+      expect(find.text('+'), findsNothing);
+      // And still never a fabricated number.
       expect(find.text('22'), findsNothing);
+      // The section that follows it is what the user lands on
+      // (MonoLabel uppercases the header copy).
+      expect(find.text('LAST SESSION'), findsOneWidget);
 
       await _settle(tester);
     });
@@ -135,7 +141,10 @@ void main() {
       await tester.pumpWidget(_appWith(db, prefs));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Meteo non disponibile'), findsOneWidget);
+      // Same outcome as an unset pref: the band collapses instead of
+      // querying a family provider keyed on garbage input.
+      expect(find.text('HOME SPOT'), findsNothing);
+      expect(find.textContaining('Meteo non disponibile'), findsNothing);
 
       await _settle(tester);
     });
@@ -187,7 +196,9 @@ void main() {
     'secondary spot row: mock tiles are gone (fase 2 final fix, Important 3 — '
     'fake wind + dead-end nav to a non-uuid mock id), "+ aggiungi spot" stays',
     (tester) async {
-      final KitePreferences prefs = await _freshPrefs();
+      // Needs a home spot: without one the whole band is collapsed, so the
+      // row only exists to assert on in this configuration.
+      final KitePreferences prefs = await _freshPrefs(homeSpot: _kHomeSpotUuid);
       await tester.pumpWidget(_appWith(db, prefs));
       await tester.pumpAndSettle();
 

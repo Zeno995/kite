@@ -162,7 +162,7 @@ void main() {
   });
 
   group('Step 3 home spot (ui-spec §3 1.3) — real search as of T11', () {
-    testWidgets('nothing typed yet: prompts to search, SET AS HOME SPOT stays disabled', (tester) async {
+    testWidgets('nothing typed yet: prompts to search, the CTA offers to continue without a spot', (tester) async {
       final KitePreferences prefs = await _freshPrefs();
       await tester.pumpWidget(
         _appWith(
@@ -178,8 +178,17 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Cerca uno spot per nome.'), findsOneWidget);
+      // The CTA never goes dead: with nothing selected it skips forward
+      // rather than looking like a blocked step.
+      expect(find.text('CONTINUE WITHOUT ONE'), findsOneWidget);
+      expect(find.text('SET AS HOME SPOT'), findsNothing);
       final ElevatedButton button = tester.widget(find.byType(ElevatedButton));
-      expect(button.onPressed, isNull);
+      expect(button.onPressed, isNotNull);
+
+      // And it actually advances to step 4.
+      await tester.tap(find.byType(ElevatedButton));
+      await tester.pumpAndSettle();
+      expect(find.text('Cerca uno spot per nome.'), findsNothing);
     });
 
     testWidgets('offline (no spotRepositoryProvider): shows the dedicated offline copy, not "no results"', (
@@ -258,14 +267,18 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Lo Stagnone'), findsOneWidget);
-      final ElevatedButton disabled = tester.widget(find.byType(ElevatedButton));
-      expect(disabled.onPressed, isNull);
+      // Results shown but nothing picked yet: the CTA still moves on, it
+      // just doesn't claim to set a home spot.
+      final ElevatedButton beforePick = tester.widget(find.byType(ElevatedButton));
+      expect(beforePick.onPressed, isNotNull);
+      expect(find.text('CONTINUE WITHOUT ONE'), findsOneWidget);
 
       await tester.tap(find.text('Lo Stagnone'));
       await tester.pumpAndSettle();
 
       final ElevatedButton enabled = tester.widget(find.byType(ElevatedButton));
       expect(enabled.onPressed, isNotNull);
+      expect(find.text('SET AS HOME SPOT'), findsOneWidget);
     });
 
     testWidgets('a query with no matches shows the honest "no results" message', (tester) async {

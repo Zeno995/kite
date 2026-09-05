@@ -112,21 +112,25 @@ final class HomeScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _Header(colors: colors, riderName: _riderName, now: now),
-              const SizedBox(height: KiteSpacing.s5),
-              _HomeSpotHero(
-                colors: colors,
-                homeSpot: homeSpot,
-                weather: weather,
-                onFullForecastTap: () {
+              // No home spot set: the whole spot band collapses. Showing it
+              // would mean a full first screen of '—' for a name, a wind
+              // numeral and a caption that no data will ever fill, plus a
+              // dashed '+' tile with no picker behind it. Honesty by
+              // omission, not by placeholder — with a home spot set the
+              // hero keeps its own '—' fallback for a missing forecast.
+              if (homeSpotId != null) ...[
+                const SizedBox(height: KiteSpacing.s5),
+                _HomeSpotHero(
+                  colors: colors,
+                  homeSpot: homeSpot,
+                  weather: weather,
                   // push, not go — keeps Home on the stack so back from
-                  // Spot returns here. No-op when no real home spot is set
-                  // (nothing to open) rather than navigating to a stale
-                  // mock id.
-                  if (homeSpotId != null) context.push(KiteRoutes.spot(homeSpotId));
-                },
-              ),
-              const SizedBox(height: KiteSpacing.s3),
-              _SecondarySpotsRow(colors: colors),
+                  // Spot returns here.
+                  onFullForecastTap: () => context.push(KiteRoutes.spot(homeSpotId)),
+                ),
+                const SizedBox(height: KiteSpacing.s3),
+                _SecondarySpotsRow(colors: colors),
+              ],
               const SizedBox(height: KiteSpacing.s6),
               _SectionHeader(
                 colors: colors,

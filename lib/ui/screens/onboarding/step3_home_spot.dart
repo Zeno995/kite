@@ -4,9 +4,11 @@
 /// doc comment — that arrives with the field test phase) so the search
 /// field is the *only* path: real `ilike` search on `spots.name`, debounced
 /// 300ms. Skippable — a rider can finish onboarding with no home spot set
-/// at all via SKIP; the primary "SET AS HOME SPOT" button stays disabled
-/// until a search result is actually selected (there's nothing to "set" as
-/// home spot otherwise).
+/// at all. The primary button never goes dead: with no result selected
+/// (nothing typed yet, no matches, or offline with no backend configured)
+/// it reads "Continue without one" and moves on, so the step can't look
+/// blocked to someone who never notices the SKIP in the corner. It only
+/// promises to "set" a home spot once there is one to set.
 library;
 
 import 'dart:async';
@@ -140,8 +142,8 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
       ),
       footer: KitePrimaryButton(
         colors: widget.colors,
-        label: 'Set as home spot',
-        onPressed: widget.selectedSpotId == null ? null : widget.onContinue,
+        label: widget.selectedSpotId == null ? 'Continue without one' : 'Set as home spot',
+        onPressed: widget.selectedSpotId == null ? widget.onSkip : widget.onContinue,
       ),
     );
   }
