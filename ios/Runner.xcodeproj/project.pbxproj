@@ -14,6 +14,7 @@
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		58C3CC1FD2D186616677C270 /* SummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99469F05A595F59BF3647F0F /* SummaryView.swift */; };
+		5C84CFD57E339DEA0B7B361D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0096FFAD5DD37A8D47262BD0 /* Assets.xcassets */; };
 		669C4527BCA81BCD4F806A5D /* KiteWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 63E97B557BE6B35075A92D7B /* KiteWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		76BE55576B53B2E8B2466D02 /* TransferManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F700F637457A851B1F3D92D /* TransferManager.swift */; };
@@ -73,6 +74,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0096FFAD5DD37A8D47262BD0 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		0F700F637457A851B1F3D92D /* TransferManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TransferManager.swift; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
@@ -93,6 +95,7 @@
 		750E5629B20A72A64579BB04 /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
+		7FBA801E6869B8A50C710F12 /* Watch.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = Watch.xcconfig; path = Flutter/Watch.xcconfig; sourceTree = "<group>"; };
 		90FADE1B59BF6A6BEAF1CD31 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
 		9740EEB31CF90195004384FC /* Generated.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Generated.xcconfig; path = Flutter/Generated.xcconfig; sourceTree = "<group>"; };
@@ -165,6 +168,7 @@
 				E6642FD10A5E96A4085117D0 /* Transfer */,
 				708E462B0FC0FB0EB05E3299 /* KiteWatch.entitlements */,
 				90FADE1B59BF6A6BEAF1CD31 /* Info.plist */,
+				0096FFAD5DD37A8D47262BD0 /* Assets.xcassets */,
 			);
 			path = KiteWatch;
 			sourceTree = "<group>";
@@ -212,6 +216,7 @@
 				9740EEB21CF90195004384FC /* Debug.xcconfig */,
 				7AFA3C8E1D35360C0083082E /* Release.xcconfig */,
 				9740EEB31CF90195004384FC /* Generated.xcconfig */,
+				7FBA801E6869B8A50C710F12 /* Watch.xcconfig */,
 			);
 			name = Flutter;
 			sourceTree = "<group>";
@@ -395,6 +400,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5C84CFD57E339DEA0B7B361D /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -579,12 +585,13 @@
 /* Begin XCBuildConfiguration section */
 		05426F36F3CBF6CD97E1536C /* Profile */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7FBA801E6869B8A50C710F12 /* Watch.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = KiteWatch/KiteWatch.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = 25T7KR6CEZ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -593,13 +600,15 @@
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Kite reads your heart rate during sport sessions to show it on the watch and save it with your session.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Kite saves your sport sessions (kite/wing foil) as workouts in Health.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Kite uses your location while the app is open to track speed, distance and route during a sport session.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "Kite uses the barometer and motion sensors to measure jump height and airtime during a session.";
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.enzocorsiero.kite;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.enzocorsiero.kite.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 4;
 				VALIDATE_PRODUCT = YES;
@@ -737,12 +746,13 @@
 		};
 		75CA194D421E01AFFF4F7F39 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7FBA801E6869B8A50C710F12 /* Watch.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = KiteWatch/KiteWatch.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KiteWatch/Info.plist;
@@ -750,13 +760,15 @@
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Kite reads your heart rate during sport sessions to show it on the watch and save it with your session.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Kite saves your sport sessions (kite/wing foil) as workouts in Health.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Kite uses your location while the app is open to track speed, distance and route during a sport session.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "Kite uses the barometer and motion sensors to measure jump height and airtime during a session.";
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.enzocorsiero.kite;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.enzocorsiero.kite.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 4;
 				WATCHOS_DEPLOYMENT_TARGET = 10.0;
@@ -923,12 +935,13 @@
 		};
 		D228A7DEC42653B1487ADF5A /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7FBA801E6869B8A50C710F12 /* Watch.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = KiteWatch/KiteWatch.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = 25T7KR6CEZ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -937,13 +950,15 @@
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Kite reads your heart rate during sport sessions to show it on the watch and save it with your session.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Kite saves your sport sessions (kite/wing foil) as workouts in Health.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Kite uses your location while the app is open to track speed, distance and route during a sport session.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "Kite uses the barometer and motion sensors to measure jump height and airtime during a session.";
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.enzocorsiero.kite;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.enzocorsiero.kite.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 4;
 				VALIDATE_PRODUCT = YES;

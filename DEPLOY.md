@@ -1,0 +1,146 @@
+# Deploy Kite — Ad Hoc OTA
+
+Distribuzione su IPA Store self-hosted, come per gli altri progetti. Include
+la watch app: viaggia dentro l'IPA dell'iPhone e arriva sul polso da sola.
+
+## Coordinate
+
+| Campo | Valore |
+|---|---|
+| Bundle ID | `com.enzocorsiero.kite` |
+| Bundle ID watch | `com.enzocorsiero.kite.watchkitapp` |
+| Apple Team ID | `25T7KR6CEZ` |
+| IPA Store | https://n8n.srv1478214.hstgr.cloud/apps |
+| App ID sullo store | _da assegnare alla creazione_ |
+| Credenziali store | `IPA_STORE_EMAIL` / `IPA_STORE_PASSWORD` in `~/Projects/Personal/ipa-store/credentials/.env` |
+| Profili Ad Hoc | _da creare, vedi sotto_ |
+| Scadenza profili | _annotare alla creazione: 12 mesi_ |
+
+Le credenziali non vanno mai scritte qui: lo script le legge dal `.env`.
+
+## Comando
+
+```bash
+cd ~/Projects/Personal/kite
+./scripts/deploy_adhoc.sh --app-id <N>
+```
+
+Solo build locale, senza upload:
+
+```bash
+./scripts/deploy_adhoc.sh --no-upload
+```
+
+Lo script fa preflight, build, verifica del pacchetto, upload, e **solo a
+upload riuscito** incrementa il build number in `pubspec.yaml`.
+
+## Perché non `ipa-store/scripts/deploy.sh`
+
+Quello script funziona per Fuel ma non per Kite, per tre motivi indipendenti:
+
+1. Archivia con `--no-codesign` e ri-firma a mano solo i bundle sotto
+   `Runner.app/PlugIns`. La watch app sta in `Runner.app/Watch`: resterebbe
+   firmata male.
+2. Ricava il bundle id con un `grep ... | head -1` sul `project.pbxproj`, e
+   qui il blocco del target watch precede quello di Runner: pesca
+   `...watchkitapp` invece dell'app host.
+3. Bumpa e committa `pubspec.yaml` *prima* di costruire, con `|| true`: ogni
+   tentativo fallito lascia un commit inutile su `develop`.
+
+`scripts/deploy_adhoc.sh` archivia firmato ed esporta con
+`ios/ExportOptions-AdHoc.plist`, che dichiara entrambi i bundle id.
+
+## Prima volta: cosa serve
+
+### 1. Registrare i device
+
+https://developer.apple.com/account/resources/devices/list
+
+Servono **due** UDID: iPhone **e Apple Watch**. Il watch è un device a sé.
+Si leggono da Xcode → Window → Devices and Simulators, con l'orologio
+abbinato all'iPhone collegato.
+
+Se il watch non è nel profilo, l'app si installa sul telefono e sul
+quadrante non compare — senza alcun errore.
+
+### 2. Creare i due profili Ad Hoc
+
+https://developer.apple.com/account/resources/profiles/list → tipo **Ad Hoc**,
+certificato `Apple Distribution: enzo corsiero (25T7KR6CEZ)`:
+
+- uno per `com.enzocorsiero.kite`
+- uno per `com.enzocorsiero.kite.watchkitapp`
+
+**Entrambi con iPhone e Apple Watch selezionati.** Scaricarli e aprirli con
+doppio click.
+
+Le capability sono già a posto sugli App ID: HealthKit su entrambi, Sign in
+with Apple sull'host.
+
+### 3. Scrivere i nomi dei profili nell'ExportOptions
+
+In `ios/ExportOptions-AdHoc.plist`, sostituire i due segnaposto
+`REPLACE_WITH_ADHOC_PROFILE_NAME_*` con i **nomi** dei profili come appaiono
+nel portale (non gli UUID, non i nomi dei file). Il preflight si rifiuta di
+partire finché ci sono i segnaposto.
+
+### 4. Creare l'app sullo store
+
+Dal pannello admin (https://n8n.srv1478214.hstgr.cloud/apps/admin) oppure via
+API. L'id assegnato va poi passato con `--app-id`. Caricare anche un'icona
+PNG 512×512: senza, durante l'installazione OTA compare un riquadro vuoto.
+
+### 5. Aggiungere un device in seguito
+
+Richiede di **rigenerare** entrambi i profili e riscaricarli: non si
+aggiornano da soli.
+
+## Installazione
+
+Safari sull'iPhone → dashboard dello store → Installa. La watch app arriva
+sull'orologio entro qualche minuto, tramite l'app Watch dell'iPhone.
+
+## Cosa controlla il preflight
+
+Prima di ogni build, in ordine:
+
+- **disco ≥ 8 GB** — sotto, l'archive si interrompe a metà e lascia cache
+  corrotta
+- **`.env.app` con `SUPABASE_URL` e `SUPABASE_ANON_KEY`** — senza, l'app si
+  installa e si apre lo stesso ma resta offline-only: niente login, niente
+  feed, niente sync, e nessun errore visibile
+- **certificato di distribuzione** nel keychain
+- **entrambi i profili Ad Hoc** installati, con device elencati e
+  `get-task-allow = false`
+
+Dopo la build, sull'IPA prodotta:
+
+- la watch app è dentro `Payload/Runner.app/Watch/KiteWatch.app`
+- l'Info.plist del watch dichiara `UIBackgroundModes = (location)` — è la chiave
+  che CoreLocation legge in `CLClientIsBackgroundable` quando
+  `LocationProvider.start()` alza `allowsBackgroundLocationUpdates`;
+  `WKBackgroundModes` non basta e senza di essa l'app abortisce al primo Start
+  (crash solo sul device: build, firma e installazione passano tutte)
+- `CFBundleVersion` di host e watch coincidono
+- le entitlements contengono `applesignin` e `healthkit` sull'host,
+  `healthkit` sul watch
+
+Sono tutti difetti che passano la build e si manifestano solo sul device.
+
+## Configurazione del progetto: due punti da non perdere
+
+Vivono nel `project.pbxproj` e sono stati sistemati per rendere possibile
+l'archive. Se un giorno si rigenera il target watch, `tool/add_watch_target.rb`
+li riapplica.
+
+**`SUPPORTED_PLATFORMS = "watchos watchsimulator"` sul target KiteWatch.**
+Le config Profile e Release di progetto impongono `iphoneos` e il target
+watch le ereditava: l'archive non risolveva `WatchKit`. In Debug non si
+eredita nulla, quindi `flutter run` non mostrava mai il problema.
+
+**Versione allineata all'host.** `CURRENT_PROJECT_VERSION` e
+`MARKETING_VERSION` del watch prendono `$(FLUTTER_BUILD_NUMBER)` e
+`$(FLUTTER_BUILD_NAME)` via `ios/Flutter/Watch.xcconfig`, che include
+`Generated.xcconfig`. Con i valori fissi di prima, al secondo deploy
+l'iPhone saliva di build e il watch restava indietro: sul polso girava
+codice vecchio senza dirlo.

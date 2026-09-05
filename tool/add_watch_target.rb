@@ -27,13 +27,31 @@ watch.build_configurations.each do |cfg|
   s['INFOPLIST_KEY_WKCompanionAppBundleIdentifier'] = IOS_BUNDLE
   s['INFOPLIST_KEY_CFBundleDisplayName'] = 'Kite'
   s['SWIFT_VERSION'] = '5.0'
-  s['CURRENT_PROJECT_VERSION'] = '1'
-  s['MARKETING_VERSION'] = '1.0.0'
+  # Versione allineata all'app host: con valori fissi il watch resta indietro
+  # a ogni bump del build number e sul polso gira codice vecchio senza dirlo.
+  # Richiede il baseConfigurationReference a Flutter/Watch.xcconfig (sotto).
+  s['CURRENT_PROJECT_VERSION'] = '$(FLUTTER_BUILD_NUMBER)'
+  s['MARKETING_VERSION'] = '$(FLUTTER_BUILD_NAME)'
   s['TARGETED_DEVICE_FAMILY'] = '4'
   s['SDKROOT'] = 'watchos'
+  # Le config Profile/Release di progetto impongono SUPPORTED_PLATFORMS =
+  # iphoneos e il target watch le eredita: l'archive non risolve WatchKit.
+  # Debug non eredita, quindi `flutter run` non mostra mai il problema.
+  s['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
   s['CODE_SIGN_STYLE'] = 'Automatic'
   s['ENABLE_PREVIEWS'] = 'YES'
 end
+
+# Watch.xcconfig include Generated.xcconfig, l'unico posto in cui Flutter
+# scrive FLUTTER_BUILD_NUMBER/NAME: senza questo base config le due
+# variabili non esistono nello scope del target e le versioni sopra
+# risolverebbero a stringa vuota.
+flutter_group = proj.main_group.find_subpath('Flutter', true)
+xcconfig_ref = flutter_group.files.find { |f| f.display_name == 'Watch.xcconfig' } ||
+               flutter_group.new_file('Flutter/Watch.xcconfig')
+xcconfig_ref.name = 'Watch.xcconfig'
+xcconfig_ref.path = 'Flutter/Watch.xcconfig'
+watch.build_configurations.each { |cfg| cfg.base_configuration_reference = xcconfig_ref }
 
 # Gruppo e file sorgente (i .swift devono già esistere in ios/KiteWatch/)
 group = proj.main_group.new_group(WATCH_NAME, WATCH_NAME)
