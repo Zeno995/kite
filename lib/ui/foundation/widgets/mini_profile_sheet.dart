@@ -7,6 +7,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/kite_log.dart';
 import '../../../data/community/feed_providers.dart' show blockUserAndRefreshFeed;
 import '../../../data/community/profile_repository.dart';
 import '../../../data/remote/supabase_providers.dart';
@@ -104,9 +105,10 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
     setState(() => _toggling = true);
     try {
       await toggleFollowAction(ref, widget.userId, currentlyFollowing: widget.data.isFollowing);
-    } catch (_) {
+    } catch (e, st) {
       // Fix round 1, Important 3 — was silently swallowed before: the
       // button would just sit there un-updated with no explanation.
+      KiteLog.w('follow', 'toggle follow fallito', error: e, stackTrace: st);
       _toast('Aggiornamento non riuscito. Riprova.');
     } finally {
       if (mounted) setState(() => _toggling = false);

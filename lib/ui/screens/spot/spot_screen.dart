@@ -32,6 +32,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/kite_log.dart';
 import '../../../data/community/spot_repository.dart';
 import '../../../data/community/weather_providers.dart';
 import '../../../domain/community_models.dart';
@@ -518,7 +519,8 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
     setState(() => _busy = true);
     try {
       await joinSpotGroupAction(ref, widget.spotId);
-    } catch (_) {
+    } catch (e, st) {
+      KiteLog.w('spot_group', 'join gruppo fallito', error: e, stackTrace: st);
       if (mounted) _toast('Impossibile unirsi al gruppo. Riprova.');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -530,7 +532,8 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
     setState(() => _busy = true);
     try {
       await leaveSpotGroupAction(ref, widget.spotId, groupId: groupId);
-    } catch (_) {
+    } catch (e, st) {
+      KiteLog.w('spot_group', 'leave gruppo fallito', error: e, stackTrace: st);
       if (mounted) _toast('Impossibile lasciare il gruppo. Riprova.');
     } finally {
       if (mounted) setState(() => _busy = false);

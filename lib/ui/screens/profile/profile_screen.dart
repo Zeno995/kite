@@ -60,6 +60,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
+import '../../../core/kite_log.dart';
 import '../../../data/community/profile_repository.dart';
 import '../../../data/mock/mock_data.dart';
 import '../../../data/mock/mock_providers.dart';
@@ -518,13 +519,14 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
       await uploadAvatarAction(ref, bytes);
     } on ProfileValidationException catch (e) {
       if (mounted) setState(() => _error = e.message);
-    } catch (_) {
+    } catch (e, st) {
       // Fix round 1, Important 3 — network/storage failures (upload to the
       // `avatars` bucket, the follow-up `profiles` write) weren't caught at
       // all before this: only the *compression* step's
       // `ProfileValidationException` was, so a flaky connection left the
       // picker spinner just... stop, with no explanation and the old
       // avatar still showing.
+      KiteLog.w('avatar', 'upload avatar fallito', error: e, stackTrace: st);
       if (mounted) setState(() => _error = 'Caricamento avatar non riuscito. Riprova.');
     } finally {
       if (mounted) setState(() => _pickingAvatar = false);
@@ -549,9 +551,10 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
       if (mounted) Navigator.of(context).pop();
     } on ProfileValidationException catch (e) {
       if (mounted) setState(() => _error = e.message);
-    } catch (_) {
+    } catch (e, st) {
       // Fix round 1, Important 3 — same reasoning as `_pickAvatar`'s
       // identical broadened catch.
+      KiteLog.w('profile', 'salvataggio profilo fallito', error: e, stackTrace: st);
       if (mounted) setState(() => _error = 'Salvataggio non riuscito. Riprova.');
     } finally {
       if (mounted) setState(() => _saving = false);

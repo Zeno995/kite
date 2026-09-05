@@ -12,6 +12,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/kite_log.dart';
 import '../../domain/community_models.dart';
 import '../providers.dart';
 import '../remote/supabase_providers.dart';
@@ -161,7 +162,8 @@ final spotInfoRealProvider = FutureProvider.family<SpotInfo?, String>((ref, spot
   final String? homeSpotId = ref.watch(homeSpotIdProvider);
   try {
     return await repo.fetchById(spotId, homeSpotId: homeSpotId);
-  } catch (_) {
+  } catch (e, st) {
+    KiteLog.w('spot', 'fetch spot $spotId fallito', error: e, stackTrace: st);
     return null;
   }
 });
@@ -176,7 +178,8 @@ final spotSearchProvider = FutureProvider.family<List<SpotInfo>, String>((ref, q
   if (repo == null) return const [];
   try {
     return await repo.searchByName(query);
-  } catch (_) {
+  } catch (e, st) {
+    KiteLog.w('spot', 'ricerca spot "$query" fallita', error: e, stackTrace: st);
     return const [];
   }
 });
@@ -308,7 +311,8 @@ final spotGroupProvider = FutureProvider.family<SpotGroupInfo?, String>((ref, sp
   final String? userId = ref.watch(authUserProvider).valueOrNull?.id;
   try {
     return await repo.fetch(spotId, userId: userId);
-  } catch (_) {
+  } catch (e, st) {
+    KiteLog.w('spot_group', 'fetch gruppo spot $spotId fallito', error: e, stackTrace: st);
     return null;
   }
 });

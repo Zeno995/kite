@@ -12,6 +12,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/kite_log.dart';
 import '../../domain/community_models.dart';
 import '../../domain/weather_utils.dart';
 import '../remote/supabase_providers.dart';
@@ -204,7 +205,8 @@ final weatherProvider = FutureProvider.family<WeatherSnapshot?, String>((ref, sp
   if (repo == null) return null;
   try {
     return await repo.fetch(spotId);
-  } catch (_) {
+  } catch (e, st) {
+    KiteLog.w('weather', 'fetch meteo fallito per spot $spotId', error: e, stackTrace: st);
     return null;
   }
 });

@@ -10,6 +10,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/kite_log.dart';
 import '../../../data/community/profile_repository.dart' show reportAction;
 import '../tokens.dart';
 import '../typography.dart';
@@ -107,13 +108,14 @@ class _ReportBlockSheetState extends ConsumerState<ReportBlockSheet> {
       await reportAction(ref, targetKind: widget.targetKind, targetId: widget.targetId, reason: reason);
       if (mounted) Navigator.of(context).pop();
       _toast('Segnalazione inviata.');
-    } catch (_) {
+    } catch (e, st) {
       // Fix round 1, Important 3 — no silent failure: a network/RLS error
       // here used to leave the sheet just... sitting there with no
       // feedback, same class of bug as the other unguarded mutations this
       // round fixes (`login_sheet.dart`'s `_showRetry` is the established
       // pattern this mirrors, minus the retry action — resubmitting is just
       // tapping the same reason chip again).
+      KiteLog.w('report', 'invio segnalazione fallito', error: e, stackTrace: st);
       if (mounted) _toast(_kReportErrorText);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -152,9 +154,10 @@ class _ReportBlockSheetState extends ConsumerState<ReportBlockSheet> {
       await widget.onBlock();
       if (mounted) Navigator.of(context).pop();
       _toast('Utente bloccato.');
-    } catch (_) {
+    } catch (e, st) {
       // Fix round 1, Important 3 — same reasoning as `_submitReport`'s
       // identical catch.
+      KiteLog.w('block', 'blocco utente fallito', error: e, stackTrace: st);
       if (mounted) _toast(_kBlockErrorText);
     } finally {
       if (mounted) setState(() => _busy = false);

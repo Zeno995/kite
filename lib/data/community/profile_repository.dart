@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image/image.dart' as img;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/kite_log.dart';
 import '../providers.dart';
 import '../remote/supabase_providers.dart';
 import 'spot_repository.dart' show validHomeSpotId;
@@ -270,7 +271,8 @@ Uint8List compressAvatarBytes(
   img.Image? decoded;
   try {
     decoded = img.decodeImage(sourceBytes);
-  } catch (_) {
+  } catch (e, st) {
+    KiteLog.w('avatar', 'decode immagine fallito', error: e, stackTrace: st);
     decoded = null;
   }
   if (decoded == null) {
@@ -496,7 +498,8 @@ final myProfileProvider = FutureProvider<Profile?>((ref) async {
   if (repo == null || userId == null) return null;
   try {
     return await repo.fetchProfile(userId);
-  } catch (_) {
+  } catch (e, st) {
+    KiteLog.w('profile', 'fetch profilo proprio fallito', error: e, stackTrace: st);
     return null;
   }
 });
@@ -508,7 +511,8 @@ final profileCountsProvider = FutureProvider.family<ProfileCounts, String>((ref,
   if (repo == null) return const ProfileCounts(followers: 0, following: 0);
   try {
     return await repo.counts(userId);
-  } catch (_) {
+  } catch (e, st) {
+    KiteLog.w('profile', 'counts follower fallito per $userId', error: e, stackTrace: st);
     return const ProfileCounts(followers: 0, following: 0);
   }
 });

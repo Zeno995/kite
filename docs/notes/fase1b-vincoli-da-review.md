@@ -43,7 +43,7 @@ Fonte: final whole-branch review del 2026-08-03 (branch feat/fase1a-core).
 - Outbox senza dead-letter: entry che fallisce per errore permanente (check-violation) ritenta ogni 5min per sempre. Oggi non raggiungibile dai flussi UI.
 - Nessun signOut in UI (necessario per App Store 5.1.1 in fase 3, e per cambio account).
 - "Pull own sessions" (ripopolare il locale dopo reinstall) citato nell'architettura ma fuori scope fase 2.
-- Pattern `catch (_)` bare sistemico (da T8 in poi): maschera bug di parsing come "offline" — aggiungere almeno logging in fase 3.
+- ~~Pattern `catch (_)` bare sistemico~~ — chiuso in E0.7 (`KiteLog`, test `no_silent_catch_test.dart`).
 - Race `join_spot_group` su primo join concorrente: il perdente riceve unique-violation non tradotta (SnackBar generica + retry manuale funziona).
 - Cache meteo in-memory senza eviction (bounded dagli spot visitati); doppia query spot in `coordinatesFor` (micro-efficienza).
 - Euristica 401 in `SupabaseSyncApi._guarded` da esercitare al field test con JWT realmente scaduto.

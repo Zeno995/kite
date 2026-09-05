@@ -33,6 +33,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/kite_log.dart';
 import '../../../data/session_providers.dart';
 import '../../../domain/jump.dart';
 import '../../../domain/track_point.dart';
@@ -235,14 +236,15 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
     unawaited(controller.forward());
   }
 
-  /// ui-spec §1.7: "haptic tick at apex". Wrapped so an unmocked/absent
-  /// platform channel (widget tests) can never crash playback.
+  /// ui-spec §1.7: "haptic tick at apex". Un canale piattaforma assente o
+  /// mock (widget test) non deve mai fermare il replay: l'errore va nel log,
+  /// il playback continua.
   void _fireApexHaptic() {
-    try {
-      unawaited(HapticFeedback.lightImpact());
-    } catch (_) {
-      // Test-safe no-op — see doc comment above.
-    }
+    unawaited(
+      HapticFeedback.lightImpact().catchError((Object e, StackTrace st) {
+        KiteLog.w('replay', 'haptic apex non disponibile', error: e, stackTrace: st);
+      }),
+    );
   }
 
   String get _rateLabel {

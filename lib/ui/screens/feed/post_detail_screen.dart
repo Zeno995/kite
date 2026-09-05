@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/kite_log.dart';
 import '../../../data/community/feed_providers.dart';
 import '../../../data/community/feed_repository.dart';
 import '../../../domain/community_models.dart';
@@ -95,11 +96,12 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     setState(() => _reacting = true);
     try {
       await toggleReaction(ref, widget.postId, currentlyReacted: currentlyReacted);
-    } catch (_) {
+    } catch (e, st) {
       // Fix round 1, Important 3 — was silently swallowed before (no
       // catch at all): a network/RLS failure just left the button looking
       // like nothing happened, with the state reloading on the next
       // provider refresh to reveal it never actually toggled.
+      KiteLog.w('reaction', 'toggle reazione fallito', error: e, stackTrace: st);
       if (mounted) _showToast(context, 'Non è stato possibile aggiornare la reazione. Riprova.');
     } finally {
       if (mounted) setState(() => _reacting = false);

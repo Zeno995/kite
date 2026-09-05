@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
+import '../../../core/kite_log.dart';
 import '../../../data/remote/auth_repository.dart';
 import '../../../data/remote/supabase_providers.dart';
 import '../tokens.dart';
@@ -77,10 +78,11 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
       if (error.code != AuthorizationErrorCode.canceled) {
         _showRetry(repo);
       }
-    } catch (_) {
+    } catch (e, st) {
       // Covers AuthException (Supabase-side rejection) and
       // AuthRepositoryException (missing identity token) alike — both are
       // "real" failures from the user's point of view.
+      KiteLog.w('auth', 'sign in with Apple fallito lato Supabase', error: e, stackTrace: st);
       _showRetry(repo);
     }
     if (mounted) setState(() => _submitting = false);
