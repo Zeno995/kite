@@ -36,7 +36,12 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   flutter_riverpod: ^2.6.1
-  drift: ^2.34.4
+  # Pin esatto: drift_dev >= 2.34.1 richiede analyzer >= 13 (meta ^1.18.0),
+  # mentre il Flutter SDK in uso pinna meta 1.17.0; e drift >= 2.34.1 rompe la
+  # compilazione di drift_dev 2.34.0 (verifier_common risolve GeneratedDatabase
+  # su drift3_preview). 2.34.0/2.34.0 è l'unica coppia con cui
+  # `dart run drift_dev schema` e SchemaVerifier compilano.
+  drift: 2.34.0
   path_provider: ^2.1.6
   uuid: ^4.6.0
   drift_flutter: ^0.3.1
@@ -61,7 +66,7 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
-  drift_dev: ^2.34.0
+  drift_dev: 2.34.0 # vedi il pin di `drift` sopra
   build_runner: ^2.15.1
   sqlite3: ^3.5.2
 

@@ -36,8 +36,22 @@ class Sessions extends Table {
   DateTimeColumn get clientUpdatedAt => dateTime().nullable()();
 
   /// Stato di sincronizzazione con Supabase: `local` (mai inviata),
-  /// `queued` (in coda in [SyncOutbox]) o `synced`.
+  /// `queued` (in coda in [SyncOutbox]), `synced` o `failed` (dead-letter:
+  /// tentativi esauriti o errore permanente — vedi [syncError]).
   TextColumn get syncStatus => text().withDefault(const Constant('local'))();
+
+  /// Ultimo errore di sync leggibile dall'utente; valorizzato solo con
+  /// [syncStatus] = `failed`, azzerato da un nuovo tentativo.
+  TextColumn get syncError => text().nullable()();
+
+  /// Id dell'utente Supabase che ha pubblicato la sessione, catturato al
+  /// momento dell'enqueue e non a drain time: una coda accumulata da A non
+  /// può mai essere caricata a nome di B.
+  TextColumn get publishedByUserId => text().nullable()();
+
+  /// Snapshot delle condizioni meteo all'ora di inizio (JSON di
+  /// `SessionConditions`), `null` finché l'arricchimento non è riuscito.
+  TextColumn get conditionsJson => text().nullable()();
 
   /// Feeling soggettivo post-sessione, opzionale.
   IntColumn get feeling => integer().nullable()();
@@ -85,6 +99,11 @@ class SyncOutbox extends Table {
 
   /// Id della riga a cui l'operazione si riferisce (es. id sessione).
   TextColumn get refId => text()();
+
+  /// Utente per cui l'entry è stata accodata (stesso valore di
+  /// `Sessions.publishedByUserId`); `null` solo per entry create prima di v3.
+  TextColumn get userId => text().nullable()();
+
   IntColumn get attempts => integer().withDefault(const Constant(0))();
   TextColumn get lastError => text().nullable()();
   DateTimeColumn get nextRetryAt => dateTime().nullable()();
@@ -99,52 +118,77 @@ class KiteDb extends _$KiteDb {
   KiteDb(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onUpgrade: (Migrator m, int from, int to) async {
-      if (from < 2) {
-        // v1 -> v2: sport passa da index intero a testo (backlog
-        // fase1b-vincoli-da-review, punto 6) + colonne sync/metadati +
-        // nuova tabella SyncOutbox. Mappatura CASE sull'ordine storico
-        // dell'enum Sport in lib/domain/sport.dart (kite=0, wing=1): un
-        // valore fuori da questo range fa fallire la migrazione invece di
-        // scrivere un default silenzioso.
-        //
-        // I due passi stanno in una sola transazione: drift NON avvolge
-        // onUpgrade e scrive `user_version` solo dopo che beforeOpen è
-        // ritornato, quindi senza questa transazione un errore fra
-        // l'alterTable (che committa la propria) e la scrittura della
-        // versione lascerebbe `sessions` già in v2 con user_version = 1.
+      // alterTable spegne `foreign_keys` da sé SOLO se non è già dentro una
+      // transazione: dentro la nostra il PRAGMA sarebbe un no-op e con FK
+      // attive il DROP TABLE della ricostruzione fallirebbe (N115). Lo
+      // spegniamo prima, riaccendiamo dopo, come documenta drift stesso.
+      await customStatement('PRAGMA foreign_keys = OFF');
+      try {
+        // I passi stanno in una sola transazione: drift NON avvolge onUpgrade
+        // e scrive `user_version` solo dopo che beforeOpen è ritornato, quindi
+        // senza questa transazione un errore fra l'alterTable (che committa la
+        // propria) e la scrittura della versione lascerebbe `sessions` già
+        // migrata con user_version indietro.
         await m.database.transaction(() async {
-          await m.alterTable(
-            TableMigration(
-              sessions,
-              newColumns: [
-                sessions.spotId,
-                sessions.visibility,
-                sessions.publishedAt,
-                sessions.clientUpdatedAt,
-                sessions.syncStatus,
-                sessions.feeling,
-                sessions.metricsVersion,
-                sessions.trackVersion,
-              ],
-              columnTransformer: {
-                // Idempotente: su una `sessions` già convertita (sport TEXT)
-                // il valore passa invariato, invece di produrre NULL su una
-                // colonna NOT NULL e rendere il DB inapribile per sempre.
-                sessions.sport: const CustomExpression<String>(
-                  "CASE WHEN typeof(sport) = 'integer' "
-                  "THEN (CASE sport WHEN 0 THEN 'kite' WHEN 1 THEN 'wing' END) "
-                  "ELSE sport END",
-                ),
-              },
-            ),
-          );
-          await m.createTable(syncOutbox);
+          if (from < 2) {
+            // v1 -> v2: sport passa da index intero a testo (backlog
+            // fase1b-vincoli-da-review, punto 6) + colonne sync/metadati +
+            // nuova tabella SyncOutbox. Mappatura CASE sull'ordine storico
+            // dell'enum Sport in lib/domain/sport.dart (kite=0, wing=1): un
+            // valore fuori da questo range fa fallire la migrazione invece di
+            // scrivere un default silenzioso.
+            await m.alterTable(
+              TableMigration(
+                sessions,
+                newColumns: [
+                  sessions.spotId,
+                  sessions.visibility,
+                  sessions.publishedAt,
+                  sessions.clientUpdatedAt,
+                  sessions.syncStatus,
+                  sessions.feeling,
+                  sessions.metricsVersion,
+                  sessions.trackVersion,
+                  // Anche le colonne v3: alterTable ricostruisce `sessions`
+                  // sullo schema corrente, quindi ogni colonna assente dalla
+                  // v1 va dichiarata qui o la copia le cercherebbe nella
+                  // tabella vecchia. Il passo `from < 3` sotto le trova già
+                  // presenti e non fa nulla.
+                  sessions.syncError,
+                  sessions.publishedByUserId,
+                  sessions.conditionsJson,
+                ],
+                columnTransformer: {
+                  // Idempotente: su una `sessions` già convertita (sport TEXT)
+                  // il valore passa invariato, invece di produrre NULL su una
+                  // colonna NOT NULL e rendere il DB inapribile per sempre.
+                  sessions.sport: const CustomExpression<String>(
+                    "CASE WHEN typeof(sport) = 'integer' "
+                    "THEN (CASE sport WHEN 0 THEN 'kite' WHEN 1 THEN 'wing' END) "
+                    "ELSE sport END",
+                  ),
+                },
+              ),
+            );
+            await m.createTable(syncOutbox);
+          }
+          if (from < 3) {
+            // Idempotente (N116): se il processo muore dopo il commit ma
+            // prima di user_version=3, alla riapertura le colonne esistono
+            // già e ADD COLUMN fallirebbe.
+            await _addColumnIfMissing(m, sessions, sessions.syncError);
+            await _addColumnIfMissing(m, sessions, sessions.publishedByUserId);
+            await _addColumnIfMissing(m, sessions, sessions.conditionsJson);
+            await _addColumnIfMissing(m, syncOutbox, syncOutbox.userId);
+          }
         });
+      } finally {
+        await customStatement('PRAGMA foreign_keys = ON');
       }
     },
     beforeOpen: (details) async {
@@ -154,4 +198,18 @@ class KiteDb extends _$KiteDb {
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  Future<void> _addColumnIfMissing(
+    Migrator m,
+    TableInfo<Table, dynamic> table,
+    GeneratedColumn<Object> column,
+  ) async {
+    final List<QueryRow> info = await customSelect(
+      'PRAGMA table_info(${table.actualTableName})',
+    ).get();
+    final bool exists = info.any(
+      (QueryRow r) => r.read<String>('name') == column.name,
+    );
+    if (!exists) await m.addColumn(table, column);
+  }
 }

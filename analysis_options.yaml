@@ -5,6 +5,11 @@
 include: package:flutter_lints/flutter.yaml
 
 analyzer:
+  exclude:
+    # Snapshot di schema prodotti da `dart run drift_dev schema generate`:
+    # codice generato, riscritto a ogni bump di schemaVersion, che usa
+    # `TableInfo<Table, dynamic>` raw. Non è modificabile a mano.
+    - test/drift/generated/**
   language:
     strict-casts: true
     strict-inference: true

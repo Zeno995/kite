@@ -13,6 +13,7 @@
 // su una colonna NOT NULL — il DB non si riapre più a nessun avvio
 // successivo e lo storico locale è perso. Questo test riproduce quello
 // stato e pretende che l'apertura riesca.
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
@@ -98,6 +99,12 @@ KiteDb _openKiteDb(sqlite3.Database raw) =>
 void main() {
   late sqlite3.Database raw;
 
+  // Riaprire lo stesso file sqlite con una seconda KiteDb è il punto di questi
+  // test (simula il riavvio dell'app): senza questo flag drift stampa un
+  // warning di race condition a ogni riapertura e sporca l'output.
+  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  tearDownAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = false);
+
   setUp(() => raw = _openV1Database());
   tearDown(() => raw.close());
 
@@ -128,10 +135,10 @@ void main() {
       expect(rows['session-wing']!.sport, Sport.wing);
       expect(rows['session-wing']!.durationS, 900);
 
-      // La tabella mancante viene ricreata e la versione sale a 2, quindi
-      // l'avvio successivo non rientra più nella migrazione.
+      // La tabella mancante viene ricreata e la versione sale a quella
+      // corrente, quindi l'avvio successivo non rientra più nella migrazione.
       expect(await second.select(second.syncOutbox).get(), isEmpty);
-      expect(raw.select('PRAGMA user_version;').single.values.single, 2);
+      expect(raw.select('PRAGMA user_version;').single.values.single, 3);
 
       await second.close();
     },
@@ -159,6 +166,47 @@ void main() {
             .length,
         1,
       );
+    },
+  );
+
+  test(
+    'migrazione con FK attive e una riga in session_gear: alterTable non fallisce (N115)',
+    () async {
+      // Riga figlia che referenzia sessions: con foreign_keys=ON dentro una
+      // transazione il DROP TABLE di alterTable fallirebbe con constraint 19.
+      raw.execute("INSERT INTO gear_items (id, kind, name, size_label) VALUES ('g1','kite','K','9')");
+      raw.execute("INSERT INTO session_gear (session_id, gear_id) VALUES ('session-kite','g1')");
+      raw.execute('PRAGMA foreign_keys = ON;');
+
+      final db = _openKiteDb(raw);
+      final rows = await db.sessionDao.allSessions();
+      expect(rows, hasLength(2));
+      expect(await db.select(db.sessionGear).get(), hasLength(1));
+      expect(raw.select('PRAGMA user_version;').single.values.single, 3);
+      // Il pragma viene riacceso dopo la migrazione.
+      expect(raw.select('PRAGMA foreign_keys;').single.values.single, 1);
+      await db.close();
+    },
+  );
+
+  test(
+    'finestra residua reale: sync_outbox già creata, colonne v3 già presenti, '
+    'user_version ancora 1 → la riapertura riesce (N116)',
+    () async {
+      final first = _openKiteDb(raw);
+      await first.sessionDao.allSessions();
+      await first.close();
+
+      // Crash fra il commit della transazione di onUpgrade e la scrittura di
+      // user_version: tutto lo schema è già v3, la versione dice ancora 1.
+      raw.execute('PRAGMA user_version = 1;');
+
+      final second = _openKiteDb(raw);
+      final rows = {for (final r in await second.sessionDao.allSessions()) r.id: r};
+      expect(rows['session-kite']!.sport, Sport.kite);
+      expect(rows['session-kite']!.syncError, isNull);
+      expect(raw.select('PRAGMA user_version;').single.values.single, 3);
+      await second.close();
     },
   );
 }
