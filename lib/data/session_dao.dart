@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import '../domain/session_metrics.dart';
 import '../domain/session_summary.dart';
 import '../domain/sport.dart';
+import '../domain/track_codec.dart';
 import '../domain/track_point.dart';
 import 'db.dart';
 
@@ -70,6 +71,22 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
     required List<TrackPoint> cleanedTrack,
     String? spotName,
     String? notes,
+  }) => insertFullSessionEncoded(
+    summary: summary,
+    metricsJson: jsonEncode(metrics.toJson()),
+    trackJson: encodeTrackCompact(cleanedTrack),
+    spotName: spotName,
+    notes: notes,
+  );
+
+  /// Variante con blob già serializzati (da un `Isolate.run`): l'isolate UI
+  /// non paga né l'encode né la copia degli oggetti.
+  Future<void> insertFullSessionEncoded({
+    required SessionSummary summary,
+    required String metricsJson,
+    required String trackJson,
+    String? spotName,
+    String? notes,
   }) {
     return into(sessions).insert(
       SessionsCompanion.insert(
@@ -79,8 +96,9 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
         durationS: summary.durationS,
         spotName: Value(spotName),
         notes: Value(notes),
-        metricsJson: jsonEncode(metrics.toJson()),
-        trackJson: jsonEncode(cleanedTrack.map((p) => p.toJson()).toList()),
+        metricsJson: metricsJson,
+        trackJson: trackJson,
+        metricsVersion: const Value(SessionMetrics.currentVersion),
       ),
       mode: InsertMode.insertOrIgnore,
     );

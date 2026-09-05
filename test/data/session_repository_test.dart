@@ -59,4 +59,21 @@ void main() {
     await expectLater(repo.ingestWatchPayload(j), throwsA(isA<UnsupportedSchemaError>()));
     expect(await db.sessionDao.allSessions(), isEmpty);
   });
+
+  test('ingest salva la traccia compatta e chiama onIngested (A42/N262)', () async {
+    final s = buildKiteSession();
+    String? ingested;
+    repo.onIngested = (String id) => ingested = id;
+    final String id = await repo.ingestWatchPayload(s.payload.toJson());
+    expect(ingested, id);
+    final String? track = await db.sessionDao.trackJsonById(id);
+    expect(track, isNot(contains('"accuracyM":null')));
+  });
+
+  test('payload malformato dentro l\'isolate riemerge come FormatException, mai RemoteError', () async {
+    final Map<String, dynamic> j = buildKiteSession().payload.toJson();
+    (j['track'] as List)[0] = {'tMs': 'x'};
+    await expectLater(repo.ingestWatchPayload(j), throwsA(isA<FormatException>()));
+    expect(await db.sessionDao.allSessions(), isEmpty);
+  });
 }
