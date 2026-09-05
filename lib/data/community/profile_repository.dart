@@ -651,7 +651,9 @@ final profileBootstrapProvider = Provider<void>((ref) {
             sports: sportsArrayFromPref(prefs.sport),
             homeSpotId: validHomeSpotId(prefs.homeSpot),
           )
-          .catchError((_) {}),
+          .catchError((Object e, StackTrace st) {
+            KiteLog.w('profile', 'push onboarding profilo fallito per ${user.id}', error: e, stackTrace: st);
+          }),
     );
   });
 });

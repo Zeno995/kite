@@ -3,7 +3,7 @@
 /// una lista di sink — E0.8 registra quello Sentry. Un sink che lancia viene
 /// isolato: il logging non deve mai essere la causa di un crash.
 ///
-/// Regola di casa: mai un catch che ignora l'errore (parametro `_`). Sempre
+/// Regola di casa: mai `catch (_)`. Sempre
 /// `catch (e, st) { KiteLog.w('<tag>', '<cosa stavo facendo>', error: e, stackTrace: st); … }`
 /// e poi il comportamento onesto verso l'utente (null/empty state/SnackBar).
 library;
