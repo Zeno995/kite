@@ -1,13 +1,27 @@
 name: Supabase keep-alive
 
-# Il free tier Supabase mette in pausa i progetti senza attivita' per 7
-# giorni. Questo workflow fa una GET innocua ogni lunedi'' e giovedi'' per
-# tenerlo sveglio, ben sotto la soglia dei 7 giorni anche nella settimana
+# Il free tier Supabase mette in pausa i progetti senza attività per 7 giorni.
+# Ping innocuo lunedì e giovedì, ben sotto la soglia anche nella settimana
 # peggiore.
+#
+# Due limiti noti (N196):
+# - GitHub DISABILITA gli scheduled workflow dei repo PUBBLICI dopo 60 giorni
+#   senza push. Per questo il ping è duplicato fuori da GitHub
+#   (docs/ops/n8n-supabase-keepalive.json) — vedi DEPLOY.md § Keep-alive.
+# - Un ping fallito apre (o commenta) una issue "Supabase keep-alive fallito":
+#   la mail di GitHub sul workflow rosso da sola passa inosservata.
+#
+# La anon key qui sotto è pubblica by design (è nel binario dell'app). Se si
+# ruota il JWT secret / si migra a sb_publishable_ va aggiornata anche qui:
+# docs/notes/secrets-rotation.md.
 on:
   schedule:
     - cron: '0 8 * * 1,4'
   workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
 
 jobs:
   ping:
@@ -15,6 +29,30 @@ jobs:
     steps:
       - name: Ping Supabase REST
         run: |
-          # chiave pubblica by design, previene la pausa free-tier a 7gg
-          curl -f "https://xwjmljzunlhhexthtsuf.supabase.co/rest/v1/spots?select=id&limit=1" \
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 30 \
+            "https://xwjmljzunlhhexthtsuf.supabase.co/rest/v1/spots?select=id&limit=1" \
             -H "apikey: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh3am1sanp1bmxoaGV4dGh0c3VmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODU4MjkxNTAsImV4cCI6MjEwMTQwNTE1MH0.AOfW3ULLBs0TNjMNxAhnYNmIKugCt0PShKfLj1tmTlU"
+
+      - name: Apri o aggiorna la issue di alert
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = 'Supabase keep-alive fallito';
+            const body = [
+              `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              '',
+              'Se il progetto è in pausa: dashboard Supabase → Restore project.',
+              'Poi verificare il ping n8n (docs/ops/n8n-supabase-keepalive.json) e DEPLOY.md § Keep-alive.',
+            ].join('\n');
+            const { data: open } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo, state: 'open', per_page: 50,
+            });
+            const existing = open.find((i) => i.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, body,
+              });
+            } else {
+              await github.rest.issues.create({ owner: context.repo.owner, repo: context.repo.repo, title, body });
+            }

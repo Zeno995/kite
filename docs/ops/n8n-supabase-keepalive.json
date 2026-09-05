@@ -1,0 +1,40 @@
+{
+  "name": "Kite – Supabase keep-alive",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "cronExpression", "expression": "0 8 * * 1,4" }
+          ]
+        }
+      },
+      "name": "Lun/Gio 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "url": "https://xwjmljzunlhhexthtsuf.supabase.co/rest/v1/spots?select=id&limit=1",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh3am1sanp1bmxoaGV4dGh0c3VmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODU4MjkxNTAsImV4cCI6MjEwMTQwNTE1MH0.AOfW3ULLBs0TNjMNxAhnYNmIKugCt0PShKfLj1tmTlU" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "name": "Ping Supabase REST",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 0]
+    }
+  ],
+  "connections": {
+    "Lun/Gio 08:00": {
+      "main": [[{ "node": "Ping Supabase REST", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}

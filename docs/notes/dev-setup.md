@@ -6,6 +6,8 @@
 `SUPABASE_URL`, `SUPABASE_PROJECT_REF`, `SUPABASE_ANON_KEY`,
 `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_PASSWORD`.
 
+Rotazione: `docs/notes/secrets-rotation.md`.
+
 ## Run dell'app con backend attivo
 
 ```sh

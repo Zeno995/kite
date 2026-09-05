@@ -145,6 +145,21 @@ eredita nulla, quindi `flutter run` non mostrava mai il problema.
 l'iPhone saliva di build e il watch restava indietro: sul polso girava
 codice vecchio senza dirlo.
 
+## Keep-alive Supabase
+
+Free tier: 7 giorni senza attività → progetto in pausa → login, feed, meteo
+e sync morti per tutti. Due ping indipendenti:
+
+1. `.github/workflows/supabase-keepalive.yml` (lun/gio 08:00 UTC). Apre una
+   issue se fallisce. **Limite**: repo pubblico → GitHub disabilita lo
+   schedule dopo 60 giorni senza push. Ultimo push su origin: 2026-08-04 →
+   scadenza ~2026-10-03 se non si pusha prima.
+2. Workflow n8n `docs/ops/n8n-supabase-keepalive.json` sull'istanza che ospita
+   l'IPA Store. Non dipende da GitHub. Da importare e attivare a mano.
+
+Se il progetto è già in pausa: dashboard → Restore. I dati restano (fino a
+90 giorni di pausa sul free tier), ma il ripristino richiede minuti.
+
 ## Backup e restore
 
 Il free tier Supabase non fa backup. Due livelli:
