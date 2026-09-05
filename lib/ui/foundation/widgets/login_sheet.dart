@@ -21,11 +21,12 @@ const String _kExplainer =
     'resta libero';
 
 /// Data-honesty copy (global-constraints.md) for when
-/// [supabaseClientProvider] is `null` — no plausible-looking sign-in button
-/// shown, just the reason it can't work right now.
-const String _kOfflineExplainer =
-    'Serve una connessione per accedere — il tracking resta libero anche '
-    'offline.';
+/// [supabaseClientProvider] is `null`. That is a compile-time fact (no
+/// `--dart-define`), NOT a network state — the app has no reachability check
+/// (A46), so the copy names the build, never "offline".
+const String _kBackendMissingExplainer =
+    'Accesso non disponibile: questa build è stata compilata senza backend. '
+    'Il tracking resta libero.';
 
 const String _kRetryMessage = 'Accesso non riuscito.';
 
@@ -111,7 +112,7 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
     final KiteColors colors = context.kiteColors;
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final AuthRepository? repo = ref.watch(authRepositoryProvider);
-    final bool offline = repo == null;
+    final bool backendMissing = repo == null;
 
     return SafeArea(
       child: Padding(
@@ -128,10 +129,10 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
             Text(_kTitle, style: KiteText.titleSm(color: colors.textPrimary)),
             const SizedBox(height: KiteSpacing.s3),
             Text(
-              offline ? _kOfflineExplainer : _kExplainer,
+              backendMissing ? _kBackendMissingExplainer : _kExplainer,
               style: KiteText.body(color: colors.textSecondary),
             ),
-            if (!offline) ...[
+            if (!backendMissing) ...[
               const SizedBox(height: KiteSpacing.s5),
               // Apple mandates the literal black/white of these two HIG
               // styles for this exact button graphic (not our app's token

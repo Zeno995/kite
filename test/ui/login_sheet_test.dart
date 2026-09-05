@@ -85,13 +85,10 @@ void main() {
     );
 
     testWidgets(
-      'backend not configured: sheet shows the offline copy, no Apple '
-      'button, and tap-outside dismiss resolves false',
+      'backend not configured: sheet says the BUILD lacks a backend (not '
+      '"offline"), no Apple button, tap-outside dismiss resolves false',
       (tester) async {
         bool? result;
-        // No overrides — supabaseClientProvider defaults to null in tests
-        // (no --dart-define), same offline-only contract as
-        // supabase_env_test.dart.
         await tester.pumpWidget(
           _harness(overrides: [], onResult: (bool r) => result = r),
         );
@@ -100,10 +97,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Accedi'), findsOneWidget);
-        expect(
-          find.textContaining('Serve una connessione per accedere'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('compilata senza backend'), findsOneWidget);
+        // A46: nessun check di rete esiste, quindi "serve una connessione"
+        // sarebbe una bugia — la copy deve parlare della build.
+        expect(find.textContaining('Serve una connessione'), findsNothing);
         expect(find.byType(SignInWithAppleButton), findsNothing);
 
         await tester.tapAt(const Offset(20, 20));

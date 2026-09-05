@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'app_bootstrap.dart';
 import 'data/community/profile_repository.dart';
 import 'data/db.dart';
 import 'data/providers.dart';
@@ -16,13 +17,22 @@ import 'data/session_repository.dart';
 import 'dev/dev_seed.dart';
 import 'platform/watch_sync.dart';
 import 'ui/foundation/theme.dart';
+import 'ui/screens/misconfigured_build_screen.dart';
 import 'ui/shell/router.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Backend condizionale: senza --dart-define-from-file=.env.app l'app
-  // parte offline-only, zero crash (spec §8 — tracking senza login).
-  if (SupabaseEnv.configured) {
+  final BackendMode backendMode = currentBackendMode;
+  if (backendMode == BackendMode.releaseMisconfigured) {
+    // A46: una release senza define era una build "sana" all'apparenza ma
+    // offline-only, senza alcun segnale. È un errore di packaging, non uno
+    // stato d'uso: si mostra la schermata di errore e nient'altro.
+    runApp(const MisconfiguredBuildApp());
+    return;
+  }
+  // Backend condizionale: senza --dart-define-from-file=.env.app una build
+  // debug parte offline-only, zero crash (spec §8 — tracking senza login).
+  if (backendMode == BackendMode.configured) {
     await Supabase.initialize(
       url: SupabaseEnv.url,
       // `publishableKey` è il parametro non deprecato di supabase_flutter
