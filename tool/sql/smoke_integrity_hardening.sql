@@ -9,6 +9,49 @@
 begin;
 
 -- ============================================================
+-- 0. Gli 8 CHECK di plausibilita' esistono e sono VALID.
+--    E' il deliverable di 20260905090000_integrity_validate: i CHECK creati
+--    NOT VALID da 20260828090000 sono gia' attivi su ogni INSERT, quindi i casi
+--    1-3 qui sotto sarebbero verdi anche senza il VALIDATE. Solo questo blocco
+--    fallisce se un giorno i vincoli tornano NOT VALID.
+-- ============================================================
+do $$
+declare
+  attesi text[] := array[
+    'session_metrics_distance_plausible',
+    'session_metrics_max_speed_plausible',
+    'session_metrics_avg_speed_plausible',
+    'session_metrics_avg_le_max',
+    'session_metrics_jump_count_plausible',
+    'session_metrics_max_jump_plausible',
+    'session_metrics_airtime_plausible',
+    'session_metrics_foil_time_plausible'
+  ];
+  mancanti text;
+  non_validi text;
+begin
+  select string_agg(nome, ', ' order by nome) into mancanti
+    from unnest(attesi) as nome
+   where not exists (
+     select 1 from pg_constraint
+      where conrelid = 'public.session_metrics'::regclass
+        and contype = 'c'
+        and conname = nome);
+  if mancanti is not null then
+    raise exception 'integrity_validate: CHECK mancanti su session_metrics: %', mancanti;
+  end if;
+
+  select string_agg(conname, ', ' order by conname) into non_validi
+    from pg_constraint
+   where conrelid = 'public.session_metrics'::regclass
+     and contype = 'c'
+     and not convalidated;
+  if non_validi is not null then
+    raise exception 'integrity_validate: CHECK ancora NOT VALID su session_metrics: %', non_validi;
+  end if;
+end $$;
+
+-- ============================================================
 -- Setup (ruolo postgres): utenti A e B + spot.
 -- ============================================================
 insert into auth.users (id, email) values

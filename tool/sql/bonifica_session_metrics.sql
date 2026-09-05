@@ -20,5 +20,10 @@ update public.session_metrics set total_airtime_s = null
 update public.session_metrics set foil_time_s = null
  where foil_time_s is not null and not (foil_time_s >= 0 and foil_time_s <= 86400 and foil_time_s <> 'NaN'::double precision);
 
+-- Il refresh sta dentro la transazione di proposito: bonifica e leaderboard
+-- ricadono nello stesso commit. `refresh materialized view concurrently` NON e'
+-- fra i comandi vietati da PreventInTransactionBlock (lo sono CREATE/REINDEX INDEX
+-- CONCURRENTLY, VACUUM, CLUSTER): e' DML transazionale su una MV popolata con
+-- unique index. Verificato sul DB live, PostgreSQL 17.6, in begin/commit.
 refresh materialized view concurrently public.leaderboard_mv;
 commit;
