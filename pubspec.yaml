@@ -49,6 +49,7 @@ dependencies:
   crypto: ^3.0.7
   image_picker: ^1.2.3
   image: ^4.9.2
+  sentry_flutter: ^9.29.0
 
 dev_dependencies:
   flutter_test:

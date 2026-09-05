@@ -77,6 +77,32 @@ grep -q '^SUPABASE_URL=' "$ENV_APP" && grep -q '^SUPABASE_ANON_KEY=' "$ENV_APP" 
   || die "$ENV_APP non contiene SUPABASE_URL e SUPABASE_ANON_KEY"
 ok "$ENV_APP presente"
 
+# SENTRY_* (facoltative) per l'upload dei dSYM: stessa load_env di tool/db.sh
+# (E0.3), senza `source .env` — le credenziali non finiscono nell'ambiente
+# come side-effect di un source qualunque.
+env_file="$ROOT/.env"
+load_env() {
+  local line key value
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"
+    value="${line#*=}"
+    key="${key%"${key##*[![:space:]]}"}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    if [[ ${#value} -ge 2 && ( "$value" == \"*\" || "$value" == \'*\' ) ]]; then
+      value="${value:1:${#value}-2}"
+    fi
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    printf -v "$key" '%s' "$value"
+    # shellcheck disable=SC2163  # $key contiene il NOME della variabile da esportare, non un valore letterale: è voluto.
+    export "$key"
+  done < "$env_file"
+}
+[[ -f "$env_file" ]] && load_env
+
 [[ -f "$EXPORT_OPTIONS" ]] || die "$EXPORT_OPTIONS mancante"
 grep -q 'REPLACE_WITH_ADHOC_PROFILE_NAME' "$EXPORT_OPTIONS" \
   && die "$EXPORT_OPTIONS ha ancora i segnaposto dei profili.
@@ -139,6 +165,17 @@ flutter build ipa \
 IPA_PATH=$(find build/ios/ipa -name '*.ipa' -maxdepth 1 2>/dev/null | head -1)
 [[ -n "$IPA_PATH" ]] || die "Nessuna IPA prodotta in build/ios/ipa"
 ok "IPA: $IPA_PATH ($(du -h "$IPA_PATH" | cut -f1))"
+
+# dSYM verso Sentry, solo se configurato: senza simboli gli stack nativi
+# (watch bridge, plugin) arrivano come indirizzi.
+if command -v sentry-cli >/dev/null && [[ -n "${SENTRY_AUTH_TOKEN:-}" && -n "${SENTRY_ORG:-}" && -n "${SENTRY_PROJECT:-}" ]]; then
+  ARCHIVE=$(find build/ios/archive -name '*.xcarchive' -maxdepth 1 2>/dev/null | head -1)
+  [[ -n "$ARCHIVE" ]] && SENTRY_AUTH_TOKEN="$SENTRY_AUTH_TOKEN" sentry-cli debug-files upload \
+      --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" "$ARCHIVE/dSYMs" \
+    && ok "dSYM caricati su Sentry" || die "upload dSYM fallito"
+else
+  echo "  – dSYM non caricati (sentry-cli o SENTRY_AUTH_TOKEN/ORG/PROJECT assenti)"
+fi
 
 # ------------------------------------------------------- verifica dell'IPA
 # Tre difetti passano silenziosamente la build e si manifestano solo sul

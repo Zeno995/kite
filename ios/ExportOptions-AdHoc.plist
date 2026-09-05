@@ -22,7 +22,7 @@
 	<false/>
 
 	<key>uploadSymbols</key>
-	<false/>
+	<true/>
 
 	<!--
 		DUE profili, non uno: la watch app è un bundle separato con un proprio

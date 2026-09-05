@@ -40,9 +40,11 @@ load_env
 : "${SUPABASE_URL:?SUPABASE_URL mancante in .env}"
 : "${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY mancante in .env}"
 
-cat > "$out_file" <<EOF
-SUPABASE_URL=${SUPABASE_URL}
-SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
-EOF
+{
+  echo "SUPABASE_URL=${SUPABASE_URL}"
+  echo "SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}"
+  # Opzionale: senza SENTRY_DSN l'app parte con il crash reporting spento.
+  [[ -n "${SENTRY_DSN:-}" ]] && echo "SENTRY_DSN=${SENTRY_DSN}"
+} > "$out_file"
 
 echo "Generato $out_file"

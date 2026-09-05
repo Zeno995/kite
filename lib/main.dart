@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_bootstrap.dart';
+import 'core/crash_reporting.dart';
 import 'data/community/profile_repository.dart';
 import 'data/db.dart';
 import 'data/providers.dart';
@@ -30,31 +31,33 @@ void main() async {
     runApp(const MisconfiguredBuildApp());
     return;
   }
-  // Backend condizionale: senza --dart-define-from-file=.env.app una build
-  // debug parte offline-only, zero crash (spec §8 — tracking senza login).
-  if (backendMode == BackendMode.configured) {
-    await Supabase.initialize(
-      url: SupabaseEnv.url,
-      // `publishableKey` è il parametro non deprecato di supabase_flutter
-      // 2.16; accetta comunque la classica anon key JWT (SUPABASE_ANON_KEY).
-      publishableKey: SupabaseEnv.anonKey,
+  await CrashReporting.run(() async {
+    // Backend condizionale: senza --dart-define-from-file=.env.app una build
+    // debug parte offline-only, zero crash (spec §8 — tracking senza login).
+    if (backendMode == BackendMode.configured) {
+      await Supabase.initialize(
+        url: SupabaseEnv.url,
+        // `publishableKey` è il parametro non deprecato di supabase_flutter
+        // 2.16; accetta comunque la classica anon key JWT (SUPABASE_ANON_KEY).
+        publishableKey: SupabaseEnv.anonKey,
+      );
+    }
+    final db = KiteDb(driftDatabase(name: 'kite'));
+    final repository = SessionRepository(db);
+    MethodChannelWatchSync(onPayload: repository.ingestWatchPayload);
+    final prefs = await SharedPreferences.getInstance();
+    await seedDevDataIfEmpty(db);
+    runApp(
+      ProviderScope(
+        overrides: [
+          kiteDbProvider.overrideWithValue(db),
+          sessionRepositoryProvider.overrideWithValue(repository),
+          preferencesProvider.overrideWithValue(KitePreferences(prefs)),
+        ],
+        child: const KiteApp(),
+      ),
     );
-  }
-  final db = KiteDb(driftDatabase(name: 'kite'));
-  final repository = SessionRepository(db);
-  MethodChannelWatchSync(onPayload: repository.ingestWatchPayload);
-  final prefs = await SharedPreferences.getInstance();
-  await seedDevDataIfEmpty(db);
-  runApp(
-    ProviderScope(
-      overrides: [
-        kiteDbProvider.overrideWithValue(db),
-        sessionRepositoryProvider.overrideWithValue(repository),
-        preferencesProvider.overrideWithValue(KitePreferences(prefs)),
-      ],
-      child: const KiteApp(),
-    ),
-  );
+  });
 }
 
 /// `ConsumerStatefulWidget` (not the plain `ConsumerWidget` this was before

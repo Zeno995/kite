@@ -170,3 +170,13 @@ Restore da artifact GitHub: scaricare, `gpg -d kite-backup-<data>.tgz.gpg > b.tg
 `tar xzf b.tgz`, poi `tool/db.sh psql -v ON_ERROR_STOP=1 -f backup/schema.sql`
 su un progetto vuoto e `-f backup/data.sql`; i file storage si ricaricano con
 `supabase storage cp -r backup/storage/tracks ss:///tracks --linked`.
+
+## Crash reporting
+
+`SENTRY_DSN` in `.env` → `tool/gen_env_app.sh` lo mette in `.env.app` → il
+binario lo legge con `String.fromEnvironment`. Senza DSN l'app parte con il
+reporting spento (nessun errore, nessun invio). Gli errori non fatali dei
+`catch (e, st)` arrivano come eventi warning/error con tag `kite.tag`; i
+crash con le integrazioni native. `uploadSymbols=true` nell'ExportOptions e
+`sentry-cli debug-files upload` nello script (se `SENTRY_AUTH_TOKEN`,
+`SENTRY_ORG`, `SENTRY_PROJECT` sono in `.env`) simbolicano gli stack nativi.
