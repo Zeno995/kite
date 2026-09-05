@@ -16,6 +16,8 @@ import 'data/remote/supabase_env.dart';
 import 'data/remote/supabase_providers.dart';
 import 'data/session_providers.dart';
 import 'data/session_repository.dart';
+import 'data/sync/sync_scheduler.dart';
+import 'data/sync/sync_service.dart';
 import 'dev/dev_seed.dart';
 import 'platform/watch_sync.dart';
 import 'ui/foundation/theme.dart';
@@ -64,9 +66,10 @@ void main() async {
 /// `ConsumerStatefulWidget` (not the plain `ConsumerWidget` this was before
 /// T9) solely to host the [WidgetsBindingObserver] that kicks the sync
 /// worker (T9 — `data/sync/sync_service.dart`) on app start and on
-/// `AppLifecycleState.resumed`; the third trigger point ("dopo ogni
-/// enqueue") lives inside `SyncService` itself (`publishSession`/
-/// `updateMeta` kick their own drain).
+/// `AppLifecycleState.resumed`, e che possiede il [SyncScheduler] dei retry
+/// (N144); gli altri trigger vivono altrove: "dopo ogni enqueue" dentro
+/// `SyncService` (`publishSession`/`updateMeta` kick their own drain) e
+/// "token rinnovato" in `syncResumeProvider`.
 class KiteApp extends ConsumerStatefulWidget {
   const KiteApp({super.key});
 
@@ -75,6 +78,10 @@ class KiteApp extends ConsumerStatefulWidget {
 }
 
 class _KiteAppState extends ConsumerState<KiteApp> with WidgetsBindingObserver {
+  /// Riarma i retry dell'outbox finché l'app è in foreground (N144);
+  /// cancellato su pause/detach così nessun timer resta appeso in background.
+  SyncScheduler? _scheduler;
+
   @override
   void initState() {
     super.initState();
@@ -100,25 +107,38 @@ class _KiteAppState extends ConsumerState<KiteApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _scheduler?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      // A41: i rollup temporali (30 giorni) sono derivati da
-      // `appClockProvider`; senza questa invalidazione resterebbero
-      // congelati all'istante del primo build.
-      ref.invalidate(appClockProvider);
-      _kickSync();
+    switch (state) {
+      case AppLifecycleState.resumed:
+        // A41: i rollup temporali (30 giorni) sono derivati da
+        // `appClockProvider`; senza questa invalidazione resterebbero
+        // congelati all'istante del primo build.
+        ref.invalidate(appClockProvider);
+        _kickSync();
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        _scheduler?.cancel();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+        break;
     }
   }
 
-  /// No-op when the backend isn't configured or nothing is queued —
-  /// `SyncService.drainOnce` is cheap to call speculatively.
+  /// Foreground/avvio: se c'è un utente, un worker eventualmente in pausa
+  /// riparte (A12 — il token è già stato rinnovato da supabase_flutter
+  /// mentre l'app era in background) e il drain viene armato dallo scheduler
+  /// (N144). No-op quando il backend non è configurato o la coda è vuota.
   void _kickSync() {
-    unawaited(ref.read(syncServiceProvider)?.drainOnce());
+    final SyncService? sync = ref.read(syncServiceProvider);
+    if (sync == null) return;
+    if (ref.read(authUserProvider).valueOrNull != null) sync.resumeAfterAuth();
+    unawaited((_scheduler ??= SyncScheduler(sync)).kick());
   }
 
   @override

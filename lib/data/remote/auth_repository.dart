@@ -121,6 +121,12 @@ class AuthRepository {
       .map((AuthState state) => state.session?.user)
       .distinct((User? previous, User? next) => previous?.id == next?.id);
 
+  /// Eventi auth grezzi, senza de-duplica per user id: `syncResumeProvider`
+  /// ha bisogno anche di `tokenRefreshed` (stesso utente, token nuovo) per
+  /// riattivare un worker in pausa (A12) — `userChanges`, `.distinct` per
+  /// id, lo filtrerebbe.
+  Stream<AuthState> get authEvents => _auth.onAuthStateChange;
+
   User? get currentUser => _auth.currentUser;
 
   /// Native Sign in with Apple → Supabase session. Flow: generate a raw

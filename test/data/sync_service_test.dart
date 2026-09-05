@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
+import 'package:kite/data/session_dao.dart';
 import 'package:kite/data/sync/outbox_dao.dart';
 import 'package:kite/data/sync/sync_api.dart';
 import 'package:kite/data/sync/sync_service.dart';
@@ -427,7 +429,26 @@ void main() {
       },
     );
 
-    test('publishing while signed out pauses instead of retrying forever', () async {
+    test('un drain da sloggati mette in pausa invece di riprovare all\'infinito', () async {
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      String? current = 'user-1';
+      final SyncService service = SyncService(
+        db: db,
+        api: fake,
+        currentUserId: () => current,
+        autoDrain: false,
+      );
+
+      await service.publishSession(id, 'public');
+      current = null; // logout prima che la coda parta
+      await service.drainOnce();
+
+      expect(service.authPaused, isTrue);
+      expect(fake.uploadTrackCalls, isEmpty);
+    });
+
+    test('publishSession da sloggati è un errore di programmazione: niente coda', () async {
       final String id = await seedSession();
       final FakeSyncApi fake = FakeSyncApi();
       final SyncService service = SyncService(
@@ -437,11 +458,16 @@ void main() {
         autoDrain: false,
       );
 
-      await service.publishSession(id, 'public');
-      await service.drainOnce();
+      // La UI passa sempre dal gate `ensureSignedIn` (session_detail_screen):
+      // arrivare qui senza utente significa che il gate manca, e accodare
+      // un'entry senza proprietario (N142) sarebbe peggio che fallire.
+      await expectLater(service.publishSession(id, 'public'), throwsStateError);
 
-      expect(service.authPaused, isTrue);
-      expect(fake.uploadTrackCalls, isEmpty);
+      expect((await db.sessionDao.metaById(id))!.syncStatus, 'local');
+      expect(
+        await OutboxDao(db).dueEntries(DateTime.now().add(const Duration(days: 1))),
+        isEmpty,
+      );
     });
   });
 
@@ -510,5 +536,151 @@ void main() {
       expect(fake.sessions.containsKey('sess-user-2'), isFalse);
       expect(fake.sessionGearLinks.containsKey('sess-user-2'), isFalse);
     });
+  });
+  group('dead-letter (A44)', () {
+    test('un errore permanente porta subito la riga a failed con syncError leggibile', () async {
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      fake.failNextCall('publishSession', const SyncPermanentException('23514', 'violates check max_jump_m'));
+      final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+
+      final SessionMeta meta = (await db.sessionDao.metaById(id))!;
+      expect(meta.syncStatus, 'failed');
+      expect(meta.syncError, contains('23514'));
+      expect(await OutboxDao(db).dueEntries(DateTime.now().add(const Duration(days: 365))), isEmpty);
+    });
+
+    test('dopo kMaxSyncAttempts fallimenti transitori la riga va in failed', () async {
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      DateTime clock = DateTime.utc(2026, 1, 1);
+      final SyncService service = SyncService(
+        db: db, api: fake, now: () => clock, currentUserId: () => 'user-1', autoDrain: false, random: math.Random(1),
+      );
+      await service.publishSession(id, 'public');
+      for (int i = 0; i < kMaxSyncAttempts; i++) {
+        fake.failNextCall('uploadTrack', Exception('blip $i'));
+        await service.drainOnce();
+        clock = clock.add(const Duration(hours: 1));
+      }
+      expect((await db.sessionDao.metaById(id))!.syncStatus, 'failed');
+      expect(fake.uploadTrackCalls, hasLength(kMaxSyncAttempts));
+    });
+
+    test('retryFailed rimette in coda e discardFailed riporta a local', () async {
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      fake.failNextCall('publishSession', const SyncPermanentException('42501', 'rls'));
+      final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+      expect((await db.sessionDao.metaById(id))!.syncStatus, 'failed');
+
+      await service.retryFailed(id);
+      expect((await db.sessionDao.metaById(id))!.syncStatus, 'queued');
+      await service.drainOnce();
+      expect((await db.sessionDao.metaById(id))!.syncStatus, 'synced');
+
+      final String id2 = await seedWingSession();
+      fake.failNextCall('publishSession', const SyncPermanentException('42501', 'rls'));
+      await service.publishSession(id2, 'public');
+      await service.drainOnce();
+      await service.discardFailed(id2);
+      final SessionMeta m2 = (await db.sessionDao.metaById(id2))!;
+      expect(m2.syncStatus, 'local');
+      expect(m2.syncError, isNull);
+    });
+  });
+
+  test('owner catturato all\'enqueue: un altro utente al drain non carica nulla (N142)', () async {
+    final String id = await seedSession();
+    final FakeSyncApi fake = FakeSyncApi();
+    String current = 'user-A';
+    final SyncService service = SyncService(db: db, api: fake, currentUserId: () => current, autoDrain: false);
+    await service.publishSession(id, 'public');
+    expect((await db.sessionDao.metaById(id))!.publishedByUserId, 'user-A');
+
+    current = 'user-B';
+    await service.drainOnce();
+    expect(fake.uploadTrackCalls, isEmpty);
+    expect(service.authPaused, isFalse);
+    final SyncOutboxData entry = (await OutboxDao(db).dueEntries(DateTime.now().add(const Duration(days: 1)))).single;
+    expect(entry.lastError, contains('user-A'));
+    expect((await db.sessionDao.metaById(id))!.syncStatus, 'queued');
+
+    current = 'user-A';
+    await service.drainOnce();
+    expect(fake.uploadTrackCalls, [id]);
+    expect(fake.sessions[id]!.userId, 'user-A');
+  });
+
+  test('il payload gzip caricato è la traccia pulita, decodificabile (N13)', () async {
+    final String id = await seedSession();
+    final FakeSyncApi fake = FakeSyncApi();
+    final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+    await service.publishSession(id, 'public');
+    await service.drainOnce();
+
+    final List<int> bytes = fake.uploadedTracks['user-1/$id.json.gz']!;
+    final List<dynamic> json = jsonDecode(utf8.decode(gzip.decode(bytes))) as List<dynamic>;
+    final analyzed = analyzeSession(buildKiteSession().payload);
+    expect(json.length, analyzed.cleanedTrack.length);
+    expect((json.first as Map)['tMs'], analyzed.cleanedTrack.first.tMs);
+    expect(fake.metrics[id]!.trackVersion, 1);
+  });
+
+  test('retry con riga locale cambiata: il remoto conserva il primo valore (N14)', () async {
+    final String id = await seedSession();
+    final FakeSyncApi fake = FakeSyncApi();
+    final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+    await service.publishSession(id, 'public');
+    await service.drainOnce();
+    // Seconda pubblicazione "forzata" con altra visibilità: la fake ignora.
+    await service.discardFailed(id); // riporta a local per il test
+    await service.publishSession(id, 'private');
+    await service.drainOnce();
+    expect(fake.sessions[id]!.visibility, 'public');
+  });
+
+  test('nextDueAt: null a coda vuota, now per entry fresche, il min dei nextRetryAt altrimenti', () async {
+    final String id = await seedSession();
+    final FakeSyncApi fake = FakeSyncApi();
+    DateTime clock = DateTime.utc(2026, 1, 1, 10);
+    final SyncService service = SyncService(
+      db: db, api: fake, now: () => clock, currentUserId: () => 'user-1', autoDrain: false, random: math.Random(3),
+    );
+    expect(await service.nextDueAt(), isNull);
+    await service.publishSession(id, 'public');
+    expect(await service.nextDueAt(), clock);
+    fake.failNextCall('uploadTrack', Exception('blip'));
+    await service.drainOnce();
+    final DateTime? next = await service.nextDueAt();
+    expect(next, isNotNull);
+    expect(next!.isAfter(clock), isTrue);
+  });
+
+  test('una traccia oltre la soglia viene compressa fuori dall\'isolate UI e arriva integra (A93)', () async {
+    final String id = await seedSession();
+    // ~1,2 MB di JSON, l'ordine di grandezza di una sessione da 3 h: sopra
+    // `kGzipIsolateThresholdBytes` il gzip gira in `Isolate.run`.
+    final String trackJson = jsonEncode([
+      for (int i = 0; i < 20000; i++)
+        {'tMs': i * 1000, 'lat': 43.0 + i / 1e6, 'lon': 10.0, 'speedMs': 9.5},
+    ]);
+    expect(trackJson.length, greaterThan(kGzipIsolateThresholdBytes));
+    await (db.update(db.sessions)..where((t) => t.id.equals(id)))
+        .write(SessionsCompanion(trackJson: Value(trackJson)));
+
+    final FakeSyncApi fake = FakeSyncApi();
+    final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+    await service.publishSession(id, 'public');
+    await service.drainOnce();
+
+    final List<int> bytes = fake.uploadedTracks['user-1/$id.json.gz']!;
+    expect(utf8.decode(gzip.decode(bytes)), trackJson);
+    expect((await db.sessionDao.metaById(id))!.syncStatus, 'synced');
   });
 }

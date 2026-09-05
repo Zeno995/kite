@@ -6,9 +6,9 @@
 /// **Test seam**: no real `Timer`/`Future.delayed` anywhere in this class —
 /// `now` is an injectable clock (defaults to [DateTime.now]) and the worker
 /// itself is driven by explicitly calling [drainOnce] rather than a
-/// self-scheduling loop. Production code (`main.dart`) calls [drainOnce] at
-/// three points (app start, `AppLifecycleState.resumed`, and internally
-/// after every enqueue via [autoDrain]); tests construct the service with
+/// self-scheduling loop. Production code drives it from fuori (app start e
+/// `AppLifecycleState.resumed` via `main.dart`, ogni enqueue via [autoDrain],
+/// i retry a tempo via `SyncScheduler`); tests construct the service with
 /// `autoDrain: false` so [publishSession]/[updateMeta] never race a
 /// background drain, then call [drainOnce] themselves and `await` it —
 /// fully deterministic, no polling/sleeping required.
@@ -17,6 +17,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
@@ -25,12 +26,38 @@ import '../../core/kite_log.dart';
 import '../../domain/session_metrics.dart';
 import '../../metrics/thresholds.dart';
 import '../db.dart';
+import '../session_dao.dart';
 import 'outbox_dao.dart';
 import 'publish_limits.dart';
 import 'sync_api.dart';
 
 const String _kKindPublishSession = 'publish_session';
 const String _kKindUpdateSessionMeta = 'update_session_meta';
+
+/// Oltre questo numero di fallimenti transitori l'entry va in dead-letter
+/// (A44): otto tentativi con questo backoff coprono un quarto d'ora di rete
+/// assente, ben oltre un buco di copertura; se dopo di quelli non è ancora
+/// passata, non è un problema di rete e la UI deve poterlo dire.
+const int kMaxSyncAttempts = 8;
+
+/// Soglia oltre cui il gzip della traccia va in un isolate dedicato (A93):
+/// una sessione di 3 h (~1,3 MB di JSON) bloccherebbe l'isolate UI per
+/// decine di millisecondi. Sotto la soglia avviare un isolate costa più
+/// della compressione stessa, quindi resta in linea.
+const int kGzipIsolateThresholdBytes = 128 * 1024;
+
+/// L'entry è stata accodata da un utente diverso da quello ora loggato:
+/// resta in coda (nessun tentativo consumato), riprovata fra un'ora o al
+/// ritorno di quell'account. Non mette in pausa il worker.
+class SyncOwnerMismatchException implements Exception {
+  const SyncOwnerMismatchException(this.owner);
+
+  final String owner;
+
+  @override
+  String toString() =>
+      'SyncOwnerMismatchException: pubblicata con un altro account ($owner)';
+}
 
 class SyncService {
   SyncService({
@@ -66,6 +93,20 @@ class SyncService {
   bool _authPaused = false;
   bool _draining = false;
 
+  /// Invocata alla fine di ogni [drainOnce] (anche senza entry): il
+  /// `SyncScheduler` la usa per riarmare il timer sul prossimo retry (N144).
+  void Function()? onDrainFinished;
+
+  /// Entry parcheggiate perché accodate da un altro account (N142), con il
+  /// proprietario che le sbloccherà: id entry → user id. Il parcheggio
+  /// durevole è il `nextRetryAt` a +1 h scritto sulla riga; questa mappa
+  /// serve solo a rendere l'entry di nuovo esigibile *subito* se quell'
+  /// account rientra prima. Vive in memoria: dopo un riavvio resta la sola
+  /// attesa di un'ora. Un id rimasto qui per un'entry nel frattempo
+  /// cancellata (`discardFailed`) sblocca un update a vuoto, mai una riga
+  /// altrui.
+  final Map<int, String> _parkedForOwner = {};
+
   /// Set by [_kick] when an enqueue happens *while [drainOnce] is already
   /// running* (fix round 1, Finding 2) — [drainOnce] checks this after each
   /// pass and loops again instead of losing the kick, so an entry queued
@@ -86,6 +127,10 @@ class SyncService {
     _authPaused = false;
   }
 
+  /// Istante in cui varrà la pena ridrenare, `null` a coda vuota — il
+  /// `SyncScheduler` ci arma sopra il suo timer.
+  Future<DateTime?> nextDueAt() => _outboxDao.nextDueAt(_now());
+
   /// First publish of a session: flips it local `queued`, enqueues a
   /// `publish_session` outbox entry, kicks the worker. Idempotent — even
   /// against two genuinely concurrent calls for the same [id] (fix round 1,
@@ -100,10 +145,23 @@ class SyncService {
   /// inside its transaction sees that and no-ops. "First call wins" holds
   /// unconditionally, not just for sequential (`await`ed one after another)
   /// callers.
+  ///
+  /// L'utente loggato al momento dell'accodamento diventa il proprietario
+  /// della pubblicazione (`publishedByUserId` + `SyncOutbox.userId`, N142):
+  /// se al drain è loggato un altro account l'entry resta in coda invece di
+  /// finire sul suo profilo. Chiamarla da sloggati è un errore di
+  /// programmazione, non uno stato d'uso — la UI passa sempre dal gate
+  /// `ensureSignedIn` (session_detail_screen).
   Future<void> publishSession(String id, String visibility) async {
+    final String? userId = _currentUserId();
+    if (userId == null) {
+      throw StateError(
+        'publishSession richiede un utente autenticato (gate ensureSignedIn)',
+      );
+    }
     var didEnqueue = false;
     await db.transaction(() async {
-      final SessionRow? row = await db.sessionDao.sessionById(id);
+      final SessionMeta? row = await db.sessionDao.metaById(id);
       if (row == null) return;
       if (row.syncStatus == 'synced' || row.syncStatus == 'queued') {
         return;
@@ -115,7 +173,9 @@ class SyncService {
           visibility: Value(visibility),
           clientUpdatedAt: Value(now),
           publishedAt: Value(row.publishedAt ?? now),
+          publishedByUserId: Value(userId),
           syncStatus: const Value('queued'),
+          syncError: const Value(null),
         ),
       );
 
@@ -123,10 +183,67 @@ class SyncService {
       // transaction above already guarantees only the winning call ever
       // observes `syncStatus` outside `queued`/`synced`, so this branch of
       // this transaction can only ever run once per session.
-      await _outboxDao.enqueue(kind: _kKindPublishSession, refId: id, now: now);
+      await _outboxDao.enqueue(
+        kind: _kKindPublishSession,
+        refId: id,
+        now: now,
+        userId: userId,
+      );
       didEnqueue = true;
     });
     if (didEnqueue) _kick();
+  }
+
+  /// Dead-letter → coda: azzera l'errore, rimette `queued`, riaccoda una
+  /// sola entry (A44). Il proprietario resta quello della prima
+  /// pubblicazione: un retry non cambia mai l'account di destinazione.
+  Future<void> retryFailed(String id) async {
+    final String? userId = _currentUserId();
+    if (userId == null) {
+      throw StateError('retryFailed richiede un utente autenticato');
+    }
+    await db.transaction(() async {
+      final SessionMeta? row = await db.sessionDao.metaById(id);
+      if (row == null || row.syncStatus != 'failed') return;
+      final DateTime now = _now();
+      final String owner = row.publishedByUserId ?? userId;
+      await (db.update(db.sessions)..where((t) => t.id.equals(id))).write(
+        SessionsCompanion(
+          syncStatus: const Value('queued'),
+          syncError: const Value(null),
+          publishedByUserId: Value(owner),
+          clientUpdatedAt: Value(now),
+        ),
+      );
+      await _outboxDao.removeByRef(kind: _kKindPublishSession, refId: id);
+      await _outboxDao.enqueue(
+        kind: _kKindPublishSession,
+        refId: id,
+        now: now,
+        userId: owner,
+      );
+    });
+    _kick();
+  }
+
+  /// Dead-letter → locale: la sessione torna ripubblicabile (anche con
+  /// un'altra visibilità). `publishedAt` resta: la riga remota, se esiste,
+  /// è insert-or-ignore.
+  Future<void> discardFailed(String id) async {
+    await db.transaction(() async {
+      final SessionMeta? row = await db.sessionDao.metaById(id);
+      if (row == null ||
+          (row.syncStatus != 'failed' && row.syncStatus != 'synced')) {
+        return;
+      }
+      await (db.update(db.sessions)..where((t) => t.id.equals(id))).write(
+        const SessionsCompanion(
+          syncStatus: Value('local'),
+          syncError: Value(null),
+        ),
+      );
+      await _outboxDao.removeByRef(kind: _kKindPublishSession, refId: id);
+    });
   }
 
   /// Metadata edit (notes/feeling/visibility). A never-published session
@@ -140,7 +257,7 @@ class SyncService {
     int? feeling,
     String? visibility,
   }) async {
-    final SessionRow? row = await db.sessionDao.sessionById(id);
+    final SessionMeta? row = await db.sessionDao.metaById(id);
     if (row == null) return;
 
     final DateTime now = _now();
@@ -155,7 +272,12 @@ class SyncService {
 
     if (row.publishedAt == null) return;
 
-    await _outboxDao.enqueue(kind: _kKindUpdateSessionMeta, refId: id, now: now);
+    await _outboxDao.enqueue(
+      kind: _kKindUpdateSessionMeta,
+      refId: id,
+      now: now,
+      userId: row.publishedByUserId,
+    );
     _kick();
   }
 
@@ -185,9 +307,13 @@ class SyncService {
   /// call, so nothing queued while this is running has to wait for a
   /// separate external trigger.
   Future<void> drainOnce() async {
-    if (_draining || _authPaused) return;
+    if (_draining || _authPaused) {
+      onDrainFinished?.call();
+      return;
+    }
     _draining = true;
     try {
+      await _releaseOwnerParked();
       while (true) {
         final DateTime now = _now();
         final List<SyncOutboxData> entries = await _outboxDao.dueEntries(now);
@@ -201,6 +327,23 @@ class SyncService {
     } finally {
       _draining = false;
       _kickPending = false;
+      onDrainFinished?.call();
+    }
+  }
+
+  /// Entry parcheggiate per un altro proprietario che è appena tornato
+  /// (N142): tornano esigibili subito, senza aspettare l'ora di attesa.
+  Future<void> _releaseOwnerParked() async {
+    if (_parkedForOwner.isEmpty) return;
+    final String? userId = _currentUserId();
+    if (userId == null) return;
+    final List<int> mine = [
+      for (final MapEntry<int, String> e in _parkedForOwner.entries)
+        if (e.value == userId) e.key,
+    ];
+    for (final int id in mine) {
+      _parkedForOwner.remove(id);
+      await _outboxDao.markDueNow(id);
     }
   }
 
@@ -221,13 +364,35 @@ class SyncService {
       _authPaused = true;
       // Entry is left exactly as-is (no attempts bump) — it's due again
       // immediately once resumeAfterAuth() + the next drain runs.
-    } catch (error) {
+    } on SyncOwnerMismatchException catch (e) {
+      // Nessun tentativo consumato: non è l'entry a essere sbagliata, è
+      // l'account loggato adesso (N142).
+      _parkedForOwner[entry.id] = e.owner;
+      await _outboxDao.recordFailedAttempt(
+        id: entry.id,
+        attempts: entry.attempts,
+        nextRetryAt: _now().add(const Duration(hours: 1)),
+        lastError: e.toString(),
+      );
+    } on SyncPermanentException catch (e) {
+      await _deadLetter(entry, e);
+    } catch (error, stackTrace) {
+      KiteLog.w(
+        'sync',
+        'entry ${entry.id} (${entry.kind}) fallita, tentativo ${entry.attempts + 1}',
+        error: error,
+        stackTrace: stackTrace,
+      );
       await _scheduleRetry(entry, error);
     }
   }
 
   Future<void> _scheduleRetry(SyncOutboxData entry, Object error) async {
     final int attempts = entry.attempts + 1;
+    if (attempts >= kMaxSyncAttempts) {
+      await _deadLetter(entry, error, attempts: attempts);
+      return;
+    }
     final int exponent = attempts > 20 ? 20 : attempts;
     final int baseSeconds = math.min(300, (1 << exponent) * 5);
     // ±20% jitter.
@@ -243,13 +408,39 @@ class SyncService {
     );
   }
 
+  /// Rimuove l'entry e marca la riga `failed` con l'errore leggibile (A44):
+  /// la sessione smette di consumare tentativi e la UI (E1.6) può offrire
+  /// "riprova" o "annulla" invece di lasciarla per sempre a "In coda…".
+  Future<void> _deadLetter(
+    SyncOutboxData entry,
+    Object error, {
+    int? attempts,
+  }) async {
+    final String reason = attempts == null
+        ? error.toString()
+        : 'Tentativi esauriti ($attempts): $error';
+    KiteLog.e('sync', 'dead-letter ${entry.kind}:${entry.refId} — $reason');
+    await db.transaction(() async {
+      await _outboxDao.remove(entry.id);
+      if (entry.kind == _kKindPublishSession) {
+        await (db.update(db.sessions)..where((t) => t.id.equals(entry.refId)))
+            .write(
+              SessionsCompanion(
+                syncStatus: const Value('failed'),
+                syncError: Value(reason),
+              ),
+            );
+      }
+    });
+  }
+
   /// `publish_session`: gzip the track → upload → una sola RPC
   /// `publishSession` (sessione + metriche con il `track_ref` appena
   /// ottenuto + gear + link, tutto in una transazione server) → mark synced.
   /// Ordine fisso (contratto T9); entrambi i passi sono idempotenti, così un
   /// retry riparte da qui dall'inizio invece che da un checkpoint.
   Future<void> _publish(SyncOutboxData entry) async {
-    final SessionRow? row = await db.sessionDao.sessionById(entry.refId);
+    final SessionMeta? row = await db.sessionDao.metaById(entry.refId);
     if (row == null) return; // deleted locally in the meantime.
     if (row.syncStatus == 'synced') return; // already fully synced.
 
@@ -257,11 +448,23 @@ class SyncService {
     if (userId == null) {
       throw const SyncAuthException('Non autenticato.');
     }
+    // Proprietario catturato all'accodamento (N142): mai pubblicare la
+    // sessione di un account sul profilo di un altro.
+    final String? owner = row.publishedByUserId ?? entry.userId;
+    if (owner != null && owner != userId) {
+      throw SyncOwnerMismatchException(owner);
+    }
 
     final SessionMetrics metrics = SessionMetrics.fromJson(
       (jsonDecode(row.metricsJson) as Map).cast<String, dynamic>(),
+      version: row.metricsVersion,
     );
-    final List<int> gzipBytes = gzip.encode(utf8.encode(row.trackJson));
+    final String? trackJson = await db.sessionDao.trackJsonById(row.id);
+    if (trackJson == null) return;
+    // gzip di ~1,3 MB fuori dall'isolate UI (A93).
+    final List<int> gzipBytes = trackJson.length < kGzipIsolateThresholdBytes
+        ? gzip.encode(utf8.encode(trackJson))
+        : await Isolate.run(() => gzip.encode(utf8.encode(trackJson)));
 
     final String trackRef = await api.uploadTrack(row.id, userId, gzipBytes);
 
@@ -341,7 +544,7 @@ class SyncService {
   /// resending the same final state (harmless: the RPC's LWW makes a
   /// same-or-older `clientUpdatedAt` resend a no-op).
   Future<void> _pushMeta(SyncOutboxData entry) async {
-    final SessionRow? row = await db.sessionDao.sessionById(entry.refId);
+    final SessionMeta? row = await db.sessionDao.metaById(entry.refId);
     if (row == null) return;
     if (row.publishedAt == null) return; // defensive — shouldn't happen.
 

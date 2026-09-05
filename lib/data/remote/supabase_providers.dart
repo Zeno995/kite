@@ -72,22 +72,28 @@ final syncServiceProvider = Provider<SyncService?>((ref) {
   );
 });
 
-/// Fix wave (fase 2 final review, Important 2): a [SyncService] paused by a
-/// 401 (`SyncAuthException` — e.g. an expired/expunged session mid-drain)
-/// previously stayed paused forever even past a fresh sign-in — nothing in
-/// production ever called [SyncService.resumeAfterAuth]. This listens on
-/// [authUserProvider] the same way `profile_repository.dart`'s
-/// `profileBootstrapProvider` does (a plain, non-autoDispose [Provider] read
-/// once via `main.dart`'s post-frame callback so the `ref.listen` below
-/// stays registered for the container's whole lifetime) and fires on
-/// *every* successful sign-in it observes — not only the very first one,
-/// and not only the one triggered from the login sheet — so a worker paused
-/// mid-session resumes and re-drains on the very next login, instead of
-/// sitting at "In coda…" until the app happens to restart.
+/// Eventi auth che portano (o riportano) una sessione valida. `signedIn` è
+/// il login dalla sheet; `initialSession` è la sessione ripristinata
+/// all'avvio; `tokenRefreshed` è il rinnovo automatico di supabase_flutter,
+/// l'evento che riattiva un worker fermato da un 401 senza che l'utente
+/// tocchi nulla (A12).
+const Set<AuthChangeEvent> _kResumeEvents = {
+  AuthChangeEvent.initialSession,
+  AuthChangeEvent.signedIn,
+  AuthChangeEvent.tokenRefreshed,
+};
+
+/// Riattiva il worker su OGNI evento che porta una sessione valida — anche
+/// un `tokenRefreshed` con lo stesso user id, che [authUserProvider]
+/// (`.distinct` per id) filtrerebbe (A12): un [SyncService] messo in pausa
+/// da un 401 restava in pausa per sempre finché non arrivava un login di un
+/// utente *diverso*. Istanziato una volta sola da `main.dart` (`ref.read`
+/// nel post-frame callback) così la sottoscrizione vive quanto il container.
 final syncResumeProvider = Provider<void>((ref) {
-  ref.listen<AsyncValue<User?>>(authUserProvider, (AsyncValue<User?>? previous, AsyncValue<User?> next) {
-    final User? user = next.valueOrNull;
-    if (user == null) return;
+  final AuthRepository? repo = ref.watch(authRepositoryProvider);
+  if (repo == null) return;
+  final StreamSubscription<AuthState> sub = repo.authEvents.listen((AuthState state) {
+    if (state.session == null || !_kResumeEvents.contains(state.event)) return;
     final SyncService? sync = ref.read(syncServiceProvider);
     if (sync == null) return;
     sync.resumeAfterAuth();
@@ -96,4 +102,5 @@ final syncResumeProvider = Provider<void>((ref) {
     // `_kickSync`) — the outbox drains in the background.
     unawaited(sync.drainOnce());
   });
+  ref.onDispose(sub.cancel);
 });
