@@ -40,11 +40,20 @@ const String _kKindUpdateSessionMeta = 'update_session_meta';
 /// passata, non è un problema di rete e la UI deve poterlo dire.
 const int kMaxSyncAttempts = 8;
 
-/// Soglia oltre cui il gzip della traccia va in un isolate dedicato (A93):
-/// una sessione di 3 h (~1,3 MB di JSON) bloccherebbe l'isolate UI per
-/// decine di millisecondi. Sotto la soglia avviare un isolate costa più
-/// della compressione stessa, quindi resta in linea.
-const int kGzipIsolateThresholdBytes = 128 * 1024;
+/// Quante compressioni ha eseguito *questo* isolate. L'isolate effimero di
+/// `Isolate.run` riceve una copia propria delle variabili di libreria, così
+/// la copia dell'isolate UI resta a zero finché il gzip è davvero fuori:
+/// è l'unica differenza osservabile fra i due percorsi, ed è ciò che il
+/// test di A93 verifica (un gzip rientrato in linea la porterebbe > 0).
+int gzipOnThisIsolate = 0;
+
+/// Compressione della traccia. Sta fuori dalla classe perché gira dentro
+/// `Isolate.run` (A93) e la closure non deve catturare `this`: drift e
+/// `SyncApi` non sono sendable.
+List<int> gzipTrackJson(String trackJson) {
+  gzipOnThisIsolate++;
+  return gzip.encode(utf8.encode(trackJson));
+}
 
 /// L'entry è stata accodata da un utente diverso da quello ora loggato:
 /// resta in coda (nessun tentativo consumato), riprovata fra un'ora o al
@@ -119,6 +128,12 @@ class SyncService {
   /// `true` once a [SyncAuthException] has paused the worker — [drainOnce]
   /// is a no-op while this holds. Exposed for tests/UI to observe.
   bool get authPaused => _authPaused;
+
+  /// `true` mentre un [drainOnce] è in corso. Lo `SyncScheduler` lo legge
+  /// per non riarmare un timer sopra un drain in volo (un riarmo lì
+  /// cadrebbe a delay zero: l'entry in upload è ancora in outbox e già
+  /// esigibile).
+  bool get draining => _draining;
 
   /// Call after a fresh sign-in so a previously auth-paused worker resumes.
   /// Does not itself drain — callers still decide when (main.dart kicks on
@@ -461,10 +476,11 @@ class SyncService {
     );
     final String? trackJson = await db.sessionDao.trackJsonById(row.id);
     if (trackJson == null) return;
-    // gzip di ~1,3 MB fuori dall'isolate UI (A93).
-    final List<int> gzipBytes = trackJson.length < kGzipIsolateThresholdBytes
-        ? gzip.encode(utf8.encode(trackJson))
-        : await Isolate.run(() => gzip.encode(utf8.encode(trackJson)));
+    // gzip fuori dall'isolate UI (A93), sempre — anche per le tracce corte:
+    // lo spawn costa pochi ms accanto all'upload che segue subito dopo, e
+    // una soglia lascerebbe il percorso di default (sessioni brevi) a
+    // bloccare comunque la UI.
+    final List<int> gzipBytes = await Isolate.run(() => gzipTrackJson(trackJson));
 
     final String trackRef = await api.uploadTrack(row.id, userId, gzipBytes);
 
@@ -551,6 +567,16 @@ class SyncService {
     final String? userId = _currentUserId();
     if (userId == null) {
       throw const SyncAuthException('Non autenticato.');
+    }
+    // Stesso controllo di [_publish] (N142): un `update_session_meta`
+    // accodato da un account e drenato con un altro loggato verrebbe
+    // rifiutato dalla RLS, e [_deadLetter] non marca nulla sulla riga per
+    // questo `kind` — la modifica di note/feeling sparirebbe in silenzio.
+    // Parcheggiata invece: nessun tentativo consumato, riprovata al
+    // ritorno del proprietario.
+    final String? owner = row.publishedByUserId ?? entry.userId;
+    if (owner != null && owner != userId) {
+      throw SyncOwnerMismatchException(owner);
     }
 
     await api.updateSessionMeta(

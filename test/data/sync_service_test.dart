@@ -662,25 +662,69 @@ void main() {
     expect(next!.isAfter(clock), isTrue);
   });
 
-  test('una traccia oltre la soglia viene compressa fuori dall\'isolate UI e arriva integra (A93)', () async {
+  test('il gzip non gira mai sull\'isolate UI e la traccia arriva integra (A93)', () async {
     final String id = await seedSession();
-    // ~1,2 MB di JSON, l'ordine di grandezza di una sessione da 3 h: sopra
-    // `kGzipIsolateThresholdBytes` il gzip gira in `Isolate.run`.
+    // ~1,2 MB di JSON, l'ordine di grandezza di una sessione da 3 h.
     final String trackJson = jsonEncode([
       for (int i = 0; i < 20000; i++)
         {'tMs': i * 1000, 'lat': 43.0 + i / 1e6, 'lon': 10.0, 'speedMs': 9.5},
     ]);
-    expect(trackJson.length, greaterThan(kGzipIsolateThresholdBytes));
     await (db.update(db.sessions)..where((t) => t.id.equals(id)))
         .write(SessionsCompanion(trackJson: Value(trackJson)));
 
     final FakeSyncApi fake = FakeSyncApi();
     final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+    final int gzipsBefore = gzipOnThisIsolate;
     await service.publishSession(id, 'public');
     await service.drainOnce();
 
     final List<int> bytes = fake.uploadedTracks['user-1/$id.json.gz']!;
     expect(utf8.decode(gzip.decode(bytes)), trackJson);
     expect((await db.sessionDao.metaById(id))!.syncStatus, 'synced');
+    // La compressione è avvenuta (il payload c'è) ma il contatore di *questo*
+    // isolate non si è mosso: è girata nella copia di libreria dell'isolate
+    // effimero di `Isolate.run`. Se il gzip tornasse in linea, questo
+    // fallirebbe (fix round 1, rilievo 4).
+    expect(gzipOnThisIsolate, gzipsBefore);
+  });
+
+  test('anche una traccia corta (percorso di default) comprime fuori dall\'isolate UI (A93)', () async {
+    final String id = await seedSession();
+    final FakeSyncApi fake = FakeSyncApi();
+    final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+    final int gzipsBefore = gzipOnThisIsolate;
+    await service.publishSession(id, 'public');
+    await service.drainOnce();
+
+    expect(fake.uploadedTracks['user-1/$id.json.gz'], isNotNull);
+    expect(gzipOnThisIsolate, gzipsBefore);
+  });
+
+  test('update_session_meta accodato da un altro account non parte e resta in coda (N142)', () async {
+    final String id = await seedSession();
+    final FakeSyncApi fake = FakeSyncApi();
+    String current = 'user-A';
+    final SyncService service = SyncService(db: db, api: fake, currentUserId: () => current, autoDrain: false);
+    await service.publishSession(id, 'public');
+    await service.drainOnce();
+    expect((await db.sessionDao.metaById(id))!.syncStatus, 'synced');
+
+    await service.updateMeta(id, notes: 'raffiche a 25 nodi', feeling: 4);
+    current = 'user-B';
+    await service.drainOnce();
+
+    // Niente RPC con l'utente sbagliato, e soprattutto niente entry sparita
+    // in silenzio: resta in coda, parcheggiata, senza tentativi consumati.
+    expect(fake.updateSessionMetaCalls, isEmpty);
+    final SyncOutboxData parked =
+        (await OutboxDao(db).dueEntries(DateTime.now().add(const Duration(days: 1)))).single;
+    expect(parked.kind, 'update_session_meta');
+    expect(parked.attempts, 0);
+    expect(parked.lastError, contains('user-A'));
+
+    current = 'user-A';
+    await service.drainOnce();
+    expect(fake.updateSessionMetaCalls.single.notes, 'raffiche a 25 nodi');
+    expect(await OutboxDao(db).dueEntries(DateTime.now().add(const Duration(days: 1))), isEmpty);
   });
 }

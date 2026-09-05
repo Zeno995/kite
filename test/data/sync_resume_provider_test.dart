@@ -32,6 +32,7 @@ import 'package:kite/metrics/metrics_engine.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../fixtures/fake_sync_api.dart';
+import '../fixtures/pump.dart';
 import '../fixtures/synth.dart';
 
 /// Same minimal seam `auth_repository_test.dart`/`login_sheet_test.dart`
@@ -120,9 +121,12 @@ void main() {
       // Fresh sign-in event.
       authClient.emit(AuthState(AuthChangeEvent.signedIn, _session(_user('user-1'))));
       // Let the stream event propagate through `authUserProvider` and the
-      // listener's own `unawaited(sync.drainOnce())` run to completion.
-      await Future<void>.delayed(Duration.zero);
-      await Future<void>.delayed(Duration.zero);
+      // listener's own `unawaited(sync.drainOnce())` run to completion — il
+      // gzip gira in un isolate (A93), quindi non basta cedere due microtask.
+      await waitUntil(
+        () async => (await db.sessionDao.metaById(sessionId))!.syncStatus == 'synced',
+        reason: 'il sign-in non ha fatto ripartire il drain',
+      );
 
       expect(sync.authPaused, isFalse);
       // Drained again — the upload was retried and this time succeeded.
@@ -208,10 +212,11 @@ void main() {
 
     // supabase_flutter rinnova il token da solo: stesso user id.
     authClient.emit(AuthState(AuthChangeEvent.tokenRefreshed, _session(_user('user-1'))));
-    await Future<void>.delayed(Duration.zero);
-    await Future<void>.delayed(Duration.zero);
+    await waitUntil(
+      () async => (await db.sessionDao.metaById(sessionId))!.syncStatus == 'synced',
+      reason: 'il tokenRefreshed non ha fatto ripartire il drain',
+    );
 
     expect(sync.authPaused, isFalse);
-    expect((await db.sessionDao.metaById(sessionId))!.syncStatus, 'synced');
   });
 }
