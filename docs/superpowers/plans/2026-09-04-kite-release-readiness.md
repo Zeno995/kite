@@ -122,15 +122,15 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 
 ### E0 — Baseline, CI e osservabilità  ·  [`E0-baseline.md`](2026-09-04-kite-release-readiness/E0-baseline.md)
 
-- [ ] E0.1 — Commit del lavoro pendente (fix audit agosto + tooling deploy Ad Hoc) (chiude: A1, A2, A3, A4, A7, A31, A101)
-- [ ] E0.2 — Migration di integrità sul DB live + promozione dei CHECK (chiude: N111)
-- [ ] E0.3 — `tool/db.sh` — credenziali fuori da argv, parser `.env`, dump/restore e backup settimanale **[UTENTE]** (chiude: N110, N195)
-- [ ] E0.4 — Analyzer stretto (strict-casts/inference/raw-types, unawaited/discarded futures) (chiude: N17)
-- [ ] E0.5 — CI (Dart, Swift, Deno, shellcheck), Flutter pinnato, dependabot, upgrade patch **[UTENTE]** (chiude: A85, N202, N203)
-- [ ] E0.6 — Guard sulle build release senza backend e copy onesta nel login sheet (chiude: A46)
-- [ ] E0.7 — `KiteLog` e fine dei `catch (_)` muti (chiude: N191)
-- [ ] E0.8 — Crash reporting Sentry, handler globali, simboli **[UTENTE]** (chiude: —)
-- [ ] E0.9 — Keep-alive Supabase resiliente e runbook di rotazione dei segreti **[UTENTE]** (chiude: N196, N192)
+- [x] E0.1 — Commit del lavoro pendente (fix audit agosto + tooling deploy Ad Hoc) (chiude: A1, A2, A3, A4, A7, A31, A101) · a40c6bc
+- [x] E0.2 — Migration di integrità sul DB live + promozione dei CHECK (chiude: N111) · f5053d1
+- [x] E0.3 — `tool/db.sh` — credenziali fuori da argv, parser `.env`, dump/restore e backup settimanale **[UTENTE]** (chiude: N110, N195) · 5e38fa8
+- [x] E0.4 — Analyzer stretto (strict-casts/inference/raw-types, unawaited/discarded futures) (chiude: N17) · 9822f20
+- [x] E0.5 — CI (Dart, Swift, Deno, shellcheck), Flutter pinnato, dependabot, upgrade patch **[UTENTE]** (chiude: A85, N202, N203) · 8f23804
+- [x] E0.6 — Guard sulle build release senza backend e copy onesta nel login sheet (chiude: A46) · f7a6143
+- [x] E0.7 — `KiteLog` e fine dei `catch (_)` muti (chiude: N191) · 410064e
+- [x] E0.8 — Crash reporting Sentry, handler globali, simboli **[UTENTE]** (chiude: —) · 5f0fd46
+- [x] E0.9 — Keep-alive Supabase resiliente e runbook di rotazione dei segreti **[UTENTE]** (chiude: N196, N192) · 9394668
 
 ### E1 — Sync, auth e strato dati: correttezza e recupero  ·  [`E1-sync-data.md`](2026-09-04-kite-release-readiness/E1-sync-data.md)
 
