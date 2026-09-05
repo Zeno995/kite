@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
@@ -7,128 +9,10 @@ import 'package:kite/data/sync/outbox_dao.dart';
 import 'package:kite/data/sync/sync_api.dart';
 import 'package:kite/data/sync/sync_service.dart';
 import 'package:kite/metrics/metrics_engine.dart';
+import 'package:kite/metrics/thresholds.dart';
 
+import '../fixtures/fake_sync_api.dart';
 import '../fixtures/synth.dart';
-
-/// Records every call and lets a test fail exactly one named method exactly
-/// once (`failNextCall`) — after that single failure the method behaves
-/// normally again, matching "retry the whole entry, every step idempotent"
-/// (see `sync_api.dart`'s own doc comment): a retried step is expected to
-/// succeed on its second attempt, not fail forever.
-class FakeSyncApi implements SyncApi {
-  final Map<String, RemoteSession> sessions = {};
-  final Map<String, RemoteMetrics> metrics = {};
-  final Map<String, RemoteGear> gear = {};
-  final Map<String, List<String>> sessionGearLinks = {};
-  final Map<String, List<int>> uploadedTracks = {};
-
-  final List<String> uploadTrackCalls = [];
-  final List<List<RemoteGear>> upsertGearCalls = [];
-  final List<UpdateMetaCall> updateSessionMetaCalls = [];
-  final List<String> callLog = [];
-
-  final Map<String, Object> _failNext = {};
-
-  /// Called at the very start of [uploadTrack], before anything else —
-  /// lets a test run arbitrary code (e.g. enqueue a *second* publish)
-  /// synchronously from inside a `drainOnce()` call that's already in
-  /// progress, to exercise the "kick lands mid-drain" path (fix round 1,
-  /// Finding 2) without any real timer/external trigger.
-  Future<void> Function(String sessionId)? onUploadTrack;
-
-  /// The next call to [method] throws [error] instead of succeeding; every
-  /// call after that (including a retry of the same entry) behaves
-  /// normally.
-  void failNextCall(String method, Object error) => _failNext[method] = error;
-
-  void _maybeThrow(String method) {
-    final Object? error = _failNext.remove(method);
-    if (error != null) throw error;
-  }
-
-  @override
-  Future<void> upsertSession(RemoteSession s) async {
-    _maybeThrow('upsertSession');
-    sessions[s.id] = s;
-    callLog.add('upsertSession:${s.id}');
-  }
-
-  @override
-  Future<void> upsertMetrics(RemoteMetrics m) async {
-    _maybeThrow('upsertMetrics');
-    metrics[m.sessionId] = m;
-    callLog.add('upsertMetrics:${m.sessionId}');
-  }
-
-  @override
-  Future<void> upsertGear(List<RemoteGear> items) async {
-    _maybeThrow('upsertGear');
-    for (final RemoteGear g in items) {
-      gear[g.id] = g;
-    }
-    upsertGearCalls.add(items);
-    callLog.add('upsertGear:${items.map((g) => g.id).join(',')}');
-  }
-
-  @override
-  Future<void> replaceSessionGear(String sessionId, List<String> gearIds) async {
-    _maybeThrow('replaceSessionGear');
-    sessionGearLinks[sessionId] = gearIds;
-    callLog.add('replaceSessionGear:$sessionId');
-  }
-
-  @override
-  Future<String> uploadTrack(
-    String sessionId,
-    String userId,
-    List<int> gzipBytes,
-  ) async {
-    uploadTrackCalls.add(sessionId);
-    if (onUploadTrack != null) await onUploadTrack!(sessionId);
-    _maybeThrow('uploadTrack');
-    final String path = '$userId/$sessionId.json.gz';
-    uploadedTracks[path] = gzipBytes;
-    callLog.add('uploadTrack:$sessionId');
-    return path;
-  }
-
-  @override
-  Future<void> updateSessionMeta({
-    required String sessionId,
-    String? notes,
-    int? feeling,
-    required String visibility,
-    required DateTime clientUpdatedAt,
-  }) async {
-    _maybeThrow('updateSessionMeta');
-    updateSessionMetaCalls.add(
-      UpdateMetaCall(
-        sessionId: sessionId,
-        notes: notes,
-        feeling: feeling,
-        visibility: visibility,
-        clientUpdatedAt: clientUpdatedAt,
-      ),
-    );
-    callLog.add('updateSessionMeta:$sessionId');
-  }
-}
-
-class UpdateMetaCall {
-  const UpdateMetaCall({
-    required this.sessionId,
-    required this.notes,
-    required this.feeling,
-    required this.visibility,
-    required this.clientUpdatedAt,
-  });
-
-  final String sessionId;
-  final String? notes;
-  final int? feeling;
-  final String visibility;
-  final DateTime clientUpdatedAt;
-}
 
 void main() {
   late KiteDb db;
@@ -217,15 +101,9 @@ void main() {
         expect(fake.gear.keys, ['gear-1']);
         expect(fake.sessionGearLinks[id], ['gear-1']);
 
-        // Fixed order: track uploaded, then session, then metrics, then
-        // gear, then the session_gear link — each only once.
-        expect(fake.callLog, [
-          'uploadTrack:$id',
-          'upsertSession:$id',
-          'upsertMetrics:$id',
-          'upsertGear:gear-1',
-          'replaceSessionGear:$id',
-        ]);
+        expect(fake.callLog, ['uploadTrack:$id', 'publishSession:$id']);
+        // Sanificazione (N114): nessun salto oltre il limite server.
+        expect(fake.metrics[id]!.maxJumpM, lessThanOrEqualTo(kMaxPlausibleJumpM));
 
         final SessionRow? syncedRow = await db.sessionDao.sessionById(id);
         expect(syncedRow!.syncStatus, 'synced');
@@ -238,7 +116,7 @@ void main() {
       },
     );
 
-    test('a session with no linked gear skips upsertGear entirely', () async {
+    test('a session with no linked gear publishes an empty gear list', () async {
       final String id = await seedSession();
       final FakeSyncApi fake = FakeSyncApi();
       final SyncService service = SyncService(
@@ -251,9 +129,27 @@ void main() {
       await service.publishSession(id, 'private');
       await service.drainOnce();
 
-      expect(fake.upsertGearCalls, isEmpty);
+      expect(fake.gear, isEmpty);
       expect(fake.sessionGearLinks[id], isEmpty);
       expect((await db.sessionDao.sessionById(id))!.syncStatus, 'synced');
+    });
+
+    test('un salto barometrico implausibile viene scartato prima della pubblicazione (N114)', () async {
+      final String id = await seedSession();
+      // Inietta un salto da 55 m nel blob locale.
+      final SessionRow row = (await db.sessionDao.sessionById(id))!;
+      final Map<String, dynamic> m = (jsonDecode(row.metricsJson) as Map).cast<String, dynamic>();
+      (m['jumps'] as List).add({'tTakeoffMs': 1, 'airtimeMs': 900, 'heightM': 55.0, 'landingPeakG': 2.0});
+      await (db.update(db.sessions)..where((t) => t.id.equals(id)))
+          .write(SessionsCompanion(metricsJson: Value(jsonEncode(m))));
+
+      final FakeSyncApi fake = FakeSyncApi();
+      final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+
+      expect(fake.metrics[id]!.jumpCount, 2);
+      expect(fake.metrics[id]!.maxJumpM, lessThan(kMaxPlausibleJumpM));
     });
   });
 
@@ -263,7 +159,7 @@ void main() {
     () async {
       final String id = await seedSession();
       final FakeSyncApi fake = FakeSyncApi();
-      fake.failNextCall('upsertSession', Exception('network blip'));
+      fake.failNextCall('publishSession', Exception('network blip'));
       DateTime clock = DateTime.utc(2026, 1, 1, 10);
       final SyncService service = SyncService(
         db: db,

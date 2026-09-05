@@ -6,47 +6,38 @@
 ///
 /// Every write here is idempotent by construction (spec §4.2 — sessions are
 /// immutable after first publish; global-constraints.md — upsert
-/// idempotenti): [upsertSession]/[upsertMetrics]/[upsertGear] are
-/// insert-or-ignore (`on_conflict` + `Prefer: resolution=ignore-duplicates`)
-/// because the server has **no** `update` policy on `sessions`/
-/// `session_metrics` — the only path to change a published session's
-/// metadata is [updateSessionMeta] (RPC `update_session_meta`, LWW on
-/// `client_updated_at`). [replaceSessionGear] is delete-then-insert, which is
-/// idempotent for the same input set. [SyncService] relies on this: a retry
-/// always restarts a queued entry from its first step (gzip the track) —
-/// never resumes from a checkpoint — because every step below is safe to
-/// repeat.
+/// idempotenti). [publishSession] is a single security-definer RPC that
+/// insert-or-ignores session, metrics, gear and the gear links inside one
+/// server transaction — the four separate REST calls it replaces could
+/// leave a public session without its metrics if the network dropped
+/// halfway through (audit N150). The server still has **no** `update`
+/// policy on `sessions`/`session_metrics`: the only path to change a
+/// published session's metadata is [updateSessionMeta] (RPC
+/// `update_session_meta`, LWW on `client_updated_at`). [SyncService] relies
+/// on this: a retry always restarts a queued entry from its first step
+/// (gzip the track) — never resumes from a checkpoint — because both steps
+/// below are safe to repeat.
 library;
 
 abstract interface class SyncApi {
-  /// `POST sessions` with `on_conflict=id`, `Prefer: resolution=ignore-
-  /// duplicates` — insert-or-ignore. A session already present server-side
-  /// (e.g. a retried entry) is left untouched.
-  Future<void> upsertSession(RemoteSession s);
-
-  /// `POST session_metrics` with `on_conflict=session_id`, same
-  /// ignore-duplicates semantics as [upsertSession].
-  Future<void> upsertMetrics(RemoteMetrics m);
-
-  /// `POST gear` with `on_conflict=id`, ignore-duplicates. No-op for an
-  /// empty [items] list — callers should skip calling this entirely when a
-  /// session has no linked gear rather than send an empty batch.
-  Future<void> upsertGear(List<RemoteGear> items);
-
-  /// `DELETE session_gear where session_id=<sessionId>` followed by an
-  /// insert of the current [gearIds] — the server has a dedicated `delete`
-  /// policy for this table (T3 hardening) precisely so a re-publish/retry
-  /// can safely clear and re-link. [SyncService] always calls [upsertGear]
-  /// immediately before this, so every id in [gearIds] already exists
-  /// server-side by the time the link rows are inserted.
-  Future<void> replaceSessionGear(String sessionId, List<String> gearIds);
-
   /// Uploads the gzip-compressed track JSON to Storage bucket `tracks` at
   /// `<userId>/<sessionId>.json.gz` (upsert allowed by the bucket's own
   /// policy — a retried entry re-uploading the same bytes to the same path
   /// is a no-op, not a duplicate object). Returns the object path to store
   /// as `session_metrics.track_ref`.
   Future<String> uploadTrack(String sessionId, String userId, List<int> gzipBytes);
+
+  /// RPC `publish_session` (security definer, una transazione): inserisce
+  /// sessione + metriche + gear + link in un colpo solo, insert-or-ignore
+  /// sulla sessione/metriche, verifica che l'id non appartenga a un altro
+  /// utente (→ 42501 → [SyncPermanentException]). Idempotente: una seconda
+  /// chiamata per lo stesso id risponde `exists` senza toccare nulla.
+  Future<void> publishSession({
+    required RemoteSession session,
+    required RemoteMetrics metrics,
+    required List<RemoteGear> gear,
+    required List<String> gearIds,
+  });
 
   /// RPC `update_session_meta` — the only way to touch a published
   /// session's `notes`/`feeling`/`visibility` after the initial publish.
@@ -76,6 +67,19 @@ class SyncAuthException implements Exception {
   String toString() => 'SyncAuthException: ${message ?? 'unauthorized'}';
 }
 
+/// Errore che nessun retry potrà mai risolvere (CHECK violato, RLS, id già
+/// preso da un altro utente, payload rifiutato dal server): `SyncService`
+/// porta l'entry in dead-letter subito, senza consumare i tentativi.
+class SyncPermanentException implements Exception {
+  const SyncPermanentException(this.code, this.message);
+
+  final String code;
+  final String message;
+
+  @override
+  String toString() => 'SyncPermanentException($code): $message';
+}
+
 /// Fields of `public.sessions` (T3) an outbox `publish_session` entry
 /// upserts. `sport`/`visibility` are the server's own text values
 /// (`'kite'|'wing'`, `'private'|'followers'|'public'`), not Dart enums —
@@ -92,6 +96,7 @@ class RemoteSession {
     required this.visibility,
     required this.notes,
     required this.feeling,
+    required this.conditions,
     required this.publishedAt,
     required this.clientUpdatedAt,
   });
@@ -105,6 +110,11 @@ class RemoteSession {
   final String visibility;
   final String? notes;
   final int? feeling;
+
+  /// Condizioni meteo osservate all'ingest (`sessions.conditions` jsonb).
+  /// `null` finché E1.10 non le popola — mai un oggetto vuoto inventato.
+  final Map<String, dynamic>? conditions;
+
   final DateTime publishedAt;
   final DateTime clientUpdatedAt;
 
@@ -123,6 +133,7 @@ class RemoteSession {
     'visibility': visibility,
     'notes': notes,
     'feeling': feeling,
+    'conditions': conditions,
     'published_at': publishedAt.toUtc().toIso8601String(),
     'client_updated_at': clientUpdatedAt.toUtc().toIso8601String(),
   };

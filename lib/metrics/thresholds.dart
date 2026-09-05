@@ -94,3 +94,14 @@ const int kJumpLandingWindowPreMs = 500;
 /// considerato "pumping" (dislocamento/decollo) e non volo pieno sul foil
 /// (m/s, tipicamente 0.5-2.0).
 const double kPumpMaxSpeedOverFoilMs = 1.0;
+
+// --- limiti di pubblicazione ---------------------------------------------
+
+// Limiti specchiati dai CHECK di supabase/migrations/20260828090000_
+// integrity_hardening.sql: il client scarta/clampa PRIMA dell'upload, così
+// un glitch barometrico non trasforma la pubblicazione in un 23514 perenne.
+const double kMaxPlausibleJumpM = 40;
+const double kMaxPlausibleSpeedKn = 80;
+const double kMaxPlausibleDistanceM = 500000;
+const double kMaxPlausibleAirtimeS = 86400;
+const double kMaxPlausibleFoilTimeS = 86400;

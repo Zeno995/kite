@@ -21,17 +21,13 @@ import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
 
-import '../../domain/jump.dart';
+import '../../core/kite_log.dart';
 import '../../domain/session_metrics.dart';
+import '../../metrics/thresholds.dart';
 import '../db.dart';
 import 'outbox_dao.dart';
+import 'publish_limits.dart';
 import 'sync_api.dart';
-
-/// m/s → knots — duplicated from `ui/foundation/format.dart`'s `kMsToKt`
-/// rather than imported: `data/` never depends on `ui/` in this codebase
-/// (layering convention), and this is a single pure numeric constant, not
-/// worth bending that for.
-const double _kMsToKt = 1.9438444924;
 
 const String _kKindPublishSession = 'publish_session';
 const String _kKindUpdateSessionMeta = 'update_session_meta';
@@ -247,11 +243,11 @@ class SyncService {
     );
   }
 
-  /// `publish_session`: gzip the track → upload → upsert session → upsert
-  /// metrics (carrying the resulting `track_ref`) → upsert gear → replace
-  /// session_gear links → mark synced. Fixed order (T9 contract); every
-  /// step is idempotent so a retry simply restarts here from the top rather
-  /// than resuming from a checkpoint.
+  /// `publish_session`: gzip the track → upload → una sola RPC
+  /// `publishSession` (sessione + metriche con il `track_ref` appena
+  /// ottenuto + gear + link, tutto in una transazione server) → mark synced.
+  /// Ordine fisso (contratto T9); entrambi i passi sono idempotenti, così un
+  /// retry riparte da qui dall'inizio invece che da un checkpoint.
   Future<void> _publish(SyncOutboxData entry) async {
     final SessionRow? row = await db.sessionDao.sessionById(entry.refId);
     if (row == null) return; // deleted locally in the meantime.
@@ -272,8 +268,21 @@ class SyncService {
     final DateTime publishedAt = row.publishedAt ?? row.clientUpdatedAt ?? _now();
     final DateTime clientUpdatedAt = row.clientUpdatedAt ?? publishedAt;
 
-    await api.upsertSession(
-      RemoteSession(
+    final PublishMetrics pm = sanitizeForPublish(metrics);
+    if (pm.droppedJumps > 0) {
+      KiteLog.w(
+        'sync',
+        'sessione ${row.id}: ${pm.droppedJumps} salti oltre ${kMaxPlausibleJumpM}m esclusi dalla pubblicazione',
+      );
+    }
+
+    final List<String> gearIds = await _linkedGearIds(row.id);
+    final List<GearRow> gearRows = gearIds.isEmpty
+        ? const []
+        : await (db.select(db.gearItems)..where((t) => t.id.isIn(gearIds))).get();
+
+    await api.publishSession(
+      session: RemoteSession(
         id: row.id,
         userId: userId,
         sport: row.sport.name,
@@ -283,42 +292,25 @@ class SyncService {
         visibility: row.visibility,
         notes: row.notes,
         feeling: row.feeling,
+        conditions: null,
         publishedAt: publishedAt,
         clientUpdatedAt: clientUpdatedAt,
       ),
-    );
-
-    final List<Jump> jumps = metrics.jumps;
-    double? maxJumpM;
-    var totalAirtimeMs = 0;
-    for (final Jump jump in jumps) {
-      if (maxJumpM == null || jump.heightM > maxJumpM) maxJumpM = jump.heightM;
-      totalAirtimeMs += jump.airtimeMs;
-    }
-
-    await api.upsertMetrics(
-      RemoteMetrics(
+      metrics: RemoteMetrics(
         sessionId: row.id,
         metricsVersion: row.metricsVersion,
-        distanceM: metrics.speed.distanceM,
-        maxSpeedKn: metrics.speed.maxSpeedMs * _kMsToKt,
-        avgSpeedKn: metrics.speed.avgMovingSpeedMs * _kMsToKt,
-        jumpCount: jumps.length,
-        maxJumpM: maxJumpM,
-        totalAirtimeS: totalAirtimeMs / 1000,
-        foilTimeS: metrics.foil?.foilTimeS.toDouble(),
+        distanceM: pm.distanceM,
+        maxSpeedKn: pm.maxSpeedKn,
+        avgSpeedKn: pm.avgSpeedKn,
+        jumpCount: pm.jumpCount,
+        maxJumpM: pm.maxJumpM,
+        totalAirtimeS: pm.totalAirtimeS,
+        foilTimeS: pm.foilTimeS,
         metrics: {'v': row.metricsVersion, ...metrics.toJson()},
         trackRef: trackRef,
         trackVersion: row.trackVersion,
       ),
-    );
-
-    final List<String> gearIds = await _linkedGearIds(row.id);
-    if (gearIds.isNotEmpty) {
-      final List<GearRow> gearRows = await (db.select(
-        db.gearItems,
-      )..where((t) => t.id.isIn(gearIds))).get();
-      await api.upsertGear([
+      gear: [
         for (final GearRow g in gearRows)
           RemoteGear(
             id: g.id,
@@ -327,9 +319,9 @@ class SyncService {
             name: g.name,
             sizeLabel: g.sizeLabel,
           ),
-      ]);
-    }
-    await api.replaceSessionGear(row.id, gearIds);
+      ],
+      gearIds: gearIds,
+    );
 
     await (db.update(db.sessions)..where((t) => t.id.equals(row.id))).write(
       const SessionsCompanion(syncStatus: Value('synced')),
