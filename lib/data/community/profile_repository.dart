@@ -645,6 +645,14 @@ final profileBootstrapProvider = Provider<void>((ref) {
     if (owner != null && owner != user.id) return;
     unawaited(() async {
       try {
+        // L'owner si scrive PRIMA della push, non dopo: se la push fallisce
+        // (login offline, 500) e l'owner restasse null, un secondo account
+        // sullo stesso device passerebbe il gate qui sopra ed erediterebbe
+        // nome, livello, sport e spot di casa di chi ha fatto l'onboarding
+        // — cioè N146 riaperto sul percorso d'errore. Il retry dello stesso
+        // utente non si perde: il gate lascia passare `owner == user.id` e
+        // la push è idempotente, quindi riparte a ogni auth event.
+        if (owner == null) await prefs.setOnboardingOwnerUid(user.id);
         // Best-effort — un errore di rete qui non deve mai far crashare
         // l'app (stesso spirito "no crash" di `main.dart`'s `_kickSync`);
         // `validHomeSpotId` guarda anche una pref home-spot legacy non-uuid
@@ -656,10 +664,6 @@ final profileBootstrapProvider = Provider<void>((ref) {
           sports: sportsArrayFromPref(prefs.sport),
           homeSpotId: validHomeSpotId(prefs.homeSpot),
         );
-        // Solo dopo un push andato a buon fine: se fallisce, il prossimo
-        // login dello stesso utente riprova (la push è idempotente) invece
-        // di consumare l'owner a vuoto.
-        if (owner == null) await prefs.setOnboardingOwnerUid(user.id);
       } catch (e, st) {
         KiteLog.w('profile', 'push onboarding profilo fallito per ${user.id}', error: e, stackTrace: st);
       }

@@ -4,6 +4,7 @@
 /// primo avvio dopo l'update, migra il valore già scritto lì.
 library;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/remote/secure_session_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,6 +23,27 @@ class _MemoryStore implements SecureKeyValueStore {
 
   @override
   Future<void> delete(String key) async => data.remove(key);
+}
+
+/// Keychain che lancia su ogni chiamata — è ciò che fa `flutter_secure_storage`
+/// quando iOS risponde `errSecInteractionNotAllowed` (device mai sbloccato dopo
+/// il boot) o `errSecMissingEntitlement`.
+class _ThrowingStore implements SecureKeyValueStore {
+  int reads = 0;
+
+  @override
+  Future<String?> read(String key) async {
+    reads++;
+    throw PlatformException(code: '-25308', message: 'errSecInteractionNotAllowed');
+  }
+
+  @override
+  Future<void> write(String key, String value) async =>
+      throw PlatformException(code: '-25308', message: 'errSecInteractionNotAllowed');
+
+  @override
+  Future<void> delete(String key) async =>
+      throw PlatformException(code: '-25308', message: 'errSecInteractionNotAllowed');
 }
 
 void main() {
@@ -54,5 +76,26 @@ void main() {
 
     expect(await storage.accessToken(), '{"access_token":"legacy"}');
     expect((await SharedPreferences.getInstance()).containsKey(key), isFalse);
+  });
+
+  test('Keychain che lancia: nessun metodo propaga, si degrada a "nessuna sessione"', () async {
+    SharedPreferences.setMockInitialValues({key: '{"access_token":"legacy"}'});
+    final _ThrowingStore store = _ThrowingStore();
+    final SecureSessionStorage storage = SecureSessionStorage(persistSessionKey: key, store: store);
+
+    // `supabase_flutter` awaita questi tre dentro `SupabaseAuth.initialize()`
+    // senza try/catch: se propagassero, `Supabase.initialize` lancerebbe e
+    // `runApp` non verrebbe mai chiamata (app morta al lancio).
+    await storage.initialize();
+    expect(await storage.hasAccessToken(), isFalse);
+    expect(await storage.accessToken(), isNull);
+    expect(store.reads, greaterThan(0), reason: 'il Keychain è stato davvero interrogato');
+
+    await storage.persistSession('{"access_token":"a"}');
+    await storage.removePersistedSession();
+
+    // La migrazione non ha consumato il residuo legacy: al prossimo avvio
+    // (Keychain di nuovo leggibile) riprova.
+    expect((await SharedPreferences.getInstance()).containsKey(key), isTrue);
   });
 }

@@ -45,9 +45,16 @@ class FakeProfileApi implements ProfileApi {
     (profiles[userId] ??= {})['username'] = username;
   }
 
+  /// `true` → ogni `updateProfile` lancia, come una push di onboarding fatta
+  /// offline o contro un backend in errore.
+  bool failUpdateProfile = false;
+
   @override
   Future<void> updateProfile(String userId, Map<String, dynamic> patch) async {
     callLog.add('updateProfile:$userId:${patch.keys.join(",")}');
+    if (failUpdateProfile) {
+      throw StateError('updateProfile fallita');
+    }
     (profiles[userId] ??= {}).addAll(patch);
   }
 
@@ -481,6 +488,49 @@ void main() {
       // Le prefs di onboarding appartengono a user-A: un secondo account
       // sullo stesso device non le eredita.
       expect(api.profiles['user-B']!['display_name'], isNull);
+    });
+
+    test('push fallita: l\'owner è comunque user-A, user-B non eredita le prefs (N146)', () async {
+      SharedPreferences.setMockInitialValues({'pref_display_name': 'Enzo', 'pref_level': 'intermediate'});
+      final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
+      final FakeProfileApi api = FakeProfileApi()
+        ..failUpdateProfile = true
+        ..profiles['user-A'] = {'id': 'user-A', 'display_name': null, 'level': null, 'sports': <String>[], 'home_spot_id': null}
+        ..profiles['user-B'] = {'id': 'user-B', 'display_name': null, 'level': null, 'sports': <String>[], 'home_spot_id': null};
+      final _FakeAuthClient auth = _FakeAuthClient();
+      addTearDown(auth.close);
+      final ProviderContainer container = ProviderContainer(
+        overrides: [
+          preferencesProvider.overrideWithValue(prefs),
+          profileRepositoryProvider.overrideWithValue(ProfileRepository(api)),
+          authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(auth)),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(profileBootstrapProvider);
+
+      // user-A logga con la rete giù: la push fallisce.
+      auth.emit(AuthState(AuthChangeEvent.signedIn, _session(_user('user-A'))));
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(api.profiles['user-A']!['display_name'], isNull);
+      // L'owner si scrive prima della push, quindi il percorso d'errore non
+      // lascia le prefs di user-A adottabili da chiunque.
+      expect(prefs.onboardingOwnerUid, 'user-A');
+
+      // Rete di nuovo su, ma a loggarsi è un altro account.
+      api.failUpdateProfile = false;
+      auth.emit(AuthState(AuthChangeEvent.signedIn, _session(_user('user-B'))));
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(api.profiles['user-B']!['display_name'], isNull);
+
+      // Lo stesso user-A invece riprova: il gate lascia passare
+      // `owner == user.id` e la push è idempotente.
+      auth.emit(AuthState(AuthChangeEvent.signedIn, _session(_user('user-A'))));
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(api.profiles['user-A']!['display_name'], 'Enzo');
     });
   });
 }
