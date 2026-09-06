@@ -1,0 +1,226 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/data/community/feed_repository.dart';
+import 'package:kite/data/community/leaderboard_providers.dart';
+import 'package:kite/data/community/profile_repository.dart';
+import 'package:kite/data/community/spot_repository.dart';
+import 'package:kite/data/community/weather_providers.dart';
+import 'package:kite/data/sync/supabase_sync_api.dart';
+
+import '../fixtures/mock_supabase.dart';
+
+void main() {
+  group('SupabaseFeedApi', () {
+    test('fetchFeedPage: embed disambiguato, keyset composito, ordine e limit', () async {
+      final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+      addTearDown(mock.dispose);
+
+      await SupabaseFeedApi(mock.client).fetchFeedPage(
+        before: FeedCursor(startedAt: DateTime.utc(2026, 9, 1, 8, 30), id: 'sess-9'),
+        limit: 21,
+      );
+
+      final CapturedRequest req = mock.single;
+      expect(req.method, 'GET');
+      expect(req.url.path, '/rest/v1/sessions');
+      // PGRST201 (HTTP 300) in produzione: `profiles!inner` da solo è ambiguo
+      // da quando anche `reactions` ha una FK verso `profiles`. L'hint sul
+      // nome del vincolo è l'unica forma che il server accetta.
+      expect(req.param('select'), contains('profiles!sessions_user_id_fkey!inner(username,display_name,avatar_url)'));
+      expect(req.param('select'), contains('session_metrics(max_jump_m,max_speed_kn,jump_count,foil_time_s)'));
+      expect(req.param('select'), contains('reactions(count)'));
+      expect(req.param('select'), isNot(contains('session_metrics(*)')));
+      expect(
+        req.params('or').single,
+        '(started_at.lt.2026-09-01T08:30:00.000Z,and(started_at.eq.2026-09-01T08:30:00.000Z,id.lt.sess-9))',
+      );
+      expect(req.param('order'), 'started_at.desc.nullslast,id.desc.nullslast');
+      expect(req.param('limit'), '21');
+    });
+
+    test('fetchComments: keyset, limit e avatar nel profilo embeddato', () async {
+      final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+      addTearDown(mock.dispose);
+
+      await SupabaseFeedApi(mock.client).fetchComments(
+        'sess-1',
+        before: CommentCursor(createdAt: DateTime.utc(2026, 9, 1, 9), id: 'c-9'),
+        limit: FeedRepository.commentPageSize + 1,
+      );
+
+      final CapturedRequest req = mock.single;
+      expect(req.url.path, '/rest/v1/comments');
+      expect(req.param('select'), contains('profiles!inner(username,display_name,avatar_url)'));
+      expect(req.param('select'), contains('sessions(user_id)'));
+      expect(req.params('session_id').single, 'eq.sess-1');
+      expect(req.params('or').single, contains('created_at.lt.2026-09-01T09:00:00.000Z'));
+      expect(req.param('order'), 'created_at.desc.nullslast,id.desc.nullslast');
+      expect(req.param('limit'), '51');
+    });
+
+    test('addReaction: insert sulla tabella reactions con le due colonne della PK', () async {
+      final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+      addTearDown(mock.dispose);
+
+      await SupabaseFeedApi(mock.client).addReaction(sessionId: 'sess-1', userId: 'u1');
+
+      final CapturedRequest req = mock.single;
+      expect(req.method, 'POST');
+      expect(req.url.path, '/rest/v1/reactions');
+      expect(req.json, {'session_id': 'sess-1', 'user_id': 'u1'});
+    });
+  });
+
+  group('SupabaseProfileApi', () {
+    test('fetchProfile: colonne esatte e maybeSingle', () async {
+      final MockSupabase mock = MockSupabase((_) => jsonRows([
+        {'id': 'u1', 'username': 'sofia'},
+      ]));
+      addTearDown(mock.dispose);
+
+      final Map<String, dynamic>? row = await SupabaseProfileApi(mock.client).fetchProfile('u1');
+
+      expect(row!['username'], 'sofia');
+      final CapturedRequest req = mock.single;
+      expect(req.url.path, '/rest/v1/profiles');
+      expect(req.param('select'), 'id,username,display_name,avatar_url,home_spot_id,level,sports');
+      expect(req.params('id').single, 'eq.u1');
+    });
+
+    test('countFollowers/countFollowing: HEAD con Prefer count=exact sulle colonne giuste', () async {
+      final MockSupabase mock = MockSupabase((_) => headCount(7));
+      addTearDown(mock.dispose);
+
+      final int followers = await SupabaseProfileApi(mock.client).countFollowers('u1');
+      final int following = await SupabaseProfileApi(mock.client).countFollowing('u1');
+
+      expect(followers, 7);
+      expect(following, 7);
+      expect(mock.requests, hasLength(2));
+      expect(mock.requests.first.method, 'HEAD');
+      expect(mock.requests.first.headers['Prefer'], 'count=exact');
+      expect(mock.requests.first.params('followee_id').single, 'eq.u1');
+      expect(mock.requests.last.params('follower_id').single, 'eq.u1');
+    });
+  });
+
+  group('SupabaseSpotApi / SupabaseSpotGroupApi', () {
+    test('searchByName: ilike con i wildcard, order e limit', () async {
+      final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+      addTearDown(mock.dispose);
+
+      await SupabaseSpotApi(mock.client).searchByName('stagno', limit: 20);
+
+      final CapturedRequest req = mock.single;
+      expect(req.url.path, '/rest/v1/spots');
+      expect(req.param('select'), 'id,name,lat,lon,country');
+      expect(req.params('name').single, 'ilike.%stagno%');
+      // NB: `spot_repository.dart` chiama `.order('name')` e in postgrest
+      // il default è `ascending: false` — l'ordine reale è quindi Z→A. Il
+      // test fotografa la stringa che il server riceve oggi; se si decide di
+      // ordinare A→Z va cambiata la query (`ascending: true`) e poi questa
+      // riga, mai solo questa riga.
+      expect(req.param('order'), 'name.desc.nullslast');
+      expect(req.param('limit'), '20');
+    });
+
+    test('joinGroup: rpc join_spot_group con il parametro nominato dal server', () async {
+      final MockSupabase mock = MockSupabase((_) => jsonObject(const {'value': 'group-1'}));
+      addTearDown(mock.dispose);
+
+      try {
+        await SupabaseSpotGroupApi(mock.client).joinGroup('spot-1');
+      } on TypeError {
+        // `join_spot_group` restituisce un `text` scalare: il cast del corpo
+        // finto non è ciò che questo test verifica.
+      }
+
+      final CapturedRequest req = mock.single;
+      expect(req.method, 'POST');
+      expect(req.url.path, '/rest/v1/rpc/join_spot_group');
+      expect(req.json, {'p_spot_id': 'spot-1'});
+    });
+  });
+
+  group('SupabaseLeaderboardApi', () {
+    test('get_leaderboard/get_my_rank: nomi e forma dei parametri della RPC', () async {
+      final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+      addTearDown(mock.dispose);
+
+      await SupabaseLeaderboardApi(mock.client).fetchLeaderboard(
+        period: 'month',
+        sport: 'kite',
+        metric: 'max_jump_m',
+        spotId: null,
+        limit: 50,
+      );
+      await SupabaseLeaderboardApi(mock.client).fetchMyRank(
+        period: 'month',
+        sport: 'kite',
+        metric: 'max_jump_m',
+        spotId: 'spot-1',
+      );
+
+      expect(mock.requests.first.url.path, '/rest/v1/rpc/get_leaderboard');
+      expect(mock.requests.first.json, {
+        'p_period': 'month',
+        'p_sport': 'kite',
+        'p_metric': 'max_jump_m',
+        // `null` esplicito = classifica globale: non deve sparire dal body.
+        'p_spot': null,
+        'p_limit': 50,
+      });
+      expect(mock.requests.last.url.path, '/rest/v1/rpc/get_my_rank');
+      expect(mock.requests.last.json, {
+        'p_period': 'month',
+        'p_sport': 'kite',
+        'p_metric': 'max_jump_m',
+        'p_spot': 'spot-1',
+      });
+    });
+  });
+
+  group('SupabaseWeatherApi', () {
+    test('invoke weather: GET su /functions/v1/weather con lat/lon in query', () async {
+      final MockSupabase mock = MockSupabase(
+        (_) => jsonObject(const {
+          'hourly': [
+            {'time': '2026-09-05T12:00:00Z', 'windKn': 18, 'gustKn': 24, 'dirDeg': 160},
+          ],
+        }),
+      );
+      addTearDown(mock.dispose);
+
+      final WeatherPayload payload = await SupabaseWeatherApi(
+        mock.client,
+      ).fetchHourly(lat: 37.86, lon: 12.46);
+
+      expect(payload.hourly.single['windKn'], 18);
+      final CapturedRequest req = mock.single;
+      expect(req.method, 'GET');
+      expect(req.url.path, '/functions/v1/weather');
+      expect(req.param('lat'), '37.86');
+      expect(req.param('lon'), '12.46');
+    });
+  });
+
+  group('SupabaseSyncApi', () {
+    test('get_own_sessions: cursore keyset serializzato in UTC ISO-8601', () async {
+      final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+      addTearDown(mock.dispose);
+
+      await SupabaseSyncApi(mock.client).fetchOwnSessions(
+        beforeStartedAt: DateTime.utc(2026, 8, 20, 10),
+        beforeId: 's9',
+        limit: 50,
+      );
+
+      final CapturedRequest req = mock.single;
+      expect(req.url.path, '/rest/v1/rpc/get_own_sessions');
+      expect(req.json, {
+        'p_before_started_at': '2026-08-20T10:00:00.000Z',
+        'p_before_id': 's9',
+        'p_limit': 50,
+      });
+    });
+  });
+}
