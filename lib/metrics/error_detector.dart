@@ -48,12 +48,17 @@ List<RidingIssue> detectIssues({
     }
   }
 
-  for (final m in maneuvers) {
-    final windows =
-        imu.where((w) => w.tMs >= m.tStartMs && w.tMs <= m.tEndMs).toList();
+  for (final Maneuver m in maneuvers) {
+    // Solo le finestre che hanno davvero una quota misurata: senza barometro
+    // non esiste nessun touch-down da rilevare.
+    final List<ImuWindow> windows = imu
+        .where((ImuWindow w) =>
+            w.tMs >= m.tStartMs && w.tMs <= m.tEndMs && w.minAltM != null)
+        .toList();
     if (windows.length < 2) continue;
-    final entryAlt = windows.first.baroAltM;
-    final minAlt = windows.map((w) => w.baroAltM).reduce(min);
+    final double entryAlt = windows.first.maxAltM ?? windows.first.minAltM!;
+    final double minAlt =
+        windows.map((ImuWindow w) => w.minAltM!).reduce(min);
     if (entryAlt - minAlt >= kTurnTouchdownDropM) {
       issues.add(RidingIssue(kind: IssueKind.touchdownInTurn, tMs: m.tStartMs));
     }

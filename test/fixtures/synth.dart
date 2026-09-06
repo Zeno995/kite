@@ -81,6 +81,8 @@ class _Walker {
     double vertPeakG = 1.0,
     double vertRmsG = 0.3,
     double baroAltM = 0.0,
+    double? baroMinAltM,
+    double? baroMaxAltM,
     double accuracyM = 5,
     int dtMs = 1000,
   }) {
@@ -103,7 +105,9 @@ class _Walker {
           tMs: (clockMs ~/ 1000) * 1000,
           vertPeakG: vertPeakG,
           vertRmsG: vertRmsG,
-          baroAltM: baroAltM));
+          baroAltM: baroAltM,
+          baroMinAltM: baroMinAltM ?? baroAltM,
+          baroMaxAltM: baroMaxAltM ?? baroAltM));
     }
     _windowIndex++;
     tMs += dtMs;
@@ -142,23 +146,29 @@ SynthSession buildKiteSession({
     for (var s = 0; s < legSeconds; s++) {
       final wantJump = jumps.length < jumpCount && leg < jumpCount && s == 30;
       if (wantJump) {
-        final takeoffMs = w.clockMs;
-        // secondo di stacco: picco G e inizio salita baro
-        w.step(speedMs: 12, headingDeg: heading, vertPeakG: 4.5, vertRmsG: 0.1, baroAltM: 1.5);
-        // apice
+        final int takeoffMs = w.clockMs;
+        // Secondo dello stacco: pop, salita e apice. La quota di FINE secondo
+        // (1.5) è già in discesa — è il valore che il refiner NON deve usare
+        // come baseline né come apice.
+        w.step(
+            speedMs: 12,
+            headingDeg: heading,
+            vertPeakG: 4.5,
+            vertRmsG: 0.1,
+            baroAltM: 1.5,
+            baroMinAltM: 0.0,
+            baroMaxAltM: jumpHeightM);
+        // Secondo dell'atterraggio: discesa fino a terra e impatto.
         w.step(
             speedMs: 11,
             headingDeg: heading,
-            vertPeakG: 1.2,
-            vertRmsG: 0.05,
-            baroAltM: jumpHeightM);
-        // atterraggio
-        w.step(
-            speedMs: 10,
-            headingDeg: heading,
             vertPeakG: hardLanding ? 5.5 : 3.0,
             vertRmsG: 0.2,
-            baroAltM: 0.0);
+            baroAltM: 0.0,
+            baroMinAltM: 0.0,
+            baroMaxAltM: 1.5);
+        // Secondo successivo: crociera.
+        w.step(speedMs: 10, headingDeg: heading, vertPeakG: 1.2, vertRmsG: 0.05);
         jumps.add(Jump(
             tTakeoffMs: takeoffMs,
             airtimeMs: jumpAirtimeMs,

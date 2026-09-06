@@ -229,7 +229,7 @@ class _Walker {
 /// atterraggio) scelti in modo che il motore metriche (`jump_refiner.dart`)
 /// riproduca esattamente [heightM]: baseline e picco baro sono impostati
 /// così che `baroHeight == heightM` E l'altezza on-device passata sia
-/// anch'essa [heightM] — la fusione pesata (`kJumpBaroWeight`) di due valori
+/// anch'essa [heightM] — la fusione pesata (`kJumpWindowBaroWeight`) di due valori
 /// uguali dà lo stesso valore, niente da tarare a mano. Il picco G di
 /// atterraggio ([landingPeakG]) cade nello step finale, temporalmente
 /// dentro la finestra di atterraggio del refiner per costruzione (valido

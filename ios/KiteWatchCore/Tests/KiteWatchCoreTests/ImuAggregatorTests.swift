@@ -16,7 +16,7 @@ final class ImuAggregatorTests: XCTestCase {
     XCTAssertEqual(out[0].tMs, 0)
     XCTAssertEqual(out[0].vertPeakG, 4.5, accuracy: 0.001)
     XCTAssertGreaterThan(out[0].vertRmsG, 0.1) // lo spike alza la deviazione
-    XCTAssertEqual(out[0].baroAltM, 0.0, accuracy: 0.001)
+    XCTAssertEqual(out[0].baroAltM, 0.0)
   }
 
   func testSteadySignalHasNearZeroRms() {
@@ -26,7 +26,7 @@ final class ImuAggregatorTests: XCTestCase {
     XCTAssertNotNil(w)
     XCTAssertEqual(w!.vertRmsG, 0.0, accuracy: 0.0001)
     XCTAssertEqual(w!.vertPeakG, 1.0, accuracy: 0.0001)
-    XCTAssertEqual(w!.baroAltM, 0.6, accuracy: 0.0001)
+    XCTAssertEqual(w!.baroAltM, 0.6)
   }
 
   func testFlushEmptyReturnsNil() {
@@ -40,5 +40,31 @@ final class ImuAggregatorTests: XCTestCase {
     for i in 0..<50 { _ = agg.add(vertG: 1.0 + (i % 2 == 0 ? 0.3 : -0.3), altM: 0, tMs: i * 20) }
     let w = agg.flush()!
     XCTAssertEqual(w.vertRmsG, 0.3, accuracy: 0.01)
+  }
+
+  func testWindowKeepsMinAndMaxAltitudeNotJustTheLastSample() {
+    var agg = ImuAggregator()
+    // salita e ridiscesa dentro lo stesso secondo: l'apice è a metà finestra
+    for (i, alt) in [0.0, 1.2, 3.1, 1.4, 0.2].enumerated() {
+      _ = agg.add(vertG: 1.0, altM: alt, tMs: i * 20)
+    }
+    let w = agg.flush()!
+    XCTAssertEqual(w.baroAltM, 0.2, "ultimo campione: contratto invariato")
+    XCTAssertEqual(w.baroMinAltM, 0.0)
+    XCTAssertEqual(w.baroMaxAltM, 3.1, "l'apice dentro il secondo non va più perso")
+  }
+
+  func testMinAndMaxResetEveryWindowWhileLastAltitudeSurvives() {
+    var agg = ImuAggregator()
+    _ = agg.add(vertG: 1.0, altM: 5.0, tMs: 0)
+    _ = agg.add(vertG: 1.0, altM: 1.0, tMs: 500)
+    let first = agg.add(vertG: 1.0, altM: nil, tMs: 1000) // chiude la finestra 0
+    XCTAssertEqual(first?.baroMinAltM, 1.0)
+    XCTAssertEqual(first?.baroMaxAltM, 5.0)
+
+    let second = agg.flush()!
+    XCTAssertEqual(second.baroAltM, 1.0, "quota non aggiornata: resta l'ultima nota")
+    XCTAssertNil(second.baroMinAltM, "nessuna quota misurata in questa finestra: non se ne inventa una")
+    XCTAssertNil(second.baroMaxAltM)
   }
 }

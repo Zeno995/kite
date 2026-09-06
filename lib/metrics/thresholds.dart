@@ -69,9 +69,11 @@ const double kLowVmgRatio = 0.4;
 /// l'issue (unità: conteggio di punti traccia, tipicamente 1 Hz).
 const int kMinUpwindPoints = 30;
 
-/// Peso della quota barometrica nella fusione altezza salto (il resto va
-/// alla stima on-device del watch).
-const double kJumpBaroWeight = 0.7;
+/// Peso della stima barometrica **ricostruita dalle finestre da 1 s** nella
+/// fusione dell'altezza salto; il resto va alla stima on-device del watch,
+/// che è un max−min a 50 Hz sullo stesso barometro e quindi più fine.
+/// Nessun gemello Swift: la fusione esiste solo nel motore Dart.
+const double kJumpWindowBaroWeight = 0.3;
 
 // --- maneuver_detector.dart -----------------------------------------------
 

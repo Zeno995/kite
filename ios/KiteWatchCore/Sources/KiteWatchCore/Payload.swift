@@ -23,11 +23,21 @@ public struct ImuWindow: Codable, Equatable {
   public let tMs: Int
   public let vertPeakG: Double
   public let vertRmsG: Double
-  public let baroAltM: Double
+  /// Quota dell'ULTIMO campione della finestra (sample-and-hold). `nil` se il
+  /// barometro non ha mai prodotto una lettura in questa sessione.
+  public let baroAltM: Double?
+  /// Quota minima e massima **misurate dentro la finestra**. Servono al
+  /// refiner Dart: il minimo del secondo di stacco è la quota a terra prima
+  /// del pop, il massimo dei secondi di volo è l'apice. `nil` quando in
+  /// quella finestra non è arrivata nessuna lettura barometrica.
+  public let baroMinAltM: Double?
+  public let baroMaxAltM: Double?
 
-  public init(tMs: Int, vertPeakG: Double, vertRmsG: Double, baroAltM: Double) {
+  public init(tMs: Int, vertPeakG: Double, vertRmsG: Double, baroAltM: Double?,
+              baroMinAltM: Double? = nil, baroMaxAltM: Double? = nil) {
     self.tMs = tMs; self.vertPeakG = vertPeakG
     self.vertRmsG = vertRmsG; self.baroAltM = baroAltM
+    self.baroMinAltM = baroMinAltM; self.baroMaxAltM = baroMaxAltM
   }
 }
 

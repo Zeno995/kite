@@ -23,7 +23,7 @@ void main() {
     final windows = s.payload.imu
         .where((w) => w.tMs >= j.tTakeoffMs && w.tMs <= j.tTakeoffMs + j.airtimeMs + 1000);
     expect(windows.any((w) => w.vertPeakG > 2.5), isTrue);
-    expect(windows.any((w) => w.baroAltM > 2.0), isTrue);
+    expect(windows.any((w) => (w.baroMaxAltM ?? 0) > 2.0), isTrue);
   });
 
   test('clockOffsetMs sposta i campioni traccia fuori dal confine di secondo', () {
