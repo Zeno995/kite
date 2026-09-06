@@ -122,11 +122,25 @@ class _FakeFeedApi implements FeedApi {
   /// (N325).
   int feedPageCalls = 0;
 
+  /// Il `currentUserId` di **ogni** chiamata, in ordine: un `null` qui
+  /// significa una pagina chiesta da sloggati — niente filtro proprietario
+  /// lato server né cintura `_isOwnNonPublic`, cioè il buco C0 (fix round 1,
+  /// Important 2).
+  final List<String?> currentUserIds = [];
+
   /// Errori di rete iniettabili (N2): prima di questo, `_FakeFeedApi` non
   /// poteva fallire su nessuna lettura, quindi nessun test copriva il
   /// recupero da un errore transitorio (audit 8/35/88).
   Object? failNextFetchFeedPage;
+
+  /// Fallisce **una sola** lettura dei bloccati: il provider ritenta, quindi
+  /// questo flag descrive un blip transitorio.
   Object? failNextFetchBlocked;
+
+  /// Fallisce **ogni** lettura dei bloccati finché non torna `null` — serve a
+  /// provare che un guasto duraturo non fa mai ricomparire nel feed chi ho
+  /// bloccato (fix round 1, Important 1).
+  Object? failFetchBlockedAlways;
 
   @override
   Future<List<Map<String, dynamic>>> fetchFeedPage({
@@ -135,6 +149,7 @@ class _FakeFeedApi implements FeedApi {
     String? currentUserId,
   }) async {
     feedPageCalls++;
+    currentUserIds.add(currentUserId);
     final Object? failure = failNextFetchFeedPage;
     if (failure != null) {
       failNextFetchFeedPage = null;
@@ -196,6 +211,8 @@ class _FakeFeedApi implements FeedApi {
 
   @override
   Future<Set<String>> fetchBlockedUserIds(String userId) async {
+    final Object? always = failFetchBlockedAlways;
+    if (always != null) throw always;
     final Object? failure = failNextFetchBlocked;
     if (failure != null) {
       failNextFetchBlocked = null;
@@ -296,26 +313,56 @@ Map<String, dynamic> _row({
   };
 }
 
-/// Signed-in [AuthClient] fixture — the "SEND IT"/composer mutation tests
+/// [AuthClient] fixture pilotabile — the "SEND IT"/composer mutation tests
 /// need `authRepositoryProvider` to resolve to a non-null current user id
 /// (`ensureSignedIn` short-circuits true via `isSignedInProvider`, which is
 /// itself derived from this fake's `userChanges` stream — no separate
 /// `authUserProvider`/`isSignedInProvider` override needed).
+///
+/// [onAuthStateChange] replica un `BehaviorSubject` come il vero
+/// `GoTrueClient`: ogni nuovo ascoltatore riceve subito lo stato corrente e
+/// poi le transizioni successive. Prima era uno `Stream.value` costante, che
+/// non poteva emettere **una transizione**: sloggato → login non era
+/// riproducibile e nessun test copriva davvero N325 (fix round 1,
+/// Important 3).
 class _FakeAuthClient implements AuthClient {
-  _FakeAuthClient(this._user);
+  _FakeAuthClient([User? user]) {
+    if (user != null) emitSignedIn(user);
+  }
 
-  final User _user;
+  final StreamController<AuthState> _controller = StreamController<AuthState>.broadcast();
+  AuthState? _last;
+  User? _current;
 
   @override
-  User? get currentUser => _user;
+  User? get currentUser => _current;
 
   @override
-  Stream<AuthState> get onAuthStateChange => Stream.value(
-    AuthState(
-      AuthChangeEvent.signedIn,
-      Session(accessToken: 'test-access-token', tokenType: 'bearer', user: _user),
-    ),
-  );
+  Stream<AuthState> get onAuthStateChange async* {
+    final AuthState? last = _last;
+    if (last != null) yield last;
+    yield* _controller.stream;
+  }
+
+  void emitSignedIn(User user) {
+    _current = user;
+    _emit(
+      AuthState(
+        AuthChangeEvent.signedIn,
+        Session(accessToken: 'test-access-token', tokenType: 'bearer', user: user),
+      ),
+    );
+  }
+
+  void emitSignedOut() {
+    _current = null;
+    _emit(AuthState(AuthChangeEvent.signedOut, null));
+  }
+
+  void _emit(AuthState state) {
+    _last = state;
+    if (_controller.hasListener) _controller.add(state);
+  }
 
   @override
   Future<AuthResponse> signInWithIdToken({
@@ -325,7 +372,7 @@ class _FakeAuthClient implements AuthClient {
   }) => throw UnimplementedError('not exercised by these tests');
 
   @override
-  Future<void> signOut() async {}
+  Future<void> signOut() async => emitSignedOut();
 }
 
 User _fakeUser(String id) => User(
@@ -338,6 +385,13 @@ User _fakeUser(String id) => User(
 
 List<Override> _signedInOverrides(String userId) => [
   authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient(_fakeUser(userId)))),
+];
+
+/// Come [_signedInOverrides], ma con il client in mano al test: serve a
+/// pilotare la transizione sloggato → login (N325) e a far partire un
+/// refresh **prima** che lo stream auth abbia emesso (C0).
+List<Override> _authOverrides(_FakeAuthClient client) => [
+  authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(client)),
 ];
 
 Widget _wrap(Widget child, {List<Override> overrides = const []}) {
@@ -424,7 +478,9 @@ void main() {
       },
     );
 
-    testWidgets('login dal feed vuoto: una sola fetch della prima pagina (N325)', (tester) async {
+    testWidgets('apertura del feed già loggati: una sola fetch della prima pagina (N325)', (
+      tester,
+    ) async {
       final _FakeFeedApi api = _FakeFeedApi();
       await tester.pumpWidget(
         _wrap(const FeedScreen(), overrides: [...repoOverride(api), ..._signedInOverrides('me')]),
@@ -432,6 +488,42 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(api.feedPageCalls, 1);
+      expect(api.currentUserIds, ['me']);
+    });
+
+    testWidgets('sloggato → login: il feed si ricarica da solo, una volta sola (N325)', (
+      tester,
+    ) async {
+      // Il difetto N325 è la doppia fetch **al login**, e il fix ha tolto la
+      // `refresh()` esplicita dopo il sign-in contando sul fatto che il
+      // `build` riparta da solo: senza questo test quell'affermazione non era
+      // verificata da nulla e una regressione avrebbe lasciato il feed vuoto
+      // dopo l'accesso (fix round 1, Important 3).
+      final _FakeFeedApi api = _FakeFeedApi()
+        ..sessions.add(
+          _row(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))),
+        );
+      final _FakeAuthClient auth = _FakeAuthClient()..emitSignedOut();
+
+      await tester.pumpWidget(
+        _wrap(const FeedScreen(), overrides: [...repoOverride(api), ..._authOverrides(auth)]),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Marco Fadda'), findsOneWidget);
+      expect(api.currentUserIds, [null], reason: 'la prima pagina è chiesta da sloggati');
+
+      auth.emitSignedIn(_fakeUser('me'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Marco Fadda'), findsOneWidget, reason: 'il feed non resta vuoto dopo il login');
+      expect(
+        api.currentUserIds,
+        [null, 'me'],
+        reason: 'una sola nuova fetch al login, e da loggati (N325 + C0)',
+      );
+      expect(api.feedPageCalls, 2);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -447,6 +539,85 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Marco Fadda'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'blocked_users fallisce sempre: il feed resta in errore invece di mostrare i bloccati',
+      (tester) async {
+        // Fix round 1, Important 1: la RLS **non** filtra i bloccati sul feed
+        // (`sessions_public_select` guarda solo `visibility`), quindi
+        // degradare a "nessuno bloccato" li rimetterebbe a schermo. Meglio lo
+        // stato di errore, con il pull-to-refresh per riprovare.
+        final _FakeFeedApi api = _FakeFeedApi()
+          ..failFetchBlockedAlways = Exception('network down')
+          ..blockedByMe.add('marco-id')
+          ..sessions.add(
+            _row(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))),
+          );
+
+        await tester.pumpWidget(
+          _wrap(const FeedScreen(), overrides: [...repoOverride(api), ..._signedInOverrides('me')]),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Marco Fadda'), findsNothing);
+        expect(find.text('Non è stato possibile caricare il feed.'), findsOneWidget);
+
+        // …e appena la lista torna leggibile, il feed si recupera senza i
+        // post del bloccato.
+        api.failFetchBlockedAlways = null;
+        api.sessions.add(
+          _row(
+            id: 'p2',
+            userId: 'lea-id',
+            authorName: 'Lea Rossi',
+            startedAt: fixedNow.subtract(const Duration(hours: 2)),
+          ),
+        );
+        await tester.fling(find.byType(SingleChildScrollView), const Offset(0, 300), 1000);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Lea Rossi'), findsOneWidget);
+        expect(find.text('Marco Fadda'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('blocked_users fallisce al refresh: vale l\'ultimo set valido, il bloccato non torna', (
+      tester,
+    ) async {
+      final _FakeFeedApi api = _FakeFeedApi()
+        ..blockedByMe.add('marco-id')
+        ..sessions.add(
+          _row(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))),
+        )
+        ..sessions.add(
+          _row(
+            id: 'p2',
+            userId: 'lea-id',
+            authorName: 'Lea Rossi',
+            startedAt: fixedNow.subtract(const Duration(hours: 2)),
+          ),
+        );
+
+      await tester.pumpWidget(
+        _wrap(const FeedScreen(), overrides: [...repoOverride(api), ..._signedInOverrides('me')]),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Lea Rossi'), findsOneWidget);
+      expect(find.text('Marco Fadda'), findsNothing);
+
+      api.failFetchBlockedAlways = Exception('network down');
+      await tester.fling(find.byType(SingleChildScrollView), const Offset(0, 300), 1000);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lea Rossi'), findsOneWidget, reason: 'il refresh riesce lo stesso');
+      expect(
+        find.text('Marco Fadda'),
+        findsNothing,
+        reason: 'l\'ultimo set valido di bloccati resta in vigore',
+      );
       expect(tester.takeException(), isNull);
     });
 
@@ -533,6 +704,40 @@ void main() {
       final FeedPostsState state = container.read(feedPostsProvider).requireValue;
       expect(state.posts.first.id, 'nuovo', reason: 'il refresh non deve essere perso');
       expect(state.posts, hasLength(20), reason: 'il loadMore obsoleto non appende nulla');
+    });
+
+    test('refresh partito prima della prima emissione auth: pagina chiesta da loggati (C0)', () async {
+      // Fix round 1, Important 2: `refresh()`/`loadMore()` leggevano
+      // `authUserProvider` con `valueOrNull`. Finché lo stream auth non ha
+      // emesso — pull-to-refresh durante il primo caricamento — quel valore è
+      // `null` e la pagina partiva da sloggata: niente `or(...)` lato server,
+      // niente cintura `_isOwnNonPublic`, e `sessions_select_own` rimetteva
+      // nel feed le proprie sessioni private.
+      final _FakeFeedApi api = _FakeFeedApi()
+        ..sessions.add(
+          _row(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))),
+        );
+      final _FakeAuthClient auth = _FakeAuthClient(); // nessuna emissione, ancora
+      final ProviderContainer container = ProviderContainer(
+        overrides: [...repoOverride(api), ..._authOverrides(auth)],
+      );
+      addTearDown(container.dispose);
+
+      final FeedPostsNotifier notifier = container.read(feedPostsProvider.notifier);
+      final Future<Object?> refreshing = notifier.refresh();
+      final Future<Object?> more = notifier.loadMore();
+      auth.emitSignedIn(_fakeUser('me'));
+
+      expect(await refreshing, isNull);
+      await more;
+      await container.read(feedPostsProvider.future);
+
+      expect(api.currentUserIds, isNotEmpty);
+      expect(
+        api.currentUserIds,
+        everyElement('me'),
+        reason: 'nessuna pagina chiesta da sloggati',
+      );
     });
 
     test('patchPost allinea i contatori della card senza rifare la pagina (A34)', () async {

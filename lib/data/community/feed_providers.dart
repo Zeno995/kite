@@ -36,25 +36,84 @@ final feedRepositoryProvider = Provider<FeedRepository?>((ref) {
   return api == null ? null : FeedRepository(api);
 });
 
+/// Ultimo set di bloccati letto con successo, per utente. Vive nel
+/// `ProviderContainer` (non in una variabile globale) così un test o un
+/// cambio utente non se lo trascina dietro: [blockedUserIdsProvider] lo
+/// rilegge quando una lettura fallisce, invece di degradare a "nessuno
+/// bloccato".
+class _BlockedUsersCache {
+  String? userId;
+  Set<String>? ids;
+}
+
+final _blockedUsersCacheProvider = Provider<_BlockedUsersCache>(
+  (ref) => _BlockedUsersCache(),
+);
+
 /// Blocked-user ids for the signed-in user, cached across feed pages
 /// (contract: "lista block in cache provider") rather than refetched by
 /// every page — re-runs only when the signed-in user or backend
 /// availability actually changes (`ref.watch`), not on every
 /// [feedPostsProvider] page load.
 ///
-/// Un errore qui **non** deve rendere irrecuperabile il feed (audit 8):
-/// senza la lista si mostrano tutti i post (la RLS lato server filtra
-/// comunque i bloccati) e si logga, invece di far fallire il `build` del
-/// notifier che la attende.
+/// **Il blocco non si bypassa mai in silenzio** (fix round 1, Important 1).
+/// La RLS lato server *non* filtra i bloccati sul feed: `sessions_public_
+/// select` (`20260804113544_core.sql`) filtra solo su `visibility =
+/// 'public'`; l'esclusione dei bloccati esiste solo su `comments_select` e
+/// su `sessions_followers_select` (`20260828090000_integrity_hardening.
+/// sql`). Restituire un insieme vuoto dopo un errore farebbe quindi
+/// ricomparire nel feed i post di chi ho bloccato — su UGC è un requisito
+/// App Store, non un dettaglio. Quindi, in ordine:
+///
+/// 1. un secondo tentativo immediato, perché l'errore tipico qui è
+///    transitorio (audit 8: un blip di rete non deve rendere il feed
+///    irrecuperabile);
+/// 2. se fallisce anche quello, l'**ultimo set valido** dello stesso utente,
+///    loggando;
+/// 3. se non se n'è mai avuto uno, l'errore si propaga: il feed mostra il
+///    proprio stato di errore con il pull-to-refresh per riprovare. Meglio
+///    un feed che non carica di un feed che mostra chi ho bloccato.
 final blockedUserIdsProvider = FutureProvider<Set<String>>((ref) async {
   final FeedRepository? repo = ref.watch(feedRepositoryProvider);
+  // `valueOrNull` e non `.future`: ogni consumatore (build/refresh/loadMore)
+  // attende già la prima emissione di `authUserProvider` prima di leggere
+  // questo provider, quindi qui il valore è sempre quello risolto.
   final String? userId = ref.watch(authUserProvider).valueOrNull?.id;
+  final _BlockedUsersCache cache = ref.watch(_blockedUsersCacheProvider);
   if (repo == null || userId == null) return const {};
+
+  Set<String> remember(Set<String> ids) {
+    cache
+      ..userId = userId
+      ..ids = ids;
+    return ids;
+  }
+
   try {
-    return await repo.fetchBlockedUserIds(userId);
+    return remember(await repo.fetchBlockedUserIds(userId));
   } catch (e, st) {
-    KiteLog.w('feed', 'lista bloccati non caricata', error: e, stackTrace: st);
-    return const {};
+    KiteLog.w('feed', 'lista bloccati: primo tentativo fallito, riprovo', error: e, stackTrace: st);
+    try {
+      return remember(await repo.fetchBlockedUserIds(userId));
+    } catch (e2, st2) {
+      final Set<String>? lastGood = cache.userId == userId ? cache.ids : null;
+      if (lastGood != null) {
+        KiteLog.w(
+          'feed',
+          'lista bloccati non caricata: uso l\'ultimo set valido',
+          error: e2,
+          stackTrace: st2,
+        );
+        return lastGood;
+      }
+      KiteLog.e(
+        'feed',
+        'lista bloccati non caricata e nessun set valido in cache: il feed resta in errore',
+        error: e2,
+        stackTrace: st2,
+      );
+      rethrow;
+    }
   }
 });
 
@@ -140,7 +199,14 @@ class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
         state = const AsyncValue.data(FeedPostsState.empty);
         return null;
       }
-      final String? userId = ref.read(authUserProvider).valueOrNull?.id;
+      // Stessa sorgente del `build`: `authUserProvider.future`, non il valore
+      // corrente (fix round 1, Important 2). Un pull-to-refresh partito prima
+      // della prima emissione dello stream auth leggerebbe `null` e
+      // rifetcherebbe il feed da sloggato — niente `or(...)` lato server e
+      // niente cintura `_isOwnNonPublic`, quindi le proprie sessioni private
+      // rientrerebbero nel feed via `sessions_select_own` (C0).
+      final User? user = await ref.read(authUserProvider.future);
+      final String? userId = user?.id;
       final Set<String> blocked = await ref.read(blockedUserIdsProvider.future);
       final FeedPage page = await repo.fetchFeed(
         limit: _kFeedPageSize,
@@ -173,7 +239,11 @@ class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
     final int generation = _generation;
     _loadingMore = true;
     try {
-      final String? userId = ref.read(authUserProvider).valueOrNull?.id;
+      // Come in [build]/[refresh]: si attende la prima emissione dell'utente
+      // invece di leggerne il valore corrente, o una pagina successiva
+      // caricata troppo presto tornerebbe da sloggata (C0, fix round 1).
+      final User? user = await ref.read(authUserProvider.future);
+      final String? userId = user?.id;
       final Set<String> blocked = await ref.read(blockedUserIdsProvider.future);
       final FeedPage page = await repo.fetchFeed(
         before: _cursor,
@@ -287,7 +357,7 @@ Future<void> addFeedComment(WidgetRef ref, String sessionId, String body) async 
 /// [blockedUserIdsProvider] is cached across feed pages by design (its own
 /// doc comment: "lista block in cache provider" — a block shouldn't cost a
 /// lookup per scroll), which means nothing invalidates it automatically;
-/// [feedPostsProvider] reads it once via `ref.watch(blockedUserIdsProvider.
+/// [feedPostsProvider] reads it once via `ref.read(blockedUserIdsProvider.
 /// future)` in [FeedPostsNotifier.build] and otherwise never re-checks it.
 /// Before this fix, every call site invalidated at most [feedPostsProvider]
 /// (post detail) or nothing at all (the mini profile sheet's ⋯ — the most
