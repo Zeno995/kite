@@ -1,5 +1,6 @@
 import '../domain/imu_window.dart';
 import '../domain/track_point.dart';
+import 'imu_index.dart';
 import 'thresholds.dart';
 
 class FoilMetrics {
@@ -68,9 +69,12 @@ class FoilMetrics {
 FoilMetrics? computeFoilMetrics({
   required List<TrackPoint> track,
   required List<ImuWindow> imu,
+  ImuIndex? imuIndex,
 }) {
   if (track.length < 2 || imu.isEmpty) return null;
-  final Map<int, ImuWindow> bySecond = {for (final w in imu) w.tMs ~/ 1000: w};
+  // E2.9: indice condiviso con `refineJumps`/`detectIssues` invece di una
+  // mappa per-secondo ricostruita qui (N266).
+  final ImuIndex index = imuIndex ?? ImuIndex(imu);
   var foilMs = 0;
   var measuredMovingMs = 0;
   var unknownMovingMs = 0;
@@ -88,7 +92,7 @@ FoilMetrics? computeFoilMetrics({
       continue;
     }
     final bool moving = p.speedMs >= kMovingSpeedMs;
-    final ImuWindow? w = bySecond[p.tMs ~/ 1000];
+    final ImuWindow? w = index.at(p.tMs);
     if (w == null) {
       // A50: il secondo senza finestra non entra nel denominatore (non è
       // "non sul foil") e non chiude il burst di pumping in corso (un buco

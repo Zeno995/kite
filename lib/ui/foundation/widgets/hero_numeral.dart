@@ -35,7 +35,7 @@ class HeroNumeral extends StatelessWidget {
   /// treatment.
   final String? unit;
 
-  /// Caption below the numeral (e.g. `'HEIGHT M ±0.2'`), rendered as a
+  /// Caption below the numeral (e.g. `'HEIGHT M'`), rendered as a
   /// [MonoLabel].
   final String? label;
 

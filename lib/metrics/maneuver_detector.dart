@@ -5,6 +5,7 @@ import '../domain/session_wind.dart';
 import '../domain/track_point.dart';
 import 'geo.dart';
 import 'thresholds.dart';
+import 'track_analysis.dart';
 
 /// La direzione del vento **non** si stima dalla traccia: arriva dal
 /// forecast dello spot all'ora della sessione (`SessionWind`, E1.10 +
@@ -76,9 +77,15 @@ bool _isStableFrom(List<double> hs, int k) {
   return true;
 }
 
-List<Maneuver> detectManeuvers(List<TrackPoint> track, {SessionWind? wind}) {
+List<Maneuver> detectManeuvers(
+  List<TrackPoint> track, {
+  SessionWind? wind,
+  TrackAnalysis? analysis,
+}) {
   if (track.length < 12) return const [];
-  final List<double> hs = headings(track);
+  // E2.9: quando il chiamante ha già calcolato headings/asse per l'intera
+  // sessione (`TrackAnalysis`), li riusa invece di ricalcolarli (N266).
+  final List<double> hs = analysis?.headings ?? headings(track);
   final List<Maneuver> out = <Maneuver>[];
   var i = 1;
   while (i < track.length) {

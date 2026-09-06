@@ -476,7 +476,7 @@ class _RecordCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'METRES ±0.2',
+                      'METRES',
                       style: TextStyle(
                         fontFamily: 'IBMPlexMono',
                         fontWeight: FontWeight.w500,

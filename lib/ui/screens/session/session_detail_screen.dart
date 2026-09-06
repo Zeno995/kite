@@ -1116,7 +1116,7 @@ class _HeroJumpCard extends StatelessWidget {
                         style: _heroHeightStyle(colors.signal),
                       ),
                       const SizedBox(height: 7),
-                      MonoLabel('Height m · ±0.2', color: colors.textMuted),
+                      MonoLabel('Height m', color: colors.textMuted),
                     ],
                   ),
                   const SizedBox(width: 14),

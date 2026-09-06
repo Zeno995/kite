@@ -5,6 +5,7 @@ import '../domain/track_point.dart';
 import 'geo.dart';
 import 'maneuver_detector.dart';
 import 'thresholds.dart';
+import 'track_analysis.dart';
 
 /// Statistica di bolina della sessione: quanto il rider guadagna verso il
 /// vento e con che angolo. Spec §3 la elenca fra le metriche Must del
@@ -80,14 +81,32 @@ UpwindStats computeUpwindStats({
   required List<TrackPoint> track,
   required SessionWind wind,
   List<(int, int)> excludeRanges = const <(int, int)>[],
+  TrackAnalysis? analysis,
 }) {
   // Stessa geometria delle manovre, per costruzione: l'heading è quello di
   // `maneuver_detector.headings` (fix round 1 — la copia locale poteva
   // divergere da una correzione al bearing applicata a un file solo).
-  // E2.9 fonde le due chiamate in un'unica passata.
-  final List<double> hs = headings(track);
+  // E2.9: quando il chiamante passa l'analisi già fatta la riusa, fondendo
+  // le due passate in una sola per sessione (N266).
+  final List<double> hs = analysis?.headings ?? headings(track);
   final List<int> keep = <int>[];
   final List<int> run = <int>[];
+
+  // Maschera booleana costruita una volta, invece di scorrere tutte le
+  // finestre di manovra per ogni punto (O(N×M) → O(N + M log M), N266).
+  final List<bool> excluded = List<bool>.filled(track.length, false);
+  if (excludeRanges.isNotEmpty) {
+    final List<(int, int)> ranges = List<(int, int)>.of(excludeRanges)
+      ..sort((a, b) => a.$1.compareTo(b.$1));
+    var r = 0;
+    for (var i = 0; i < track.length; i++) {
+      final int t = track[i].tMs;
+      while (r < ranges.length && ranges[r].$2 < t) {
+        r++;
+      }
+      if (r < ranges.length && t >= ranges[r].$1) excluded[i] = true;
+    }
+  }
 
   void flush() {
     if (run.length >= kMinUpwindRunPoints) keep.addAll(run);
@@ -96,9 +115,7 @@ UpwindStats computeUpwindStats({
 
   for (int i = 1; i < track.length; i++) {
     final TrackPoint p = track[i];
-    final bool excluded =
-        excludeRanges.any(((int, int) r) => p.tMs >= r.$1 && p.tMs <= r.$2);
-    final bool qualifies = !excluded &&
+    final bool qualifies = !excluded[i] &&
         p.speedMs >= kMovingSpeedMs &&
         angleDiffDeg(hs[i], wind.fromDeg) <= kUpwindConeDeg;
     if (qualifies) {

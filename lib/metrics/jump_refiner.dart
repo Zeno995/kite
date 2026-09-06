@@ -3,6 +3,7 @@ import 'dart:math';
 import '../domain/imu_window.dart';
 import '../domain/jump.dart';
 import '../domain/track_point.dart';
+import 'imu_index.dart';
 import 'thresholds.dart';
 
 /// Durata coperta da una finestra IMU: `[tMs, tMs + _windowSpanMs)`
@@ -97,6 +98,7 @@ List<Jump> refineJumps({
   required List<Jump> onDevice,
   required List<ImuWindow> imu,
   required List<TrackPoint> track,
+  ImuIndex? imuIndex,
 }) {
   final Iterable<Jump> valid = onDevice.where((Jump j) {
     if (j.airtimeMs < kJumpMinAirtimeMs || j.airtimeMs > kJumpMaxAirtimeMs) return false;
@@ -107,22 +109,26 @@ List<Jump> refineJumps({
     return speedMs == null || speedMs >= kJumpMinTakeoffSpeedMs;
   });
 
-  // Nessun ritorno anticipato quando `imu` è vuota: senza finestre la
-  // baseline e l'apice restano `null`, la stima barometrica ricade su quella
-  // on-device e fusione e tetto si applicano lo stesso; `landingPeakG` resta
-  // quello on-device perché nessuna finestra di atterraggio esiste.
+  // E2.9: l'indice condiviso (una scansione ordinata per l'intera sessione)
+  // sostituisce lo scan lineare di `imu` che prima ripartiva da capo per
+  // ogni salto (N266). Nessun ritorno anticipato quando `imu` è vuota:
+  // senza finestre la baseline e l'apice restano `null`, la stima
+  // barometrica ricade su quella on-device e fusione e tetto si applicano
+  // lo stesso; `landingPeakG` resta quello on-device perché nessuna
+  // finestra di atterraggio esiste.
+  final ImuIndex index = imuIndex ?? ImuIndex(imu);
   return valid.map((Jump j) {
     // Limite inferiore dell'atterraggio, non l'atterraggio: vedi «Ancora
     // temporale» nel doc di questa funzione.
     final int landingAtLeastMs = j.tTakeoffMs + j.airtimeMs;
     final int takeoffWindowMs = _windowStart(j.tTakeoffMs);
 
-    final double? baseline = _extreme(imu,
+    final double? baseline = _extreme(index,
         fromMs: j.tTakeoffMs - kJumpPreTakeoffMs,
         toMs: j.tTakeoffMs,
         value: (ImuWindow w) => w.minAltM,
         pick: min);
-    final double? peakAlt = _extreme(imu,
+    final double? peakAlt = _extreme(index,
         fromMs: j.tTakeoffMs,
         toMs: landingAtLeastMs,
         value: (ImuWindow w) => w.maxAltM,
@@ -163,11 +169,10 @@ List<Jump> refineJumps({
       // 50 Hz nella finestra d'impatto vera dal watch.
       landingPeak = j.landingPeakG;
     } else {
-      final List<ImuWindow> landingWindows = imu
+      final List<ImuWindow> landingWindows = index
+          .range(landingFrom - _windowSpanMs, landingAtLeastMs + kJumpPostLandingMs)
           .where((ImuWindow w) =>
-              w.tMs != takeoffWindowMs &&
-              w.tMs + _windowSpanMs > landingFrom &&
-              w.tMs <= landingAtLeastMs + kJumpPostLandingMs)
+              w.tMs != takeoffWindowMs && w.tMs + _windowSpanMs > landingFrom)
           .toList();
       landingPeak = landingWindows.isEmpty
           ? j.landingPeakG
@@ -185,15 +190,20 @@ List<Jump> refineJumps({
 
 /// Estremo di [value] sulle finestre che si sovrappongono a
 /// `[fromMs, toMs]`, oppure `null` se nessuna di esse ha una quota misurata.
+///
+/// [index] restringe già la scansione alle finestre nell'intorno
+/// (`[fromMs - _windowSpanMs, toMs]`, un superset di quelle che si
+/// sovrappongono davvero); il filtro qui sotto resta identico a prima per
+/// tagliare il bordo esatto, non per correggere `index.range` (N266).
 double? _extreme(
-  List<ImuWindow> imu, {
+  ImuIndex index, {
   required int fromMs,
   required int toMs,
   required double? Function(ImuWindow) value,
   required double Function(double, double) pick,
 }) {
   double? out;
-  for (final ImuWindow w in imu) {
+  for (final ImuWindow w in index.range(fromMs - _windowSpanMs, toMs)) {
     if (w.tMs + _windowSpanMs <= fromMs || w.tMs > toMs) continue;
     final double? v = value(w);
     if (v == null) continue;

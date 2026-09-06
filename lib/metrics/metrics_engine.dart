@@ -7,9 +7,10 @@ import '../domain/watch_payload.dart';
 import 'clean_track.dart';
 import 'error_detector.dart';
 import 'foil_metrics.dart';
+import 'imu_index.dart';
 import 'jump_refiner.dart';
 import 'maneuver_detector.dart';
-import 'speed_stats.dart';
+import 'track_analysis.dart';
 import 'upwind.dart';
 import 'wind.dart';
 
@@ -23,13 +24,24 @@ import 'wind.dart';
   double? forecastWindFromDeg,
 }) {
   final List<TrackPoint> track = cleanTrack(payload.track);
+  // Una sola `TrackAnalysis` (heading, asse, statistiche di velocità) e un
+  // solo `ImuIndex` per sessione, condivisi da tutti i detector qui sotto:
+  // prima venivano ricalcolati fino a quattro volte e le finestre IMU
+  // scansionate per intero a ogni salto/manovra (N266).
+  final TrackAnalysis analysis = TrackAnalysis.of(track);
+  final ImuIndex imuIndex = ImuIndex(payload.imu);
   final SessionWind? wind = resolveSessionWind(
     track: track,
     forecastFromDeg: forecastWindFromDeg,
+    travelAxisDeg: analysis.travelAxisDeg,
   );
   final jumps = refineJumps(
-      onDevice: payload.jumpsOnDevice, imu: payload.imu, track: track);
-  final List<Maneuver> maneuvers = detectManeuvers(track, wind: wind);
+      onDevice: payload.jumpsOnDevice,
+      imu: payload.imu,
+      track: track,
+      imuIndex: imuIndex);
+  final List<Maneuver> maneuvers =
+      detectManeuvers(track, wind: wind, analysis: analysis);
   // Una sola passata di bolina per sessione: la stessa statistica alimenta
   // la metrica persistita e l'issue `lowUpwindVmg`.
   final UpwindStats? upwind = wind == null
@@ -37,19 +49,20 @@ import 'wind.dart';
       : computeUpwindStats(
           track: track,
           wind: wind,
+          analysis: analysis,
           excludeRanges: <(int, int)>[
             for (final Maneuver m in maneuvers) (m.tStartMs, m.tEndMs),
           ],
         );
   final metrics = SessionMetrics(
-    speed: computeSpeedStats(track),
+    speed: analysis.speed,
     jumps: jumps,
     maneuvers: maneuvers,
     // `foil` è null sia per il kite (metrica che non esiste) sia per una
     // sessione wing senza finestre IMU (N319): in entrambi i casi la UI
     // mostra `—`, mai uno zero.
     foil: payload.summary.sport == Sport.wing
-        ? computeFoilMetrics(track: track, imu: payload.imu)
+        ? computeFoilMetrics(track: track, imu: payload.imu, imuIndex: imuIndex)
         : null,
     issues: detectIssues(
       sport: payload.summary.sport,
@@ -59,6 +72,8 @@ import 'wind.dart';
       imu: payload.imu,
       wind: wind,
       upwind: upwind,
+      analysis: analysis,
+      imuIndex: imuIndex,
     ),
     wind: wind,
     // Stesso gate della UI (`UpwindStats.isReliable`): sotto
@@ -102,9 +117,13 @@ SessionMetrics relabelWithWind({
     for (final RidingIssue i in metrics.issues)
       if (i.kind != IssueKind.lowUpwindVmg) i,
   ];
+  // L'heading serve una volta sola anche qui: `labelManeuvers` sopra e
+  // `computeUpwindStats` sotto altrimenti lo ricalcolerebbero entrambi sulla
+  // stessa traccia persistita (N266).
   final UpwindStats upwind = computeUpwindStats(
     track: cleanedTrack,
     wind: wind,
+    analysis: TrackAnalysis.of(cleanedTrack),
     excludeRanges: <(int, int)>[
       for (final Maneuver m in maneuvers) (m.tStartMs, m.tEndMs),
     ],

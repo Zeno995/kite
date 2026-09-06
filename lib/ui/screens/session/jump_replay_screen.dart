@@ -15,8 +15,8 @@
 /// - 120–900ms: altitude arc traces at the jump's real time-scale; the
 ///   giant numeral counts up via *direct value interpolation* rendered with
 ///   tabular figures — never a rolling-odometer digit animation.
-/// - 900–1100ms: apex dot/callout settle; the ±0.2 m tolerance band fades
-///   in behind the arc at 24% opacity.
+/// - 900–1100ms: apex dot/callout settle; the shaded area under the arc
+///   fades in behind it at 24% opacity.
 /// - 1100–1400ms: the landing grade fades in; a red impact spike is drawn
 ///   at the landing point when the grade is C.
 /// Every phase eases with [kiteCurve] — "instruments don't bounce", no
@@ -44,6 +44,7 @@ import '../../foundation/typography.dart';
 import '../../foundation/widgets/grade_badge.dart';
 import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
 import 'jump_grade.dart';
 
@@ -456,8 +457,7 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
                   child: Text(
-                    'Altitude reconstructed from GPS + accelerometer fusion. '
-                    'Shaded band = ±0.2 m tolerance.',
+                    kJumpArcNote,
                     style: KiteText.note(color: colors.textTertiary),
                   ),
                 ),
@@ -676,7 +676,7 @@ class _NumeralBlock extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Text(
-          'METRES · ±0.2',
+          'METRES',
           style: TextStyle(
             fontFamily: 'IBMPlexMono',
             fontWeight: FontWeight.w500,
@@ -770,7 +770,7 @@ class _PbSweepPainter extends CustomPainter {
 
 /// Full-width altitude-arc chart — ui-spec §2 "Charts" (`bg.map` plate, max
 /// 3 gridlines, no legends, label the line directly) + §3 3.2 (POP/LAND tick
-/// markers, APEX callout, ±0.2 m tolerance band). A stylised parabola from
+/// markers, APEX callout, shaded area under the arc). A stylised parabola from
 /// the jump's own height/airtime — `h(t) = 4·H·(t/T)·(1 − t/T)` — not a
 /// physically-simulated trajectory (same "stylised, not physically-accurate"
 /// convention `SparkArc` already documents), drawn as a single quadratic
@@ -910,9 +910,8 @@ class _AltitudeArcPainter extends CustomPainter {
     final Offset midCp = Offset.lerp(control, p2, r)!;
     final Offset q2 = Offset.lerp(q1, midCp, r)!;
 
-    // Tolerance band — area under the drawn arc down to baseline at 24%
-    // opacity (ui-spec §1.7; same geometry `SparkArc.showToleranceBand`
-    // already uses for its own arcs).
+    // Shaded area under the drawn arc down to baseline at 24%
+    // opacity (ui-spec §1.7) — decoration, not an error band.
     if (bandOpacity > 0) {
       final Path bandPath = Path()
         ..moveTo(p0.dx, p0.dy)

@@ -6,7 +6,9 @@ import '../domain/maneuver.dart';
 import '../domain/session_wind.dart';
 import '../domain/sport.dart';
 import '../domain/track_point.dart';
+import 'imu_index.dart';
 import 'thresholds.dart';
+import 'track_analysis.dart';
 import 'upwind.dart';
 
 enum IssueKind {
@@ -32,6 +34,9 @@ class RidingIssue {
 /// [upwind] è la statistica di bolina già calcolata dal motore (una sola
 /// passata per sessione, cfr. `metrics_engine.dart`); quando non viene
 /// passata e il vento è noto, viene ricalcolata qui sulle stesse esclusioni.
+/// [analysis] e [imuIndex] sono gli stessi calcolati una volta sola da
+/// `analyzeSession` per l'intera sessione (E2.9, N266): quando assenti
+/// (chiamate dirette dai test) vengono ricostruiti qui.
 List<RidingIssue> detectIssues({
   required Sport sport,
   required List<Jump> jumps,
@@ -40,8 +45,13 @@ List<RidingIssue> detectIssues({
   required List<ImuWindow> imu,
   required SessionWind? wind,
   UpwindStats? upwind,
+  TrackAnalysis? analysis,
+  ImuIndex? imuIndex,
 }) {
   final issues = <RidingIssue>[];
+  // E2.9: indice condiviso con `refineJumps`/`computeFoilMetrics` invece di
+  // filtrare `imu` per intero a ogni manovra (N266).
+  final ImuIndex index = imuIndex ?? ImuIndex(imu);
 
   for (final j in jumps) {
     if (j.landingPeakG >= kHardLandingG) {
@@ -73,9 +83,9 @@ List<RidingIssue> detectIssues({
     for (final Maneuver m in maneuvers) {
       // Solo le finestre che hanno davvero una quota misurata: senza
       // barometro non esiste nessun touch-down da rilevare.
-      final List<ImuWindow> windows = imu
-          .where((ImuWindow w) =>
-              w.tMs >= m.tStartMs && w.tMs <= m.tEndMs && w.minAltM != null)
+      final List<ImuWindow> windows = index
+          .range(m.tStartMs, m.tEndMs)
+          .where((ImuWindow w) => w.minAltM != null)
           .toList();
       if (windows.length < 2) continue;
       // Entrata e fondo si misurano con lo STESSO stimatore, il minimo della
@@ -103,6 +113,7 @@ List<RidingIssue> detectIssues({
           : computeUpwindStats(
               track: track,
               wind: wind,
+              analysis: analysis,
               excludeRanges: <(int, int)>[
                 for (final Maneuver m in maneuvers) (m.tStartMs, m.tEndMs),
               ],
