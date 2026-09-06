@@ -29,6 +29,7 @@
 		E10F6F8B73600E7E443138BE /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2C81155C85504F2C563E3486 /* Pods_RunnerTests.framework */; };
 		E590A5663021D04A000D856C /* KiteWatchCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3DCE733B43DD14CA01C4FB86 /* KiteWatchCore */; };
 		F31428871BCF24268C1614FF /* MotionProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13992B7EACB614BBB929B46 /* MotionProvider.swift */; };
+		FA146942B844403B4A1BC6F3 /* WatchAppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 906B66B90363C9D499D1B0B4 /* WatchAppDelegate.swift */; };
 		FA843DBA09017CFAB42D0B98 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 67092EDD743BC7BF65DFBA17 /* Foundation.framework */; };
 /* End PBXBuildFile section */
 
@@ -96,6 +97,7 @@
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
 		7FBA801E6869B8A50C710F12 /* Watch.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = Watch.xcconfig; path = Flutter/Watch.xcconfig; sourceTree = "<group>"; };
+		906B66B90363C9D499D1B0B4 /* WatchAppDelegate.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchAppDelegate.swift; sourceTree = "<group>"; };
 		90FADE1B59BF6A6BEAF1CD31 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
 		9740EEB31CF90195004384FC /* Generated.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Generated.xcconfig; path = Flutter/Generated.xcconfig; sourceTree = "<group>"; };
@@ -169,6 +171,7 @@
 				708E462B0FC0FB0EB05E3299 /* KiteWatch.entitlements */,
 				90FADE1B59BF6A6BEAF1CD31 /* Info.plist */,
 				0096FFAD5DD37A8D47262BD0 /* Assets.xcassets */,
+				906B66B90363C9D499D1B0B4 /* WatchAppDelegate.swift */,
 			);
 			path = KiteWatch;
 			sourceTree = "<group>";
@@ -544,6 +547,7 @@
 				D6A56E89E8033F2C3C925A14 /* InSessionView.swift in Sources */,
 				58C3CC1FD2D186616677C270 /* SummaryView.swift in Sources */,
 				76BE55576B53B2E8B2466D02 /* TransferManager.swift in Sources */,
+				FA146942B844403B4A1BC6F3 /* WatchAppDelegate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

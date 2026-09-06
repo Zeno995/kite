@@ -21,9 +21,18 @@ private let workoutLog = Logger(subsystem: "com.enzocorsiero.kite.watch", catego
 /// rischia una persistenza silenziosamente fallita su Salute, perché la
 /// sessione non ha ancora finalizzato la propria transizione di stato.
 final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDelegate {
+  /// A6: canale verso `SessionRecorder` per una sessione che muore da sola
+  /// (`didFailWithError`), prima ignorata in silenzio.
+  var onFailure: ((Error) -> Void)?
   private let healthStore = HKHealthStore()
   private var session: HKWorkoutSession?
   private var builder: HKLiveWorkoutBuilder?
+  /// N169: `begin` rifiutato finché il `finishWorkout` precedente non ha completato.
+  private var finishing = false
+
+  struct BusyError: LocalizedError {
+    var errorDescription: String? { "Salvataggio della sessione precedente in corso" }
+  }
 
   /// Share types richiesti per salvare la sessione: il workout stesso più le
   /// quantity type che la raccolta automatica di `HKLiveWorkoutDataSource`
@@ -45,6 +54,8 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
   }
 
   func begin(sport: Sport) throws {
+    guard !finishing else { throw BusyError() }
+
     let config = HKWorkoutConfiguration()
     config.activityType = .surfingSports
     config.locationType = .outdoor
@@ -76,18 +87,57 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
     session?.end()
   }
 
+  /// N151: riaggancia la sessione consegnata da `recoverActiveSession`.
+  func resume(recovered: Any) {
+    guard let session = recovered as? HKWorkoutSession else {
+      workoutLog.error("resume ignorata: l'oggetto recuperato non è una HKWorkoutSession")
+      return
+    }
+    session.delegate = self
+    let builder = session.associatedWorkoutBuilder()
+    if builder.dataSource == nil {
+      builder.dataSource = HKLiveWorkoutDataSource(healthStore: healthStore,
+                                                   workoutConfiguration: session.workoutConfiguration)
+    }
+    self.session = session
+    self.builder = builder
+  }
+
+  /// Chiede al sistema una HKWorkoutSession rimasta attiva dopo un crash.
+  /// `nil` se non ce n'è (caso normale ad ogni avvio pulito).
+  func recoverActiveSession(completion: @escaping (HKWorkoutSession?) -> Void) {
+    healthStore.recoverActiveWorkoutSession { session, error in
+      if let error {
+        workoutLog.error("recoverActiveWorkoutSession fallita: \(error.localizedDescription, privacy: .public)")
+      }
+      completion(session)
+    }
+  }
+
+  /// Chiude in modo pulito una sessione recuperata che non possiamo riprendere.
+  func discardRecovered(_ session: HKWorkoutSession) {
+    session.delegate = self
+    self.session = session
+    self.builder = session.associatedWorkoutBuilder()
+    session.end()
+  }
+
   // MARK: - HKWorkoutSessionDelegate
 
   func workoutSession(_ workoutSession: HKWorkoutSession, didChangeTo toState: HKWorkoutSessionState,
                        from fromState: HKWorkoutSessionState, date: Date) {
     guard toState == .ended else { return }
-    builder?.endCollection(withEnd: date) { [weak self] success, error in
+    // N169: catturare il builder di QUESTA sessione, non `self.builder`
+    // dentro il completion (che una `begin` rapida può aver già sostituito).
+    guard let builder = self.builder, workoutSession === self.session else { return }
+    finishing = true
+    builder.endCollection(withEnd: date) { [weak self] success, error in
       if let error {
         workoutLog.error("endCollection fallita: \(error.localizedDescription, privacy: .public)")
       } else if !success {
         workoutLog.error("endCollection non riuscita (success=false, nessun error)")
       }
-      self?.builder?.finishWorkout { workout, error in
+      builder.finishWorkout { workout, error in
         if let error {
           workoutLog.error("finishWorkout fallita: \(error.localizedDescription, privacy: .public)")
         } else if workout == nil {
@@ -96,12 +146,13 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
           // finishWorkoutWithCompletion:).
           workoutLog.info("finishWorkout completata senza HKWorkout (device locked al salvataggio)")
         }
+        DispatchQueue.main.async { self?.finishing = false }
       }
     }
   }
 
   func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: any Error) {
-    // Thin wrapper: errore ignorato deliberatamente per ora (nessun canale
-    // per superficiarlo — minor già ledgerato nel report del Task 6).
+    workoutLog.error("HKWorkoutSession fallita: \(error.localizedDescription, privacy: .public)")
+    onFailure?(error)
   }
 }

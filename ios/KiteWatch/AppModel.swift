@@ -1,7 +1,18 @@
 import Foundation
+import HealthKit
 import Observation
+import os.log
 import WatchKit
 import KiteWatchCore
+
+private let watchLog = Logger(subsystem: "com.enzocorsiero.kite.watch", category: "AppModel")
+
+/// Errori mostrabili all'utente sulla watch (A6/N55): stringa già localizzata
+/// dal sistema, la view decide come presentarla.
+public enum WatchError: Equatable {
+  case workoutFailed(String)
+  case startFailed(String)
+}
 
 /// Stato UI dell'app watch (contratto Task 7).
 public enum SessionState: Equatable {
@@ -28,6 +39,11 @@ public final class AppModel {
   public private(set) var distanceM: Double = 0
   public private(set) var elapsedS: Int = 0
   public private(set) var lastJump: Jump?
+
+  /// Ultimo errore da mostrare (A6): la sessione HealthKit è morta o non è
+  /// mai partita. `notice` è invece informativo (recovery riuscita).
+  public private(set) var lastError: WatchError?
+  public private(set) var notice: String?
 
   private let locationProvider = LocationProvider()
   private let motionProvider = MotionProvider()
@@ -74,7 +90,15 @@ public final class AppModel {
     Task.detached(priority: .utility) {
       Self.recoverCrashedSessions(outbox: outbox)
     }
+
+    // N151: se il sistema ha ancora una HKWorkoutSession attiva, l'app è
+    // ripartita da un crash a sessione aperta. Chiesto in coda alla sweep
+    // (l'ordine fra le due è ripreso in E3.4).
+    resumeAfterCrash()
   }
+
+  /// Cancella errore e avviso mostrati (tap dell'utente sul banner).
+  public func clearError() { lastError = nil; notice = nil }
 
   /// Avvia una sessione: richiede prima le autorizzazioni runtime necessarie
   /// (HealthKit workout + CoreLocation "when in use" — requisito vincolante
@@ -102,6 +126,8 @@ public final class AppModel {
     distanceM = 0
     elapsedS = 0
     lastJump = nil
+    lastError = nil
+    notice = nil
 
     // File per-sessione (UUID indipendente dall'id generato internamente da
     // `recorder.start`, non serve che combacino): niente path fisso, così
@@ -116,18 +142,7 @@ public final class AppModel {
 
     let recorder = SessionRecorder(location: locationProvider, motion: motionProvider,
                                     workout: workoutController, store: store)
-    recorder.onTick = { [weak self] speedMs, distanceM, elapsedS in
-      DispatchQueue.main.async {
-        self?.speedMs = speedMs
-        self?.distanceM = distanceM
-        self?.elapsedS = elapsedS
-      }
-    }
-    recorder.onJump = { [weak self] jump in
-      DispatchQueue.main.async {
-        self?.lastJump = jump
-      }
-    }
+    wire(recorder)
 
     do {
       try recorder.start(sport: sport)
@@ -141,16 +156,83 @@ public final class AppModel {
       // un'app in foreground e una sessione workout/location attiva.
       WKInterfaceDevice.current().enableWaterLock()
     } catch {
-      // Placeholder pre-design: nessun canale di errore verso l'utente in
-      // questo task. La sessione semplicemente non parte, si resta idle.
       // `workout.begin` fallisce PRIMA che `SessionRecorder.start` scriva
       // `.started` nello store (vedi ordine in `SessionRecorder.start`),
       // quindi qui non c'è mai stato nulla da flushare su disco.
+      watchLog.error("beginSession fallita: \(error.localizedDescription, privacy: .public)")
+      lastError = .startFailed(error.localizedDescription)
       self.recorder = nil
       currentStore = nil
       state = .idle
     }
     isStarting = false
+  }
+
+  /// Callback comuni a una sessione nuova (`beginSession`) e a una ripresa
+  /// dopo un crash (`resume`).
+  private func wire(_ recorder: SessionRecorder) {
+    recorder.onTick = { [weak self] speedMs, distanceM, elapsedS in
+      DispatchQueue.main.async {
+        self?.speedMs = speedMs
+        self?.distanceM = distanceM
+        self?.elapsedS = elapsedS
+      }
+    }
+    recorder.onJump = { [weak self] jump in
+      DispatchQueue.main.async {
+        self?.lastJump = jump
+      }
+    }
+    // A6: la HKWorkoutSession è morta a metà registrazione. I sensori sono
+    // già fermi (il recorder li spegne prima di notificare): chiudiamo la
+    // sessione con quanto raccolto invece di restare a dire "sto registrando"
+    // con il GPS fermo.
+    recorder.onWorkoutFailure = { [weak self] error in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.lastError = .workoutFailed(error.localizedDescription)
+        self.stop()
+      }
+    }
+  }
+
+  /// N151: chiamato da `WatchAppDelegate.handleActiveWorkoutRecovery` e in `init`.
+  public func resumeAfterCrash() {
+    workoutController.recoverActiveSession { [weak self] hkSession in
+      guard let hkSession else { return }
+      DispatchQueue.main.async { self?.resume(recovered: hkSession) }
+    }
+  }
+
+  /// Riprende la sessione interrotta dal crash: stesso store (quindi stesso
+  /// id, stessi eventi già persistiti, nuovi campioni appesi in coda) e stessa
+  /// HKWorkoutSession. Se lo store non è ricostruibile la sessione HealthKit
+  /// viene chiusa in modo pulito invece di restare aperta a consumare batteria.
+  private func resume(recovered hkSession: HKWorkoutSession) {
+    guard state == .idle, !isStarting, recorder == nil else { return }
+    // Il file di store più recente è la sessione interrotta.
+    guard let url = Self.activeStoreFiles().max(by: { Self.modified($0) < Self.modified($1) }),
+          case let events = CrashSafeStore.recover(fileURL: url),
+          case .started(let draft)? = events.first else {
+      workoutController.discardRecovered(hkSession)
+      return
+    }
+    let store = CrashSafeStore(fileURL: url)
+    currentStore = store
+    let recorder = SessionRecorder(location: locationProvider, motion: motionProvider,
+                                    workout: workoutController, store: store)
+    wire(recorder)
+    do {
+      try recorder.resume(draft: draft, events: events, recovered: hkSession)
+      self.recorder = recorder
+      state = .recording
+      notice = "Sessione ripresa"
+    } catch {
+      watchLog.error("resume fallita: \(error.localizedDescription, privacy: .public)")
+      currentStore = nil
+      workoutController.discardRecovered(hkSession)
+      lastError = .startFailed(error.localizedDescription)
+    }
   }
 
   public func stop() {
@@ -176,11 +258,13 @@ public final class AppModel {
       }
       state = .summary(payload)
     } catch {
-      // Flush finale fallito: nessun canale di errore in questo task
-      // placeholder, torniamo a idle piuttosto che restare bloccati su
-      // "recording" con un recorder ormai terminato. Il file di store resta
+      // Flush finale fallito: torniamo a idle piuttosto che restare bloccati
+      // su "recording" con un recorder ormai terminato. Il file di store resta
       // sul disco (nessun `clear()`): è ancora la rete di sicurezza per una
-      // sessione il cui flush finale non è mai stato confermato.
+      // sessione il cui flush finale non è mai stato confermato. Un eventuale
+      // `lastError` già impostato (fallimento HealthKit che ci ha portati
+      // qui) resta quello mostrato.
+      watchLog.error("stop fallita: \(error.localizedDescription, privacy: .public)")
       state = .idle
     }
   }
@@ -197,6 +281,23 @@ public final class AppModel {
     let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
       ?? FileManager.default.temporaryDirectory
     return dir.appendingPathComponent("session-\(UUID().uuidString).jsonl")
+  }
+
+  /// Store di sessione presenti su disco (`session-*.jsonl` in `Documents`).
+  /// Invariante di `beginSession`/`stop`: un file qui significa "sessione non
+  /// ancora consegnata all'outbox" — dopo un crash è la sessione interrotta.
+  private static func activeStoreFiles() -> [URL] {
+    let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+    return files.filter { $0.lastPathComponent.hasPrefix("session-") && $0.pathExtension == "jsonl" }
+  }
+
+  /// Data di ultima modifica, `.distantPast` se illeggibile (file sparito
+  /// nel frattempo): un file di cui non sappiamo nulla non deve vincere il
+  /// confronto con uno databile.
+  private static func modified(_ url: URL) -> Date {
+    (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
   }
 
   private static func outboxDirectoryURL() -> URL {

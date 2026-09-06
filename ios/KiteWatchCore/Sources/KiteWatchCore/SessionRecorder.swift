@@ -36,8 +36,14 @@ public protocol MotionProviding: AnyObject {
 }
 
 public protocol WorkoutControlling: AnyObject {
+  /// Invocato dal wrapper HealthKit quando la HKWorkoutSession termina per
+  /// errore (audit A6): il recorder ferma i sensori e propaga a chi lo osserva.
+  var onFailure: ((Error) -> Void)? { get set }
   func begin(sport: Sport) throws
   func end()
+  /// Riaggancia una HKWorkoutSession recuperata dal sistema (N151). `Any`
+  /// perché il package non importa HealthKit: il tipo reale è HKWorkoutSession.
+  func resume(recovered: Any)
 }
 
 /// Orchestratore di sessione, composto via protocollo sui provider (location/
@@ -81,6 +87,14 @@ public final class SessionRecorder {
   /// alla chiamata del detector quindi immediato.
   public var onJump: ((Jump) -> Void)?
   public var onTick: ((_ speedMs: Double, _ distanceM: Double, _ elapsedS: Int) -> Void)?
+  /// Sessione HealthKit fallita a metà registrazione (A6): i sensori sono già
+  /// stati fermati quando questo arriva, il chiamante decide cosa mostrare.
+  public var onWorkoutFailure: ((Error) -> Void)?
+
+  /// I sensori sono agganciati e in ascolto. Serve a non fermarli due volte
+  /// (fallimento HealthKit seguito da `stop()`) e a ignorare un `onFailure`
+  /// che arrivasse a sessione già chiusa.
+  private var sensorsRunning = false
 
   public init(location: LocationProviding, motion: MotionProviding,
               workout: WorkoutControlling, store: CrashSafeStore,
@@ -109,16 +123,58 @@ public final class SessionRecorder {
 
     try workout.begin(sport: sport)
     store.append(.started(SessionSummaryDraft(id: id, sport: sport, startedAt: startedAt)))
+    attachSensors()
+  }
 
+  /// Recovery post-crash (N151): riprende la sessione `draft` dagli eventi
+  /// già persistiti (letti dallo stesso file, che continua a essere lo store:
+  /// il chiamante passa un `CrashSafeStore` sullo STESSO URL, così i nuovi
+  /// eventi vengono appesi e non c'è né perdita né duplicazione).
+  public func resume(draft: SessionSummaryDraft, events: [StoreEvent], recovered: Any) throws {
+    id = draft.id
+    sport = draft.sport
+    startedAt = draft.startedAt
+    trackPoints = []; imuWindows = []; jumps = []
+    lastJump = nil; lastAltM = nil; lastTMs = 0; lastFlushTMs = 0
+    distanceM = 0; lastLocationTMs = nil
+    jumpDetector = JumpDetector(); imuAggregator = ImuAggregator()
+    for e in events {
+      switch e {
+      case .started: break
+      case .track(let p):
+        trackPoints.append(p); updateLastTMs(p.tMs); lastLocationTMs = p.tMs
+      case .imu(let w):
+        imuWindows.append(w); updateLastTMs(w.tMs)
+      case .jump(let j):
+        jumps.append(j); lastJump = j
+      }
+    }
+    lastFlushTMs = lastTMs
+    workout.resume(recovered: recovered)
+    attachSensors()
+  }
+
+  private func attachSensors() {
+    workout.onFailure = { [weak self] error in
+      guard let self, self.sensorsRunning else { return }
+      self.location.stop()
+      self.motion.stop()
+      self.sensorsRunning = false
+      self.onWorkoutFailure?(error)
+    }
     location.onSample = { [weak self] sample in self?.handle(sample) }
     motion.onSample = { [weak self] sample in self?.handle(sample) }
     location.start()
     motion.start()
+    sensorsRunning = true
   }
 
   public func stop() throws -> WatchPayload {
-    location.stop()
-    motion.stop()
+    if sensorsRunning {
+      location.stop()
+      motion.stop()
+      sensorsRunning = false
+    }
     workout.end()
 
     // Salto già atterrato ma non ancora emesso: il detector rinvia

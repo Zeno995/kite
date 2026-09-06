@@ -22,15 +22,21 @@ final class FakeMotionProvider: MotionProviding {
 }
 
 final class FakeWorkoutController: WorkoutControlling {
+  var onFailure: ((Error) -> Void)?
   private(set) var beganSport: Sport?
   private(set) var ended = false
+  private(set) var resumedWith: Any?
   var beginError: Error?
   func begin(sport: Sport) throws {
     if let e = beginError { throw e }
     beganSport = sport
   }
   func end() { ended = true }
+  func resume(recovered: Any) { resumedWith = recovered }
+  func fail(_ e: Error) { onFailure?(e) }
 }
+
+struct FakeHKError: Error, Equatable { let code: Int }
 
 final class SessionRecorderTests: XCTestCase {
   /// Clock fisso iniettato: stessa epoca usata in PayloadTests.testIso8601MillisFormat.
@@ -245,5 +251,54 @@ final class SessionRecorderTests: XCTestCase {
     let payload = try recorder.stop()
 
     XCTAssertEqual(payload.summary.durationS, 4)
+  }
+
+  // MARK: (7) A6 — errore HealthKit → onWorkoutFailure con i sensori fermati
+
+  func testWorkoutFailureStopsSensorsAndForwardsError() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
+    var received: Error?
+    recorder.onWorkoutFailure = { received = $0 }
+
+    try recorder.start(sport: .kite)
+    workout.fail(FakeHKError(code: 7))
+
+    XCTAssertEqual(received as? FakeHKError, FakeHKError(code: 7))
+    XCTAssertEqual(location.stopCount, 1)
+    XCTAssertEqual(motion.stopCount, 1)
+    // stop() resta possibile e produce il payload con quanto raccolto
+    let payload = try recorder.stop()
+    XCTAssertEqual(payload.summary.sport, .kite)
+  }
+
+  // MARK: (8) N151 — resume: stesso id/startedAt, eventi già flushati mantenuti, append sullo stesso store
+
+  func testResumeKeepsRecoveredEventsAndAppendsNewOnes() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let storeURL = tempFile()
+    let draft = SessionSummaryDraft(id: "crash-1", sport: .wing, startedAt: "2026-08-01T10:30:00.000Z")
+    let events: [StoreEvent] = [
+      .started(draft),
+      .track(TrackPoint(tMs: 1000, lat: 43, lon: 10, speedMs: 5)),
+    ]
+    let recorder = makeRecorder(location, motion, workout, storeURL: storeURL)
+
+    try recorder.resume(draft: draft, events: events, recovered: "hk-session")
+    location.emit(LocationSample(tMs: 7000, lat: 43.001, lon: 10.001, speedMs: 6, accuracyM: 4))
+    let payload = try recorder.stop()
+
+    XCTAssertEqual(payload.summary.id, "crash-1")
+    XCTAssertEqual(payload.summary.startedAt, draft.startedAt)
+    XCTAssertEqual(payload.track.map { $0.tMs }, [1000, 7000])
+    XCTAssertEqual(payload.summary.durationS, 7)
+    XCTAssertEqual(workout.resumedWith as? String, "hk-session")
+    XCTAssertNil(workout.beganSport, "resume non deve aprire una nuova HKWorkoutSession")
+    XCTAssertEqual(location.startCount, 1)
+    // lo store contiene solo il nuovo evento: i vecchi restano nel file originale, non ri-appesi
+    let recovered = CrashSafeStore.recover(fileURL: storeURL)
+    XCTAssertEqual(recovered.count, 1)
   }
 }
