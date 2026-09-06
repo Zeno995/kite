@@ -161,15 +161,15 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 
 ### E2 — Motore metriche: correttezza e onestà delle misure  ·  [`E2-metrics.md`](2026-09-04-kite-release-readiness/E2-metrics.md)
 
-- [ ] E2.1 — Fixture difficili e golden dataset condiviso Dart/Swift **[UTENTE]** (chiude: N233)
-- [ ] E2.2 — Traccia pulita — accuratezza ignota, spike ai bordi, distanza e tempo solo dove il rider si è mosso davvero (chiude: A48, A49, A53, A54)
-- [ ] E2.3 — `JumpDetector` — airtime = tempo di volo vero, atterraggi morbidi che chiudono il salto, cap non più a 5 s **[UTENTE]** (chiude: N227, N228, N229)
-- [ ] E2.4 — Quota per finestra con min e max, baseline pre-stacco e finestra di atterraggio calcolate per sovrapposizione (chiude: N219, N315, N218, A51)
-- [ ] E2.5 — Altezza salto fusa con un termine indipendente dal barometro e limitata dalla fisica, con sanity check GPS (chiude: N220)
-- [ ] E2.6 — Manovre solo dove il rider si muove; foil solo dove l'IMU ha misurato (chiude: A14, A52, N224, A50, N319)
-- [ ] E2.7 — Vento reale come sorgente di tack/gybe, con fallback onesto (chiude: N222)
-- [ ] E2.8 — VMG/angolo al vento come metrica persistita e mostrata; issue di bolina e touch-down oneste (chiude: N223, N225, N226)
-- [ ] E2.9 — Nota di tolleranza derivata dai parametri reali; motore metriche in una passata sola (chiude: N221, N266)
+- [x] E2.1 — Fixture difficili e golden dataset condiviso Dart/Swift **[UTENTE]** (chiude: N233) · c24bade
+- [x] E2.2 — Traccia pulita — accuratezza ignota, spike ai bordi, distanza e tempo solo dove il rider si è mosso davvero (chiude: A48, A49, A53, A54) · a7fcd3c
+- [x] E2.3 — `JumpDetector` — airtime = tempo di volo vero, atterraggi morbidi che chiudono il salto, cap non più a 5 s **[UTENTE]** (chiude: N227, N228, N229) · 3a39019
+- [x] E2.4 — Quota per finestra con min e max, baseline pre-stacco e finestra di atterraggio calcolate per sovrapposizione (chiude: N219, N315, N218, A51) · 6f5a81d
+- [x] E2.5 — Altezza salto fusa con un termine indipendente dal barometro e limitata dalla fisica, con sanity check GPS (chiude: N220) · bc48cb4
+- [x] E2.6 — Manovre solo dove il rider si muove; foil solo dove l'IMU ha misurato (chiude: A14, A52, N224, A50, N319) · 3c006e1
+- [x] E2.7 — Vento reale come sorgente di tack/gybe, con fallback onesto (chiude: N222) · a16e9fa
+- [x] E2.8 — VMG/angolo al vento come metrica persistita e mostrata; issue di bolina e touch-down oneste (chiude: N223, N225, N226) · fb50463
+- [x] E2.9 — Nota di tolleranza derivata dai parametri reali; motore metriche in una passata sola (chiude: N221, N266) · 83e9b6d
 
 ### E3 — Watch app: affidabilità della registrazione  ·  [`E3-watch.md`](2026-09-04-kite-release-readiness/E3-watch.md)
 
