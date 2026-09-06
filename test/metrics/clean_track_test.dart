@@ -96,4 +96,41 @@ void main() {
     ]);
     expect(out.map((TrackPoint p) => p.tMs), [0, 1000, 2000]);
   });
+
+  // A54 (avvelenamento dell'ancora) — il primo punto non ha un predecessore
+  // contro cui essere validato: un fix in cache in testa diventerebbe l'ancora
+  // e scarterebbe tutta la traccia reale che segue.
+  test('fix in cache in testa: viene smontato come ancora, la traccia reale sopravvive', () {
+    final List<TrackPoint> out = cleanTrack(<TrackPoint>[
+      _p(0, 0, lat: 43.02), // fix in cache: 2,2 km a nord, speed 0, accuratezza buona
+      for (var s = 1; s <= 5; s++) _p(s * 1000, 10, lat: 43.0 + s * 0.00005),
+    ]);
+    expect(out.any((TrackPoint p) => p.lat > 43.01), isFalse,
+        reason: 'il fix in cache non può restare l\'ancora della traccia');
+    expect(out, hasLength(3),
+        reason: 'si perdono solo i punti della serie di scarti, non tutta la traccia');
+    expect(out.first.tMs, 3000);
+    expect(out.last.tMs, 5000);
+  });
+
+  test('un solo salto isolato non smonta l\'ancora', () {
+    final List<TrackPoint> out = cleanTrack(<TrackPoint>[
+      _p(0, 10),
+      _p(1000, 10, lat: 43.02), // salto isolato
+      _p(2000, 10, lat: 43.0001),
+      _p(3000, 10, lat: 43.0002),
+    ]);
+    expect(out.map((TrackPoint p) => p.tMs), [0, 2000, 3000]);
+  });
+
+  test('scarti incoerenti fra loro non smontano l\'ancora', () {
+    final List<TrackPoint> out = cleanTrack(<TrackPoint>[
+      _p(0, 10),
+      _p(1000, 10, lat: 43.02), // 2,2 km a nord
+      _p(2000, 10, lat: 42.98), // 4,4 km a sud del precedente: rumore, non traccia
+      _p(3000, 10, lat: 43.03), // di nuovo a nord
+      _p(4000, 10, lat: 43.0001),
+    ]);
+    expect(out.map((TrackPoint p) => p.tMs), [0, 4000]);
+  });
 }

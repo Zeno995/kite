@@ -2,6 +2,36 @@ import '../domain/track_point.dart';
 import 'geo.dart';
 import 'thresholds.dart';
 
+/// Quanti punti consecutivi — coerenti fra loro — devono risultare
+/// inconciliabili con l'ultimo punto tenuto prima di concludere che il fix
+/// sbagliato è l'ancora, non i punti.
+///
+/// Serve contro l'avvelenamento dell'ancora: il primo punto di una traccia
+/// non è validato contro nessuno (non ha un predecessore), e un fix in cache
+/// arriva in testa proprio come un punto buono — `LocationProvider.swift:45`
+/// lo clampa a `tMs = 0` e la riga 46 trasforma `speed == -1` in `0`, quindi
+/// passa sia il gate di accuratezza sia quello di velocità. Senza re-ancoraggio
+/// ogni punto reale successivo verrebbe scartato finché `stepM/dt` non scende
+/// sotto [kMaxPlausibleSpeedMs]: con una cache a 2 km sono ~55 s di traccia
+/// persi in silenzio, a 20 km ~500 s.
+///
+/// 3 è il compromesso: un solo outlier isolato (il caso comune) continua a
+/// essere scartato senza toccare l'ancora, mentre l'ancora avvelenata viene
+/// smontata dopo aver perso al massimo 2 punti reali. La coerenza reciproca
+/// fra i punti scartati è richiesta: tre fix sparsi e incompatibili anche fra
+/// loro non sono "la traccia vera contro un'ancora sbagliata", sono rumore.
+const int _kAnchorRejectStreak = 3;
+
+/// Vero se lo spostamento [from] → [to] è compatibile con
+/// [kMaxPlausibleSpeedMs]. Falso anche a orologio fermo o all'indietro
+/// (`dtMs <= 0`): niente divisione per zero, nessun punto raggiungibile.
+bool _reachable(TrackPoint from, TrackPoint to) {
+  final int dtMs = to.tMs - from.tMs;
+  if (dtMs <= 0) return false;
+  final double stepM = haversineM(from.lat, from.lon, to.lat, to.lon);
+  return stepM / (dtMs / 1000) <= kMaxPlausibleSpeedMs;
+}
+
 /// Pulisce la traccia GPS prima di qualunque metrica.
 ///
 /// Tre passate, in quest'ordine:
@@ -13,7 +43,11 @@ import 'thresholds.dart';
 /// 2. **plausibilità geometrica** — uno spostamento che implicherebbe più di
 ///    [kMaxPlausibleSpeedMs] rispetto all'ultimo punto *tenuto* è un salto di
 ///    posizione, non un tratto percorso; stesso trattamento per un orologio
-///    fermo o che va all'indietro;
+///    fermo o che va all'indietro. L'ancora però non è infallibile: dopo
+///    [_kAnchorRejectStreak] scarti consecutivi e coerenti fra loro è
+///    l'ancora a essere il fix sbagliato, viene rimossa e il punto corrente
+///    viene rivalidato contro quella precedente (o accettato, se non ce n'è
+///    più nessuna);
 /// 3. **filtro mediano a finestra 3 sulla velocità**, applicato a TUTTI i
 ///    punti, bordi compresi: sui due estremi la finestra è quella "spostata"
 ///    (`[p0,p1,p2]` e `[pn-3,pn-2,pn-1]`). Replicare il punto di bordo
@@ -21,18 +55,36 @@ import 'thresholds.dart';
 ///    ancora 30, cioè lo spike sopravvivrebbe esattamente come prima.
 List<TrackPoint> cleanTrack(List<TrackPoint> raw) {
   final List<TrackPoint> plausible = <TrackPoint>[];
+  // Ultimo punto scartato dal gate geometrico e lunghezza della serie di
+  // scarti consecutivi coerenti fra loro (candidata "traccia vera").
+  TrackPoint? rejected;
+  int rejectStreak = 0;
   for (final TrackPoint p in raw) {
     final double? accuracyM = p.accuracyM;
     if (accuracyM == null || accuracyM > kMaxGpsAccuracyM) continue;
     if (p.speedMs < 0 || p.speedMs > kMaxPlausibleSpeedMs) continue;
     if (plausible.isNotEmpty) {
-      final TrackPoint prev = plausible.last;
-      final int dtMs = p.tMs - prev.tMs;
+      final TrackPoint anchor = plausible.last;
+      final int dtMs = p.tMs - anchor.tMs;
+      // Orologio fermo o all'indietro: è il timestamp a essere inutilizzabile,
+      // non l'ancora — lo scarto non entra nella serie.
       if (dtMs <= 0) continue;
-      final double stepM = haversineM(prev.lat, prev.lon, p.lat, p.lon);
-      if (stepM / (dtMs / 1000) > kMaxPlausibleSpeedMs) continue;
+      if (!_reachable(anchor, p)) {
+        rejectStreak =
+            (rejected != null && _reachable(rejected, p)) ? rejectStreak + 1 : 1;
+        rejected = p;
+        if (rejectStreak < _kAnchorRejectStreak) continue;
+        // L'ancora è l'outlier: la si rimuove e si riparte da [p], rivalidato
+        // contro il punto tenuto precedente se esiste.
+        plausible.removeLast();
+        rejected = null;
+        rejectStreak = 0;
+        if (plausible.isNotEmpty && !_reachable(plausible.last, p)) continue;
+      }
     }
     plausible.add(p);
+    rejected = null;
+    rejectStreak = 0;
   }
   if (plausible.length < 3) return plausible;
 
