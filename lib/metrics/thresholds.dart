@@ -114,6 +114,21 @@ const int kManeuverSpeedWindowPoints = 5;
 /// dire che entrambi distano ~90°, cioè che l'asse è parallelo al vento.
 const double kWindAxisAmbiguousDeg = 20;
 
+/// Scarto massimo tollerato fra il candidato scelto (asse±90°) e il
+/// forecast. Oltre questo, l'asse non sta affinando il forecast: lo sta
+/// **contraddicendo** — e siccome la sola misura reale del vento è il
+/// forecast, vince il forecast. Senza questo tetto un asse obliquo (es.
+/// forecast 195°, asse 175° → candidati 265° e 85°) faceva restituire un
+/// vento a 70° dall'unico dato misurato, con tack/gybe invertite in blocco
+/// dal taglio netto a 90° di `detectManeuvers` (N222, fix round 1).
+///
+/// 45° è il punto in cui il candidato smette di essere "il lato giusto
+/// della perpendicolare": entro 45° l'asse resta una lettura plausibile
+/// della stessa situazione di vento, oltre significa che almeno una delle
+/// due misure è sbagliata, e quella incerta è l'asse (bordi asimmetrici,
+/// derive, sessione corta).
+const double kWindAxisMaxDeviationDeg = 45;
+
 // --- jump_refiner.dart --------------------------------------------------
 
 /// Margine prima dello stacco incluso nella finestra IMU/baro di un salto

@@ -297,7 +297,18 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
     final List<TypedResult> rows =
         await (selectOnly(sessions)
               ..addColumns([sessions.id])
-              ..where(sessions.spotId.isNull() | sessions.conditionsJson.isNull())
+              ..where(sessions.spotId.isNull() |
+                  sessions.conditionsJson.isNull() |
+                  // Righe scritte prima di N222: il blob metriche è di un
+                  // formato precedente a `wind`, quindi le manovre non
+                  // possono essere etichettate col vento reale. Solo se non
+                  // pubblicate: le pubblicate sono immutabili e resterebbero
+                  // in coda per sempre. Dopo il backfill la riga passa a
+                  // `currentVersion` ed esce da qui.
+                  (sessions.publishedAt.isNull() &
+                      sessions.metricsVersion.isSmallerThanValue(
+                        SessionMetrics.currentVersion,
+                      )))
               ..orderBy([OrderingTerm.desc(sessions.startedAt)])
               ..limit(limit))
             .get();

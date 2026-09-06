@@ -277,7 +277,10 @@ class _SessionDetailBody extends ConsumerWidget {
                 const SizedBox(height: KiteSpacing.s3),
                 ToleranceNote.inline(
                   colors: colors,
-                  text: windProvenanceNote(detail.metrics.wind),
+                  text: windProvenanceNote(
+                    detail.metrics.wind,
+                    conditions: detail.conditions,
+                  ),
                 ),
                 const SizedBox(height: KiteSpacing.s2),
                 // Canonical copy (ui-spec §2/§4), verbatim default.
@@ -382,8 +385,21 @@ String _gearCaption(List<GearRow> gear) {
 /// Mai una direzione senza provenienza, e mai una direzione quando non c'è:
 /// se il vento non è noto lo dice, invece di mostrare "gybes" contate su
 /// virate qualsiasi (N222).
-String windProvenanceNote(SessionWind? wind) {
+///
+/// [conditions] è lo snapshot meteo della sessione, quello che alimenta il
+/// quad WIND/GUST/DIR sopra la nota. Serve a distinguere i due casi che
+/// altrimenti dicevano la stessa cosa e ne facevano dire una falsa alla
+/// schermata (fix round 1): «del vento non sappiamo niente» e «il vento lo
+/// conosciamo — è lì sopra — ma non è stato applicato alle manovre di
+/// questa sessione» (sessione pubblicata prima dell'arricchimento, quindi
+/// immutabile, o backfill non ancora passato).
+String windProvenanceNote(SessionWind? wind, {SessionConditions? conditions}) {
   if (wind == null) {
+    if (conditions != null) {
+      return 'Wind ${conditions.dirDeg}° (${conditions.dirLabel}) '
+          '${conditions.windKn} kt logged for this session, but not applied '
+          'to its turns: turns are counted, not classified.';
+    }
     return 'Wind unknown for this session: turns are counted, not classified.';
   }
   final int deg = wind.fromDeg.round() % 360;
@@ -451,8 +467,14 @@ List<Widget> _metricTiles({
 
     // Senza vento reale le virate non sono classificabili: si contano tutte
     // e l'etichetta lo dice (N222). La nota sopra spiega perché.
-    final bool classified =
-        metrics.maneuvers.any((Maneuver m) => m.kind != null);
+    //
+    // Il gate è il vento, non la presenza di `kind`: le etichette dei blob
+    // scritti prima di N222 venivano dalla convenzione `asse+90°`, cioè
+    // dalla moneta truccata che questo task toglie di mezzo. (Da E2.7 fix
+    // round 1 `SessionMetrics.fromJson` le scarta già in lettura quando
+    // manca `wind`; questo gate tiene le due schermate d'accordo comunque,
+    // senza dipendere da quel dettaglio del parser.)
+    final bool classified = metrics.wind != null;
     final List<Maneuver> turns = classified
         ? metrics.maneuvers
             .where((Maneuver m) => m.kind == ManeuverKind.gybe)

@@ -404,4 +404,95 @@ void main() {
 
     await _settle(tester);
   });
+
+  // Ogni blob v2 già in DB porta `kind` per convenzione (asse+90°) e nessun
+  // vento: la schermata non deve contarci sopra dei "gybes" mentre la nota
+  // dichiara di non conoscere il vento (fix round 1).
+  testWidgets('blob v2 in DB: etichette vecchie ignorate, tile e nota concordi', (
+    tester,
+  ) async {
+    final SynthSession s = buildWingSession();
+    final analyzed = analyzeSession(s.payload);
+    await db.sessionDao.insertFullSession(
+      summary: s.payload.summary,
+      metrics: analyzed.metrics,
+      cleanedTrack: analyzed.cleanedTrack,
+    );
+    final Map<String, dynamic> v2 =
+        (jsonDecode(jsonEncode(analyzed.metrics.toJson())) as Map)
+            .cast<String, dynamic>()
+          ..remove('wind');
+    v2['maneuvers'] = [
+      for (final Object? raw in v2['maneuvers'] as List)
+        {...(raw as Map).cast<String, dynamic>(), 'kind': 'gybe'},
+    ];
+    await (db.update(db.sessions)
+          ..where((t) => t.id.equals(s.payload.summary.id)))
+        .write(
+          SessionsCompanion(
+            metricsJson: Value(jsonEncode(v2)),
+            metricsVersion: const Value(2),
+          ),
+        );
+
+    await tester.pumpWidget(_appWith(db, s.payload.summary.id));
+    await tester.pumpAndSettle();
+
+    expect(find.text('TURNS LANDED'), findsOneWidget);
+    expect(find.text('GYBES LANDED'), findsNothing);
+    expect(
+      find.text(
+        'Wind unknown for this session: turns are counted, not classified.',
+      ),
+      findsOneWidget,
+    );
+
+    await _settle(tester);
+  });
+
+  // Vento noto (è nel quad qui sopra) ma non applicato alle manovre: la
+  // schermata non può dire "wind unknown" e mostrare DIR SSW nella stessa
+  // colonna (fix round 1).
+  testWidgets('condizioni note ma vento non applicato: la nota distingue i casi', (
+    tester,
+  ) async {
+    final SynthSession s = buildWingSession();
+    final analyzed = analyzeSession(s.payload);
+    await db.sessionDao.insertFullSession(
+      summary: s.payload.summary,
+      metrics: analyzed.metrics,
+      cleanedTrack: analyzed.cleanedTrack,
+    );
+    await db.sessionDao.updateAnnotations(
+      id: s.payload.summary.id,
+      conditionsJson: Value(
+        jsonEncode(
+          SessionConditions(
+            windKn: 18,
+            gustKn: 24,
+            dirDeg: 200,
+            tempC: 29,
+            observedAtUtc: DateTime.utc(2026, 8, 4, 15),
+            source: 'open-meteo',
+          ).toJson(),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(_appWith(db, s.payload.summary.id));
+    await tester.pumpAndSettle();
+
+    expect(find.text('SSW'), findsOneWidget);
+    expect(
+      find.text(
+        'Wind 200° (SSW) 18 kt logged for this session, but not applied to '
+        'its turns: turns are counted, not classified.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Wind unknown'), findsNothing);
+    expect(find.text('TURNS LANDED'), findsOneWidget);
+
+    await _settle(tester);
+  });
 }

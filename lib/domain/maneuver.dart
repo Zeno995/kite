@@ -36,6 +36,19 @@ class Maneuver {
     required this.exitSpeedMs,
   });
 
+  /// Copia con l'etichetta [kind] (o senza, passando `null`). Tutto il resto
+  /// — tempi, velocità di ingresso/uscita, esito — resta il valore misurato
+  /// quando la manovra è stata rilevata: il vento cambia solo l'etichetta,
+  /// mai la manovra (N222).
+  Maneuver withKind(ManeuverKind? kind) => Maneuver(
+        tStartMs: tStartMs,
+        tEndMs: tEndMs,
+        kind: kind,
+        success: success,
+        entrySpeedMs: entrySpeedMs,
+        exitSpeedMs: exitSpeedMs,
+      );
+
   Map<String, dynamic> toJson() => {
         'tStartMs': tStartMs,
         'tEndMs': tEndMs,

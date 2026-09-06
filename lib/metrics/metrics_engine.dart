@@ -55,18 +55,29 @@ import 'wind.dart';
 /// e issue di bolina — su una sessione già analizzata, quando il vento
 /// arriva dopo l'ingest (`SessionEnricher`).
 ///
-/// Le manovre vengono ricalcolate sulla traccia pulita **persistita**: il
-/// rilevamento è deterministico e indipendente dal vento, quindi tempi,
-/// velocità di ingresso/uscita ed esito restano identici e cambia solo
-/// l'etichetta. Velocità, salti e foil non dipendono dal vento e non
-/// vengono toccati; le issue basate sulle finestre IMU (che non sono
-/// persistite) vengono conservate così come sono.
+/// Le manovre **non** vengono rilevate di nuovo: si prendono quelle già
+/// persistite e si aggiunge l'etichetta ([labelManeuvers]), così tempi,
+/// velocità di ingresso/uscita ed esito restano identici per costruzione e
+/// non per fiducia nella ripetibilità del rilevamento. Rilanciare
+/// `detectManeuvers` qui sarebbe stato un ricalcolo su un input diverso da
+/// quello dell'ingest — la traccia persistita è arrotondata a 6 decimali di
+/// lat/lon e 2 di velocità (`encodeTrackCompact`) — con il rischio di
+/// sostituire in blocco manovre misurate e di lasciare le issue conservate
+/// (es. `touchdownInTurn`) ancorate a tMs non più esistenti (fix round 1).
+///
+/// Velocità, salti e foil non dipendono dal vento e non vengono toccati; le
+/// issue basate sulle finestre IMU (che non sono persistite) vengono
+/// conservate così come sono.
 SessionMetrics relabelWithWind({
   required SessionMetrics metrics,
   required List<TrackPoint> cleanedTrack,
   required SessionWind wind,
 }) {
-  final List<Maneuver> maneuvers = detectManeuvers(cleanedTrack, wind: wind);
+  final List<Maneuver> maneuvers = labelManeuvers(
+    maneuvers: metrics.maneuvers,
+    track: cleanedTrack,
+    wind: wind,
+  );
   final List<RidingIssue> issues = [
     for (final RidingIssue i in metrics.issues)
       if (i.kind != IssueKind.lowUpwindVmg) i,

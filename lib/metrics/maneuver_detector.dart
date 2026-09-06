@@ -138,13 +138,9 @@ List<Maneuver> detectManeuvers(List<TrackPoint> track, {SessionWind? wind}) {
       continue;
     }
     final double midHeading = hs[start + (end - start) ~/ 2];
-    // Tack = la prua attraversa il settore da cui viene il vento; gybe = il
-    // settore opposto. Senza vento noto non si etichetta.
-    final ManeuverKind? kind = wind == null
-        ? null
-        : (angleDiffDeg(midHeading, wind.fromDeg) <= 90
-            ? ManeuverKind.tack
-            : ManeuverKind.gybe);
+    // Senza vento noto non si etichetta.
+    final ManeuverKind? kind =
+        wind == null ? null : _kindFor(midHeading, wind);
     // due manovre non possono sovrapporsi: se il salto di ricerca non è
     // bastato (traccia irregolare) la seconda è lo stesso evento
     if (out.isEmpty || track[start].tMs > out.last.tEndMs) {
@@ -159,6 +155,60 @@ List<Maneuver> detectManeuvers(List<TrackPoint> track, {SessionWind? wind}) {
       ));
     }
     i = end + kManeuverSkipPoints; // salta oltre la manovra e la sua uscita
+  }
+  return out;
+}
+
+/// Tack = la prua attraversa il settore da cui viene il vento; gybe = il
+/// settore opposto.
+ManeuverKind _kindFor(double midHeading, SessionWind wind) =>
+    angleDiffDeg(midHeading, wind.fromDeg) <= 90
+        ? ManeuverKind.tack
+        : ManeuverKind.gybe;
+
+/// Etichetta tack/gybe **le manovre già rilevate**, senza rilevarle di
+/// nuovo: usa lo stesso heading centrale di [detectManeuvers] (il bearing a
+/// metà della finestra della manovra sulla stessa traccia) e restituisce
+/// copie in cui cambia solo `kind`.
+///
+/// Serve al percorso in cui il vento arriva **dopo** l'ingest
+/// (`SessionEnricher` → `relabelWithWind`): lì la traccia disponibile è
+/// quella persistita, arrotondata da `encodeTrackCompact` a 6 decimali di
+/// lat/lon e 2 di velocità. Rilanciare `detectManeuvers` su quell'input
+/// arrotondato poteva restituire manovre diverse da quelle salvate —
+/// conteggio, `tStartMs`/`tEndMs` ed `success` compresi — e le issue già
+/// scritte (ancorate ai tMs delle manovre originali) sarebbero rimaste
+/// appese al nulla. Qui i tempi e l'esito misurati all'ingest restano
+/// intoccati per costruzione (N222, fix round 1).
+///
+/// `kind` resta `null` per una manovra i cui tMs non trovano più nessun
+/// punto nella traccia (traccia riscritta o troncata): un'etichetta
+/// indovinata sarebbe peggio di nessuna etichetta.
+List<Maneuver> labelManeuvers({
+  required List<Maneuver> maneuvers,
+  required List<TrackPoint> track,
+  required SessionWind wind,
+}) {
+  if (maneuvers.isEmpty) return const <Maneuver>[];
+  final List<double> hs = _headings(track);
+  final List<Maneuver> out = <Maneuver>[];
+  // Le manovre sono ordinate e non si sovrappongono: un cursore solo basta
+  // per tutte, senza riscandire la traccia una volta per manovra.
+  var cursor = 0;
+  for (final Maneuver m in maneuvers) {
+    while (cursor < track.length && track[cursor].tMs < m.tStartMs) {
+      cursor++;
+    }
+    var end = cursor - 1;
+    for (var i = cursor; i < track.length && track[i].tMs <= m.tEndMs; i++) {
+      end = i;
+    }
+    out.add(
+      end < cursor
+          ? m.withKind(null)
+          : m.withKind(_kindFor(hs[cursor + (end - cursor) ~/ 2], wind)),
+    );
+    cursor = end < cursor ? cursor : end;
   }
   return out;
 }

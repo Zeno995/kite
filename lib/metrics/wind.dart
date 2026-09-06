@@ -16,6 +16,11 @@ import 'thresholds.dart';
 /// [kWindAxisAmbiguousDeg]) l'asse non porta informazione utile e si
 /// restituisce il forecast così com'è.
 ///
+/// L'asse affina il forecast, non lo sostituisce: se il candidato scelto
+/// dista dal forecast più di [kWindAxisMaxDeviationDeg] l'asse lo sta
+/// contraddicendo, non affinando, e si torna al forecast puro (N222, fix
+/// round 1).
+///
 /// Senza forecast restituisce `null`: nessun vento inventato (N222).
 /// [travelAxisDeg] permette di riusare un asse già calcolato.
 SessionWind? resolveSessionWind({
@@ -38,10 +43,20 @@ SessionWind? resolveSessionWind({
   final double da = angleDiffDeg(a, forecast);
   final double db = angleDiffDeg(b, forecast);
   if ((da - db).abs() <= kWindAxisAmbiguousDeg) {
+    // Asse parallelo al vento: entrambi i candidati distano ~90°, nessuno
+    // dei due è "il lato giusto". Caso limite del tetto qui sotto (con
+    // `|da-db| ≤ 20` lo scarto minimo è ≥ 80°, quindi scatterebbe comunque):
+    // resta esplicito perché nomina la situazione fisica, ed è la soglia
+    // che il piano prescrive per riconoscerla.
     return SessionWind(fromDeg: forecast, source: WindSource.forecast);
   }
-  return SessionWind(
-    fromDeg: da < db ? a : b,
-    source: WindSource.forecastAxis,
-  );
+  final double chosen = da < db ? a : b;
+  if (angleDiffDeg(chosen, forecast) > kWindAxisMaxDeviationDeg) {
+    // L'asse non conferma il forecast da nessuno dei due lati: contraddice
+    // l'unica misura reale del vento. Meglio un forecast grossolano che una
+    // direzione ricavata da un asse che, evidentemente, non è
+    // perpendicolare al vento (bordi asimmetrici, deriva, sessione corta).
+    return SessionWind(fromDeg: forecast, source: WindSource.forecast);
+  }
+  return SessionWind(fromDeg: chosen, source: WindSource.forecastAxis);
 }

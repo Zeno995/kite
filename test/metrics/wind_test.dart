@@ -56,6 +56,36 @@ void main() {
     expect(w.source, WindSource.forecast);
   });
 
+  test('asse obliquo che contraddice il forecast: forecast puro (N222)', () {
+    final SynthSession s = buildKiteSession();
+    // Forecast 195°, asse 175°: i candidati sono 265° e 85°, distanti 70° e
+    // 110° dal forecast. Il più vicino resta a 70° dall'unica misura reale
+    // di vento — oltre il tetto — e su quella base tack/gybe si
+    // invertirebbero in blocco. Vince il forecast.
+    final SessionWind? w = resolveSessionWind(
+      track: s.payload.track,
+      forecastFromDeg: 195,
+      travelAxisDeg: 175,
+    );
+    expect(w, isNotNull);
+    expect(w!.fromDeg, 195);
+    expect(w.source, WindSource.forecast);
+  });
+
+  test('asse obliquo entro il tetto: affina ancora il forecast', () {
+    final SynthSession s = buildKiteSession();
+    // Asse 130° → candidati 220° e 40°; il forecast 195° dista 25° da 220°:
+    // l'asse conferma il forecast, lo affina, e resta forecastAxis.
+    final SessionWind? w = resolveSessionWind(
+      track: s.payload.track,
+      forecastFromDeg: 195,
+      travelAxisDeg: 130,
+    );
+    expect(w, isNotNull);
+    expect(w!.fromDeg, 220);
+    expect(w.source, WindSource.forecastAxis);
+  });
+
   test('round-trip JSON', () {
     const SessionWind w =
         SessionWind(fromDeg: 187.5, source: WindSource.forecastAxis);

@@ -16,6 +16,14 @@
 /// stesso processo quando la risposta è già arrivata ed era "nessuno spot
 /// noto abbastanza vicino".
 ///
+/// La stessa passata recupera le sessioni **già** arricchite ma rimaste con
+/// le manovre non classificate — quelle scritte prima che il vento reale
+/// esistesse (N222): hanno lo snapshot condizioni, quindi la direzione del
+/// vento è nota, e vengono rietichettate senza toccare la rete né la
+/// traccia. Le pubblicate no: sono immutabili (§4.2) e la nota di
+/// provenienza in Session Detail dice che il vento è noto ma non applicato
+/// alle manovre di quella sessione.
+///
 /// Best-effort per costruzione: gira fuori dal percorso critico e ogni
 /// fallimento è loggato e ignorato — una sessione senza rete resta comunque
 /// salvata e visibile.
@@ -136,7 +144,15 @@ class SessionEnricher {
       );
     }
 
-    if (meta.conditionsJson != null) return;
+    final String? savedConditions = meta.conditionsJson;
+    if (savedConditions != null) {
+      // Le condizioni ci sono già (build precedente a N222, o riga
+      // arricchita e mai rietichettata): niente da chiedere al meteo, ma le
+      // manovre possono essere ancora senza vento. Si recuperano da qui,
+      // senza rete e senza riscrivere nulla se sono già etichettate.
+      await _relabelFromSavedConditions(sessionId, meta, savedConditions);
+      return;
+    }
     final SessionConditionsSource? weatherSource = weather;
     if (weatherSource == null) return;
     final SessionConditions? conditions = await weatherSource.conditionsAt(
@@ -149,6 +165,41 @@ class SessionEnricher {
       conditionsJson: jsonEncode(conditions.toJson()),
     );
     await _relabelWithWind(sessionId, conditions.dirDeg.toDouble());
+  }
+
+  /// Backfill delle sessioni che hanno già lo snapshot condizioni ma non il
+  /// vento nelle metriche: senza questo, una riga arricchita da una build
+  /// precedente resterebbe per sempre con le manovre non classificate,
+  /// mentre il quad WIND/GUST/DIR della stessa schermata mostra la
+  /// direzione dal forecast salvato — la schermata affermerebbe e negherebbe
+  /// di conoscere il vento (fix round 1).
+  ///
+  /// Una sessione già pubblicata resta immutabile: `replaceMetrics` non la
+  /// tocca e la nota di provenienza lo dice al posto suo.
+  Future<void> _relabelFromSavedConditions(
+    String sessionId,
+    SessionMeta meta,
+    String conditionsJson,
+  ) async {
+    try {
+      final SessionMetrics metrics = SessionMetrics.fromJson(
+        (jsonDecode(meta.metricsJson) as Map).cast<String, dynamic>(),
+        version: meta.metricsVersion,
+      );
+      if (metrics.wind != null) return; // già etichettate con vento reale
+      final SessionConditions conditions = SessionConditions.fromJson(
+        (jsonDecode(conditionsJson) as Map).cast<String, dynamic>(),
+      );
+      await _relabelWithWind(sessionId, conditions.dirDeg.toDouble());
+    } catch (e, st) {
+      KiteLog.w(
+        'session',
+        'condizioni o metriche illeggibili per $sessionId: '
+            'manovre lasciate non classificate',
+        error: e,
+        stackTrace: st,
+      );
+    }
   }
 
   /// Le manovre sono state rilevate all'ingest, quando il vento non era

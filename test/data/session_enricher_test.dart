@@ -433,6 +433,90 @@ void main() {
       // traccia e velocità non toccate
       expect(after.trackJson, before.trackJson);
       expect(m.speed.toJson(), beforeMetrics.speed.toJson());
+      // il vento cambia SOLO l'etichetta: le manovre restano quelle
+      // misurate all'ingest, anche se la traccia riletta dal DB è
+      // arrotondata da encodeTrackCompact (fix round 1)
+      expect(m.maneuvers, hasLength(beforeMetrics.maneuvers.length));
+      for (int i = 0; i < beforeMetrics.maneuvers.length; i++) {
+        final Maneuver b = beforeMetrics.maneuvers[i];
+        final Maneuver a = m.maneuvers[i];
+        expect(a.tStartMs, b.tStartMs);
+        expect(a.tEndMs, b.tEndMs);
+        expect(a.success, b.success);
+        expect(a.entrySpeedMs, b.entrySpeedMs);
+        expect(a.exitSpeedMs, b.exitSpeedMs);
+      }
+    });
+
+    // Sessione arricchita da una build precedente a N222: le condizioni ci
+    // sono già (il quad WIND/GUST/DIR le mostra), le manovre no. Senza
+    // questo recupero la schermata direbbe e negherebbe di conoscere il
+    // vento per sempre (fix round 1).
+    test('condizioni già salvate ma manovre non etichettate: backfill', () async {
+      final SessionRow seed = (await db.sessionDao.sessionById(sessionId))!;
+      // blob "vecchia build": kind scritti dalla convenzione asse+90°,
+      // nessun blocco wind, metricsVersion 2.
+      final Map<String, dynamic> v2 = jsonDecodeMap(seed.metricsJson)
+        ..remove('wind');
+      v2['maneuvers'] = [
+        for (final Object? raw in v2['maneuvers'] as List)
+          {...(raw as Map).cast<String, dynamic>(), 'kind': 'gybe'},
+      ];
+      await (db.update(db.sessions)..where((t) => t.id.equals(sessionId)))
+          .write(
+            SessionsCompanion(
+              metricsJson: Value(jsonEncode(v2)),
+              metricsVersion: const Value(2),
+              conditionsJson: Value(
+                jsonEncode(
+                  SessionConditions(
+                    windKn: 18,
+                    gustKn: 24,
+                    dirDeg: 195,
+                    tempC: 29,
+                    observedAtUtc: startedAt.toUtc(),
+                    source: 'open-meteo',
+                  ).toJson(),
+                ),
+              ),
+            ),
+          );
+
+      // la riga entra nella coda di riprova proprio perché il suo blob è di
+      // un formato che non può portare il vento
+      expect(await db.sessionDao.idsNeedingEnrichment(), contains(sessionId));
+
+      final _FakeConditions weather = _FakeConditions(null);
+      await SessionEnricher(
+        db: db,
+        sync: sync,
+        spots: SpotRepository(
+          _FakeSpotApiNearby(
+            id: '550e8400-e29b-41d4-a716-446655440000',
+            name: 'Talamone',
+            lat: 43.0,
+            lon: 10.0,
+          ),
+        ),
+        weather: weather,
+      ).enrich(sessionId);
+
+      final SessionRow after = (await db.sessionDao.sessionById(sessionId))!;
+      final SessionMetrics m = SessionMetrics.fromJson(
+        jsonDecodeMap(after.metricsJson),
+        version: after.metricsVersion,
+      );
+      expect(m.wind, isNotNull);
+      expect(m.maneuvers, isNotEmpty);
+      expect(m.maneuvers.every((Maneuver x) => x.kind != null), isTrue);
+      expect(after.metricsVersion, SessionMetrics.currentVersion);
+      // il forecast era già in casa: nessuna chiamata meteo per recuperarlo
+      expect(weather.askedSpotIds, isEmpty);
+      // e la riga esce dalla coda di riprova
+      expect(
+        await db.sessionDao.idsNeedingEnrichment(),
+        isNot(contains(sessionId)),
+      );
     });
 
     test('sessione già pubblicata: metriche mai riscritte (immutabilità §4.2)', () async {

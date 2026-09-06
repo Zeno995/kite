@@ -28,7 +28,12 @@ class SessionMetrics {
   /// contatori di copertura IMU (A50). Entrambi i parser restano tolleranti
   /// verso i blob v1 già in DB: nessuna migrazione di massa.
   ///
-  /// v3: blocco `wind` e `maneuvers[].kind` che può mancare (N222).
+  /// v3: blocco `wind` e `maneuvers[].kind` che può mancare (N222). In
+  /// lettura vale l'invariante «niente vento, niente etichette»: un blob
+  /// senza `wind` viene letto con tutti i `kind` a `null`, qualunque cosa
+  /// contenga — i blob v1/v2 ne portano sempre uno, scritto dalla vecchia
+  /// convenzione `asse+90°`, ed è esattamente l'etichetta che N222 dichiara
+  /// non fondata.
   static const int currentVersion = 3;
 
   final SpeedStats speed;
@@ -74,17 +79,28 @@ class SessionMetrics {
     if (speed is! Map) {
       throw FormatException('metrics blob senza speed (version $version)');
     }
+    final SessionWind? wind = j['wind'] is Map
+        ? SessionWind.fromJson((j['wind'] as Map).cast<String, dynamic>())
+        : null;
+    final List<Maneuver> maneuvers = _list(j['maneuvers'], Maneuver.fromJson);
     return SessionMetrics(
       speed: SpeedStats.fromJson(speed.cast<String, dynamic>()),
       jumps: _list(j['jumps'], Jump.fromJson),
-      maneuvers: _list(j['maneuvers'], Maneuver.fromJson),
+      // Invariante di lettura: senza `wind` nessuna manovra è etichettata.
+      // Ogni blob v1/v2 già in DB porta `kind` sempre valorizzato dalla
+      // vecchia convenzione `asse+90°` — la moneta truccata che N222 chiude
+      // — e nessun blocco `wind`: leggerlo alla lettera farebbe mostrare
+      // "gybes landed" proprio sulle sessioni per cui la schermata dichiara
+      // di non conoscere il vento. Le etichette senza vento si scartano in
+      // lettura, senza migrazione di massa (fix round 1).
+      maneuvers: wind == null
+          ? [for (final Maneuver m in maneuvers) m.withKind(null)]
+          : maneuvers,
       foil: j['foil'] is Map
           ? FoilMetrics.fromJson((j['foil'] as Map).cast<String, dynamic>())
           : null,
       issues: _list(j['issues'], RidingIssue.fromJson),
-      wind: j['wind'] is Map
-          ? SessionWind.fromJson((j['wind'] as Map).cast<String, dynamic>())
-          : null,
+      wind: wind,
     );
   }
 
