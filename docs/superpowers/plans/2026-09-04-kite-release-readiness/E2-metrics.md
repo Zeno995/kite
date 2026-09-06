@@ -7,6 +7,7 @@ Ogni numero che l'app mostra su una sessione è misurato o assente: traccia ripu
 Dipendenze da altri epic:
 - **Tutto E2 dopo E0** (`KiteLog.warn/error`, analyzer stretto: tipi espliciti e `unawaited` obbligatori nei blocchi nuovi) **e dopo E1** — servono `SessionMeta`/`SessionDao.metaById(String)`/`SessionDao.trackJsonById(String)`/`decodeTrack(String)` (E1.2), `SessionMetrics.fromJson(json, {int version})` + `SessionMetrics.currentVersion` (E1.2), `SessionConditions` + `SessionEnricher` + `sessionEnricherProvider` (E1.10), colonna `Sessions.conditionsJson` e `metricsVersion` (E1.1).
 - **E2.5 ed E2.6 dopo E3.9**: E3.9 rende opzionale la quota (`MotionSample.altM: Double?`, `ImuWindow.baroAltM: Double?` lato Swift, `JumpDetector.add(vertG:altM:tMs:)` con `altM: Double?`) e introduce `SessionSummary.baroAvailable` + `SessionMetrics.jumpsWithoutHeight`. E2.5 aggiunge min/max baro alla stessa struct e E2.6 li usa: eseguirli prima di E3.9 significherebbe riscrivere due volte `ImuAggregator.swift` e `Payload.swift`. Se il ledger arriva a E2.5 con E3 incompleto, completare prima E3.1→E3.9.
+- **[Ratifica del 2026-09-06 — E3.9 prima di mostrare altezze in una build di release]** La riga qui sopra usa la numerazione dell'epic prima del consolidamento: con quella del ledger i task che dipendono da E3.9 sono **E2.4 ed E2.5**. E2.4 è stato eseguito **prima** di E3.9 e ha reso opzionale tutta la catena Dart più `ImuWindow` lato Swift, ma non `MotionSample`: `SessionRecorder.swift:19` tiene `public let altM: Double` (passata non-opzionale a `jumpDetector.add` e `imuAggregator.add`, righe 203 e 210) e `ios/KiteWatch/Sensors/MotionProvider.swift` parte da `lastAltM = 0`. Senza barometro (altimetro assente o permesso «Movimento e fitness» negato) ogni finestra porta quindi `baroMinAltM == baroMaxAltM == 0,0` **misurato**, il refiner fonde uno zero vero e la UI mostra `0,0 m` invece di `—`: «barometro assente» resta indistinguibile da «salto raso terra». **Decisione di piano:** nessuna build di release, TestFlight o Ad Hoc che mostri altezze di salto prima che E3.9 sia dentro; fino ad allora il difetto è noto e dichiarato, non chiuso. Dettaglio nella sezione «Note di coordinamento fra epic» di `docs/superpowers/plans/2026-09-04-kite-release-readiness.md`.
 - E2.7 produce `SessionDao.replaceMetrics` su cui **E4.9** (`replaceTrackAndMetrics`, `SessionRepository.reanalyze`) si appoggia per la regola "metriche riscritte ⇒ `metricsVersion + 1`".
 - **E5.7** riscrive `jump_replay_screen.dart:453-460`: deve usare `kJumpArcNote` prodotto in E2.10, mai reintrodurre `±0.2` (E2.10 lascia un test che fallisce se succede). **E5.9** rimuove il seed di debug dalla release: il seed resta compilato e i valori usati qui (8,42 m / 2940 ms) restano fisicamente plausibili anche col clamp balistico di E2.6.
 - **E7** localizza le stringhe introdotte in E2.7/E2.8/E2.10 (fino ad allora restano EN come il resto della UI).
@@ -2055,7 +2056,16 @@ double? _extreme(
             w.tMs >= m.tStartMs && w.tMs <= m.tEndMs && w.minAltM != null)
         .toList();
     if (windows.length < 2) continue;
-    final double entryAlt = windows.first.maxAltM ?? windows.first.minAltM!;
+    // Entrata e fondo con lo STESSO stimatore, il minimo della finestra
+    // (ratificato il 2026-09-06, divergenza dalla prima stesura di questo
+    // brief): per costruzione `maxAltM >= baroAltM >= minAltM` dentro il
+    // secondo, quindi max in entrata contro min sul fondo somma le due code
+    // dell'oscillazione barometrica intra-secondo e con
+    // `kTurnTouchdownDropM` = 0,5 m basta il rumore di due letture a ~1 Hz
+    // per mostrare un touch-down mai avvenuto. Min contro min è
+    // conservativo: al più perde un touch-down già iniziato nella finestra
+    // d'entrata — un falso negativo, non un numero inventato.
+    final double entryAlt = windows.first.minAltM!;
     final double minAlt =
         windows.map((ImuWindow w) => w.minAltM!).reduce(min);
     if (entryAlt - minAlt >= kTurnTouchdownDropM) {
@@ -2098,18 +2108,26 @@ Il blocco del salto in `buildKiteSession` diventa fisicamente coerente con `jump
 ```dart
       if (wantJump) {
         final int takeoffMs = w.clockMs;
-        // Secondo dello stacco: pop, salita e apice. La quota di FINE secondo
-        // (1.5) è già in discesa — è il valore che il refiner NON deve usare
-        // come baseline né come apice.
+        // Secondo dello stacco: pop, salita e apice. `CMAltimeter` consegna a
+        // ~1 Hz e il sample-and-hold a 50 Hz tiene l'ultima lettura, quindi
+        // dentro un secondo la finestra riassume al più DUE letture distinte:
+        // la quota a terra prima del pop (0,0) e l'apice (`jumpHeightM`), che
+        // essendo l'ultima è anche il sample-and-hold di fine secondo. È
+        // l'apice il valore che il vecchio refiner usava come baseline
+        // (N315). Ratificato il 2026-09-06: la prima stesura di questo brief
+        // scriveva `baroAltM: 1.5`, una terza lettura intermedia che
+        // l'hardware non produce; min e max restano 0,0 / `jumpHeightM`,
+        // quindi nessuna attesa numerica a valle cambia.
         w.step(
             speedMs: 12,
             headingDeg: heading,
             vertPeakG: 4.5,
             vertRmsG: 0.1,
-            baroAltM: 1.5,
+            baroAltM: jumpHeightM,
             baroMinAltM: 0.0,
             baroMaxAltM: jumpHeightM);
-        // Secondo dell'atterraggio: discesa fino a terra e impatto.
+        // Secondo dell'atterraggio: due letture anche qui — quota in discesa
+        // (1,5) e suolo (0,0), quest'ultima di fine secondo.
         w.step(
             speedMs: 11,
             headingDeg: heading,
@@ -3741,12 +3759,23 @@ List<RidingIssue> detectIssues({
     }
   }
 
-  for (final m in maneuvers) {
-    final windows =
-        imu.where((w) => w.tMs >= m.tStartMs && w.tMs <= m.tEndMs).toList();
+  // COPIA DA E2.4, NON DA RIMANEGGIARE: le quote di finestra sono opzionali
+  // (`ImuWindow.baroAltM` e i getter `minAltM`/`maxAltM` sono `double?`) e
+  // entrata e fondo si misurano con lo STESSO stimatore, `minAltM`. Scrivere
+  // `baroAltM` qui non compila; sistemarlo "nel modo ovvio" prendendo
+  // `maxAltM` in entrata e `minAltM` sul fondo sommerebbe le due code
+  // dell'oscillazione barometrica dentro il secondo e, con
+  // `kTurnTouchdownDropM` = 0,5 m, produrrebbe touch-down mai avvenuti.
+  for (final Maneuver m in maneuvers) {
+    // Solo le finestre che hanno davvero una quota misurata: senza barometro
+    // non esiste nessun touch-down da rilevare.
+    final List<ImuWindow> windows = imu
+        .where((ImuWindow w) =>
+            w.tMs >= m.tStartMs && w.tMs <= m.tEndMs && w.minAltM != null)
+        .toList();
     if (windows.length < 2) continue;
-    final entryAlt = windows.first.baroAltM;
-    final minAlt = windows.map((w) => w.baroAltM).reduce(min);
+    final double entryAlt = windows.first.minAltM!;
+    final double minAlt = windows.map((ImuWindow w) => w.minAltM!).reduce(min);
     if (entryAlt - minAlt >= kTurnTouchdownDropM) {
       issues.add(RidingIssue(kind: IssueKind.touchdownInTurn, tMs: m.tStartMs));
     }
@@ -4492,12 +4521,24 @@ List<RidingIssue> detectIssues({
   // in virata è solo un braccio abbassato: valutarlo produceva un'issue
   // priva di senso, destinata al prompt del coach (N226).
   if (sport == Sport.wing) {
-    for (final m in maneuvers) {
-      final windows =
-          imu.where((w) => w.tMs >= m.tStartMs && w.tMs <= m.tEndMs).toList();
+    // COPIA DA E2.4, NON DA RIMANEGGIARE: le quote di finestra sono opzionali
+    // (`ImuWindow.baroAltM` e i getter `minAltM`/`maxAltM` sono `double?`) e
+    // entrata e fondo si misurano con lo STESSO stimatore, `minAltM`. Scrivere
+    // `baroAltM` qui non compila; sistemarlo "nel modo ovvio" prendendo
+    // `maxAltM` in entrata e `minAltM` sul fondo sommerebbe le due code
+    // dell'oscillazione barometrica dentro il secondo e, con
+    // `kTurnTouchdownDropM` = 0,5 m, produrrebbe touch-down mai avvenuti.
+    for (final Maneuver m in maneuvers) {
+      // Solo le finestre che hanno davvero una quota misurata: senza
+      // barometro non esiste nessun touch-down da rilevare.
+      final List<ImuWindow> windows = imu
+          .where((ImuWindow w) =>
+              w.tMs >= m.tStartMs && w.tMs <= m.tEndMs && w.minAltM != null)
+          .toList();
       if (windows.length < 2) continue;
-      final entryAlt = windows.first.baroAltM;
-      final minAlt = windows.map((w) => w.baroAltM).reduce(min);
+      final double entryAlt = windows.first.minAltM!;
+      final double minAlt =
+          windows.map((ImuWindow w) => w.minAltM!).reduce(min);
       if (entryAlt - minAlt >= kTurnTouchdownDropM) {
         issues
             .add(RidingIssue(kind: IssueKind.touchdownInTurn, tMs: m.tStartMs));
