@@ -46,6 +46,10 @@ const String _kOfflineText =
 
 const String _kLoadErrorText = 'Non è stato possibile caricare il feed.';
 
+/// Copia unica per un refresh/loadMore fallito — l'errore si racconta con una
+/// SnackBar, mai svuotando la lista già a schermo (audit 35).
+const String _kRefreshErrorText = 'Aggiornamento non riuscito. Riprova.';
+
 final class FeedScreen extends ConsumerStatefulWidget {
   const FeedScreen({super.key});
 
@@ -60,17 +64,36 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
   bool _loadingMoreTap = false;
 
   Future<void> _handleSignIn() async {
-    final bool signedIn = await ensureSignedIn(context, ref);
-    if (signedIn) await ref.read(feedPostsProvider.notifier).refresh();
+    // Nessuna `refresh()` esplicita: `FeedPostsNotifier.build` osserva già
+    // `authUserProvider` e riparte da sola al login. Chiamarle entrambe
+    // faceva due fetch concorrenti della prima pagina (N325).
+    await ensureSignedIn(context, ref);
+  }
+
+  Future<void> _handleRefresh() async {
+    final Object? error = await ref.read(feedPostsProvider.notifier).refresh();
+    if (error != null && mounted) _showToast(_kRefreshErrorText);
   }
 
   Future<void> _handleLoadMore() async {
     setState(() => _loadingMoreTap = true);
     try {
-      await ref.read(feedPostsProvider.notifier).loadMore();
+      final Object? error = await ref.read(feedPostsProvider.notifier).loadMore();
+      if (error != null && mounted) _showToast(_kRefreshErrorText);
     } finally {
       if (mounted) setState(() => _loadingMoreTap = false);
     }
+  }
+
+  void _showToast(String text) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text, style: KiteText.note(color: context.kiteColors.textPrimary)),
+          backgroundColor: context.kiteColors.bgRaised,
+        ),
+      );
   }
 
   @override
@@ -90,7 +113,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
       body: SafeArea(
         child: RefreshIndicator(
           color: colors.signal,
-          onRefresh: () => ref.read(feedPostsProvider.notifier).refresh(),
+          onRefresh: _handleRefresh,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(
@@ -133,6 +156,12 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                   _FeedMessage(colors: colors, text: _kOfflineText)
                 else
                   feedAsync.when(
+                    // Con `copyWithPrevious` in `refresh()` questi due tengono
+                    // i post a schermo mentre la richiesta è in volo e anche
+                    // se fallisce: l'errore lo racconta la SnackBar, non uno
+                    // schermo svuotato (audit 35).
+                    skipLoadingOnRefresh: true,
+                    skipError: feedAsync.hasValue,
                     loading: () => Padding(
                       padding: const EdgeInsets.symmetric(vertical: 40),
                       child: Center(child: CircularProgressIndicator(color: colors.signal)),

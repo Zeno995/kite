@@ -83,6 +83,30 @@ class FeedPost {
     final int s = seconds % 60;
     return '$m:${s.toString().padLeft(2, '0')}';
   }
+
+  /// Copia con i soli contatori sociali cambiati — l'unica cosa che una
+  /// mutazione (SEND IT, nuovo commento) può muovere su un post già in lista.
+  /// Serve a `FeedPostsNotifier.patchPost` per allineare la card senza
+  /// buttare via le pagine caricate (audit 34).
+  FeedPost copyWith({int? sendItCount, int? commentCount}) => FeedPost(
+    id: id,
+    authorId: authorId,
+    authorName: authorName,
+    sport: sport,
+    spotName: spotName,
+    timeAgoLabel: timeAgoLabel,
+    isSpotRecord: isSpotRecord,
+    sendItCount: sendItCount ?? this.sendItCount,
+    commentCount: commentCount ?? this.commentCount,
+    heightM: heightM,
+    airtimeS: airtimeS,
+    foilTimeS: foilTimeS,
+    topSpeedKt: topSpeedKt,
+    pumpPerMin: pumpPerMin,
+    jumpsCount: jumpsCount,
+    ridingTimeLabel: ridingTimeLabel,
+    captionIt: captionIt,
+  );
 }
 
 /// A single comment under a post (5.2).

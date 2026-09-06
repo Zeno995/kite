@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/kite_log.dart';
 import '../../domain/community_models.dart';
 import '../remote/supabase_providers.dart';
 import 'feed_repository.dart';
@@ -40,11 +41,21 @@ final feedRepositoryProvider = Provider<FeedRepository?>((ref) {
 /// every page — re-runs only when the signed-in user or backend
 /// availability actually changes (`ref.watch`), not on every
 /// [feedPostsProvider] page load.
+///
+/// Un errore qui **non** deve rendere irrecuperabile il feed (audit 8):
+/// senza la lista si mostrano tutti i post (la RLS lato server filtra
+/// comunque i bloccati) e si logga, invece di far fallire il `build` del
+/// notifier che la attende.
 final blockedUserIdsProvider = FutureProvider<Set<String>>((ref) async {
   final FeedRepository? repo = ref.watch(feedRepositoryProvider);
   final String? userId = ref.watch(authUserProvider).valueOrNull?.id;
   if (repo == null || userId == null) return const {};
-  return repo.fetchBlockedUserIds(userId);
+  try {
+    return await repo.fetchBlockedUserIds(userId);
+  } catch (e, st) {
+    KiteLog.w('feed', 'lista bloccati non caricata', error: e, stackTrace: st);
+    return const {};
+  }
 });
 
 /// [feedPostsProvider]'s value — one always-growing page list.
@@ -60,9 +71,9 @@ class FeedPostsState {
   static const FeedPostsState empty = FeedPostsState(posts: [], hasMore: false);
 }
 
-/// Backs [feedPostsProvider]. Tracks its own `started_at` keyset cursor
-/// (contract: `started_at=lt.<cursor>`) — not part of [FeedPostsState] since
-/// no screen needs to read it, only [loadMore] itself.
+/// Backs [feedPostsProvider]. Tracks its own `(started_at, id)` keyset
+/// cursor — not part of [FeedPostsState] since no screen needs to read it,
+/// only [loadMore] itself.
 class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
   FeedCursor? _cursor;
 
@@ -72,58 +83,144 @@ class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
   /// tell "a load-more is already running" apart from "idle"; this flag can.
   bool _loadingMore = false;
 
+  /// Incrementata da ogni [build] e da ogni [refresh]: un [loadMore] partito
+  /// prima e atterrato dopo confronta la generazione catturata e si arrende
+  /// invece di riscrivere la pagina 1 vecchia sopra il refresh appena
+  /// concluso (audit 88).
+  int _generation = 0;
+
   @override
   Future<FeedPostsState> build() async {
-    // Re-run on sign-in/out (visibility changes with it) and when the
-    // blocked list resolves/changes — `ref.watch`, not `read`.
-    ref.watch(authUserProvider);
+    _generation++;
+    // `.future`, non `.valueOrNull`: `authUserProvider` parte sempre da
+    // `AsyncLoading` e emette l'utente subito dopo, quindi leggerne il valore
+    // corrente farebbe partire la prima pagina da sloggati e poi di nuovo da
+    // loggati — due fetch concorrenti a ogni apertura del feed (N325).
+    // Attendere la prima emissione ne lascia una sola; una emissione
+    // successiva (sign-in/out) rifà comunque il build.
+    final User? user = await ref.watch(authUserProvider.future);
+    final String? userId = user?.id;
     final FeedRepository? repo = ref.watch(feedRepositoryProvider);
     if (repo == null) {
       _cursor = null;
       return FeedPostsState.empty;
     }
-    final Set<String> blocked = await ref.watch(blockedUserIdsProvider.future);
-    final FeedPage page = await repo.fetchFeed(limit: _kFeedPageSize, blockedUserIds: blocked);
+    // `read`, non `watch`: [refresh] invalida questo provider per rileggere la
+    // lista dopo un errore, e un `watch` trasformerebbe quella invalidazione
+    // in un rebuild che corre contro il refresh stesso. Il blocco di un utente
+    // passa da `blockUserAndRefreshFeed`, che invalida esplicitamente anche
+    // [feedPostsProvider]; un cambio di utente rifà comunque questo build, e
+    // la `read` qui sotto rilegge la lista aggiornata.
+    final Set<String> blocked = await ref.read(blockedUserIdsProvider.future);
+    final FeedPage page = await repo.fetchFeed(
+      limit: _kFeedPageSize,
+      blockedUserIds: blocked,
+      currentUserId: userId,
+    );
     _cursor = page.nextCursor;
     return FeedPostsState(posts: page.posts, hasMore: page.hasMore);
   }
 
-  /// Pull-to-refresh — resets the cursor and reloads the first page.
-  Future<void> refresh() async {
-    _cursor = null;
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() async {
+  /// Pull-to-refresh. Non distrugge nulla: durante la richiesta lo stato resta
+  /// `AsyncLoading` **con** il valore precedente, e se fallisce si torna al
+  /// valore precedente restituendo l'errore al chiamante, che lo mostra come
+  /// SnackBar (audit 35). Ritorna `null` quando è andata bene.
+  Future<Object?> refresh() async {
+    _generation++;
+    final int generation = _generation;
+    final FeedPostsState? previous = state.valueOrNull;
+    state = const AsyncValue<FeedPostsState>.loading().copyWithPrevious(state);
+    // La lista bloccati è in cache e non si invalida da sola: senza questo un
+    // suo errore restava valido per sempre e ogni refresh riproponeva lo
+    // stesso stato rotto (audit 8).
+    ref.invalidate(blockedUserIdsProvider);
+    try {
       final FeedRepository? repo = ref.read(feedRepositoryProvider);
-      if (repo == null) return FeedPostsState.empty;
+      if (repo == null) {
+        state = const AsyncValue.data(FeedPostsState.empty);
+        return null;
+      }
+      final String? userId = ref.read(authUserProvider).valueOrNull?.id;
       final Set<String> blocked = await ref.read(blockedUserIdsProvider.future);
-      final FeedPage page = await repo.fetchFeed(limit: _kFeedPageSize, blockedUserIds: blocked);
+      final FeedPage page = await repo.fetchFeed(
+        limit: _kFeedPageSize,
+        blockedUserIds: blocked,
+        currentUserId: userId,
+      );
+      if (generation != _generation) return null;
+      // Il cursore si sposta solo a refresh riuscito.
       _cursor = page.nextCursor;
-      return FeedPostsState(posts: page.posts, hasMore: page.hasMore);
-    });
+      state = AsyncData<FeedPostsState>(FeedPostsState(posts: page.posts, hasMore: page.hasMore));
+      return null;
+    } catch (e, st) {
+      KiteLog.w('feed', 'refresh fallito', error: e, stackTrace: st);
+      if (generation == _generation) {
+        state = previous == null
+            ? AsyncValue<FeedPostsState>.error(e, st)
+            : AsyncData<FeedPostsState>(previous);
+      }
+      return e;
+    }
   }
 
-  /// Appends the next page after the current one. No-op while already
-  /// loading, offline, or when the current page said there's nothing more.
-  Future<void> loadMore() async {
+  /// Appende la pagina successiva. `null` quando è andata bene o quando non
+  /// c'era nulla da fare.
+  Future<Object?> loadMore() async {
     final FeedPostsState? current = state.valueOrNull;
-    if (_loadingMore || current == null || !current.hasMore) return;
+    if (_loadingMore || current == null || !current.hasMore) return null;
     final FeedRepository? repo = ref.read(feedRepositoryProvider);
-    if (repo == null) return;
+    if (repo == null) return null;
+    final int generation = _generation;
     _loadingMore = true;
     try {
+      final String? userId = ref.read(authUserProvider).valueOrNull?.id;
       final Set<String> blocked = await ref.read(blockedUserIdsProvider.future);
       final FeedPage page = await repo.fetchFeed(
         before: _cursor,
         limit: _kFeedPageSize,
         blockedUserIds: blocked,
+        currentUserId: userId,
       );
+      // Un refresh (o un rebuild) concluso nel frattempo ha già riscritto lo
+      // stato e il cursore: questa pagina è di un'altra epoca, si scarta.
+      if (generation != _generation) return null;
       _cursor = page.nextCursor ?? _cursor;
+      final FeedPostsState now = state.valueOrNull ?? current;
       state = AsyncData<FeedPostsState>(
-        FeedPostsState(posts: [...current.posts, ...page.posts], hasMore: page.hasMore),
+        FeedPostsState(posts: [...now.posts, ...page.posts], hasMore: page.hasMore),
       );
+      return null;
+    } catch (e, st) {
+      KiteLog.w('feed', 'loadMore fallito', error: e, stackTrace: st);
+      return e;
     } finally {
       _loadingMore = false;
     }
+  }
+
+  /// Allinea i contatori di **una** card senza rifare alcuna richiesta e senza
+  /// perdere le pagine caricate: `ref.invalidate(feedPostsProvider)` le
+  /// butterebbe via. No-op se il post non è (più) in lista (audit 34).
+  void patchPost(String sessionId, {int sendItDelta = 0, int commentDelta = 0}) {
+    final FeedPostsState? current = state.valueOrNull;
+    if (current == null || (sendItDelta == 0 && commentDelta == 0)) return;
+    var found = false;
+    final List<FeedPost> posts = [
+      for (final FeedPost p in current.posts)
+        if (p.id != sessionId)
+          p
+        else ...[
+          () {
+            found = true;
+            return p.copyWith(
+              sendItCount: (p.sendItCount + sendItDelta).clamp(0, 1 << 30),
+              commentCount: (p.commentCount + commentDelta).clamp(0, 1 << 30),
+            );
+          }(),
+        ],
+    ];
+    if (!found) return;
+    state = AsyncData<FeedPostsState>(FeedPostsState(posts: posts, hasMore: current.hasMore));
   }
 }
 
@@ -162,6 +259,7 @@ Future<void> toggleReaction(
   final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
   if (repo == null || userId == null) return;
   await repo.toggleReaction(sessionId: sessionId, userId: userId, currentlyReacted: currentlyReacted);
+  ref.read(feedPostsProvider.notifier).patchPost(sessionId, sendItDelta: currentlyReacted ? -1 : 1);
   ref.invalidate(feedPostProvider(sessionId));
 }
 
@@ -175,6 +273,7 @@ Future<void> addFeedComment(WidgetRef ref, String sessionId, String body) async 
   final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
   if (repo == null || userId == null) return;
   await repo.addComment(sessionId: sessionId, userId: userId, rawBody: body);
+  ref.read(feedPostsProvider.notifier).patchPost(sessionId, commentDelta: 1);
   ref.invalidate(postCommentsProvider(sessionId));
   ref.invalidate(feedPostProvider(sessionId));
 }

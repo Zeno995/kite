@@ -79,15 +79,20 @@ class PostDetail {
 /// already `Map<String, dynamic>` (`supabase_flutter`'s own `PostgrestMap`
 /// typedef), so this interface needs no `supabase_flutter` import at all.
 abstract interface class FeedApi {
-  /// One page of the feed, newest session first (`started_at desc, id
-  /// desc`). RLS is the *visibility* filter (own + public + followers,
-  /// `global-constraints.md`) — this never adds a client-side visibility
-  /// filter of its own. [before] is an exclusive composite keyset cursor
-  /// (`null` for the first page) — see [FeedCursor]'s own doc comment for
-  /// why `started_at` alone isn't enough. Rows carry the contract's
-  /// embedded shape: `profiles`, `session_metrics`, `spots`,
-  /// `reactions`(count), `comments`(count).
-  Future<List<Map<String, dynamic>>> fetchFeedPage({FeedCursor? before, required int limit});
+  /// One page of the feed, newest session first (`started_at desc, id desc`).
+  /// RLS resta il filtro di *visibilità verso gli altri*; [currentUserId], se
+  /// passato, aggiunge l'unica cosa che la RLS non può sapere: che le **mie**
+  /// sessioni private/followers non appartengono a uno stream sociale
+  /// (`sessions_select_own` restituisce ogni riga mia, C0). [before] is an
+  /// exclusive composite keyset cursor (`null` for the first page) — see
+  /// [FeedCursor]'s own doc comment for why `started_at` alone isn't enough.
+  /// Rows carry the contract's embedded shape: `profiles`,
+  /// `session_metrics`, `spots`, `reactions`(count), `comments`(count).
+  Future<List<Map<String, dynamic>>> fetchFeedPage({
+    FeedCursor? before,
+    required int limit,
+    String? currentUserId,
+  });
 
   /// Single session row (post detail), same embedded shape as
   /// [fetchFeedPage]'s rows — `null` if the id doesn't exist or RLS hides it
@@ -182,8 +187,18 @@ class SupabaseFeedApi implements FeedApi {
   final SupabaseClient _client;
 
   @override
-  Future<List<Map<String, dynamic>>> fetchFeedPage({FeedCursor? before, required int limit}) async {
+  Future<List<Map<String, dynamic>>> fetchFeedPage({
+    FeedCursor? before,
+    required int limit,
+    String? currentUserId,
+  }) async {
     var query = _client.from('sessions').select(_kFeedSelect);
+    if (currentUserId != null) {
+      // "pubblica, oppure di un altro" — le mie righe private/followers
+      // restano fuori dal feed; quelle altrui sono già state filtrate dalla
+      // RLS prima di arrivare qui.
+      query = query.or('visibility.eq.public,user_id.neq.$currentUserId');
+    }
     if (before != null) {
       // "Strictly after `before` in `started_at desc, id desc` order":
       // either an earlier `started_at`, or the exact same `started_at` with
@@ -305,14 +320,20 @@ class FeedRepository {
     FeedCursor? before,
     int limit = pageSize,
     Set<String> blockedUserIds = const {},
+    String? currentUserId,
   }) async {
-    final List<Map<String, dynamic>> rows = await _api.fetchFeedPage(before: before, limit: limit + 1);
+    final List<Map<String, dynamic>> rows = await _api.fetchFeedPage(
+      before: before,
+      limit: limit + 1,
+      currentUserId: currentUserId,
+    );
     final bool hasMore = rows.length > limit;
     final List<Map<String, dynamic>> pageRows = hasMore ? rows.sublist(0, limit) : rows;
     final DateTime now = _now();
     final List<FeedPost> posts = [
       for (final Map<String, dynamic> row in pageRows)
-        if (!blockedUserIds.contains(row['user_id'] as String)) _parsePost(row, now),
+        if (!blockedUserIds.contains(row['user_id'] as String) && !_isOwnNonPublic(row, currentUserId))
+          _parsePost(row, now),
     ];
     final FeedCursor? nextCursor = pageRows.isEmpty
         ? before
@@ -321,6 +342,14 @@ class FeedRepository {
             id: pageRows.last['id'] as String,
           );
     return FeedPage(posts: posts, hasMore: hasMore, nextCursor: nextCursor);
+  }
+
+  /// Cintura lato client sul filtro di [SupabaseFeedApi.fetchFeedPage]: se un
+  /// giorno la `or(...)` venisse persa in un refactor, una sessione privata
+  /// non ricomparirebbe comunque nel feed (C0).
+  static bool _isOwnNonPublic(Map<String, dynamic> row, String? currentUserId) {
+    if (currentUserId == null) return false;
+    return row['user_id'] == currentUserId && row['visibility'] != 'public';
   }
 
   /// Single post (5.2) + whether [currentUserId] has reacted to it. `null`

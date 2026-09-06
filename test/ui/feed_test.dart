@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:kite/data/community/feed_repository.dart';
 import 'package:kite/data/community/profile_repository.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
+import 'package:kite/domain/community_models.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/feed/feed_screen.dart';
 import 'package:kite/ui/screens/feed/post_detail_screen.dart';
@@ -115,8 +117,29 @@ class _FakeFeedApi implements FeedApi {
     return {...row, 'reactions': [{'count': live}]};
   }
 
+  /// Quante volte la lista è stata chiesta — serve a provare che il login dal
+  /// feed vuoto non fa partire due fetch concorrenti della prima pagina
+  /// (N325).
+  int feedPageCalls = 0;
+
+  /// Errori di rete iniettabili (N2): prima di questo, `_FakeFeedApi` non
+  /// poteva fallire su nessuna lettura, quindi nessun test copriva il
+  /// recupero da un errore transitorio (audit 8/35/88).
+  Object? failNextFetchFeedPage;
+  Object? failNextFetchBlocked;
+
   @override
-  Future<List<Map<String, dynamic>>> fetchFeedPage({FeedCursor? before, required int limit}) async {
+  Future<List<Map<String, dynamic>>> fetchFeedPage({
+    FeedCursor? before,
+    required int limit,
+    String? currentUserId,
+  }) async {
+    feedPageCalls++;
+    final Object? failure = failNextFetchFeedPage;
+    if (failure != null) {
+      failNextFetchFeedPage = null;
+      throw failure;
+    }
     // `started_at desc, id desc` — same composite order/tie-break the real
     // `SupabaseFeedApi` now requests (fix round 1, Important 2).
     final List<Map<String, dynamic>> sorted = List.of(sessions)
@@ -172,7 +195,14 @@ class _FakeFeedApi implements FeedApi {
   final Set<String> blockedByMe = {};
 
   @override
-  Future<Set<String>> fetchBlockedUserIds(String userId) async => Set.of(blockedByMe);
+  Future<Set<String>> fetchBlockedUserIds(String userId) async {
+    final Object? failure = failNextFetchBlocked;
+    if (failure != null) {
+      failNextFetchBlocked = null;
+      throw failure;
+    }
+    return Set.of(blockedByMe);
+  }
 
   /// Fix round 1, Important 3 coverage — forces `addReaction`/
   /// `removeReaction` to fail so the widget test can prove `_handleSendIt`
@@ -213,12 +243,32 @@ class _FakeFeedApi implements FeedApi {
   }
 }
 
+/// [_FakeFeedApi] che sa trattenere la **pagina successiva** finché il test
+/// non apre [gate]: serve a far atterrare un `loadMore` partito prima di un
+/// refresh e concluso dopo (audit 88). Solo le richieste con un cursore
+/// (`before != null`) passano dal gate — la prima pagina, che il refresh
+/// stesso rilegge, non deve poter andare in stallo.
+class _SlowFeedApi extends _FakeFeedApi {
+  Completer<void>? gate;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFeedPage({
+    FeedCursor? before,
+    required int limit,
+    String? currentUserId,
+  }) async {
+    if (before != null) await gate?.future;
+    return super.fetchFeedPage(before: before, limit: limit, currentUserId: currentUserId);
+  }
+}
+
 Map<String, dynamic> _row({
   required String id,
   required String userId,
   String sport = 'wing',
   String? spotName = 'Lo Stagnone',
   required DateTime startedAt,
+  String visibility = 'public',
   int durationS = 8460,
   String? notes,
   String authorName = 'Marco Fadda',
@@ -231,6 +281,7 @@ Map<String, dynamic> _row({
     'user_id': userId,
     'sport': sport,
     'started_at': startedAt.toIso8601String(),
+    'visibility': visibility,
     'duration_s': durationS,
     'notes': notes,
     'profiles': {'username': authorName.toLowerCase(), 'display_name': authorName, 'avatar_url': null},
@@ -372,6 +423,139 @@ void main() {
         expect(find.text('HISTORY SCREEN'), findsOneWidget);
       },
     );
+
+    testWidgets('login dal feed vuoto: una sola fetch della prima pagina (N325)', (tester) async {
+      final _FakeFeedApi api = _FakeFeedApi();
+      await tester.pumpWidget(
+        _wrap(const FeedScreen(), overrides: [...repoOverride(api), ..._signedInOverrides('me')]),
+      );
+      await tester.pumpAndSettle();
+
+      expect(api.feedPageCalls, 1);
+    });
+  });
+
+  group('FeedScreen — recupero dagli errori (N2)', () {
+    testWidgets('blocked_users fallisce al primo build: il feed carica lo stesso (A8)', (tester) async {
+      final _FakeFeedApi api = _FakeFeedApi()
+        ..failNextFetchBlocked = Exception('network down')
+        ..sessions.add(_row(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))));
+
+      await tester.pumpWidget(
+        _wrap(const FeedScreen(), overrides: [...repoOverride(api), ..._signedInOverrides('me')]),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Marco Fadda'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('prima pagina fallita: pull-to-refresh recupera (A8)', (tester) async {
+      final _FakeFeedApi api = _FakeFeedApi()
+        ..failNextFetchFeedPage = Exception('network down')
+        ..sessions.add(_row(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))));
+
+      await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
+      await tester.pumpAndSettle();
+      expect(find.text('Non è stato possibile caricare il feed.'), findsOneWidget);
+
+      await tester.fling(find.byType(SingleChildScrollView), const Offset(0, 300), 1000);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Marco Fadda'), findsOneWidget);
+      expect(find.text('Non è stato possibile caricare il feed.'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('refresh fallito con lista già a schermo: la lista resta, SnackBar (A35)', (tester) async {
+      final _FakeFeedApi api = _FakeFeedApi()
+        ..sessions.add(_row(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))));
+
+      await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
+      await tester.pumpAndSettle();
+      expect(find.text('Marco Fadda'), findsOneWidget);
+
+      api.failNextFetchFeedPage = Exception('network down');
+      await tester.fling(find.byType(SingleChildScrollView), const Offset(0, 300), 1000);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Marco Fadda'), findsOneWidget, reason: 'i post caricati non spariscono');
+      expect(find.text('Aggiornamento non riuscito. Riprova.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('loadMore fallito: CARICA ALTRI resta e avvisa', (tester) async {
+      final _FakeFeedApi api = _FakeFeedApi();
+      for (int i = 0; i < 25; i++) {
+        api.sessions.add(
+          _row(id: 'p$i', userId: 'marco-id', startedAt: fixedNow.subtract(Duration(minutes: i + 1))),
+        );
+      }
+
+      await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
+      await tester.pumpAndSettle();
+
+      api.failNextFetchFeedPage = Exception('network down');
+      await tester.ensureVisible(find.text('CARICA ALTRI'));
+      await tester.tap(find.text('CARICA ALTRI'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('CARICA ALTRI'), findsOneWidget);
+      expect(find.text('Aggiornamento non riuscito. Riprova.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('FeedPostsNotifier — coerenza dello stato', () {
+    test('un loadMore in volo non sovrascrive un refresh già concluso (A88)', () async {
+      final _SlowFeedApi api = _SlowFeedApi();
+      for (int i = 0; i < 25; i++) {
+        api.sessions.add(
+          _row(id: 'p$i', userId: 'marco-id', startedAt: fixedNow.subtract(Duration(minutes: i + 1))),
+        );
+      }
+      final ProviderContainer container = ProviderContainer(overrides: repoOverride(api));
+      addTearDown(container.dispose);
+
+      await container.read(feedPostsProvider.future);
+      final FeedPostsNotifier notifier = container.read(feedPostsProvider.notifier);
+
+      api.gate = Completer<void>();
+      final Future<Object?> more = notifier.loadMore();
+      api.sessions.insert(
+        0,
+        _row(id: 'nuovo', userId: 'marco-id', startedAt: fixedNow),
+      );
+      await notifier.refresh();
+      api.gate!.complete();
+      await more;
+
+      final FeedPostsState state = container.read(feedPostsProvider).requireValue;
+      expect(state.posts.first.id, 'nuovo', reason: 'il refresh non deve essere perso');
+      expect(state.posts, hasLength(20), reason: 'il loadMore obsoleto non appende nulla');
+    });
+
+    test('patchPost allinea i contatori della card senza rifare la pagina (A34)', () async {
+      final _FakeFeedApi api = _FakeFeedApi()
+        ..sessions.add(
+          _row(
+            id: 'p1',
+            userId: 'marco-id',
+            startedAt: fixedNow.subtract(const Duration(hours: 1)),
+            reactionCount: 42,
+            commentCount: 7,
+          ),
+        );
+      final ProviderContainer container = ProviderContainer(overrides: repoOverride(api));
+      addTearDown(container.dispose);
+
+      await container.read(feedPostsProvider.future);
+      container.read(feedPostsProvider.notifier).patchPost('p1', sendItDelta: 1, commentDelta: 1);
+
+      final FeedPost post = container.read(feedPostsProvider).requireValue.posts.single;
+      expect(post.sendItCount, 43);
+      expect(post.commentCount, 8);
+    });
   });
 
   group('FeedScreen (ui-spec §3 5.1) — real cards', () {

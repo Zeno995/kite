@@ -22,7 +22,11 @@ class FakeFeedApi implements FeedApi {
   final List<String> callLog = [];
 
   @override
-  Future<List<Map<String, dynamic>>> fetchFeedPage({FeedCursor? before, required int limit}) async {
+  Future<List<Map<String, dynamic>>> fetchFeedPage({
+    FeedCursor? before,
+    required int limit,
+    String? currentUserId,
+  }) async {
     callLog.add('fetchFeedPage');
     // `started_at desc, id desc` — same composite order the real
     // `SupabaseFeedApi` now requests (fix round 1, Important 2: a tie
@@ -33,10 +37,20 @@ class FakeFeedApi implements FeedApi {
         if (byDate != 0) return byDate;
         return (b['id'] as String).compareTo(a['id'] as String);
       });
+    // Replica il filtro che `SupabaseFeedApi` manda al server come
+    // `or(visibility.eq.public,user_id.neq.<me>)`: le mie righe non
+    // pubbliche non lasciano mai il database (C0).
+    final List<Map<String, dynamic>> visible = [
+      for (final row in sorted)
+        if (!(currentUserId != null &&
+            row['user_id'] == currentUserId &&
+            row['visibility'] != 'public'))
+          row,
+    ];
     final List<Map<String, dynamic>> filtered = before == null
-        ? sorted
+        ? visible
         : [
-            for (final row in sorted)
+            for (final row in visible)
               if (_isAfterCursor(row, before)) row,
           ];
     return filtered.take(limit).toList();
@@ -131,6 +145,7 @@ Map<String, dynamic> _row({
   String sport = 'kite',
   String? spotName = 'Lo Stagnone',
   required String startedAt,
+  String visibility = 'public',
   int durationS = 3600,
   String? notes,
   Map<String, dynamic>? profile,
@@ -143,6 +158,7 @@ Map<String, dynamic> _row({
     'user_id': userId,
     'sport': sport,
     'started_at': startedAt,
+    'visibility': visibility,
     'duration_s': durationS,
     'notes': notes,
     'profiles': profile ?? {'username': 'rider1', 'display_name': 'Rider One', 'avatar_url': null},
@@ -153,10 +169,20 @@ Map<String, dynamic> _row({
   };
 }
 
+/// Istante di riferimento delle righe di prova — stesso valore di `fixedNow`
+/// dentro `main`, esposto a livello di libreria perché [_t] possa usarlo.
+final DateTime _now = DateTime.utc(2026, 8, 4, 12);
+
+/// `started_at` della riga di rango [rank] in ordine cronologico crescente:
+/// `_t(3)` è più recente di `_t(2)`, così l'ordine atteso da un test si legge
+/// direttamente dai numeri. Forma ISO, come la colonna che PostgREST
+/// consegna.
+String _t(int rank) => _now.subtract(Duration(hours: 10 - rank)).toIso8601String();
+
 void main() {
   late FakeFeedApi api;
   late FeedRepository repo;
-  final DateTime fixedNow = DateTime.utc(2026, 8, 4, 12);
+  final DateTime fixedNow = _now;
 
   setUp(() {
     api = FakeFeedApi();
@@ -392,6 +418,30 @@ void main() {
       ]);
       final FeedPage page = await repo.fetchFeed(blockedUserIds: {'bad'});
       expect(page.posts.map((p) => p.id).toList(), ['s1']);
+    });
+  });
+
+  group('fetchFeed — sessioni proprie non pubbliche', () {
+    test('le proprie sessioni non pubbliche non entrano nel feed (C0)', () async {
+      final FakeFeedApi api = FakeFeedApi()
+        ..sessions.add(_row(id: 'mia-privata', userId: 'me', visibility: 'private', startedAt: _t(3)))
+        ..sessions.add(_row(id: 'mia-pubblica', userId: 'me', visibility: 'public', startedAt: _t(2)))
+        ..sessions.add(_row(id: 'altrui', userId: 'marco', visibility: 'public', startedAt: _t(1)));
+      final FeedRepository repo = FeedRepository(api, now: () => _now);
+
+      final FeedPage page = await repo.fetchFeed(currentUserId: 'me');
+
+      expect(page.posts.map((p) => p.id), ['mia-pubblica', 'altrui']);
+    });
+
+    test('signed out: nessun filtro proprietario, la RLS resta l\'unico filtro', () async {
+      final FakeFeedApi api = FakeFeedApi()
+        ..sessions.add(_row(id: 'altrui', userId: 'marco', visibility: 'public', startedAt: _t(1)));
+      final FeedRepository repo = FeedRepository(api, now: () => _now);
+
+      final FeedPage page = await repo.fetchFeed();
+
+      expect(page.posts.map((p) => p.id), ['altrui']);
     });
   });
 
