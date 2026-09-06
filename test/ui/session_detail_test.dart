@@ -77,10 +77,12 @@ void main() {
       await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb'));
       await tester.pumpAndSettle();
 
-      // ui-spec §3 3.1 sample: hero jump `8.42` M, `2.94` airtime, grade
-      // `A` (1.8g landing) — dev-seed-wing-pb reproduces exactly this jump
-      // (lib/dev/dev_seed.dart).
-      expect(find.text('8.42'), findsOneWidget);
+      // ui-spec §3 3.1 sample: hero jump `2.94` airtime, grade `A` (1.8g
+      // landing) — dev-seed-wing-pb semina esattamente quel salto
+      // (lib/dev/dev_seed.dart). L'altezza mostrata è 8.96 e non gli 8.42
+      // seminati perché `jump_refiner.dart` fonde la stima barometrica con
+      // la balistica dei 2940 ms di volo.
+      expect(find.text('8.96'), findsOneWidget);
       expect(find.text('2.94'), findsOneWidget);
       expect(find.text('A'), findsOneWidget);
 
@@ -95,11 +97,10 @@ void main() {
     await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb'));
     await tester.pumpAndSettle();
 
-    // 8.42 M is the max across all 4 seeded sessions (others land 7.82,
-    // 6.10, and no jump at all) — genuinely an all-time PB, not merely this
-    // session's own local max, and the delta vs the next-best (7.82) is
-    // exactly the mock's own sample: `NEW PB +0.60 M`.
-    expect(find.text('NEW PB +0.60 M'), findsOneWidget);
+    // 8.96 M is the max across all 4 seeded sessions (others land 7.94,
+    // 6.06, and no jump at all) — genuinely an all-time PB, not merely this
+    // session's own local max. Delta vs the next-best (7.94): `+1.03 M`.
+    expect(find.text('NEW PB +1.03 M'), findsOneWidget);
 
     await _settle(tester);
   });
@@ -108,14 +109,14 @@ void main() {
     'hides the NEW PB tag for a session that is not the all-time max',
     (tester) async {
       await seedDevDataIfEmpty(db);
-      // dev-seed-kite-1's best jump is 6.10 M — dev-seed-wing-pb's 8.42 M
+      // dev-seed-kite-1's best jump is 6.06 M — dev-seed-wing-pb's 8.96 M
       // is the real all-time max, so this session must not claim a PB.
-      // (6.10 renders twice: the hero height *and* the kite-only "avg
+      // (6.06 renders twice: the hero height *and* the kite-only "avg
       // height" metric tile, since this session has a single jump.)
       await tester.pumpWidget(_appWith(db, 'dev-seed-kite-1'));
       await tester.pumpAndSettle();
 
-      expect(find.text('6.10'), findsWidgets);
+      expect(find.text('6.06'), findsWidgets);
       expect(find.textContaining('NEW PB'), findsNothing);
 
       await _settle(tester);

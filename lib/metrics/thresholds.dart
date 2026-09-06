@@ -111,6 +111,34 @@ const int kJumpPostLandingMs = 2000;
 /// perdere il picco reale se l'airtime è leggermente sottostimato.
 const int kJumpLandingWindowPreMs = 500;
 
+/// Accelerazione di gravità (m/s²), usata dalla stima balistica dell'altezza
+/// di salto. Nessun gemello Swift: il watch non fa questo calcolo.
+const double kGravityMs2 = 9.80665;
+
+/// Peso della stima balistica (dall'airtime) nella fusione dell'altezza; il
+/// resto va alla stima barometrica. È un secondo termine **indipendente dal
+/// barometro**, come chiede la spec §3/§4, non la misura primaria: `h = g·t²/8`
+/// vale per una parabola simmetrica, mentre l'airtime parte dall'inizio della
+/// caduta libera, quindi la stima è prudente per costruzione.
+const double kJumpBallisticWeight = 0.25;
+
+/// Tetto di plausibilità: l'altezza finale non può superare questo multiplo
+/// della stima balistica. È il freno alla deriva barometrica (raffica, polso
+/// immerso, gradiente di pressione): con 2× resta spazio per l'asimmetria
+/// della parabola e per l'errore di misura, ma non per un salto da 5 m con
+/// 800 ms di volo, che la fisica esclude.
+const double kJumpMaxBallisticRatio = 2.0;
+
+/// Velocità GPS minima attorno allo stacco perché il salto sia plausibile
+/// (m/s). Sotto questa soglia il rider non stava planando: il candidato è
+/// rumore dell'accelerometro, non un salto.
+const double kJumpMinTakeoffSpeedMs = 3.0;
+
+/// Distanza temporale massima fra lo stacco e il fix GPS usato per il sanity
+/// check (ms). Oltre, non c'è nessun fix "attorno allo stacco" e il controllo
+/// non si esprime.
+const int kJumpTakeoffSpeedWindowMs = 2000;
+
 // --- foil_metrics.dart ---------------------------------------------------
 
 /// Margine di velocità sopra kFoilMinSpeedMs entro cui un burst è ancora

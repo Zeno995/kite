@@ -2,6 +2,7 @@ import 'dart:math';
 
 import '../domain/imu_window.dart';
 import '../domain/jump.dart';
+import '../domain/track_point.dart';
 import 'thresholds.dart';
 
 /// Durata coperta da una finestra IMU: `[tMs, tMs + _windowSpanMs)`
@@ -10,6 +11,31 @@ const int _windowSpanMs = 1000;
 
 /// Inizio del secondo che contiene [tMs].
 int _windowStart(int tMs) => (tMs ~/ 1000) * 1000;
+
+/// Altezza di una parabola con [airtimeMs] di volo: `h = g·t²/8`. Stima
+/// indipendente dal barometro, usata come secondo termine della fusione e
+/// come base del tetto di plausibilità.
+double ballisticHeightM(int airtimeMs) {
+  if (airtimeMs <= 0) return 0;
+  final double t = airtimeMs / 1000;
+  return kGravityMs2 * t * t / 8;
+}
+
+/// Velocità GPS più vicina a [tMs], se esiste un fix entro
+/// [kJumpTakeoffSpeedWindowMs]; `null` se la traccia non dice nulla su quel
+/// momento.
+double? _speedNear(List<TrackPoint> track, int tMs) {
+  double? speedMs;
+  int bestDeltaMs = kJumpTakeoffSpeedWindowMs + 1;
+  for (final TrackPoint p in track) {
+    final int delta = (p.tMs - tMs).abs();
+    if (delta < bestDeltaMs) {
+      bestDeltaMs = delta;
+      speedMs = p.speedMs;
+    }
+  }
+  return bestDeltaMs <= kJumpTakeoffSpeedWindowMs ? speedMs : null;
+}
 
 /// Raffina i salti rilevati on-device dal watch usando le finestre IMU/baro.
 ///
@@ -39,24 +65,33 @@ int _windowStart(int tMs) => (tMs ~/ 1000) * 1000;
 /// dell'atterraggio (A51).
 ///
 /// - airtime fuori da `[kJumpMinAirtimeMs, kJumpMaxAirtimeMs]` → scartato;
-/// - altezza = fusione fra la stima da finestre (massimo in volo − minimo
-///   pre-stacco) e la stima on-device a 50 Hz, pesata da
-///   [kJumpWindowBaroWeight]; se nessuna quota è stata misurata resta la sola
-///   stima on-device — che vale 0 quando il barometro manca. **Oggi un salto
-///   senza quota arriva quindi alla UI come `0,0 m`, non come `—`**: la
+/// - altezza = fusione fra la stima barometrica (finestre + on-device) e la
+///   stima balistica ricavata dall'airtime, limitata a
+///   [kJumpMaxBallisticRatio] volte quest'ultima; senza nessuna quota
+///   misurata resta 0 e la UI mostra `—`. **Quel `—` arriva con E3.9**: la
 ///   distinzione fra "misurato zero" e "non misurato" richiede
 ///   `SessionSummary.baroAvailable`, che in questo repo non esiste ancora
 ///   (introdotto da E3.9 insieme a `MotionSample.altM: Double?`). Finché non
-///   c'è, il ramo "nessuna quota" qui sotto è una difesa provata dai test ma
-///   non raggiungibile in produzione, perché il watch non può emettere `nil`;
+///   c'è, un salto senza quota arriva alla UI come `0,0 m` e il ramo
+///   "nessuna quota" qui sotto è una difesa provata dai test ma non
+///   raggiungibile in produzione, perché il watch non può emettere `nil`;
+/// - un candidato con velocità GPS sotto [kJumpMinTakeoffSpeedMs] attorno
+///   allo stacco viene scartato;
 /// - `landingPeakG` = picco G delle finestre che coprono l'atterraggio,
 ///   escludendo sempre la finestra dello stacco.
 List<Jump> refineJumps({
   required List<Jump> onDevice,
   required List<ImuWindow> imu,
+  required List<TrackPoint> track,
 }) {
-  final Iterable<Jump> valid = onDevice.where(
-      (Jump j) => j.airtimeMs >= kJumpMinAirtimeMs && j.airtimeMs <= kJumpMaxAirtimeMs);
+  final Iterable<Jump> valid = onDevice.where((Jump j) {
+    if (j.airtimeMs < kJumpMinAirtimeMs || j.airtimeMs > kJumpMaxAirtimeMs) return false;
+    // Sanity check GPS (spec §3/§4): se la traccia dice che il rider era
+    // fermo allo stacco, non c'era nessun salto. Se non dice niente, il
+    // candidato resta: l'assenza di prove non è una prova.
+    final double? speedMs = _speedNear(track, j.tTakeoffMs);
+    return speedMs == null || speedMs >= kJumpMinTakeoffSpeedMs;
+  });
   if (imu.isEmpty) return valid.toList();
 
   return valid.map((Jump j) {
@@ -76,16 +111,25 @@ List<Jump> refineJumps({
         value: (ImuWindow w) => w.maxAltM,
         pick: max);
 
-    final double heightM;
+    final double baroHeight;
     if (baseline == null || peakAlt == null) {
-      heightM = j.heightM;
+      baroHeight = j.heightM;
     } else {
       final double windowHeight = max(0.0, peakAlt - baseline);
-      heightM = j.heightM <= 0
+      baroHeight = j.heightM <= 0
           ? windowHeight
           : kJumpWindowBaroWeight * windowHeight +
               (1 - kJumpWindowBaroWeight) * j.heightM;
     }
+    final double ballistic = ballisticHeightM(j.airtimeMs);
+    // Nessuna quota misurata (barometro assente o negato): l'altezza non
+    // esiste e non la si sostituisce con la balistica. Resta 0; sarà la
+    // sessione a dichiararlo con `summary.baroAvailable == false`, che
+    // arriva con E3.9 (vedi il doc di questa funzione).
+    final double heightM = baroHeight <= 0
+        ? 0
+        : min(kJumpBallisticWeight * ballistic + (1 - kJumpBallisticWeight) * baroHeight,
+            kJumpMaxBallisticRatio * ballistic);
 
     // Inizio della finestra di atterraggio: mai prima della metà del volo,
     // così un salto corto non va a pescare il picco dello stacco.

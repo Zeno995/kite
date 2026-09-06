@@ -246,17 +246,19 @@ void main() {
     },
   );
 
-  testWidgets('renders last session hero 8.42 with a PB tag from seeded data', (tester) async {
+  testWidgets('renders last session hero 8.96 with a PB tag from seeded data', (tester) async {
     // dev-seed-wing-pb (lib/dev/dev_seed.dart) is the most recent seeded
-    // session (1 day ago) *and* the all-time-best height (8.42 M) across
-    // all 4 seeded sessions — exactly ui-spec §3 2.1's sample last-session
-    // card, so no ad-hoc fixture is needed to exercise the PB path.
+    // session (1 day ago) *and* the all-time-best height across all 4
+    // seeded sessions — ui-spec §3 2.1's sample last-session card, so no
+    // ad-hoc fixture is needed to exercise the PB path. The hero reads 8.96
+    // and not the seeded 8.42: `jump_refiner.dart` fonde la stima
+    // barometrica del seed con la balistica dei 2940 ms di volo.
     await seedDevDataIfEmpty(db);
     final KitePreferences prefs = await _freshPrefs();
     await tester.pumpWidget(_appWith(db, prefs));
     await tester.pumpAndSettle();
 
-    expect(find.text('8.42'), findsOneWidget);
+    expect(find.text('8.96'), findsOneWidget);
     expect(find.text('M · PB'), findsOneWidget);
     expect(find.textContaining('LO STAGNONE'), findsOneWidget);
 

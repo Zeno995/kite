@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/domain/imu_window.dart';
 import 'package:kite/domain/jump.dart';
+import 'package:kite/domain/track_point.dart';
 import 'package:kite/metrics/jump_refiner.dart';
 import 'package:kite/metrics/thresholds.dart';
 import '../fixtures/imu_producibility.dart';
@@ -10,24 +11,43 @@ import '../fixtures/synth.dart';
 ImuWindow _cruise(int tMs) => ImuWindow(
     tMs: tMs, vertPeakG: 1.1, vertRmsG: 0.2, baroAltM: 0.0, baroMinAltM: 0.0, baroMaxAltM: 0.0);
 
+/// Traccia in planata attorno all'istante [tMs]: velocità ampiamente sopra
+/// la soglia di stacco, così il sanity check GPS non ha nulla da ridire.
+List<TrackPoint> _planing(int tMs) => <TrackPoint>[
+      for (var i = -3; i <= 3; i++)
+        TrackPoint(
+            tMs: tMs + i * 1000, lat: 43.0 + i * 0.0001, lon: 10.0, speedMs: 11, accuracyM: 5),
+    ];
+
 void main() {
   // N315 + N219 — baseline dal minimo pre-stacco, apice dal massimo in volo
   test('altezza fusa da min/max delle finestre e stima on-device', () {
     final SynthSession s = buildKiteSession(jumpCount: 1);
     final Jump r =
-        refineJumps(onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu).single;
+        refineJumps(onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu, track: s.payload.track)
+            .single;
     // baseline 0.0 (minimo del secondo di stacco), apice 3.0 (massimo dello
-    // stesso secondo), stima on-device 2.6
-    expect(r.heightM, closeTo(kJumpWindowBaroWeight * 3.0 + (1 - kJumpWindowBaroWeight) * 2.6, 0.01));
+    // stesso secondo), stima on-device 2.6; il risultato è quella stima
+    // barometrica fusa a sua volta con la balistica dell'airtime (E2.5).
+    const double baro = kJumpWindowBaroWeight * 3.0 + (1 - kJumpWindowBaroWeight) * 2.6;
+    expect(
+        r.heightM,
+        closeTo(
+            kJumpBallisticWeight * ballisticHeightM(1600) + (1 - kJumpBallisticWeight) * baro,
+            0.01));
   });
 
   test('stacco fuori dal confine di secondo: stessa altezza, nessun crollo', () {
-    final Jump aligned =
-        refineJumps(onDevice: buildKiteSession(jumpCount: 1).payload.jumpsOnDevice,
-                    imu: buildKiteSession(jumpCount: 1).payload.imu).single;
+    final SynthSession base = buildKiteSession(jumpCount: 1);
+    final Jump aligned = refineJumps(
+            onDevice: base.payload.jumpsOnDevice, imu: base.payload.imu, track: base.payload.track)
+        .single;
     final SynthSession offset = buildKiteSession(jumpCount: 1, clockOffsetMs: 300);
-    final Jump shifted =
-        refineJumps(onDevice: offset.payload.jumpsOnDevice, imu: offset.payload.imu).single;
+    final Jump shifted = refineJumps(
+            onDevice: offset.payload.jumpsOnDevice,
+            imu: offset.payload.imu,
+            track: offset.payload.track)
+        .single;
     expect(shifted.heightM, closeTo(aligned.heightM, 0.01),
         reason: '300 ms di sfasamento del clock GPS non possono cambiare l\'altezza del salto');
     expect(shifted.heightM, greaterThan(2.0));
@@ -35,23 +55,28 @@ void main() {
 
   test('scarta candidati con airtime sotto soglia (falsi positivi chop)', () {
     const Jump fake = Jump(tTakeoffMs: 0, airtimeMs: 100, heightM: 0.5, landingPeakG: 2.0);
-    expect(refineJumps(onDevice: const [fake], imu: const []), isEmpty);
+    expect(refineJumps(onDevice: const [fake], imu: const [], track: const <TrackPoint>[]), isEmpty);
   });
 
   test('scarta candidati oltre l\'airtime massimo (payload da una build watch precedente)', () {
     const Jump absurd = Jump(tTakeoffMs: 0, airtimeMs: 12000, heightM: 9.0, landingPeakG: 3.0);
-    expect(refineJumps(onDevice: const [absurd], imu: const []), isEmpty);
+    expect(refineJumps(onDevice: const [absurd], imu: const [], track: const <TrackPoint>[]), isEmpty);
   });
 
   test('senza IMU restituisce le stime on-device (airtime valido)', () {
     const Jump j = Jump(tTakeoffMs: 0, airtimeMs: 800, heightM: 2.0, landingPeakG: 3.0);
-    expect(refineJumps(onDevice: const [j], imu: const []).single.heightM, 2.0);
+    expect(refineJumps(onDevice: const [j], imu: const [], track: const <TrackPoint>[])
+            .single
+            .heightM, 2.0);
   });
 
   test('landingPeakG aggiornato dal picco IMU nella finestra di atterraggio', () {
     final SynthSession s = buildKiteSession(jumpCount: 1, hardLanding: true);
     expect(
-        refineJumps(onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu).single.landingPeakG,
+        refineJumps(
+                onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu, track: s.payload.track)
+            .single
+            .landingPeakG,
         5.5);
   });
 
@@ -74,10 +99,15 @@ void main() {
     // Le finestre scritte a mano rispettano la stessa invariante dei
     // builder: al più due letture per secondo (vedi imu_producibility.dart).
     expectProducibleAt1Hz(imu);
-    final Jump r = refineJumps(onDevice: const [j], imu: imu).single;
+    final Jump r =
+        refineJumps(onDevice: const [j], imu: imu, track: const <TrackPoint>[]).single;
     expect(r.landingPeakG, 5.0, reason: 'l\'impatto è dentro la finestra 11000, non dopo');
-    expect(r.heightM,
-        closeTo(kJumpWindowBaroWeight * 2.4 + (1 - kJumpWindowBaroWeight) * 2.0, 0.01));
+    const double baro = kJumpWindowBaroWeight * 2.4 + (1 - kJumpWindowBaroWeight) * 2.0;
+    expect(
+        r.heightM,
+        closeTo(
+            kJumpBallisticWeight * ballisticHeightM(1900) + (1 - kJumpBallisticWeight) * baro,
+            0.01));
   });
 
   // A51 — salto corto: lo stacco non può diventare l'atterraggio
@@ -96,7 +126,8 @@ void main() {
     // Le finestre scritte a mano rispettano la stessa invariante dei
     // builder: al più due letture per secondo (vedi imu_producibility.dart).
     expectProducibleAt1Hz(imu);
-    final Jump r = refineJumps(onDevice: const [j], imu: imu).single;
+    final Jump r =
+        refineJumps(onDevice: const [j], imu: imu, track: const <TrackPoint>[]).single;
     expect(r.landingPeakG, 2.2,
         reason: 'vale la misura on-device a 50 Hz, non il 4.5 g dello stacco');
     expect(r.landingPeakG, lessThan(kHardLandingG));
@@ -114,8 +145,79 @@ void main() {
     // Le finestre scritte a mano rispettano la stessa invariante dei
     // builder: al più due letture per secondo (vedi imu_producibility.dart).
     expectProducibleAt1Hz(imu);
-    final Jump r = refineJumps(onDevice: const [j], imu: imu).single;
+    // `track` in planata: così è il barometro assente — e non il gate GPS —
+    // a decidere, e il test resta la controprova che la balistica non riempie
+    // il buco.
+    final Jump r = refineJumps(onDevice: const [j], imu: imu, track: _planing(1000)).single;
     expect(r.heightM, 0.0);
     expect(r.landingPeakG, 3.6);
+  });
+
+  test('stima balistica: h = g·t²/8 sul tempo di volo', () {
+    expect(ballisticHeightM(1600), closeTo(3.138, 0.005));
+    expect(ballisticHeightM(800), closeTo(0.785, 0.005));
+    expect(ballisticHeightM(0), 0);
+  });
+
+  test('la balistica entra nella fusione come secondo termine indipendente', () {
+    final SynthSession s = buildKiteSession(jumpCount: 1);
+    final Jump r = refineJumps(
+            onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu, track: s.payload.track)
+        .single;
+    // baro fuso 2.72 (E2.4), balistica su 1600 ms = 3.138
+    expect(
+        r.heightM,
+        closeTo(
+            kJumpBallisticWeight * ballisticHeightM(1600) + (1 - kJumpBallisticWeight) * 2.72,
+            0.02));
+  });
+
+  test('deriva barometrica: l\'altezza non supera mai il doppio della balistica', () {
+    const Jump j = Jump(tTakeoffMs: 10000, airtimeMs: 800, heightM: 5.0, landingPeakG: 3.0);
+    final List<ImuWindow> imu = <ImuWindow>[
+      _cruise(9000),
+      const ImuWindow(
+          tMs: 10000, vertPeakG: 4.5, vertRmsG: 0.1, baroAltM: 1.0, baroMinAltM: 0.0, baroMaxAltM: 5.2),
+      _cruise(11000),
+      _cruise(12000),
+    ];
+    final Jump r =
+        refineJumps(onDevice: const [j], imu: imu, track: _planing(10000)).single;
+    expect(r.heightM, closeTo(2 * ballisticHeightM(800), 0.01),
+        reason: '800 ms di volo non possono valere 5 m, qualunque cosa dica il barometro');
+  });
+
+  test('salto plausibile: il tetto non interviene', () {
+    final SynthSession s = buildKiteSession(jumpCount: 1);
+    final Jump r = refineJumps(
+            onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu, track: s.payload.track)
+        .single;
+    expect(r.heightM, lessThan(2 * ballisticHeightM(1600)));
+    expect(r.heightM, greaterThan(2.5));
+  });
+
+  test('sanity check GPS: da fermo non esistono salti', () {
+    const Jump j = Jump(tTakeoffMs: 3000, airtimeMs: 900, heightM: 1.2, landingPeakG: 3.0);
+    final List<TrackPoint> still = <TrackPoint>[
+      for (var s = 0; s < 8; s++)
+        TrackPoint(tMs: s * 1000, lat: 43.0, lon: 10.0, speedMs: 0.4, accuracyM: 5),
+    ];
+    expect(refineJumps(onDevice: const [j], imu: const [], track: still), isEmpty,
+        reason: 'watch sbatacchiato in spiaggia, non un salto');
+  });
+
+  test('sanity check GPS: in planata il salto resta', () {
+    const Jump j = Jump(tTakeoffMs: 3000, airtimeMs: 900, heightM: 1.2, landingPeakG: 3.0);
+    expect(refineJumps(onDevice: const [j], imu: const [], track: _planing(3000)), hasLength(1));
+  });
+
+  test('nessun fix vicino allo stacco: il salto non viene scartato', () {
+    const Jump j = Jump(tTakeoffMs: 60000, airtimeMs: 900, heightM: 1.2, landingPeakG: 3.0);
+    final List<TrackPoint> far = <TrackPoint>[
+      for (var s = 0; s < 5; s++)
+        TrackPoint(tMs: s * 1000, lat: 43.0, lon: 10.0, speedMs: 0.4, accuracyM: 5),
+    ];
+    expect(refineJumps(onDevice: const [j], imu: const [], track: far), hasLength(1),
+        reason: 'senza fix attorno allo stacco non si conclude niente');
   });
 }

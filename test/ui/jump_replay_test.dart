@@ -120,9 +120,11 @@ void main() {
     await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', 0));
     await tester.pumpAndSettle();
 
-    // dev-seed-wing-pb reproduces ui-spec §3 3.2's own sample exactly:
-    // single jump, 8.42 M, 2.94 S airtime (lib/dev/dev_seed.dart).
-    expect(find.text('8.42'), findsOneWidget);
+    // dev-seed-wing-pb semina il salto campione di ui-spec §3 3.2: uno
+    // solo, 2.94 S di airtime (lib/dev/dev_seed.dart). L'altezza mostrata è
+    // 8.96 e non gli 8.42 seminati perché `jump_refiner.dart` fonde la
+    // stima barometrica con la balistica dei 2940 ms di volo.
+    expect(find.text('8.96'), findsOneWidget);
     expect(find.text('JUMP 1 OF 1'), findsOneWidget);
 
     // Entrance is a fixed 1400ms timeline that runs once and stops — no
@@ -139,26 +141,26 @@ void main() {
       _useTallSurface(tester);
       await seedDevDataIfEmpty(db);
 
-      // Case A: dev-seed-wing-pb's 8.42 M jump IS the all-time max across
-      // every seeded session (next best is 7.82 M) — an honest PB, so the
-      // strikethrough row + "NEW PB +0.60 M" label (§1.7 New-PB sweep, which
+      // Case A: dev-seed-wing-pb's 8.96 M jump IS the all-time max across
+      // every seeded session (next best is 7.94 M) — an honest PB, so the
+      // strikethrough row + "NEW PB +1.03 M" label (§1.7 New-PB sweep, which
       // runs once the entrance settles) must show once fully settled.
       await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', 0));
       await tester.pumpAndSettle();
 
-      expect(find.text('7.82 PREVIOUS BEST'), findsOneWidget);
-      expect(find.text('NEW PB +0.60 M'), findsOneWidget);
+      expect(find.text('7.94 PREVIOUS BEST'), findsOneWidget);
+      expect(find.text('NEW PB +1.03 M'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await _settle(tester);
 
-      // Case B: dev-seed-kite-1's 6.10 M jump is NOT the all-time max
-      // (8.42 M exists in another session) — the row must be hidden
+      // Case B: dev-seed-kite-1's 6.06 M jump is NOT the all-time max
+      // (8.96 M exists in another session) — the row must be hidden
       // entirely, not shown with a wrong/negative delta.
       await tester.pumpWidget(_appWith(db, 'dev-seed-kite-1', 0));
       await tester.pumpAndSettle();
 
-      expect(find.text('6.10'), findsOneWidget);
+      expect(find.text('6.06'), findsOneWidget);
       expect(find.textContaining('PREVIOUS BEST'), findsNothing);
       expect(find.textContaining('NEW PB'), findsNothing);
 
@@ -304,7 +306,7 @@ void main() {
       // (#B87500, a dark amber meant for a light background), which reads
       // as barely-visible dark-on-near-black here. It must stay the DARK
       // palette's signal (#FFC24B) regardless of the ambient app theme.
-      final Text numeral = tester.widget<Text>(find.text('8.42'));
+      final Text numeral = tester.widget<Text>(find.text('8.96'));
       expect(numeral.style?.color, KiteColors.dark.signal);
       expect(numeral.style?.color, isNot(KiteColors.light.signal));
 

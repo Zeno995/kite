@@ -12,7 +12,8 @@ import 'speed_stats.dart';
 ({SessionMetrics metrics, List<TrackPoint> cleanedTrack}) analyzeSession(
     WatchPayload payload) {
   final track = cleanTrack(payload.track);
-  final jumps = refineJumps(onDevice: payload.jumpsOnDevice, imu: payload.imu);
+  final jumps = refineJumps(
+      onDevice: payload.jumpsOnDevice, imu: payload.imu, track: track);
   final maneuvers = detectManeuvers(track);
   final metrics = SessionMetrics(
     speed: computeSpeedStats(track),

@@ -226,15 +226,18 @@ class _Walker {
 }
 
 /// Inserisce un salto "su misura" con 4 step (decollo/apice/discesa/
-/// atterraggio) scelti in modo che il motore metriche (`jump_refiner.dart`)
-/// riproduca esattamente [heightM]: baseline e picco baro sono impostati
-/// così che `baroHeight == heightM` E l'altezza on-device passata sia
-/// anch'essa [heightM] — la fusione pesata (`kJumpWindowBaroWeight`) di due valori
-/// uguali dà lo stesso valore, niente da tarare a mano. Il picco G di
-/// atterraggio ([landingPeakG]) cade nello step finale, temporalmente
-/// dentro la finestra di atterraggio del refiner per costruzione (valido
-/// per airtimeMs nel range 1000–3500ms — i tre casi d'uso qui rientrano
-/// tutti).
+/// atterraggio). Baseline e picco baro sono impostati così che la stima
+/// barometrica valga [heightM] e la stima on-device passata sia la stessa,
+/// quindi la fusione barometrica restituisce esattamente [heightM]; il
+/// valore finale che il motore mostra è però leggermente diverso, perché
+/// `jump_refiner.dart` lo fonde con la stima balistica dell'airtime e lo
+/// limita a `kJumpMaxBallisticRatio` volte quest'ultima. I tre salti seminati
+/// qui restano sotto il tetto (p.es. 8,42 m con 2940 ms di volo, tetto
+/// ≈ 21 m) e la velocità di crociera degli step supera `kJumpMinTakeoffSpeedMs`,
+/// quindi il sanity check GPS non li scarta. Il picco G di atterraggio
+/// ([landingPeakG]) cade nello step finale, dentro la finestra di
+/// atterraggio del refiner per costruzione (valido per airtimeMs nel range
+/// 1000–3500ms — i tre casi d'uso qui rientrano tutti).
 Jump _insertJump(
   _Walker w, {
   required double heightM,

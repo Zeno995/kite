@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/domain/imu_window.dart';
+import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/maneuver.dart';
 import 'package:kite/metrics/error_detector.dart';
 import 'package:kite/metrics/jump_refiner.dart';
@@ -30,7 +31,8 @@ ImuWindow _w(int tMs, {required double minAlt, required double maxAlt}) =>
 void main() {
   test('atterraggio duro (5.5g) rilevato', () {
     final s = buildKiteSession(jumpCount: 1, hardLanding: true);
-    final jumps = refineJumps(onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu);
+    final List<Jump> jumps = refineJumps(
+        onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu, track: s.payload.track);
     final issues = detectIssues(
         jumps: jumps,
         maneuvers: detectManeuvers(s.payload.track),
@@ -41,7 +43,8 @@ void main() {
 
   test('atterraggio morbido (3.0g) → nessun hardLanding', () {
     final s = buildKiteSession(jumpCount: 1);
-    final jumps = refineJumps(onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu);
+    final List<Jump> jumps = refineJumps(
+        onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu, track: s.payload.track);
     final issues = detectIssues(
         jumps: jumps,
         maneuvers: detectManeuvers(s.payload.track),
@@ -72,7 +75,8 @@ void main() {
 
   test('sessione kite sana (bordi dritti, virate, atterraggi morbidi) → nessun issue', () {
     final s = buildKiteSession();
-    final jumps = refineJumps(onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu);
+    final List<Jump> jumps = refineJumps(
+        onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu, track: s.payload.track);
     final maneuvers = detectManeuvers(s.payload.track);
     final issues = detectIssues(
         jumps: jumps, maneuvers: maneuvers, track: s.payload.track, imu: s.payload.imu);

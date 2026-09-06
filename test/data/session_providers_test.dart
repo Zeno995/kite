@@ -9,6 +9,13 @@ import 'package:kite/data/session_providers.dart';
 import 'package:kite/dev/dev_seed.dart';
 import 'package:kite/domain/track_point.dart';
 
+/// Altezza del salto "hero" di `dev-seed-wing-pb` come la restituisce il
+/// motore metriche. Il seed passa 8,42 m di stima barometrica (il campione
+/// di ui-spec §3 3.1/3.2); `jump_refiner.dart` la fonde con la stima
+/// balistica dei 2940 ms di volo, quindi il numero che arriva ai provider —
+/// e alla UI — è leggermente più alto della stima seminata.
+const double _seedPbHeightM = 8.9639;
+
 void main() {
   late KiteDb db;
   late ProviderContainer container;
@@ -42,7 +49,7 @@ void main() {
     final pb = sessions.firstWhere((s) => s.id == 'dev-seed-wing-pb');
     expect(pb.spotName, 'Lo Stagnone');
     expect(pb.metrics.jumps, hasLength(1));
-    expect(pb.metrics.jumps.single.heightM, closeTo(8.42, 0.001));
+    expect(pb.metrics.jumps.single.heightM, closeTo(_seedPbHeightM, 0.001));
 
     final noJump = sessions.firstWhere((s) => s.id == 'dev-seed-no-jump');
     expect(noJump.metrics.jumps, isEmpty);
@@ -59,7 +66,7 @@ void main() {
       );
       expect(detail, isNotNull);
       expect(detail!.track, isNotEmpty);
-      expect(detail.metrics.jumps.single.heightM, closeTo(8.42, 0.001));
+      expect(detail.metrics.jumps.single.heightM, closeTo(_seedPbHeightM, 0.001));
     },
   );
 
@@ -75,7 +82,7 @@ void main() {
     // sessionsStreamProvider: dopo che quest'ultimo ha emesso, un read
     // sincrono lo vede già aggiornato.
     final stats = container.read(profileStatsProvider);
-    expect(stats.bestHeightM, closeTo(8.42, 0.001));
+    expect(stats.bestHeightM, closeTo(_seedPbHeightM, 0.001));
     expect(stats.hoursOnWater, greaterThan(0));
   });
 
@@ -103,12 +110,12 @@ void main() {
       expect(rollup, hasLength(4));
 
       // Linked to both seeded wing sessions — most-used-by-hours, and its
-      // best height (8.42) is the real all-time PB.
+      // best height is the real all-time PB.
       final wing60 = rollup.firstWhere(
         (r) => r.gear.name == 'Duotone Slick 6.0',
       );
       expect(wing60.sessionCount, 2);
-      expect(wing60.bestHeightM, closeTo(8.42, 0.001));
+      expect(wing60.bestHeightM, closeTo(_seedPbHeightM, 0.001));
       expect(
         wing60.hoursTracked,
         greaterThan(
@@ -154,7 +161,7 @@ void main() {
     final rollup = container.read(gearRollupProvider);
     final gearOne = rollup.firstWhere((r) => r.gear.id == 'gear-1');
     expect(gearOne.sessionCount, 1);
-    expect(gearOne.bestHeightM, closeTo(8.42, 0.001));
+    expect(gearOne.bestHeightM, closeTo(_seedPbHeightM, 0.001));
   });
 
   test('sessionDetailProvider includes gear linked via SessionGear', () async {
