@@ -26,6 +26,29 @@ void main() {
     expect(windows.any((w) => (w.baroMaxAltM ?? 0) > 2.0), isTrue);
   });
 
+  // `CMAltimeter` consegna a ~1 Hz e `MotionProvider` tiene la lettura in
+  // sample-and-hold sui campioni a 50 Hz: dentro un secondo una finestra
+  // riassume al più DUE letture distinte, e quella di fine secondo
+  // (`baroAltM`) è per forza una delle due. Una fixture che ne porta tre non è
+  // producibile dalla pipeline reale e proverebbe il refiner su un input che
+  // non esiste.
+  test('ogni finestra IMU è producibile a 1 Hz: al più due quote distinte', () {
+    for (final s in <SynthSession>[
+      buildKiteSession(),
+      buildKiteSession(jumpCount: 1, hardLanding: true),
+      buildWingSession(touchdownInTurn: true),
+    ]) {
+      for (final w in s.payload.imu) {
+        final Set<double?> letture = <double?>{w.minAltM, w.maxAltM, w.baroAltM};
+        expect(letture.length, lessThanOrEqualTo(2),
+            reason: 'finestra ${w.tMs}: $letture');
+        expect(<double?>{w.minAltM, w.maxAltM}.contains(w.baroAltM), isTrue,
+            reason: 'la quota di fine secondo è una delle letture della '
+                'finestra, non una terza');
+      }
+    }
+  });
+
   test('clockOffsetMs sposta i campioni traccia fuori dal confine di secondo', () {
     final s = buildKiteSession(jumpCount: 1, clockOffsetMs: 300);
     expect(s.payload.track.first.tMs % 1000, 300);

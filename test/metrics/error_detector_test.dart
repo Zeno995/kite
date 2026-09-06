@@ -1,8 +1,30 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/domain/imu_window.dart';
+import 'package:kite/domain/maneuver.dart';
 import 'package:kite/metrics/error_detector.dart';
 import 'package:kite/metrics/jump_refiner.dart';
 import 'package:kite/metrics/maneuver_detector.dart';
 import '../fixtures/synth.dart';
+
+/// Virata di 8 s come una sola manovra, senza passare dal rilevatore.
+const Maneuver _turn = Maneuver(
+    tStartMs: 0,
+    tEndMs: 8000,
+    kind: ManeuverKind.gybe,
+    success: true,
+    entrySpeedMs: 8,
+    exitSpeedMs: 7);
+
+/// Finestra con estremi espliciti: `minAltM != maxAltM`, il caso che le
+/// fixture kite/wing non producono mai.
+ImuWindow _w(int tMs, {required double minAlt, required double maxAlt}) =>
+    ImuWindow(
+        tMs: tMs,
+        vertPeakG: 1.1,
+        vertRmsG: 0.1,
+        baroAltM: maxAlt,
+        baroMinAltM: minAlt,
+        baroMaxAltM: maxAlt);
 
 void main() {
   test('atterraggio duro (5.5g) rilevato', () {
@@ -54,6 +76,44 @@ void main() {
     final issues = detectIssues(
         jumps: jumps, maneuvers: maneuvers, track: s.payload.track, imu: s.payload.imu);
     expect(issues, isEmpty);
+  });
+
+  // Il rilevatore misura entrata e fondo con lo stesso stimatore: senza
+  // questo, `maxAltM` in entrata contro `minAltM` sul fondo somma le due code
+  // dell'oscillazione barometrica e la soglia di 0,5 m scatta sul rumore.
+  test('oscillazione baro dentro il secondo (min 0.6 / max 1.2, quota stabile)'
+      ' → nessun touchdownInTurn', () {
+    final List<ImuWindow> imu = <ImuWindow>[
+      for (int s = 0; s <= 8; s++) _w(s * 1000, minAlt: 0.6, maxAlt: 1.2),
+    ];
+    final issues = detectIssues(
+        jumps: const [], maneuvers: const [_turn], track: const [], imu: imu);
+    expect(issues.where((i) => i.kind == IssueKind.touchdownInTurn), isEmpty,
+        reason: 'la quota non è mai scesa: 1.2 − 0.6 è ampiezza di rumore, '
+            'non un touch-down');
+  });
+
+  test('caduta vera a metà virata con min/max distinti → touchdownInTurn', () {
+    final List<ImuWindow> imu = <ImuWindow>[
+      for (int s = 0; s <= 8; s++)
+        s >= 3 && s <= 5
+            ? _w(s * 1000, minAlt: 0.0, maxAlt: 0.2)
+            : _w(s * 1000, minAlt: 0.6, maxAlt: 1.2),
+    ];
+    final issues = detectIssues(
+        jumps: const [], maneuvers: const [_turn], track: const [], imu: imu);
+    expect(issues.where((i) => i.kind == IssueKind.touchdownInTurn),
+        hasLength(1));
+  });
+
+  test('finestre senza quota misurata → nessun touchdownInTurn', () {
+    final List<ImuWindow> imu = <ImuWindow>[
+      for (int s = 0; s <= 8; s++)
+        ImuWindow(tMs: s * 1000, vertPeakG: 1.1, vertRmsG: 0.1, baroAltM: null),
+    ];
+    final issues = detectIssues(
+        jumps: const [], maneuvers: const [_turn], track: const [], imu: imu);
+    expect(issues.where((i) => i.kind == IssueKind.touchdownInTurn), isEmpty);
   });
 
   test('round-trip JSON', () {

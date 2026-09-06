@@ -40,9 +40,12 @@ List<RidingIssue> detectIssues({
     if (j.landingPeakG >= kHardLandingG) {
       // `tTakeoffMs + airtimeMs` è un limite inferiore dell'atterraggio, non
       // l'atterraggio: dopo N227 `airtimeMs` misura il solo volo e la latenza
-      // spike→freefall (fino a 500 ms) non viaggia nel payload — vedi il doc
-      // di `refineJumps`. L'issue è quindi ancorata fino a mezzo secondo
-      // prima dell'impatto reale. Correzione dell'ancora: A51, task E2.6.
+      // spike→freefall (fino a 500 ms) non viaggia nel payload — vedi la
+      // sezione «Ancora temporale» nel doc di `refineJumps`. L'issue è quindi
+      // ancorata fino a mezzo secondo prima dell'impatto reale. A51 (la
+      // finestra di atterraggio che ingloba lo stacco) è chiuso nel task
+      // E2.4; la correzione piena dell'ancora richiede l'istante di freefall
+      // nel payload (`schemaVersion 2`, fuori da E3) e resta aperta.
       issues.add(RidingIssue(
           kind: IssueKind.hardLanding, tMs: j.tTakeoffMs + j.airtimeMs));
     }
@@ -56,7 +59,16 @@ List<RidingIssue> detectIssues({
             w.tMs >= m.tStartMs && w.tMs <= m.tEndMs && w.minAltM != null)
         .toList();
     if (windows.length < 2) continue;
-    final double entryAlt = windows.first.maxAltM ?? windows.first.minAltM!;
+    // Entrata e fondo si misurano con lo STESSO stimatore, il minimo della
+    // finestra. Prendere il massimo in entrata e il minimo sul fondo
+    // sommerebbe le due code dell'oscillazione barometrica dentro il secondo
+    // (`maxAltM >= baroAltM >= minAltM` per costruzione), e con
+    // `kTurnTouchdownDropM` = 0,5 m basterebbe il rumore di due letture a
+    // ~1 Hz per mostrare all'utente un «touch-down in virata» mai avvenuto.
+    // Min contro min cancella il rumore intra-secondo: la stima è
+    // conservativa e semmai perde un touch-down che inizia già dentro la
+    // finestra d'entrata — un falso negativo, non un numero inventato.
+    final double entryAlt = windows.first.minAltM!;
     final double minAlt =
         windows.map((ImuWindow w) => w.minAltM!).reduce(min);
     if (entryAlt - minAlt >= kTurnTouchdownDropM) {

@@ -147,18 +147,23 @@ SynthSession buildKiteSession({
       final wantJump = jumps.length < jumpCount && leg < jumpCount && s == 30;
       if (wantJump) {
         final int takeoffMs = w.clockMs;
-        // Secondo dello stacco: pop, salita e apice. La quota di FINE secondo
-        // (1.5) è già in discesa — è il valore che il refiner NON deve usare
-        // come baseline né come apice.
+        // Secondo dello stacco: pop, salita e apice. `CMAltimeter` consegna a
+        // ~1 Hz, quindi dentro un secondo la finestra riassume al più DUE
+        // letture distinte: qui la quota a terra prima del pop (0,0) e
+        // l'apice (jumpHeightM), che essendo l'ultima è anche il
+        // sample-and-hold di fine secondo. È l'apice il valore che il vecchio
+        // refiner usava come baseline (N315): con la sola quota di fine
+        // secondo la baseline è già a mezz'aria e l'altezza collassa.
         w.step(
             speedMs: 12,
             headingDeg: heading,
             vertPeakG: 4.5,
             vertRmsG: 0.1,
-            baroAltM: 1.5,
+            baroAltM: jumpHeightM,
             baroMinAltM: 0.0,
             baroMaxAltM: jumpHeightM);
-        // Secondo dell'atterraggio: discesa fino a terra e impatto.
+        // Secondo dell'atterraggio: due letture anche qui — quota in discesa
+        // (1,5) e suolo (0,0), quest'ultima di fine secondo.
         w.step(
             speedMs: 11,
             headingDeg: heading,
