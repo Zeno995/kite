@@ -1,5 +1,6 @@
 import CoreLocation
 import KiteWatchCore
+import os.log
 
 /// Wrapper sottile su CLLocationManager: nessuna logica oltre alla traduzione
 /// CLLocation → GpsFix, che `LocationSampleMapper` filtra e mappa in
@@ -12,6 +13,8 @@ final class LocationProvider: NSObject, LocationProviding, CLLocationManagerDele
   private let manager = CLLocationManager()
   private var startDate: Date?
   private var lastSample: LocationSample?
+  private var authContinuation: CheckedContinuation<PermissionState, Never>?
+  private let locationLog = Logger(subsystem: "com.enzocorsiero.kite.watch", category: "LocationProvider")
 
   override init() {
     super.init()
@@ -19,18 +22,22 @@ final class LocationProvider: NSObject, LocationProviding, CLLocationManagerDele
     manager.delegate = self
   }
 
-  /// Da chiamare (da `AppModel`) prima di avviare la sessione: mostra il
-  /// prompt di sistema "when in use" il prima possibile invece di scoprirlo
-  /// implicitamente al primo `start()` (requisito vincolante differito dal
-  /// Task 6). No-op se già concessa/negata in precedenza.
-  func requestAuthorization() {
-    manager.requestWhenInUseAuthorization()
+  var authorizationState: PermissionState { Self.map(manager.authorizationStatus) }
+
+  /// Mostra il prompt "when in use" e attende la risposta (N156: prima era
+  /// fire-and-forget e la sessione partiva con il prompt ancora aperto).
+  func requestAuthorization() async -> PermissionState {
+    let current = authorizationState
+    guard current == .notDetermined else { return current }
+    return await withCheckedContinuation { cont in
+      authContinuation = cont
+      manager.requestWhenInUseAuthorization()
+    }
   }
 
   func start() {
     startDate = Date()
     lastSample = nil
-    manager.requestWhenInUseAuthorization()
     // Legale su watchOS solo con una sessione HKWorkoutSession attiva (già
     // avviata da WorkoutController prima di qui, cfr. AppModel.beginSession):
     // senza questo flag il GPS si ferma non appena il display si spegne
@@ -54,6 +61,26 @@ final class LocationProvider: NSObject, LocationProviding, CLLocationManagerDele
     for s in samples {
       lastSample = s
       onSample?(s)
+    }
+  }
+
+  func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+    let state = Self.map(manager.authorizationStatus)
+    guard state != .notDetermined, let cont = authContinuation else { return }
+    authContinuation = nil
+    cont.resume(returning: state)
+  }
+
+  func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+    locationLog.error("CLLocationManager error: \(error.localizedDescription, privacy: .public)")
+  }
+
+  private static func map(_ s: CLAuthorizationStatus) -> PermissionState {
+    switch s {
+    case .notDetermined: return .notDetermined
+    case .denied, .restricted: return .denied
+    case .authorizedAlways, .authorizedWhenInUse: return .authorized
+    @unknown default: return .denied
     }
   }
 }

@@ -96,8 +96,20 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
   /// Da chiamare (da `AppModel`) prima di `begin(sport:)`. `WorkoutControlling`
   /// (protocollo del package `KiteWatchCore`) resta invariato: questo è un
   /// metodo aggiuntivo sul tipo concreto, non nel protocollo.
-  func requestAuthorization() async throws {
-    try await healthStore.requestAuthorization(toShare: Self.shareTypes, read: [])
+  func requestAuthorization() async -> PermissionState {
+    do {
+      try await healthStore.requestAuthorization(toShare: Self.shareTypes, read: [])
+    } catch {
+      workoutLog.error("requestAuthorization fallita: \(error.localizedDescription, privacy: .public)")
+      return .denied
+    }
+    // Share status del workout type: `.sharingDenied` = utente ha negato.
+    switch healthStore.authorizationStatus(for: HKObjectType.workoutType()) {
+    case .sharingAuthorized: return .authorized
+    case .sharingDenied: return .denied
+    case .notDetermined: return .notDetermined
+    @unknown default: return .denied
+    }
   }
 
   func begin(sport: Sport) throws {

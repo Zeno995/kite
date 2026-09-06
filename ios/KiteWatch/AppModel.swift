@@ -12,11 +12,15 @@ private let watchLog = Logger(subsystem: "com.enzocorsiero.kite.watch", category
 public enum WatchError: Equatable {
   case workoutFailed(String)
   case startFailed(String)
+  /// N156/N307: uno dei due permessi necessari manca — la sessione non parte.
+  case permissionDenied(StartBlocker)
 }
 
 /// Stato UI dell'app watch (contratto Task 7).
 public enum SessionState: Equatable {
   case idle
+  /// N156: prompt di sistema aperti, la sessione non esiste ancora.
+  case requestingPermissions
   case recording
   case summary(WatchPayload)
 }
@@ -98,6 +102,11 @@ public final class AppModel {
   /// (HealthKit workout + CoreLocation "when in use" — requisito vincolante
   /// differito dal Task 6), poi costruisce e avvia il `SessionRecorder`.
   ///
+  /// N156/N307: i due prompt vengono *attesi* e il loro esito passa da
+  /// `StartGate`. Senza posizione o con Salute negata la sessione non parte e
+  /// l'utente vede il perché (`lastError`), invece di tornare in silenzio alla
+  /// schermata iniziale.
+  ///
   /// Le richieste di autorizzazione sono no-op se già concesse/negate in
   /// precedenza (comportamento standard di sistema), quindi vengono ripetute
   /// a ogni `start` invece di tenere un flag "già richiesto": più semplice e
@@ -105,12 +114,17 @@ public final class AppModel {
   public func start(sport: Sport) {
     guard state == .idle, !isStarting else { return }
     isStarting = true
+    lastError = nil
+    state = .requestingPermissions
     Task { @MainActor in
-      self.locationProvider.requestAuthorization()
-      // Best-effort: se l'autorizzazione HealthKit fallisce o viene negata,
-      // proviamo comunque ad avviare — `workout.begin(sport:)` propagherà
-      // l'errore HealthKit standard, gestito sotto in `beginSession`.
-      try? await self.workoutController.requestAuthorization()
+      let loc = await self.locationProvider.requestAuthorization()
+      let health = await self.workoutController.requestAuthorization()
+      if let blocker = StartGate.check(location: loc, health: health) {
+        self.lastError = .permissionDenied(blocker)
+        self.state = .idle
+        self.isStarting = false
+        return
+      }
       self.beginSession(sport: sport)
     }
   }
@@ -148,6 +162,8 @@ public final class AppModel {
       // attiva (`recorder.start` chiama `workout.begin` per primo) — API
       // doc (WKInterfaceDevice.h): enableWaterLock è consentito solo con
       // un'app in foreground e una sessione workout/location attiva.
+      // N156: si arriva qui solo dopo che `start` ha atteso i due prompt di
+      // sistema, quindi il Water Lock non scatta più con un alert aperto.
       WKInterfaceDevice.current().enableWaterLock()
     } catch {
       // `workout.begin` fallisce PRIMA che `SessionRecorder.start` scriva

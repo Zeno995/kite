@@ -33,6 +33,23 @@ struct StartView: View {
     }
     .padding()
     .background(Color.black)
+    // N55: un avvio fallito (permesso negato, HealthKit che rifiuta) tornava
+    // alla schermata iniziale senza dire nulla.
+    .alert("Impossibile avviare", isPresented: Binding(
+      get: { model.lastError != nil }, set: { if !$0 { model.clearError() } })) {
+      Button("OK", role: .cancel) { model.clearError() }
+    } message: {
+      Text(errorText)
+    }
+  }
+
+  private var errorText: String {
+    switch model.lastError {
+    case .permissionDenied(let b): return b.message
+    case .startFailed(let m): return "Avvio fallito: \(m)"
+    case .workoutFailed(let m): return "Sessione interrotta da Salute: \(m)"
+    case nil: return ""
+    }
   }
 
   private func sportButton(_ sport: Sport, label: String) -> some View {

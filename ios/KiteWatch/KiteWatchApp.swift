@@ -22,6 +22,8 @@ struct KiteWatchApp: App {
         switch model.state {
         case .idle:
           StartView(model: model)
+        case .requestingPermissions:
+          ProgressView("Permessi…")
         case .recording:
           InSessionView(model: model)
         case .summary(let payload):
