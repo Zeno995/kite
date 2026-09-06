@@ -64,4 +64,15 @@ final class PayloadAssemblerTests: XCTestCase {
     XCTAssertEqual(payload?.imu, [])
     XCTAssertEqual(payload?.jumpsOnDevice, [])
   }
+
+  func testAssembleDeduplicatesEventsByTimestamp() {
+    let draft = SessionSummaryDraft(id: "d", sport: .kite, startedAt: "2026-08-03T09:00:00.000Z")
+    let p = TrackPoint(tMs: 100, lat: 43, lon: 10, speedMs: 4)
+    let j = Jump(tTakeoffMs: 500, airtimeMs: 700, heightM: 1.5, landingPeakG: 3)
+    let w = ImuWindow(tMs: 0, vertPeakG: 1, vertRmsG: 0, baroAltM: 0)
+    let payload = PayloadAssembler.assemble(events: [.started(draft), .track(p), .track(p), .jump(j), .jump(j), .imu(w), .imu(w)])
+    XCTAssertEqual(payload?.track.count, 1)
+    XCTAssertEqual(payload?.jumpsOnDevice.count, 1)
+    XCTAssertEqual(payload?.imu.count, 1)
+  }
 }

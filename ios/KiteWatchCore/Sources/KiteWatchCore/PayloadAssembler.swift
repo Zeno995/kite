@@ -35,17 +35,25 @@ public enum PayloadAssembler {
     // campione motion che li genera lo fa già tramite lo stesso `handle`.
     var lastTMs = 0
 
+    // Dedup per timestamp: un flush parziale ritentato, o una `resume` che
+    // ri-legge eventi già persistiti, possono presentare lo stesso campione due
+    // volte. tMs (track/imu) e tTakeoffMs (jump) sono univoci per stream nella
+    // stessa sessione, quindi bastano a riconoscere il duplicato.
+    var seenTrack = Set<Int>(), seenImu = Set<Int>(), seenJump = Set<Int>()
     for event in events {
       switch event {
       case .started(let d):
         draft = d
       case .track(let point):
+        guard seenTrack.insert(point.tMs).inserted else { continue }
         track.append(point)
         if point.tMs > lastTMs { lastTMs = point.tMs }
       case .imu(let window):
+        guard seenImu.insert(window.tMs).inserted else { continue }
         imu.append(window)
         if window.tMs > lastTMs { lastTMs = window.tMs }
       case .jump(let jump):
+        guard seenJump.insert(jump.tTakeoffMs).inserted else { continue }
         jumps.append(jump)
       }
     }

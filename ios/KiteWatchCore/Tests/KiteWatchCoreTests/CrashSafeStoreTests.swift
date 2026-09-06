@@ -58,4 +58,34 @@ final class CrashSafeStoreTests: XCTestCase {
   func testRecoverMissingFileReturnsEmpty() {
     XCTAssertTrue(CrashSafeStore.recover(fileURL: tempFile()).isEmpty)
   }
+
+  struct DiskFull: Error {}
+
+  func testFailedFlushRollsBackAndDoesNotDuplicateOnRetry() throws {
+    let url = tempFile()
+    var failNext = false
+    // writer iniettato: scrive metà dei byte poi lancia, come un write parziale reale
+    let store = CrashSafeStore(fileURL: url) { fileURL, data in
+      let h = try FileHandle(forWritingTo: fileURL)
+      defer { try? h.close() }
+      h.seekToEndOfFile()
+      if failNext {
+        failNext = false
+        try h.write(contentsOf: data.prefix(data.count / 2))
+        throw DiskFull()
+      }
+      try h.write(contentsOf: data)
+    }
+    store.append(.track(TrackPoint(tMs: 0, lat: 43, lon: 10, speedMs: 5)))
+    try store.flush()
+    store.append(.track(TrackPoint(tMs: 1000, lat: 43, lon: 10, speedMs: 6)))
+    store.append(.jump(Jump(tTakeoffMs: 900, airtimeMs: 700, heightM: 2.1, landingPeakG: 3)))
+    failNext = true
+    XCTAssertThrowsError(try store.flush())
+    try store.flush() // retry con lo stesso buffer
+
+    let recovered = CrashSafeStore.recover(fileURL: url)
+    XCTAssertEqual(recovered.count, 3, "nessun evento duplicato dopo il retry")
+    XCTAssertEqual(recovered.filter { if case .jump = $0 { return true }; return false }.count, 1)
+  }
 }

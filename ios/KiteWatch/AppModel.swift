@@ -57,7 +57,7 @@ public final class AppModel {
   /// Store crash-safe della sessione in corso, tenuto qui (non solo dentro
   /// `recorder`) perché `stop()` deve poterlo `clear()`-are dopo un
   /// `outbox.enqueue` riuscito — vedi invariante documentata su
-  /// `beginSession`/`recoverCrashedSessions`.
+  /// `beginSession`/`SessionRecovery`.
   private var currentStore: CrashSafeStore?
 
   /// Guardia sincrona anti doppio-tap: `state` passa a `.recording` solo
@@ -68,31 +68,39 @@ public final class AppModel {
   /// `.recording` (o torna a `.idle` per un fallimento di avvio).
   private var isStarting = false
 
-  /// La sweep di recovery gira una volta sola per processo (vedi `init`).
-  private var sweepStarted = false
-
-  /// Entro quanto far partire comunque la sweep se `recoverActiveWorkoutSession`
-  /// non richiama (vedi `resumeAfterCrash`).
-  private static let sweepFallbackDelay: TimeInterval = 5
+  /// La sweep di recovery post-crash, una sola per processo. Tutto ciò che
+  /// potrebbe entrare in conflitto con lei la attende (`start`, e la ripresa
+  /// in `init`) invece di correrle accanto.
+  private let recoveryTask: Task<Void, Never>
 
   /// Recovery post-crash (spec §4.1 "mai una sessione persa").
   ///
-  /// ORDINE VINCOLANTE (A29): prima la ripresa (`resumeAfterCrash`), poi la
-  /// sweep (`startRecoverySweepOnce`). `recoverCrashedSessions` enqueue-a e
-  /// *cancella* (`CrashSafeStore.clear()`) ogni `session-*.jsonl` che trova, e
-  /// la ripresa va a cercare esattamente lo stesso file: lanciate in parallelo
-  /// (la sweep su un task di background, la ripresa dietro un round-trip XPC
-  /// verso healthd) la sweep vincerebbe quasi sempre e la ripresa non
-  /// troverebbe più nulla da riprendere — chiuderebbe la HKWorkoutSession e
-  /// basta; nel caso opposto la stessa sessione finirebbe due volte in outbox
-  /// (una dalla sweep, una da `stop()`).
+  /// A29 — nessuna concorrenza fra la sweep e la sessione viva. La sweep
+  /// enqueue-a e *cancella* (`CrashSafeStore.clear()`) i file di sessione che
+  /// trova, quindi non deve mai girare accanto a qualcuno che sta scrivendo o
+  /// leggendo lo stesso file. Tre difese, in ordine:
+  /// 1. `SessionRecovery` non tocca un `session-*.active` modificato negli
+  ///    ultimi `activeGraceS` secondi (la sessione viva, o quella appena
+  ///    interrotta dal crash che stiamo per riprendere);
+  /// 2. `start(sport:)` attende `recoveryTask` prima di creare uno store;
+  /// 3. la ripresa (`resumeAfterCrash`) parte solo dopo `recoveryTask`.
   public init() {
     transferManager = TransferManager(outboxDirectory: Self.outboxDirectoryURL())
-
+    let outbox = transferManager.outbox!
+    let dir = Self.documentsURL()
+    // Il parsing dei JSONL, su una sessione lunga, è multi-MB: fuori dal main
+    // thread, altrimenti fa scattare il watchdog di avvio di watchOS.
+    recoveryTask = Task.detached(priority: .utility) {
+      for o in SessionRecovery.sweep(directory: dir, outbox: outbox) {
+        watchLog.info("recovery \(o.file.lastPathComponent, privacy: .public): \(String(describing: o.result), privacy: .public)")
+      }
+    }
     // N151: se il sistema ha ancora una HKWorkoutSession attiva, l'app è
-    // ripartita da un crash a sessione aperta. La sweep parte dal completion
-    // di questa (vedi `resumeAfterCrash`).
-    resumeAfterCrash()
+    // ripartita da un crash a sessione aperta.
+    Task { @MainActor [weak self] in
+      await self?.recoveryTask.value
+      self?.resumeAfterCrash()
+    }
   }
 
   /// Cancella errore e avviso mostrati (tap dell'utente sul banner).
@@ -117,6 +125,8 @@ public final class AppModel {
     lastError = nil
     state = .requestingPermissions
     Task { @MainActor in
+      // A29: sweep e sessione viva mai concorrenti.
+      await self.recoveryTask.value
       let loc = await self.locationProvider.requestAuthorization()
       let health = await self.workoutController.requestAuthorization()
       if let blocker = StartGate.check(location: loc, health: health) {
@@ -140,11 +150,12 @@ public final class AppModel {
     // File per-sessione (UUID indipendente dall'id generato internamente da
     // `recorder.start`, non serve che combacino): niente path fisso, così
     // niente `clear()` distruttivo di una sessione precedente ancora non
-    // consegnata. Invariante: un file `session-*.jsonl` su disco significa
-    // "sessione non ancora consegnata all'outbox" — sopravvive a un crash
-    // (rete di sicurezza, raccolto da `recoverCrashedSessions` al prossimo
-    // avvio) e viene ripulito esplicitamente da `stop()` solo DOPO che
-    // `outbox.enqueue` ha scritto la copia durevole in outbox (vedi sotto).
+    // consegnata. Invariante (l'altra metà è in `SessionRecovery`): un
+    // `session-*.active` è la sessione viva — o quella interrotta da un crash,
+    // che la sweep raccoglie solo quando è ferma da più di `activeGraceS`;
+    // diventa `session-*.jsonl` (sempre recuperabile) solo se `stop()` chiude
+    // la sessione ma l'enqueue fallisce. Viene ripulito esplicitamente da
+    // `stop()` solo DOPO che `outbox.enqueue` ha scritto la copia durevole.
     let store = CrashSafeStore(fileURL: Self.newStoreFileURL())
     currentStore = store
 
@@ -206,46 +217,14 @@ public final class AppModel {
     }
   }
 
-  /// N151: chiamato da `WatchAppDelegate.handleActiveWorkoutRecovery` e in `init`.
-  /// La sweep di recovery parte da qui, e solo dopo che la ripresa ha deciso
-  /// (vedi l'ordine vincolante documentato su `init`).
+  /// N151: chiamato da `WatchAppDelegate.handleActiveWorkoutRecovery` e, dopo
+  /// la sweep, in `init`.
   public func resumeAfterCrash() {
     workoutController.recoverActiveSession { [weak self] hkSession in
       DispatchQueue.main.async {
-        guard let self else { return }
-        if let hkSession { self.resume(recovered: hkSession) }
-        self.startRecoverySweepOnce()
+        guard let self, let hkSession else { return }
+        self.resume(recovered: hkSession)
       }
-    }
-    // Rete di sicurezza: se `recoverActiveWorkoutSession` non richiamasse mai
-    // (healthd non raggiungibile), la sweep resterebbe bloccata per sempre e
-    // le sessioni residue da un crash non arriverebbero mai in outbox. Il
-    // latch `sweepStarted` rende innocuo l'arrivo di entrambi i percorsi.
-    DispatchQueue.main.asyncAfter(deadline: .now() + Self.sweepFallbackDelay) { [weak self] in
-      self?.startRecoverySweepOnce()
-    }
-  }
-
-  /// Avvia la sweep di recovery, una volta sola per processo.
-  ///
-  /// I candidati sono presi QUI, sul main, nell'istante in cui sappiamo qual è
-  /// lo store della sessione viva (`currentStore`, appena impostato da una
-  /// ripresa riuscita): quel file è escluso, e un file creato dopo — sessione
-  /// avviata dall'utente nel frattempo — semplicemente non è nella lista.
-  /// Sul main gira solo `contentsOfDirectory` (pochi elementi); il parsing dei
-  /// JSONL, che su una sessione lunga è multi-MB e può far scattare il
-  /// watchdog di avvio di watchOS, resta sul task di background.
-  private func startRecoverySweepOnce() {
-    guard !sweepStarted else { return }
-    sweepStarted = true
-    guard let outbox = transferManager.outbox else {
-      watchLog.error("sweep di recovery saltata: outbox non disponibile")
-      return
-    }
-    let live = currentStore?.fileURL.standardizedFileURL
-    let candidates = Self.activeStoreFiles().filter { $0.standardizedFileURL != live }
-    Task.detached(priority: .utility) {
-      Self.recoverCrashedSessions(outbox: outbox, files: candidates)
     }
   }
 
@@ -255,7 +234,10 @@ public final class AppModel {
   /// viene chiusa in modo pulito invece di restare aperta a consumare batteria.
   private func resume(recovered hkSession: HKWorkoutSession) {
     guard state == .idle, !isStarting, recorder == nil else { return }
-    // Il file di store più recente è la sessione interrotta.
+    // Il file `.active` più recente è la sessione interrotta. Se il crash è
+    // vecchio di più di `SessionRecovery.activeGraceS` la sweep l'ha già messa
+    // in outbox e cancellata: nulla da riprendere, ma nulla di perso — la
+    // HKWorkoutSession residua viene solo chiusa.
     guard let url = Self.activeStoreFiles().max(by: { Self.modified($0) < Self.modified($1) }),
           case let events = CrashSafeStore.recover(fileURL: url),
           case .started(let draft)? = events.first else {
@@ -287,19 +269,28 @@ public final class AppModel {
     currentStore = nil
     do {
       let payload = try recorder.stop()
-      // Best-effort, come il resto della gestione errori di questo task
-      // placeholder (nessun canale UI): un enqueue fallito qui non deve
-      // impedire di mostrare comunque il summary all'utente. Se l'enqueue
-      // riesce, l'outbox ora ha la copia durevole del payload (destinata a
+      // Un enqueue fallito non deve impedire di mostrare il summary. Se
+      // riesce, l'outbox ha ora la copia durevole del payload (destinata a
       // sparire solo con un ack) e il file di store per-sessione non serve
-      // più: lo ripuliamo per evitare che `recoverCrashedSessions`, al
-      // prossimo avvio, lo ritrovi e lo rimetta in outbox una seconda volta
-      // (double-transfer di una sessione già consegnata correttamente). Se
-      // l'enqueue fallisce, il file resta sul disco apposta — è ancora la
-      // rete di sicurezza, e verrà raccolto dalla recovery al prossimo
-      // avvio.
-      if (try? transferManager.outbox.enqueue(payload)) != nil {
+      // più: lo ripuliamo, altrimenti la prossima sweep lo rimetterebbe in
+      // outbox una seconda volta.
+      do {
+        try transferManager.outbox.enqueue(payload)
         try? store?.clear()
+      } catch {
+        watchLog.error("enqueue fallito: \(error.localizedDescription, privacy: .public)")
+        // Resta la rete di sicurezza, ma la sessione è chiusa: da `.active` a
+        // `.jsonl`, così la prossima sweep la raccoglie subito invece di
+        // aspettare la grazia sui file ancora "vivi".
+        if let url = store?.fileURL {
+          let pending = url.deletingPathExtension()
+            .appendingPathExtension(SessionRecovery.pendingExtension)
+          do {
+            try FileManager.default.moveItem(at: url, to: pending)
+          } catch let e {
+            watchLog.error("rename .active→.jsonl fallito: \(e.localizedDescription, privacy: .public)")
+          }
+        }
       }
       state = .summary(payload)
     } catch {
@@ -319,73 +310,38 @@ public final class AppModel {
     state = .idle
   }
 
-  /// Nome file univoco per sessione (`session-<UUID>.jsonl`): evita che due
+  /// Nome file univoco per sessione (`session-<UUID>.active`): evita che due
   /// sessioni consecutive condividano — e quindi concatenino o si contendano
   /// — lo stesso file di backing di `CrashSafeStore`.
   private static func newStoreFileURL() -> URL {
-    let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-      ?? FileManager.default.temporaryDirectory
-    return dir.appendingPathComponent("session-\(UUID().uuidString).jsonl")
+    documentsURL().appendingPathComponent(
+      "session-\(UUID().uuidString).\(SessionRecovery.activeExtension)")
   }
 
-  /// Store di sessione presenti su disco (`session-*.jsonl` in `Documents`).
-  /// Invariante di `beginSession`/`stop`: un file qui significa "sessione non
-  /// ancora consegnata all'outbox" — dopo un crash è la sessione interrotta.
-  private static func activeStoreFiles() -> [URL] {
-    let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-      ?? FileManager.default.temporaryDirectory
-    let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-    return files.filter { $0.lastPathComponent.hasPrefix("session-") && $0.pathExtension == "jsonl" }
+  /// Store di sessione ancora aperti su disco (`session-*.active` in
+  /// `Documents`): dopo un crash è la sessione interrotta da riprendere.
+  static func activeStoreFiles() -> [URL] {
+    let files = (try? FileManager.default.contentsOfDirectory(
+      at: documentsURL(), includingPropertiesForKeys: nil)) ?? []
+    return files.filter {
+      $0.lastPathComponent.hasPrefix("session-")
+        && $0.pathExtension == SessionRecovery.activeExtension
+    }
   }
 
   /// Data di ultima modifica, `.distantPast` se illeggibile (file sparito
   /// nel frattempo): un file di cui non sappiamo nulla non deve vincere il
   /// confronto con uno databile.
-  private static func modified(_ url: URL) -> Date {
+  static func modified(_ url: URL) -> Date {
     (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
   }
 
-  private static func outboxDirectoryURL() -> URL {
-    let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+  private static func documentsURL() -> URL {
+    FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
       ?? FileManager.default.temporaryDirectory
-    return dir.appendingPathComponent("outbox", isDirectory: true)
   }
 
-  /// Ricostruisce ed enqueue-a gli store `session-*.jsonl` residui passati in
-  /// `files` (selezionati da `startRecoverySweepOnce`, che esclude lo store
-  /// della sessione viva). Invariante (vedi `beginSession`/`stop`): un file
-  /// `session-*.jsonl` su disco significa "sessione non ancora consegnata
-  /// all'outbox" — una sessione terminata normalmente viene ripulita da
-  /// `stop()` subito dopo un `outbox.enqueue` riuscito, quindi ciò che arriva
-  /// qui a un nuovo avvio sono solo sessioni interrotte da crash (nessuna
-  /// `stop()` mai arrivata) o il cui enqueue era fallito. Solo i file con
-  /// almeno un `.started` *e* almeno un campione (track/imu/jump) vengono
-  /// ricostruiti ed enqueued: un file con solo `.started` non porta nulla di
-  /// utile da trasferire, e viene lasciato sul disco invece di essere
-  /// cancellato "a caso" (fuori scope per questo task — nessuna pulizia di
-  /// file senza dati).
-  private static func recoverCrashedSessions(outbox: TransferOutbox, files: [URL]) {
-    for url in files {
-      let events = CrashSafeStore.recover(fileURL: url)
-      let hasStarted = events.contains {
-        if case .started = $0 { return true }
-        return false
-      }
-      let hasSample = events.contains {
-        switch $0 {
-        case .track, .imu, .jump: return true
-        case .started: return false
-        }
-      }
-      guard hasStarted, hasSample, let payload = PayloadAssembler.assemble(events: events) else { continue }
-
-      // Best-effort come il resto della gestione errori di AppModel in
-      // questo task: un enqueue/clear fallito qui non deve bloccare l'avvio
-      // dell'app. Se `enqueue` fallisce, il file di store resta sul disco e
-      // verrà ritentato al prossimo avvio (nessuna cancellazione senza
-      // conferma dell'enqueue).
-      guard (try? outbox.enqueue(payload)) != nil else { continue }
-      try? CrashSafeStore(fileURL: url).clear()
-    }
+  private static func outboxDirectoryURL() -> URL {
+    documentsURL().appendingPathComponent("outbox", isDirectory: true)
   }
 }
