@@ -21,6 +21,16 @@ double ballisticHeightM(int airtimeMs) {
   return kGravityMs2 * t * t / 8;
 }
 
+/// Tetto di plausibilità dell'altezza per un salto con [airtimeMs] di volo
+/// misurato. La base non è `ballisticHeightM(airtimeMs)` ma la balistica del
+/// **volo massimo compatibile con la misura**: `airtimeMs` conta solo la
+/// caduta libera e fra lo spike di stacco e il suo inizio c'è una latenza non
+/// misurata fino a [kJumpFreefallLatencyMaxMs] (vedi «Ancora temporale» nel
+/// doc di [refineJumps]). Un tetto sul solo `airtimeMs` troncherebbe i salti
+/// corti veri: cfr. il doc di [kJumpMaxBallisticRatio].
+double _plausibleCeilingM(int airtimeMs) =>
+    kJumpMaxBallisticRatio * ballisticHeightM(airtimeMs + kJumpFreefallLatencyMaxMs);
+
 /// Velocità GPS più vicina a [tMs], se esiste un fix entro
 /// [kJumpTakeoffSpeedWindowMs]; `null` se la traccia non dice nulla su quel
 /// momento.
@@ -66,8 +76,12 @@ double? _speedNear(List<TrackPoint> track, int tMs) {
 ///
 /// - airtime fuori da `[kJumpMinAirtimeMs, kJumpMaxAirtimeMs]` → scartato;
 /// - altezza = fusione fra la stima barometrica (finestre + on-device) e la
-///   stima balistica ricavata dall'airtime, limitata a
-///   [kJumpMaxBallisticRatio] volte quest'ultima; senza nessuna quota
+///   stima balistica ricavata dall'airtime, limitata dal tetto di
+///   plausibilità (`_plausibleCeilingM`). Fusione e tetto valgono **anche
+///   quando non c'è nessuna finestra IMU** (aggregazione fallita, payload di
+///   una build watch precedente): la balistica dipende solo dall'airtime, e
+///   quello è proprio il caso in cui la stima barometrica on-device è meno
+///   controllabile, non uno da lasciare passare intatto; senza nessuna quota
 ///   misurata resta 0 e la UI mostra `—`. **Quel `—` arriva con E3.9**: la
 ///   distinzione fra "misurato zero" e "non misurato" richiede
 ///   `SessionSummary.baroAvailable`, che in questo repo non esiste ancora
@@ -92,8 +106,11 @@ List<Jump> refineJumps({
     final double? speedMs = _speedNear(track, j.tTakeoffMs);
     return speedMs == null || speedMs >= kJumpMinTakeoffSpeedMs;
   });
-  if (imu.isEmpty) return valid.toList();
 
+  // Nessun ritorno anticipato quando `imu` è vuota: senza finestre la
+  // baseline e l'apice restano `null`, la stima barometrica ricade su quella
+  // on-device e fusione e tetto si applicano lo stesso; `landingPeakG` resta
+  // quello on-device perché nessuna finestra di atterraggio esiste.
   return valid.map((Jump j) {
     // Limite inferiore dell'atterraggio, non l'atterraggio: vedi «Ancora
     // temporale» nel doc di questa funzione.
@@ -129,7 +146,7 @@ List<Jump> refineJumps({
     final double heightM = baroHeight <= 0
         ? 0
         : min(kJumpBallisticWeight * ballistic + (1 - kJumpBallisticWeight) * baroHeight,
-            kJumpMaxBallisticRatio * ballistic);
+            _plausibleCeilingM(j.airtimeMs));
 
     // Inizio della finestra di atterraggio: mai prima della metà del volo,
     // così un salto corto non va a pescare il picco dello stacco.

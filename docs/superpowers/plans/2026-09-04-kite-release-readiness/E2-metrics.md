@@ -2239,8 +2239,10 @@ List<TrackPoint> _planing(int tMs) => <TrackPoint>[
     ];
     final Jump r =
         refineJumps(onDevice: const [j], imu: imu, track: _planing(10000)).single;
-    expect(r.heightM, closeTo(2 * ballisticHeightM(800), 0.01),
-        reason: '800 ms di volo non possono valere 5 m, qualunque cosa dica il barometro');
+    expect(r.heightM,
+        closeTo(kJumpMaxBallisticRatio * ballisticHeightM(800 + kJumpFreefallLatencyMaxMs), 0.01),
+        reason: '800 ms di caduta libera non valgono 5 m nemmeno con la latenza massima, '
+            'qualunque cosa dica il barometro');
   });
 
   test('salto plausibile: il tetto non interviene', () {
@@ -2248,7 +2250,8 @@ List<TrackPoint> _planing(int tMs) => <TrackPoint>[
     final Jump r = refineJumps(
             onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu, track: s.payload.track)
         .single;
-    expect(r.heightM, lessThan(2 * ballisticHeightM(1600)));
+    expect(r.heightM,
+        lessThan(kJumpMaxBallisticRatio * ballisticHeightM(1600 + kJumpFreefallLatencyMaxMs)));
     expect(r.heightM, greaterThan(2.5));
   });
 
@@ -2293,7 +2296,7 @@ Il test di E2.4 `finestre senza quota: nessuna altezza inventata, resta la stima
 
 `flutter test test/metrics/` → prima errori di compilazione: `The named parameter 'track' isn't defined` (jump_refiner_test, error_detector_test), `Undefined name 'ballisticHeightM'`, `Undefined name 'kJumpBallisticWeight'`. Aggiunta la firma ma non la logica:
 - `la balistica entra nella fusione come secondo termine indipendente`: `Expected: a numeric value within <0.02> of <2.825>  Actual: <2.72>`
-- `deriva barometrica: l'altezza non supera mai il doppio della balistica`: `Expected: a numeric value within <0.01> of <1.569>  Actual: <5.06>`
+- `deriva barometrica: l'altezza non supera il tetto di plausibilità`: `Expected: a numeric value within <0.01> of <3.107>  Actual: <5.06>`
 - `sanity check GPS: da fermo non esistono salti`: `Expected: empty  Actual: [Instance of 'Jump']`
 
 - [ ] **Step 3: Implementazione minima**
@@ -2312,12 +2315,24 @@ const double kGravityMs2 = 9.80665;
 /// caduta libera, quindi la stima è prudente per costruzione.
 const double kJumpBallisticWeight = 0.25;
 
-/// Tetto di plausibilità: l'altezza finale non può superare questo multiplo
-/// della stima balistica. È il freno alla deriva barometrica (raffica, polso
-/// immerso, gradiente di pressione): con 2× resta spazio per l'asimmetria
-/// della parabola e per l'errore di misura, ma non per un salto da 5 m con
-/// 800 ms di volo, che la fisica esclude.
-const double kJumpMaxBallisticRatio = 2.0;
+/// Latenza massima fra lo spike di stacco e il primo campione in caduta
+/// libera (ms). Speculare a `WatchThresholds.jumpFreefallWindowMs`.
+const int kJumpFreefallLatencyMaxMs = 500;
+
+/// Tetto di plausibilità dell'altezza, come multiplo della balistica del
+/// **volo massimo compatibile con la misura**, cioè di
+/// `ballisticHeightM(airtimeMs + kJumpFreefallLatencyMaxMs)`: `airtimeMs`
+/// conta solo la caduta libera e l'altezza cresce col quadrato del tempo,
+/// quindi un tetto sul solo airtime tronca i salti corti veri (300 ms
+/// misurati + 300 ms di latenza = 600 ms e 0,44 m, contro un tetto a
+/// 0,22 m). 1,5 e non 1,0 perché l'apice può superare la base quando
+/// l'atterraggio è più alto dello stacco (T = 1,3 s, dislivello 1,5 m →
+/// 2,89 m contro 2,07 m, fattore 1,39), più il rumore barometrico. Con
+/// 800 ms di caduta libera il tetto resta 3,11 m.
+/// [Valore e base rivisti nel round di review 1 di E2.5; il brief diceva
+/// 2,0 su `ballisticHeightM(airtimeMs)`. Ratifica nelle «Note di
+/// coordinamento fra epic» del piano.]
+const double kJumpMaxBallisticRatio = 1.5;
 
 /// Velocità GPS minima attorno allo stacco perché il salto sia plausibile
 /// (m/s). Sotto questa soglia il rider non stava planando: il candidato è
@@ -2375,7 +2390,6 @@ List<Jump> refineJumps({
     final double? speedMs = _speedNear(track, j.tTakeoffMs);
     return speedMs == null || speedMs >= kJumpMinTakeoffSpeedMs;
   });
-  if (imu.isEmpty) return valid.toList();
 ```
 
 e il calcolo dell'altezza, che sostituisce il blocco `final double heightM; …` scritto in E2.4:
@@ -2398,15 +2412,27 @@ e il calcolo dell'altezza, che sostituisce il blocco `final double heightM; …`
     final double heightM = baroHeight <= 0
         ? 0
         : min(kJumpBallisticWeight * ballistic + (1 - kJumpBallisticWeight) * baroHeight,
-            kJumpMaxBallisticRatio * ballistic);
+            _plausibleCeilingM(j.airtimeMs));
 ```
+
+dove il tetto è (review 1 di E2.5):
+
+```dart
+double _plausibleCeilingM(int airtimeMs) =>
+    kJumpMaxBallisticRatio * ballisticHeightM(airtimeMs + kJumpFreefallLatencyMaxMs);
+```
+
+e **il ritorno anticipato `if (imu.isEmpty) return valid.toList();` non esiste più**: senza
+finestre la stima barometrica ricade su quella on-device e fusione e tetto si applicano lo
+stesso, perché l'aggregazione IMU fallita è il caso in cui il barometro è meno controllabile.
 
 Il commento di intestazione della funzione va esteso di conseguenza:
 
 ```dart
 /// - altezza = fusione fra la stima barometrica (finestre + on-device) e la
-///   stima balistica ricavata dall'airtime, limitata a
-///   [kJumpMaxBallisticRatio] volte quest'ultima; senza nessuna quota
+///   stima balistica ricavata dall'airtime, limitata dal tetto di
+///   plausibilità (`_plausibleCeilingM`); fusione e tetto valgono anche
+///   senza nessuna finestra IMU; senza nessuna quota
 ///   misurata resta 0 e la UI mostra `—`;
 /// - un candidato con velocità GPS sotto [kJumpMinTakeoffSpeedMs] attorno
 ///   allo stacco viene scartato.
@@ -2428,9 +2454,9 @@ Il commento di intestazione della funzione va esteso di conseguenza:
 /// quindi la fusione barometrica restituisce esattamente [heightM]; il
 /// valore finale che il motore mostra è però leggermente diverso, perché
 /// `jump_refiner.dart` lo fonde con la stima balistica dell'airtime e lo
-/// limita a `kJumpMaxBallisticRatio` volte quest'ultima. I tre salti seminati
-/// qui restano sotto il tetto (p.es. 8,42 m con 2940 ms di volo, tetto
-/// ≈ 21 m) e la velocità di crociera degli step supera `kJumpMinTakeoffSpeedMs`,
+/// limita al tetto di plausibilità. Gli 8,42 m seminati escono a 8,96 m. I
+/// tre salti restano sotto il tetto (p.es. 8,42 m con 2940 ms di volo, tetto
+/// ≈ 21,8 m) e la velocità di crociera degli step supera `kJumpMinTakeoffSpeedMs`,
 /// quindi il sanity check GPS non li scarta. Il picco G di atterraggio
 /// ([landingPeakG]) cade nello step finale, dentro la finestra di
 /// atterraggio del refiner per costruzione (valido per airtimeMs nel range
@@ -2439,15 +2465,15 @@ Il commento di intestazione della funzione va esteso di conseguenza:
 
 - [ ] **Step 4: Esegui e verifica che passi**
 
-`flutter test test/metrics/` → verde (`jump_refiner_test.dart` 16 test).
-`flutter test` → verde: `metrics_engine_test.dart` continua a trovare 2 salti (la sessione kite sintetica è a 12 m/s), i test di `test/data/` che chiamano `analyzeSession` non asseriscono altezze.
+`flutter test test/metrics/` → verde (`jump_refiner_test.dart` 18 test).
+`flutter test` → **non** verde al primo colpo: `metrics_engine_test.dart` continua a trovare 2 salti (la sessione kite sintetica è a 12 m/s), ma i test che girano sul dev seed **asseriscono altezze** e vanno riallineati ai valori fusi (8,42 → 8,96, 7,82 → 7,94, 6,10 → 6,06, `NEW PB +0.60 M` → `+1.03 M`): `test/data/session_providers_test.dart`, `test/ui/home_test.dart`, `test/ui/session_detail_test.dart`, `test/ui/jump_replay_test.dart`. La divergenza dai campioni di ui-spec è ratificata nelle «Note di coordinamento fra epic» del piano.
 `flutter analyze` → 0 issue.
 `cd ios/KiteWatchCore && swift test` → verde (nessun file Swift toccato da questo task).
 
 - [ ] **Step 5: Commit**
 
 ```
-git add lib/metrics/jump_refiner.dart lib/metrics/thresholds.dart lib/metrics/metrics_engine.dart lib/dev/dev_seed.dart test/metrics/jump_refiner_test.dart test/metrics/error_detector_test.dart
+git add lib/metrics/jump_refiner.dart lib/metrics/thresholds.dart lib/metrics/metrics_engine.dart lib/dev/dev_seed.dart test/metrics/jump_refiner_test.dart test/metrics/error_detector_test.dart test/data/session_providers_test.dart test/ui/home_test.dart test/ui/session_detail_test.dart test/ui/jump_replay_test.dart
 git commit -m "fix(metrics): altezza salto fusa con stima balistica, tetto di plausibilità e sanity check GPS
 
 Chiude N220.

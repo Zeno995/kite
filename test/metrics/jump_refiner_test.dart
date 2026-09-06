@@ -63,11 +63,31 @@ void main() {
     expect(refineJumps(onDevice: const [absurd], imu: const [], track: const <TrackPoint>[]), isEmpty);
   });
 
-  test('senza IMU restituisce le stime on-device (airtime valido)', () {
+  test('senza IMU la stima on-device resta la base, ma fusione e tetto si applicano', () {
     const Jump j = Jump(tTakeoffMs: 0, airtimeMs: 800, heightM: 2.0, landingPeakG: 3.0);
-    expect(refineJumps(onDevice: const [j], imu: const [], track: const <TrackPoint>[])
-            .single
-            .heightM, 2.0);
+    final Jump r =
+        refineJumps(onDevice: const [j], imu: const [], track: const <TrackPoint>[]).single;
+    // Senza finestre la stima barometrica è quella on-device (2.0), ma la
+    // balistica non dipende dalle finestre: entra nella fusione lo stesso.
+    expect(
+        r.heightM,
+        closeTo(
+            kJumpBallisticWeight * ballisticHeightM(800) + (1 - kJumpBallisticWeight) * 2.0,
+            0.01));
+    expect(r.landingPeakG, 3.0);
+    expect(r.airtimeMs, 800);
+  });
+
+  // Il ramo senza IMU è quello in cui il barometro è meno controllabile
+  // (aggregazione fallita, build watch precedente): il tetto deve valere anche
+  // lì, o la deriva passa intatta proprio dove nessuna finestra la contesta.
+  test('senza IMU il tetto di plausibilità ferma comunque la deriva', () {
+    const Jump j = Jump(tTakeoffMs: 10000, airtimeMs: 800, heightM: 5.0, landingPeakG: 3.0);
+    final Jump r =
+        refineJumps(onDevice: const [j], imu: const [], track: _planing(10000)).single;
+    expect(r.heightM,
+        closeTo(kJumpMaxBallisticRatio * ballisticHeightM(800 + kJumpFreefallLatencyMaxMs), 0.01),
+        reason: 'nessuna finestra IMU non è una licenza a mostrare 5 m su 800 ms di volo');
   });
 
   test('landingPeakG aggiornato dal picco IMU nella finestra di atterraggio', () {
@@ -172,7 +192,7 @@ void main() {
             0.02));
   });
 
-  test('deriva barometrica: l\'altezza non supera mai il doppio della balistica', () {
+  test('deriva barometrica: l\'altezza non supera il tetto di plausibilità', () {
     const Jump j = Jump(tTakeoffMs: 10000, airtimeMs: 800, heightM: 5.0, landingPeakG: 3.0);
     final List<ImuWindow> imu = <ImuWindow>[
       _cruise(9000),
@@ -183,8 +203,10 @@ void main() {
     ];
     final Jump r =
         refineJumps(onDevice: const [j], imu: imu, track: _planing(10000)).single;
-    expect(r.heightM, closeTo(2 * ballisticHeightM(800), 0.01),
-        reason: '800 ms di volo non possono valere 5 m, qualunque cosa dica il barometro');
+    expect(r.heightM,
+        closeTo(kJumpMaxBallisticRatio * ballisticHeightM(800 + kJumpFreefallLatencyMaxMs), 0.01),
+        reason: '800 ms di caduta libera non valgono 5 m nemmeno con la latenza massima, '
+            'qualunque cosa dica il barometro');
   });
 
   test('salto plausibile: il tetto non interviene', () {
@@ -192,8 +214,49 @@ void main() {
     final Jump r = refineJumps(
             onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu, track: s.payload.track)
         .single;
-    expect(r.heightM, lessThan(2 * ballisticHeightM(1600)));
+    expect(r.heightM,
+        lessThan(kJumpMaxBallisticRatio * ballisticHeightM(1600 + kJumpFreefallLatencyMaxMs)));
     expect(r.heightM, greaterThan(2.5));
+  });
+
+  // La latenza spike→freefall (0…kJumpFreefallLatencyMaxMs) sta fuori
+  // dall'airtime misurato: il volo vero è più lungo e l'altezza cresce col
+  // quadrato del tempo. Un tetto costruito sul solo airtime troncherebbe
+  // proprio i salti corti veri — l'errore di onestà speculare alla deriva.
+  test('salto corto genuino: il tetto non tronca il volo che la latenza nasconde', () {
+    // 300 ms di caduta libera misurati + 300 ms di latenza = 600 ms di volo
+    // vero, cioè 0,44 m: il barometro li misura, il tetto non deve negarli.
+    final Jump shortJump = Jump(
+        tTakeoffMs: 10000,
+        airtimeMs: kJumpMinAirtimeMs,
+        heightM: ballisticHeightM(kJumpMinAirtimeMs + 300),
+        landingPeakG: 3.0);
+    final Jump rShort =
+        refineJumps(onDevice: <Jump>[shortJump], imu: const [], track: _planing(10000)).single;
+    expect(
+        rShort.heightM,
+        closeTo(
+            kJumpBallisticWeight * ballisticHeightM(kJumpMinAirtimeMs) +
+                (1 - kJumpBallisticWeight) * ballisticHeightM(kJumpMinAirtimeMs + 300),
+            0.005));
+    expect(rShort.heightM, greaterThan(2 * ballisticHeightM(kJumpMinAirtimeMs)),
+        reason: 'un tetto sul solo airtime avrebbe tagliato qui, a 0,22 m');
+
+    // Stesso conto sul caso peggiore: 800 ms misurati e 500 ms di latenza.
+    final Jump longer = Jump(
+        tTakeoffMs: 20000,
+        airtimeMs: 800,
+        heightM: ballisticHeightM(800 + kJumpFreefallLatencyMaxMs),
+        landingPeakG: 3.0);
+    final Jump rLonger =
+        refineJumps(onDevice: <Jump>[longer], imu: const [], track: _planing(20000)).single;
+    expect(
+        rLonger.heightM,
+        closeTo(
+            kJumpBallisticWeight * ballisticHeightM(800) +
+                (1 - kJumpBallisticWeight) * ballisticHeightM(800 + kJumpFreefallLatencyMaxMs),
+            0.005));
+    expect(rLonger.heightM, greaterThan(2 * ballisticHeightM(800)));
   });
 
   test('sanity check GPS: da fermo non esistono salti', () {

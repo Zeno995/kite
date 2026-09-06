@@ -122,12 +122,38 @@ const double kGravityMs2 = 9.80665;
 /// caduta libera, quindi la stima è prudente per costruzione.
 const double kJumpBallisticWeight = 0.25;
 
-/// Tetto di plausibilità: l'altezza finale non può superare questo multiplo
-/// della stima balistica. È il freno alla deriva barometrica (raffica, polso
-/// immerso, gradiente di pressione): con 2× resta spazio per l'asimmetria
-/// della parabola e per l'errore di misura, ma non per un salto da 5 m con
-/// 800 ms di volo, che la fisica esclude.
-const double kJumpMaxBallisticRatio = 2.0;
+/// Latenza massima fra lo spike di stacco e il primo campione in caduta
+/// libera (ms). Speculare a `WatchThresholds.jumpFreefallWindowMs`: oltre
+/// quella finestra il watch abbandona il candidato, quindi ogni salto che
+/// arriva qui ha una latenza compresa fra 0 e questo valore. La latenza non
+/// è misurata e non viaggia nel payload (servirebbe `schemaVersion 2`),
+/// perciò il volo vero dura fra `airtimeMs` e
+/// `airtimeMs + kJumpFreefallLatencyMaxMs`.
+const int kJumpFreefallLatencyMaxMs = 500;
+
+/// Tetto di plausibilità dell'altezza, espresso come multiplo della stima
+/// balistica del **volo massimo compatibile con la misura**, cioè di
+/// `ballisticHeightM(airtimeMs + kJumpFreefallLatencyMaxMs)` (la funzione che
+/// lo calcola è `_plausibleCeilingM` in `jump_refiner.dart`). È il freno alla
+/// deriva barometrica: raffica, polso immerso, gradiente di pressione.
+///
+/// **Perché la base è il volo massimo e non `airtimeMs`.** `airtimeMs` conta
+/// il solo tempo di caduta libera (N227) e l'altezza cresce col quadrato del
+/// tempo, quindi un tetto costruito su `ballisticHeightM(airtimeMs)` tronca i
+/// salti corti **genuini**: con `kJumpMinAirtimeMs` = 300 ms e 300 ms di
+/// latenza il volo vero dura 600 ms e vale 0,44 m, mentre quel tetto si
+/// fermava a 0,22 m. Sarebbe l'errore di onestà speculare alla deriva che il
+/// tetto deve fermare — un numero sotto-riportato invece che gonfiato.
+///
+/// **Perché 1,5 e non 1,0.** La base `g·T²/8` vale per una parabola
+/// simmetrica, cioè per un atterraggio alla quota dello stacco. Chi atterra
+/// più in alto (cresta d'onda, chop) accorcia il volo a parità di apice, e
+/// l'apice supera la base: con T = 1,3 s e 1,5 m di dislivello l'apice vale
+/// 2,89 m contro i 2,07 m della base, fattore 1,39. 1,5 copre quel caso più
+/// il rumore barometrico, e non di più: per 800 ms di caduta libera il tetto
+/// resta a 3,11 m, cioè continua a escludere i 5 m che la fisica non
+/// consente. Nessun gemello Swift: il watch non applica nessun tetto.
+const double kJumpMaxBallisticRatio = 1.5;
 
 /// Velocità GPS minima attorno allo stacco perché il salto sia plausibile
 /// (m/s). Sotto questa soglia il rider non stava planando: il candidato è
