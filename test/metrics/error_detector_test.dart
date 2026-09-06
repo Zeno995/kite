@@ -4,6 +4,7 @@ import 'package:kite/domain/maneuver.dart';
 import 'package:kite/metrics/error_detector.dart';
 import 'package:kite/metrics/jump_refiner.dart';
 import 'package:kite/metrics/maneuver_detector.dart';
+import '../fixtures/imu_producibility.dart';
 import '../fixtures/synth.dart';
 
 /// Virata di 8 s come una sola manovra, senza passare dal rilevatore.
@@ -86,6 +87,9 @@ void main() {
     final List<ImuWindow> imu = <ImuWindow>[
       for (int s = 0; s <= 8; s++) _w(s * 1000, minAlt: 0.6, maxAlt: 1.2),
     ];
+    // Anche queste finestre a mano devono essere producibili a 1 Hz: due
+    // letture per secondo, la seconda in coda (vedi imu_producibility.dart).
+    expectProducibleAt1Hz(imu);
     final issues = detectIssues(
         jumps: const [], maneuvers: const [_turn], track: const [], imu: imu);
     expect(issues.where((i) => i.kind == IssueKind.touchdownInTurn), isEmpty,
@@ -100,6 +104,9 @@ void main() {
             ? _w(s * 1000, minAlt: 0.0, maxAlt: 0.2)
             : _w(s * 1000, minAlt: 0.6, maxAlt: 1.2),
     ];
+    // Anche queste finestre a mano devono essere producibili a 1 Hz: due
+    // letture per secondo, la seconda in coda (vedi imu_producibility.dart).
+    expectProducibleAt1Hz(imu);
     final issues = detectIssues(
         jumps: const [], maneuvers: const [_turn], track: const [], imu: imu);
     expect(issues.where((i) => i.kind == IssueKind.touchdownInTurn),
@@ -111,6 +118,9 @@ void main() {
       for (int s = 0; s <= 8; s++)
         ImuWindow(tMs: s * 1000, vertPeakG: 1.1, vertRmsG: 0.1, baroAltM: null),
     ];
+    // Anche queste finestre a mano devono essere producibili a 1 Hz: due
+    // letture per secondo, la seconda in coda (vedi imu_producibility.dart).
+    expectProducibleAt1Hz(imu);
     final issues = detectIssues(
         jumps: const [], maneuvers: const [_turn], track: const [], imu: imu);
     expect(issues.where((i) => i.kind == IssueKind.touchdownInTurn), isEmpty);

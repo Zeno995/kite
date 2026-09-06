@@ -3,6 +3,7 @@ import 'package:kite/domain/imu_window.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/metrics/jump_refiner.dart';
 import 'package:kite/metrics/thresholds.dart';
+import '../fixtures/imu_producibility.dart';
 import '../fixtures/synth.dart';
 
 /// Finestra di crociera: nessun picco, quota a terra.
@@ -59,13 +60,20 @@ void main() {
     const Jump j = Jump(tTakeoffMs: 10000, airtimeMs: 1900, heightM: 2.0, landingPeakG: 2.1);
     final List<ImuWindow> imu = <ImuWindow>[
       _cruise(9000),
+      // Secondo dello stacco: due letture, 0.0 a terra prima del pop e 2.4 in
+      // volo. L'ultima delle due è anche il sample-and-hold di fine secondo.
       const ImuWindow(
-          tMs: 10000, vertPeakG: 4.6, vertRmsG: 0.1, baroAltM: 2.0, baroMinAltM: 0.0, baroMaxAltM: 2.4),
+          tMs: 10000, vertPeakG: 4.6, vertRmsG: 0.1, baroAltM: 2.4, baroMinAltM: 0.0, baroMaxAltM: 2.4),
+      // Secondo dell'atterraggio: 2.0 ancora in aria, poi 0.0 a terra — qui è
+      // la lettura bassa a chiudere il secondo.
       const ImuWindow(
           tMs: 11000, vertPeakG: 5.0, vertRmsG: 0.3, baroAltM: 0.0, baroMinAltM: 0.0, baroMaxAltM: 2.0),
       _cruise(12000),
       _cruise(13000),
     ];
+    // Le finestre scritte a mano rispettano la stessa invariante dei
+    // builder: al più due letture per secondo (vedi imu_producibility.dart).
+    expectProducibleAt1Hz(imu);
     final Jump r = refineJumps(onDevice: const [j], imu: imu).single;
     expect(r.landingPeakG, 5.0, reason: 'l\'impatto è dentro la finestra 11000, non dopo');
     expect(r.heightM,
@@ -77,11 +85,17 @@ void main() {
     const Jump j = Jump(tTakeoffMs: 30100, airtimeMs: 350, heightM: 0.6, landingPeakG: 2.2);
     final List<ImuWindow> imu = <ImuWindow>[
       _cruise(29000),
+      // Stacco e atterraggio dentro questo secondo: 0.0 a terra prima del pop
+      // e 0.7 all'apice. Nessuna terza lettura arriva prima delle 31 s, quindi
+      // il sample-and-hold di fine secondo resta 0.7.
       const ImuWindow(
-          tMs: 30000, vertPeakG: 4.5, vertRmsG: 0.1, baroAltM: 0.2, baroMinAltM: 0.0, baroMaxAltM: 0.7),
+          tMs: 30000, vertPeakG: 4.5, vertRmsG: 0.1, baroAltM: 0.7, baroMinAltM: 0.0, baroMaxAltM: 0.7),
       _cruise(31000),
       _cruise(32000),
     ];
+    // Le finestre scritte a mano rispettano la stessa invariante dei
+    // builder: al più due letture per secondo (vedi imu_producibility.dart).
+    expectProducibleAt1Hz(imu);
     final Jump r = refineJumps(onDevice: const [j], imu: imu).single;
     expect(r.landingPeakG, 2.2,
         reason: 'vale la misura on-device a 50 Hz, non il 4.5 g dello stacco');
@@ -97,6 +111,9 @@ void main() {
       const ImuWindow(tMs: 2000, vertPeakG: 3.6, vertRmsG: 0.3, baroAltM: null),
       const ImuWindow(tMs: 3000, vertPeakG: 1.0, vertRmsG: 0.2, baroAltM: null),
     ];
+    // Le finestre scritte a mano rispettano la stessa invariante dei
+    // builder: al più due letture per secondo (vedi imu_producibility.dart).
+    expectProducibleAt1Hz(imu);
     final Jump r = refineJumps(onDevice: const [j], imu: imu).single;
     expect(r.heightM, 0.0);
     expect(r.landingPeakG, 3.6);

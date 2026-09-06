@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/domain/sport.dart';
+import 'imu_producibility.dart';
 import 'synth.dart';
 
 void main() {
@@ -26,26 +27,25 @@ void main() {
     expect(windows.any((w) => (w.baroMaxAltM ?? 0) > 2.0), isTrue);
   });
 
-  // `CMAltimeter` consegna a ~1 Hz e `MotionProvider` tiene la lettura in
-  // sample-and-hold sui campioni a 50 Hz: dentro un secondo una finestra
-  // riassume al più DUE letture distinte, e quella di fine secondo
-  // (`baroAltM`) è per forza una delle due. Una fixture che ne porta tre non è
-  // producibile dalla pipeline reale e proverebbe il refiner su un input che
-  // non esiste.
+  // L'invariante vive in `imu_producibility.dart` perché vincola anche le
+  // finestre costruite a mano nei test del refiner e del rilevatore di
+  // errori, non solo quelle dei builder qui sotto.
   test('ogni finestra IMU è producibile a 1 Hz: al più due quote distinte', () {
-    for (final s in <SynthSession>[
-      buildKiteSession(),
-      buildKiteSession(jumpCount: 1, hardLanding: true),
-      buildWingSession(touchdownInTurn: true),
-    ]) {
-      for (final w in s.payload.imu) {
-        final Set<double?> letture = <double?>{w.minAltM, w.maxAltM, w.baroAltM};
-        expect(letture.length, lessThanOrEqualTo(2),
-            reason: 'finestra ${w.tMs}: $letture');
-        expect(<double?>{w.minAltM, w.maxAltM}.contains(w.baroAltM), isTrue,
-            reason: 'la quota di fine secondo è una delle letture della '
-                'finestra, non una terza');
-      }
+    final Map<String, SynthSession> sessioni = <String, SynthSession>{
+      'kite': buildKiteSession(),
+      'kite/hardLanding': buildKiteSession(jumpCount: 1, hardLanding: true),
+      'kite/clockOffset': buildKiteSession(jumpCount: 1, clockOffsetMs: 300),
+      'wing': buildWingSession(),
+      'wing/touchdown': buildWingSession(touchdownInTurn: true),
+      'wing/imuDrop': buildWingSession(imuDropEveryN: 4),
+      'stationaryJitter': buildStationaryJitterSession(seconds: 60),
+      'slowTurn': buildSlowTurnSession(),
+      'headingJitter': buildHeadingJitterSession(),
+      'gpsGap': buildGpsGapSession(gapS: 60),
+    };
+    for (final MapEntry<String, SynthSession> e in sessioni.entries) {
+      expect(e.value.payload.imu, isNotEmpty, reason: e.key);
+      expectProducibleAt1Hz(e.value.payload.imu);
     }
   });
 

@@ -51,6 +51,13 @@ List<RidingIssue> detectIssues({
     }
   }
 
+  // ATTENZIONE ai task che riscrivono questo blocco per intero (E2.7, E2.8 e
+  // E2.9 ne portano una copia letterale): quelle copie sono anteriori a E2.4
+  // — usano `windows.first.baroAltM` contro `min(baroAltM)`, senza filtro
+  // sulle finestre senza quota. Applicarle alla lettera non compilerebbe
+  // (`baroAltM` è `double?` da E2.4) e, corrette a mano nel modo ovvio,
+  // rimetterebbero lo stimatore asimmetrico che produce touch-down mai
+  // avvenuti. Il codice giusto è questo.
   for (final Maneuver m in maneuvers) {
     // Solo le finestre che hanno davvero una quota misurata: senza barometro
     // non esiste nessun touch-down da rilevare.
