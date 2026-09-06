@@ -29,10 +29,33 @@ class WeatherPayload {
   const WeatherPayload({required this.hourly, required this.utcOffsetSeconds, this.timezone});
 
   final List<Map<String, dynamic>> hourly;
-  final int utcOffsetSeconds;
+
+  /// `null` = il server non ha (ancora) dichiarato il fuso dello spot: Edge
+  /// Function non ridistribuita, o `weather_cache` che serve un payload
+  /// prodotto prima del deploy. Va tenuto distinto da `0` (= Greenwich): con
+  /// `null` il client non sa che ore sono allo spot e ricade sul fuso del
+  /// telefono (comportamento pre-E1.8), con `0` etichetterebbe tutto in UTC.
+  final int? utcOffsetSeconds;
+
   final String? timezone;
 
-  static const WeatherPayload empty = WeatherPayload(hourly: [], utcOffsetSeconds: 0);
+  static const WeatherPayload empty = WeatherPayload(hourly: [], utcOffsetSeconds: null);
+
+  /// Costruisce il payload dal corpo grezzo della Edge Function, tollerando
+  /// sia la forma nuova (`utcOffsetSeconds`/`timezone`/`localTime`) sia quella
+  /// vecchia, in cui i due campi di fuso semplicemente non ci sono.
+  static WeatherPayload fromResponse(Object? data) {
+    if (data is! Map) return empty;
+    final Object? hourly = data['hourly'];
+    if (hourly is! List) return empty;
+    final Object? offset = data['utcOffsetSeconds'];
+    final Object? timezone = data['timezone'];
+    return WeatherPayload(
+      hourly: hourly.cast<Map<String, dynamic>>(),
+      utcOffsetSeconds: offset is num ? offset.toInt() : null,
+      timezone: timezone is String ? timezone : null,
+    );
+  }
 }
 
 /// Contratto sottile e agnostico rispetto alla rete per la chiamata alla Edge
@@ -55,18 +78,11 @@ class SupabaseWeatherApi implements WeatherApi {
       method: HttpMethod.get,
       queryParameters: {'lat': '$lat', 'lon': '$lon'},
     );
-    final dynamic data = response.data;
-    if (data is! Map) return WeatherPayload.empty;
-    final dynamic hourly = data['hourly'];
-    if (hourly is! List) return WeatherPayload.empty;
-    // `utcOffsetSeconds` assente = funzione non ancora ridistribuita: si resta
-    // sul comportamento precedente (offset 0 = etichette in UTC) invece di
-    // fallire, così l'app vecchia e quella nuova convivono durante il rollout.
-    return WeatherPayload(
-      hourly: hourly.cast<Map<String, dynamic>>(),
-      utcOffsetSeconds: (data['utcOffsetSeconds'] as num?)?.toInt() ?? 0,
-      timezone: data['timezone'] as String?,
-    );
+    // `utcOffsetSeconds` assente = funzione non ancora ridistribuita: il
+    // payload lo riporta come `null` (non come 0) e `_map` ricade sul fuso del
+    // telefono, così l'app nuova e il server vecchio convivono durante il
+    // rollout senza spostare le ore di nessuno.
+    return WeatherPayload.fromResponse(response.data);
   }
 }
 
@@ -160,8 +176,15 @@ class WeatherRepository {
   }
 
   WeatherSnapshot? _map(WeatherPayload payload, DateTime nowUtc) {
-    final Duration offset = Duration(seconds: payload.utcOffsetSeconds);
-    final DateTime nowAtSpot = nowUtc.add(offset);
+    // Offset noto => tutto (etichette, bucket, "Now", filtro best window) vive
+    // nel fuso dello spot. Offset assente (server non ancora ridistribuito, o
+    // `weather_cache` che serve un payload vecchio) => non c'è modo di sapere
+    // che ore sono allo spot: si resta sul fuso del telefono, cioè il
+    // comportamento precedente a questo task, corretto per lo spot di casa —
+    // che è il caso normale. Forzare UTC reintrodurrebbe A11/A90 per tutti.
+    final int? offsetSeconds = payload.utcOffsetSeconds;
+    final Duration? offset = offsetSeconds == null ? null : Duration(seconds: offsetSeconds);
+    final DateTime nowAtSpot = offset == null ? nowUtc.toLocal() : nowUtc.add(offset);
 
     final List<_SpotHour> hours = [];
     for (final Map<String, dynamic> row in payload.hourly) {
@@ -175,8 +198,8 @@ class WeatherRepository {
       final DateTime? utc = DateTime.tryParse(rawTime)?.toUtc();
       if (utc == null) continue;
       final Object? rawLocal = row['localTime'];
-      final DateTime atSpot =
-          (rawLocal is String ? _parseNaiveAsUtc(rawLocal) : null) ?? utc.add(offset);
+      final DateTime atSpot = (rawLocal is String ? _parseNaiveAsUtc(rawLocal) : null) ??
+          (offset == null ? utc.toLocal() : utc.add(offset));
       final Object? temp = row['tempC'];
       hours.add(
         _SpotHour(
