@@ -37,6 +37,34 @@ void main() {
       expect(req.param('limit'), '21');
     });
 
+    test(
+      'fetchFeedPage con currentUserId: filtro privacy (C0) E keyset, due `or` distinti sul filo',
+      () async {
+        // C0 «sessioni private nel feed»: `currentUserId` aggiunge un secondo
+        // `.or(...)` (privacy) accanto a quello del cursore keyset. Un
+        // singolo `req.params('or').single` non basta più a descrivere la
+        // richiesta — qui si asserisce l'intera lista, nell'ordine reale in
+        // cui `fetchFeedPage` li applica (privacy prima, keyset dopo).
+        final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+        addTearDown(mock.dispose);
+
+        await SupabaseFeedApi(mock.client).fetchFeedPage(
+          before: FeedCursor(startedAt: DateTime.utc(2026, 9, 1, 8, 30), id: 'sess-9'),
+          limit: 21,
+          currentUserId: 'me-1',
+        );
+
+        final CapturedRequest req = mock.single;
+        final List<String> ors = req.params('or');
+        expect(ors, hasLength(2));
+        expect(ors[0], '(visibility.eq.public,user_id.neq.me-1)');
+        expect(
+          ors[1],
+          '(started_at.lt.2026-09-01T08:30:00.000Z,and(started_at.eq.2026-09-01T08:30:00.000Z,id.lt.sess-9))',
+        );
+      },
+    );
+
     test('fetchComments: keyset, limit e avatar nel profilo embeddato', () async {
       final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
       addTearDown(mock.dispose);
@@ -222,5 +250,70 @@ void main() {
         'p_limit': 50,
       });
     });
+
+    test(
+      'update_session_meta: i sette nomi di parametro e client_updated_at serializzato in UTC (N0)',
+      () async {
+        // N0: prima di questo test, i sette nomi di `p_*` e la conversione
+        // UTC di `p_client_updated_at` erano verificati solo da
+        // `test/fixtures/fake_sync_api.dart` — mai contro la RPC reale che
+        // regge la LWW sui metadati (`update_session_meta`).
+        final MockSupabase mock = MockSupabase((_) => jsonObject(const {}));
+        addTearDown(mock.dispose);
+        // Locale, non UTC: la richiesta reale deve comunque arrivare in UTC
+        // — se `.toUtc()` sparisse dall'implementazione questo confronto con
+        // `local.toUtc().toIso8601String()` fallirebbe pur restando verde su
+        // qualunque macchina/CI, a prescindere dal suo fuso orario.
+        final DateTime local = DateTime(2026, 8, 20, 15, 30);
+
+        await SupabaseSyncApi(mock.client).updateSessionMeta(
+          sessionId: 's1',
+          notes: 'bel vento',
+          feeling: 4,
+          visibility: 'public',
+          spotId: 'spot-1',
+          conditions: const {'windKn': 18},
+          clientUpdatedAt: local,
+        );
+
+        final CapturedRequest req = mock.single;
+        expect(req.method, 'POST');
+        expect(req.url.path, '/rest/v1/rpc/update_session_meta');
+        expect(req.json, {
+          'p_session_id': 's1',
+          'p_notes': 'bel vento',
+          'p_feeling': 4,
+          'p_visibility': 'public',
+          'p_spot_id': 'spot-1',
+          'p_conditions': {'windKn': 18},
+          'p_client_updated_at': local.toUtc().toIso8601String(),
+        });
+      },
+    );
+
+    test(
+      'update_session_meta: notes/feeling/spot_id/conditions null restano nel body (unset ≠ null per PostgREST RPC)',
+      () async {
+        final MockSupabase mock = MockSupabase((_) => jsonObject(const {}));
+        addTearDown(mock.dispose);
+
+        await SupabaseSyncApi(mock.client).updateSessionMeta(
+          sessionId: 's1',
+          visibility: 'private',
+          clientUpdatedAt: DateTime.utc(2026, 8, 20, 15, 30),
+        );
+
+        final CapturedRequest req = mock.single;
+        expect(req.json, {
+          'p_session_id': 's1',
+          'p_notes': null,
+          'p_feeling': null,
+          'p_visibility': 'private',
+          'p_spot_id': null,
+          'p_conditions': null,
+          'p_client_updated_at': '2026-08-20T15:30:00.000Z',
+        });
+      },
+    );
   });
 }
