@@ -12,11 +12,10 @@
 /// selectors now genuinely re-query the server on every tap, unlike the
 /// mock's visual-only switch.
 ///
-/// This screen has no sport selector — `get_leaderboard`/`get_my_rank`
-/// require a single `'kite'`/`'wing'`, so every row here is scoped to the
-/// rider's own declared sport (`leaderboard_providers.dart`'s
-/// `leaderboardSportProvider`), a deliberate T11 scope decision (see that
-/// provider's doc comment), not an oversight.
+/// Selettore sport KITE/WING (E1.14): `get_leaderboard`/`get_my_rank`
+/// accettano un solo `'kite'|'wing'`, quindi lo schermo espone la scelta
+/// invece di forzarla sullo sport dichiarato — chi ha dichiarato "Both"
+/// prima vedeva solo wing, senza alcun controllo (A36).
 ///
 /// Pushed route, not a tab: `router.dart` mounts `/leaderboard` as a
 /// top-level `GoRoute` outside the 5-tab `StatefulShellRoute`, so `AppShell`
@@ -34,6 +33,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../data/community/leaderboard_providers.dart';
+import '../../../data/community/spot_repository.dart' show homeSpotIdProvider;
 import '../../../data/remote/supabase_providers.dart';
 import '../../../domain/community_models.dart';
 import '../../../domain/sport.dart';
@@ -72,18 +72,59 @@ final class LeaderboardScreen extends ConsumerStatefulWidget {
   ConsumerState<LeaderboardScreen> createState() => _LeaderboardScreenState();
 }
 
-class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
+class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
+    with WidgetsBindingObserver {
   /// 0 = HEIGHT, matching the mockup's filled chip.
   int _metricIndex = 0;
 
   /// 1 = MONTH, matching the mockup's active segment.
   int _periodIndex = 1;
 
+  LeaderboardQuery? _lastQuery;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// La classifica vive dietro una matview rinfrescata ogni ora: tornando
+  /// dall'app in background va rifatta, altrimenti resta quella del mattino
+  /// (N259).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final LeaderboardQuery? query = _lastQuery;
+    if (query != null) ref.invalidate(leaderboardProvider(query));
+  }
+
+  Future<void> _refresh() async {
+    final LeaderboardQuery? query = _lastQuery;
+    if (query == null) return;
+    ref.invalidate(leaderboardProvider(query));
+    await ref.read(leaderboardProvider(query).future);
+  }
+
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = context.kiteColors;
     final LeaderboardMetric metric = LeaderboardMetric.values[_metricIndex];
     final LeaderboardPeriod period = LeaderboardPeriod.values[_periodIndex];
+    final Sport sport = ref.watch(leaderboardSportProvider);
+    final String? spotId = ref.watch(leaderboardSpotIdProvider);
+    final LeaderboardQuery query = LeaderboardQuery(
+      period: period,
+      metric: metric,
+      sport: sport,
+      spotId: spotId,
+    );
+    _lastQuery = query;
 
     // `leaderboardRepositoryProvider` (not `supabaseClientProvider` directly)
     // — same reasoning `feed_providers.dart`/`post_detail_screen.dart`
@@ -91,12 +132,11 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
     // repository override, no real `SupabaseClient` needed.
     final bool offline = ref.watch(leaderboardRepositoryProvider) == null;
     final bool signedIn = ref.watch(isSignedInProvider);
-    final AsyncValue<LeaderboardPage> pageAsync = ref.watch(
-      leaderboardProvider(LeaderboardQuery(period: period, metric: metric)),
-    );
+    final AsyncValue<LeaderboardPage> pageAsync = ref.watch(leaderboardProvider(query));
     final LeaderboardPage page =
         pageAsync.valueOrNull ?? const LeaderboardPage(entries: [], you: null);
-    final AsyncValue<String> spotNameAsync = ref.watch(leaderboardSpotNameProvider);
+    final AsyncValue<String> spotNameAsync = ref.watch(leaderboardSpotNameProvider(spotId));
+    final bool canChangeScope = ref.watch(homeSpotIdProvider) != null;
 
     final List<LeaderboardEntry> topThree = page.entries.where((e) => e.rank <= 3).toList()
       ..sort((a, b) => a.rank.compareTo(b.rank));
@@ -106,51 +146,71 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
     return Scaffold(
       backgroundColor: colors.bgInk,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-            KiteSpacing.s5,
-            KiteSpacing.s3,
-            KiteSpacing.s5,
-            KiteSpacing.s8,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  BackChevron(colors: colors, onTap: () => _goBack(context)),
-                  const SizedBox(width: 12),
-                  Text('Leaderboards', style: KiteText.titleLg(color: colors.textPrimary)),
-                ],
-              ),
-              const SizedBox(height: 20),
-              _SpotSelectorRow(colors: colors, spotName: spotNameAsync.valueOrNull ?? '—'),
-              const SizedBox(height: 12),
-              KiteFilterRow(
-                colors: colors,
-                labels: [for (final m in LeaderboardMetric.values) m.label],
-                selectedIndex: _metricIndex,
-                onChanged: (int i) => setState(() => _metricIndex = i),
-              ),
-              const SizedBox(height: 12),
-              KiteSegmentedControl(
-                colors: colors,
-                labels: [for (final p in LeaderboardPeriod.values) p.label],
-                selectedIndex: _periodIndex,
-                onChanged: (int i) => setState(() => _periodIndex = i),
-              ),
-              const SizedBox(height: 20),
-              if (offline)
-                _OfflineCard(colors: colors)
-              else if (!signedIn)
-                _SignInCard(colors: colors)
-              else if (page.you != null)
-                _YouCard(colors: colors, entry: page.you!, unitLabel: metric.unitLabel),
-              const SizedBox(height: 16),
-              _RankedList(colors: colors, topThree: topThree, rest: rest),
-              const SizedBox(height: 16),
-              ToleranceNote(colors: colors, headline: null, body: _kFootnote),
-            ],
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(
+              KiteSpacing.s5,
+              KiteSpacing.s3,
+              KiteSpacing.s5,
+              KiteSpacing.s8,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    BackChevron(colors: colors, onTap: () => _goBack(context)),
+                    const SizedBox(width: 12),
+                    Text('Leaderboards', style: KiteText.titleLg(color: colors.textPrimary)),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                _SpotSelectorRow(
+                  colors: colors,
+                  spotName: spotNameAsync.valueOrNull ?? '—',
+                  onTap: canChangeScope
+                      ? () => ref.read(leaderboardSpotScopeProvider.notifier).toggle()
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                KiteSegmentedControl(
+                  key: const ValueKey('leaderboard-sport-segmented'),
+                  colors: colors,
+                  labels: const ['KITE', 'WING'],
+                  selectedIndex: sport == Sport.kite ? 0 : 1,
+                  onChanged: (int i) => ref
+                      .read(leaderboardSportProvider.notifier)
+                      .select(i == 0 ? Sport.kite : Sport.wing),
+                ),
+                const SizedBox(height: 12),
+                KiteFilterRow(
+                  colors: colors,
+                  labels: [for (final m in LeaderboardMetric.values) m.label],
+                  selectedIndex: _metricIndex,
+                  onChanged: (int i) => setState(() => _metricIndex = i),
+                ),
+                const SizedBox(height: 12),
+                KiteSegmentedControl(
+                  colors: colors,
+                  labels: [for (final p in LeaderboardPeriod.values) p.label],
+                  selectedIndex: _periodIndex,
+                  onChanged: (int i) => setState(() => _periodIndex = i),
+                ),
+                const SizedBox(height: 20),
+                if (offline)
+                  _OfflineCard(colors: colors)
+                else if (!signedIn)
+                  _SignInCard(colors: colors)
+                else if (page.you != null)
+                  _YouCard(colors: colors, entry: page.you!, unitLabel: metric.unitLabel),
+                const SizedBox(height: 16),
+                _RankedList(colors: colors, topThree: topThree, rest: rest),
+                const SizedBox(height: 16),
+                ToleranceNote(colors: colors, headline: null, body: _kFootnote),
+              ],
+            ),
           ),
         ),
       ),
@@ -158,18 +218,25 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
   }
 }
 
-// ── Spot selector row (visual only — spot switching itself out of scope,
-// see spot_repository.dart's own "no geolocation dependency" note) ────────
+// ── Spot scope row — home spot ⇄ tutti gli spot ────────────────────────────
+//
+// Prima era un `Container` con la scritta `CHANGE ›` e nessun `onTap`: un
+// affordance morto (A36). Ora è un bottone reale che alterna i due scope che
+// il server sa davvero servire (`p_spot = <home spot>` / `p_spot = null`); se
+// nessun home spot è impostato non c'è niente da alternare e l'affordance
+// sparisce invece di mentire.
 
 class _SpotSelectorRow extends StatelessWidget {
-  const _SpotSelectorRow({required this.colors, required this.spotName});
+  const _SpotSelectorRow({required this.colors, required this.spotName, required this.onTap});
 
   final KiteColors colors;
   final String spotName;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final Widget row = Container(
+      constraints: const BoxConstraints(minHeight: 48),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       decoration: BoxDecoration(
         border: Border.all(color: colors.hairline),
@@ -191,16 +258,29 @@ class _SpotSelectorRow extends StatelessWidget {
               ),
             ),
           ),
-          Text(
-            'CHANGE ›',
-            style: TextStyle(
-              fontFamily: 'IBMPlexMono',
-              fontWeight: FontWeight.w400,
-              fontSize: 10,
-              color: colors.textTertiary,
+          if (onTap != null)
+            Text(
+              'CAMBIA ›',
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w400,
+                fontSize: 10,
+                color: colors.textTertiary,
+              ),
             ),
-          ),
         ],
+      ),
+    );
+
+    if (onTap == null) return row;
+    return Semantics(
+      button: true,
+      label: 'Cambia lo scope della classifica',
+      child: InkWell(
+        key: const ValueKey('leaderboard-spot-scope'),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+        onTap: onTap,
+        child: row,
       ),
     );
   }

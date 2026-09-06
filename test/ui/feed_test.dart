@@ -9,6 +9,7 @@ import 'package:kite/core/kite_log.dart';
 import 'package:kite/data/community/feed_providers.dart';
 import 'package:kite/data/community/feed_repository.dart';
 import 'package:kite/data/community/profile_repository.dart';
+import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/domain/community_models.dart';
@@ -18,6 +19,7 @@ import 'package:kite/ui/screens/feed/feed_screen.dart';
 import 'package:kite/ui/screens/feed/post_detail_screen.dart';
 import 'package:kite/ui/screens/leaderboard/leaderboard_screen.dart';
 import 'package:kite/ui/shell/router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../fixtures/fake_feed_api.dart';
@@ -627,8 +629,13 @@ void main() {
 
     testWidgets('LEADERBOARDS link pushes /leaderboard (a genuine push, not go)', (tester) async {
       final FakeFeedApi api = FakeFeedApi();
+      SharedPreferences.setMockInitialValues({});
+      final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
       await tester.pumpWidget(
-        _wrapWithRouter(home: const FeedScreen(), overrides: repoOverride(api)),
+        _wrapWithRouter(
+          home: const FeedScreen(),
+          overrides: [...repoOverride(api), preferencesProvider.overrideWithValue(prefs)],
+        ),
       );
       await tester.pumpAndSettle();
 

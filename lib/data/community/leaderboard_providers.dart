@@ -224,64 +224,123 @@ final leaderboardRepositoryProvider = Provider<LeaderboardRepository?>((ref) {
   return api == null ? null : LeaderboardRepository(api);
 });
 
-/// [leaderboardProvider]'s family key — period + metric together (the two
-/// selectors the leaderboard screen exposes).
+/// [leaderboardProvider]'s family key. Contiene *tutti* i parametri della
+/// query (A36/N259): prima sport e spot venivano letti dentro il provider,
+/// quindi due sport diversi condividevano la stessa entry di cache e lo
+/// sport non era selezionabile affatto.
 class LeaderboardQuery {
-  const LeaderboardQuery({required this.period, required this.metric});
+  const LeaderboardQuery({
+    required this.period,
+    required this.metric,
+    required this.sport,
+    required this.spotId,
+  });
 
   final LeaderboardPeriod period;
   final LeaderboardMetric metric;
+  final Sport sport;
+
+  /// `null` = classifica globale (`p_spot: null`).
+  final String? spotId;
 
   @override
   bool operator ==(Object other) =>
-      other is LeaderboardQuery && other.period == period && other.metric == metric;
+      other is LeaderboardQuery &&
+      other.period == period &&
+      other.metric == metric &&
+      other.sport == sport &&
+      other.spotId == spotId;
 
   @override
-  int get hashCode => Object.hash(period, metric);
+  int get hashCode => Object.hash(period, metric, sport, spotId);
 }
 
-/// The declared sport (`KitePreferences.sport`) resolved to a real server
-/// `Sport` — `get_leaderboard`/`get_my_rank` require a single `'kite'`/
-/// `'wing'` (sessions' own check constraint has no `'both'` value), so
-/// `'both'`/unset both fall back to `'wing'` (onboarding's own default
-/// selection, `onboarding_flow.dart`'s `_sport = 'wing'`). This screen has
-/// no sport selector of its own in ui-spec §3 6.1 — a deliberate T11 scope
-/// choice, not an oversight.
-final leaderboardSportProvider = Provider<Sport>((ref) {
-  final String? declared = ref.watch(preferencesProvider).sport;
-  return declared == 'kite' ? Sport.kite : Sport.wing;
+/// Sport della classifica — scrivibile dal segmented KITE/WING dello schermo
+/// e persistito in `KitePreferences.leaderboardSport`.
+///
+/// `get_leaderboard`/`get_my_rank` accettano un solo `'kite'|'wing'` (il
+/// CHECK di `sessions.sport` non ha `'both'`), quindi il default per chi ha
+/// dichiarato `'both'` (o niente) resta `wing` come l'onboarding — ma ora è
+/// solo un default, non una gabbia (A36). Il default non viene derivato
+/// dalle sessioni locali perché questo provider vive anche dove
+/// `kiteDbProvider` non è sovrascritto (widget test della sola leaderboard):
+/// una scelta esplicita e ricordata è più onesta di un'euristica.
+class LeaderboardSportNotifier extends Notifier<Sport> {
+  @override
+  Sport build() {
+    final KitePreferences prefs = ref.watch(preferencesProvider);
+    final String? chosen = prefs.leaderboardSport;
+    if (chosen == 'kite') return Sport.kite;
+    if (chosen == 'wing') return Sport.wing;
+    return prefs.sport == 'kite' ? Sport.kite : Sport.wing;
+  }
+
+  Future<void> select(Sport sport) async {
+    await ref.read(preferencesProvider).setLeaderboardSport(sport.name);
+    state = sport;
+  }
+}
+
+final leaderboardSportProvider = NotifierProvider<LeaderboardSportNotifier, Sport>(
+  LeaderboardSportNotifier.new,
+);
+
+/// `true` = classifica ristretta all'home spot; `false` = tutti gli spot.
+/// Default `true` quando un home spot esiste. Sostituisce il testo morto
+/// `CHANGE ›` con un controllo che fa davvero qualcosa (A36).
+class LeaderboardSpotScopeNotifier extends Notifier<bool> {
+  @override
+  bool build() => ref.watch(homeSpotIdProvider) != null;
+
+  void toggle() => state = !state;
+}
+
+final leaderboardSpotScopeProvider = NotifierProvider<LeaderboardSpotScopeNotifier, bool>(
+  LeaderboardSpotScopeNotifier.new,
+);
+
+/// Lo spot effettivamente in vigore: `null` = tutti gli spot.
+final leaderboardSpotIdProvider = Provider<String?>((ref) {
+  final String? homeSpotId = ref.watch(homeSpotIdProvider);
+  if (homeSpotId == null) return null;
+  return ref.watch(leaderboardSpotScopeProvider) ? homeSpotId : null;
 });
 
 /// `null` — offline/not configured — resolves to an empty page (never an
 /// error state); [LeaderboardScreen] tells "offline" apart from "genuinely
 /// empty" the same way `feed_providers.dart` documents (check
 /// [supabaseClientProvider] directly).
-final leaderboardProvider = FutureProvider.family<LeaderboardPage, LeaderboardQuery>((
+///
+/// `autoDispose` (N259): la matview lato server viene rinfrescata ogni ora
+/// (`cron.schedule('refresh-leaderboard', '17 * * * *')`,
+/// `20260804115519_leaderboard.sql:111`) e lo schermo dichiara "aggiornata
+/// ogni ora"; senza autoDispose ogni combinazione già visitata restava
+/// congelata al primo fetch per tutta la vita del processo.
+final leaderboardProvider = FutureProvider.autoDispose.family<LeaderboardPage, LeaderboardQuery>((
   ref,
   query,
 ) async {
   final LeaderboardRepository? repo = ref.watch(leaderboardRepositoryProvider);
   if (repo == null) return const LeaderboardPage(entries: [], you: null);
   final String? userId = ref.watch(authUserProvider).valueOrNull?.id;
-  final Sport sport = ref.watch(leaderboardSportProvider);
-  final String? homeSpotId = ref.watch(homeSpotIdProvider);
   return repo.fetch(
     period: query.period,
     metric: query.metric,
-    sport: sport,
-    spotId: homeSpotId,
+    sport: query.sport,
+    spotId: query.spotId,
     currentUserId: userId,
   );
 });
 
-/// Display name for the leaderboard's spot-scope row (`_SpotSelectorRow`) —
-/// the real home spot's name, or `'Tutti gli spot'` when none is set
-/// (global leaderboard, `p_spot: null`).
-final leaderboardSpotNameProvider = FutureProvider<String>((ref) async {
-  final String? homeSpotId = ref.watch(homeSpotIdProvider);
-  if (homeSpotId == null) return 'Tutti gli spot';
+/// Nome dello spot in vigore per la riga di scope — `'Tutti gli spot'` con
+/// [spotId] `null` (classifica globale).
+final leaderboardSpotNameProvider = FutureProvider.autoDispose.family<String, String?>((
+  ref,
+  spotId,
+) async {
+  if (spotId == null) return 'Tutti gli spot';
   final SpotRepository? repo = ref.watch(spotRepositoryProvider);
   if (repo == null) return 'Tutti gli spot';
-  final SpotInfo? spot = await repo.fetchById(homeSpotId);
+  final SpotInfo? spot = await repo.fetchById(spotId);
   return spot?.name ?? 'Tutti gli spot';
 });

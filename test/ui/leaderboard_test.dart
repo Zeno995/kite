@@ -17,6 +17,7 @@ class _FakeLeaderboardApi implements LeaderboardApi {
   final List<Map<String, dynamic>> rows = [];
   Map<String, dynamic>? myRankRow;
   final List<String> callLog = [];
+  final List<String?> spotIdLog = [];
 
   @override
   Future<List<Map<String, dynamic>>> fetchLeaderboard({
@@ -27,6 +28,7 @@ class _FakeLeaderboardApi implements LeaderboardApi {
     int limit = 50,
   }) async {
     callLog.add('fetchLeaderboard:$period:$sport:$metric');
+    spotIdLog.add(spotId);
     final List<Map<String, dynamic>> sorted = List.of(rows)
       ..sort((a, b) => (a['rank'] as int).compareTo(b['rank'] as int));
     return sorted;
@@ -291,6 +293,60 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('ANTEPRIMA'), findsNothing);
+    });
+
+    testWidgets('c\'è un selettore KITE/WING e il tap ri-interroga il server con l\'altro sport (A36)', (tester) async {
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi()
+        ..rows.add(_row(rank: 1, userId: 'u1', displayName: 'Andrea Bianco', value: 14.80));
+      // Onboarding "Both": prima si apriva sempre su wing, senza modo di cambiare.
+      final KitePreferences prefs = await _freshPrefs(sport: 'both');
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('leaderboard-sport-segmented')), findsOneWidget);
+      expect(api.callLog.where((c) => c.contains(':wing:')), isNotEmpty);
+
+      await tester.tap(find.text('KITE'));
+      await tester.pumpAndSettle();
+
+      expect(api.callLog.where((c) => c.contains(':kite:')), isNotEmpty);
+      // La scelta è persistita per la prossima apertura.
+      expect(prefs.leaderboardSport, 'kite');
+    });
+
+    testWidgets('lo scope spot si può cambiare: "TUTTI GLI SPOT" rifà la query con p_spot null (A36)', (tester) async {
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi()
+        ..rows.add(_row(rank: 1, userId: 'u1', displayName: 'Andrea Bianco', value: 14.80));
+      const String homeSpotId = '11111111-2222-3333-4444-555555555555';
+      final KitePreferences prefs = await _freshPrefs();
+      await prefs.setHomeSpot(homeSpotId);
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
+      await tester.pumpAndSettle();
+
+      expect(api.spotIdLog.last, homeSpotId);
+
+      await tester.tap(find.byKey(const ValueKey('leaderboard-spot-scope')));
+      await tester.pumpAndSettle();
+
+      expect(api.spotIdLog.last, isNull);
+      expect(find.text('Tutti gli spot'), findsOneWidget);
+    });
+
+    testWidgets('pull-to-refresh rifà la fetch (N259)', (tester) async {
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi()
+        ..rows.add(_row(rank: 1, userId: 'u1', displayName: 'Andrea Bianco', value: 14.80));
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
+      await tester.pumpAndSettle();
+      final int before = api.callLog.where((c) => c.startsWith('fetchLeaderboard')).length;
+
+      await tester.fling(find.byType(RefreshIndicator), const Offset(0, 300), 1000);
+      await tester.pumpAndSettle();
+
+      expect(api.callLog.where((c) => c.startsWith('fetchLeaderboard')).length, greaterThan(before));
     });
   });
 }

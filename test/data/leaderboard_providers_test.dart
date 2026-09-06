@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kite/data/community/leaderboard_providers.dart';
+import 'package:kite/data/providers.dart';
 import 'package:kite/domain/sport.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Fake [LeaderboardApi] — no network, hits none of `supabase_flutter`,
 /// same technique `test/data/feed_repository_test.dart`'s `FakeFeedApi`
@@ -194,5 +197,27 @@ void main() {
       expect(LeaderboardMetric.distance.wire, 'distance_m');
       expect(LeaderboardMetric.foilTime.wire, 'foil_time_s');
     });
+  });
+
+  test('leaderboardSportProvider: "both" apre su wing ma resta scrivibile e persistente (A36)', () async {
+    SharedPreferences.setMockInitialValues({'pref_sport': 'both'});
+    final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
+    final ProviderContainer container = ProviderContainer(
+      overrides: [preferencesProvider.overrideWithValue(prefs)],
+    );
+    addTearDown(container.dispose);
+
+    expect(container.read(leaderboardSportProvider), Sport.wing);
+
+    await container.read(leaderboardSportProvider.notifier).select(Sport.kite);
+    expect(container.read(leaderboardSportProvider), Sport.kite);
+    expect(prefs.leaderboardSport, 'kite');
+
+    // Un nuovo container legge la scelta persistita, non più il default.
+    final ProviderContainer reopened = ProviderContainer(
+      overrides: [preferencesProvider.overrideWithValue(prefs)],
+    );
+    addTearDown(reopened.dispose);
+    expect(reopened.read(leaderboardSportProvider), Sport.kite);
   });
 }

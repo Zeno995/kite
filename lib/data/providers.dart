@@ -35,6 +35,7 @@ class KitePreferences {
 
   static const String _kOnboardingDone = 'onboarding_done';
   static const String _kSport = 'pref_sport';
+  static const String _kLeaderboardSport = 'pref_leaderboard_sport';
   static const String _kLevel = 'pref_level';
   static const String _kHomeSpot = 'pref_home_spot';
   static const String _kUnits = 'pref_units';
@@ -53,6 +54,15 @@ class KitePreferences {
   /// Sport dichiarato in onboarding 1.1 (`'kite'` / `'wing'` / `'both'`).
   String? get sport => _prefs.getString(_kSport);
   Future<void> setSport(String value) => _prefs.setString(_kSport, value);
+
+  /// Sport scelto *nella schermata Leaderboard* (`'kite'` / `'wing'`). È
+  /// distinto da [sport] (dichiarazione di onboarding, che ammette `'both'`,
+  /// valore che le RPC `get_leaderboard`/`get_my_rank` non accettano):
+  /// serve una scelta esplicita e persistente, altrimenti chi dichiara
+  /// "Both" resta bloccato su wing (A36).
+  String? get leaderboardSport => _prefs.getString(_kLeaderboardSport);
+  Future<void> setLeaderboardSport(String value) =>
+      _prefs.setString(_kLeaderboardSport, value);
 
   /// Livello auto-dichiarato in onboarding 1.2 (`'learning'` /
   /// `'intermediate'` / `'advanced'`) — non è un gate metriche, solo tono
