@@ -1419,7 +1419,9 @@ class _UpwindRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final UpwindStats? u = upwind;
-    final bool measured = u != null && u.pointCount >= kMinUpwindPoints;
+    // Stessa regola del motore: `UpwindStats.isReliable` è l'unica soglia di
+    // onestà della bolina, condivisa fra persistenza e visualizzazione.
+    final bool measured = u != null && u.isReliable;
     return Row(
       children: [
         Expanded(

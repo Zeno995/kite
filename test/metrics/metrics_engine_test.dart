@@ -1,15 +1,43 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/domain/imu_window.dart';
+import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/maneuver.dart';
 import 'package:kite/domain/session_metrics.dart';
+import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/session_wind.dart';
+import 'package:kite/domain/sport.dart';
 import 'package:kite/domain/track_codec.dart';
 import 'package:kite/domain/track_point.dart';
 import 'package:kite/domain/watch_payload.dart';
 import 'package:kite/metrics/error_detector.dart';
 import 'package:kite/metrics/maneuver_detector.dart';
 import 'package:kite/metrics/metrics_engine.dart';
+import 'package:kite/metrics/thresholds.dart';
 import 'package:kite/metrics/upwind.dart';
 import '../fixtures/synth.dart';
+import '../fixtures/upwind.dart';
+
+const SessionWind _north = SessionWind(fromDeg: 0, source: WindSource.forecast);
+
+/// Sessione di sola bolina: quattro bordi da 60 s a ±45° da un vento da nord,
+/// 1 Hz, 8 m/s. Nessuna finestra IMU e nessun salto: qui si guarda soltanto la
+/// catena "statistica di bolina calcolata → metrica scritta in SessionMetrics".
+WatchPayload _upwindPayload() {
+  final List<TrackPoint> track = upwindTrack(legAngleDeg: 45);
+  return WatchPayload(
+    summary: SessionSummary(
+      id: 'upwind-session',
+      sport: Sport.wing,
+      startedAt: DateTime.utc(2026, 1, 1, 10),
+      durationS: track.length,
+    ),
+    track: track,
+    imu: const <ImuWindow>[],
+    jumpsOnDevice: const <Jump>[],
+  );
+}
 
 void main() {
   test('sessione kite: velocità, salti e manovre popolati, foil null', () {
@@ -149,6 +177,80 @@ void main() {
 
     // senza vento la metrica è assente, mai zero
     expect(analyzeSession(s.payload).metrics.upwind, isNull);
+  });
+
+  test('bolina a 45 gradi: la statistica finisce davvero in SessionMetrics '
+      '(N223)', () {
+    final SessionMetrics m =
+        analyzeSession(_upwindPayload(), forecastWindFromDeg: 0).metrics;
+
+    expect(m.wind, isNotNull);
+    final UpwindStats? u = m.upwind;
+    expect(u, isNotNull,
+        reason: 'la bolina calcolata deve essere persistita, non solo servire '
+            'a decidere se emettere lowUpwindVmg');
+    expect(u!.pointCount, greaterThan(kMinUpwindPoints));
+    expect(u.isReliable, isTrue);
+    expect(u.avgAngleDeg, closeTo(45, 3));
+    expect(u.avgSpeedMs, closeTo(8, 0.3));
+    expect(u.vmgMs, closeTo(8 * cos(45 * pi / 180), 0.4));
+    // e il blob se la porta dietro
+    expect(SessionMetrics.fromJson(m.toJson()).upwind?.vmgMs,
+        closeTo(u.vmgMs, 1e-9));
+  });
+
+  test('relabelWithWind scrive la bolina quando il vento arriva dopo '
+      'l\'ingest (N223)', () {
+    final ({SessionMetrics metrics, List<TrackPoint> cleanedTrack}) r =
+        analyzeSession(_upwindPayload());
+    // percorso reale dell'app: all'ingest lo spot non e ancora risolto
+    expect(r.metrics.wind, isNull);
+    expect(r.metrics.upwind, isNull);
+
+    final SessionMetrics after = relabelWithWind(
+      metrics: r.metrics,
+      cleanedTrack: r.cleanedTrack,
+      wind: _north,
+    );
+
+    final UpwindStats? u = after.upwind;
+    expect(u, isNotNull,
+        reason: 'SessionEnricher e il percorso normale: se relabelWithWind '
+            'non scrive upwind, la metrica non esiste per nessuna sessione '
+            'reale');
+    expect(u!.pointCount, greaterThan(kMinUpwindPoints));
+    expect(u.isReliable, isTrue);
+    expect(u.avgAngleDeg, closeTo(45, 3));
+    expect(u.avgSpeedMs, closeTo(8, 0.3));
+    expect(u.vmgMs, closeTo(8 * cos(45 * pi / 180), 0.4));
+  });
+
+  test('bolina troppo corta: non persistita, esattamente come non e mostrata',
+      () {
+    // Un solo bordo da 20 s: sopra kMinUpwindRunPoints (e un tratto vero, non
+    // rumore di heading) ma sotto kMinUpwindPoints (campione non presentabile).
+    final List<TrackPoint> shortLeg =
+        upwindTrack(legAngleDeg: 45, legSeconds: 20, legs: 1);
+    final UpwindStats s = computeUpwindStats(track: shortLeg, wind: _north);
+    expect(s.pointCount, greaterThanOrEqualTo(kMinUpwindRunPoints));
+    expect(s.pointCount, lessThan(kMinUpwindPoints));
+    expect(s.isReliable, isFalse);
+
+    final SessionMetrics base = SessionMetrics(
+      speed: analyzeSession(_upwindPayload()).metrics.speed,
+      jumps: const <Jump>[],
+      maneuvers: const <Maneuver>[],
+      foil: null,
+      issues: const <RidingIssue>[],
+    );
+    final SessionMetrics after = relabelWithWind(
+      metrics: base,
+      cleanedTrack: shortLeg,
+      wind: _north,
+    );
+    expect(after.upwind, isNull,
+        reason: 'gate di persistenza e gate di visualizzazione sono lo stesso: '
+            'nel blob non finisce una VMG che la UI mostra come trattino');
   });
 
   test('SessionMetrics round-trip JSON con wind e kind assenti', () {

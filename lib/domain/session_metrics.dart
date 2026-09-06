@@ -51,8 +51,11 @@ class SessionMetrics {
   final SessionWind? wind;
 
   /// Statistica di bolina (VMG e angolo medio dal vento). `null` quando il
-  /// vento non è noto o quando la sessione non contiene tratti di bolina:
-  /// mai zero, che si leggerebbe come "VMG nulla" (N223).
+  /// vento non è noto o quando la sessione non contiene bolina misurata
+  /// abbastanza (`UpwindStats.isReliable`, cioè `kMinUpwindPoints` punti):
+  /// mai zero, che si leggerebbe come "VMG nulla" (N223). Il gate è lo
+  /// stesso che decide se la UI mostra il numero o `—`: qui non arriva nulla
+  /// che l'app non sia disposta a mostrare.
   final UpwindStats? upwind;
 
   const SessionMetrics({

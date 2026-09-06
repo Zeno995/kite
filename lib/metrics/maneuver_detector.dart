@@ -12,7 +12,13 @@ import 'thresholds.dart';
 /// — sono virate osservate — ma restano senza etichetta tack/gybe (N222).
 
 /// Heading punto-a-punto della traccia (grado i = bearing da i-1 a i).
-List<double> _headings(List<TrackPoint> track) {
+///
+/// Pubblica perché `upwind.dart` misura la bolina sugli **stessi** heading su
+/// cui questo file rileva le manovre: due definizioni di heading in due file
+/// diversi si sarebbero potute correggere una sola per volta, facendo
+/// divergere in silenzio manovre e bolina (fix round 1 di E2.8). E2.9
+/// (motore in una passata sola) elimina anche la doppia chiamata.
+List<double> headings(List<TrackPoint> track) {
   final out = <double>[0];
   for (var i = 1; i < track.length; i++) {
     out.add(bearingDeg(
@@ -26,7 +32,7 @@ List<double> _headings(List<TrackPoint> track) {
 /// dell'angolo doppio (statistica assiale).
 double estimateTravelAxisDeg(List<TrackPoint> track) {
   var s = 0.0, c = 0.0;
-  final hs = _headings(track);
+  final hs = headings(track);
   for (var i = 1; i < track.length; i++) {
     if (track[i].speedMs < kMovingSpeedMs) continue;
     final h = hs[i] * pi / 180;
@@ -72,7 +78,7 @@ bool _isStableFrom(List<double> hs, int k) {
 
 List<Maneuver> detectManeuvers(List<TrackPoint> track, {SessionWind? wind}) {
   if (track.length < 12) return const [];
-  final List<double> hs = _headings(track);
+  final List<double> hs = headings(track);
   final List<Maneuver> out = <Maneuver>[];
   var i = 1;
   while (i < track.length) {
@@ -190,7 +196,7 @@ List<Maneuver> labelManeuvers({
   required SessionWind wind,
 }) {
   if (maneuvers.isEmpty) return const <Maneuver>[];
-  final List<double> hs = _headings(track);
+  final List<double> hs = headings(track);
   final List<Maneuver> out = <Maneuver>[];
   // Le manovre sono ordinate e non si sovrappongono: un cursore solo basta
   // per tutte, senza riscandire la traccia una volta per manovra.

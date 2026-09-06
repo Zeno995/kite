@@ -61,8 +61,12 @@ import 'wind.dart';
       upwind: upwind,
     ),
     wind: wind,
-    // pointCount 0 = nessun tratto di bolina misurato: metrica assente
-    upwind: upwind != null && upwind.pointCount > 0 ? upwind : null,
+    // Stesso gate della UI (`UpwindStats.isReliable`): sotto
+    // `kMinUpwindPoints` la bolina non è misurata abbastanza per essere
+    // mostrata, quindi non viene nemmeno persistita né sincronizzata. Un
+    // campione che l'app non mostra non deve poter finire nel coach, nelle
+    // statistiche o nel feed (fix round 1).
+    upwind: upwind != null && upwind.isReliable ? upwind : null,
   );
   return (metrics: metrics, cleanedTrack: track);
 }
@@ -115,6 +119,7 @@ SessionMetrics relabelWithWind({
     foil: metrics.foil,
     issues: issues,
     wind: wind,
-    upwind: upwind.pointCount > 0 ? upwind : null,
+    // Stesso gate di `analyzeSession` e della UI: vedi `UpwindStats.isReliable`.
+    upwind: upwind.isReliable ? upwind : null,
   );
 }

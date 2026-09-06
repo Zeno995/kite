@@ -3,6 +3,7 @@ import 'dart:math';
 import '../domain/session_wind.dart';
 import '../domain/track_point.dart';
 import 'geo.dart';
+import 'maneuver_detector.dart';
 import 'thresholds.dart';
 
 /// Statistica di bolina della sessione: quanto il rider guadagna verso il
@@ -39,6 +40,14 @@ class UpwindStats {
   /// dell'angolo medio dal vento. 0,71 ≈ 45°, 0,50 ≈ 60°, 0,34 ≈ 70°.
   double get efficiency => avgSpeedMs <= 0 ? 0 : vmgMs / avgSpeedMs;
 
+  /// La statistica poggia su abbastanza punti di bolina ([kMinUpwindPoints])
+  /// da essere presentabile come misura. È l'unica soglia di onestà della
+  /// bolina, e vale insieme per la persistenza (`metrics_engine.dart`) e per
+  /// la UI (`session_detail_screen.dart`): finché viveva dentro il widget, il
+  /// blob persistito e sincronizzato poteva contenere una VMG che l'app si
+  /// rifiutava di mostrare (fix round 1 di E2.8).
+  bool get isReliable => pointCount >= kMinUpwindPoints;
+
   Map<String, dynamic> toJson() => {
         'vmgMs': vmgMs,
         'avgAngleDeg': avgAngleDeg,
@@ -52,19 +61,6 @@ class UpwindStats {
         avgSpeedMs: (j['avgSpeedMs'] as num).toDouble(),
         pointCount: (j['pointCount'] as num).toInt(),
       );
-}
-
-/// Heading punto-a-punto (grado i = bearing da i-1 a i). Duplicato minimo di
-/// quello di `maneuver_detector.dart`: E2.9 (motore in una passata sola) li
-/// unifica.
-List<double> _headings(List<TrackPoint> track) {
-  final List<double> out = <double>[0];
-  for (int i = 1; i < track.length; i++) {
-    out.add(bearingDeg(
-        track[i - 1].lat, track[i - 1].lon, track[i].lat, track[i].lon));
-  }
-  if (track.isNotEmpty) out[0] = out.length > 1 ? out[1] : 0;
-  return out;
 }
 
 /// Statistica di bolina sui punti che navigano entro [kUpwindConeDeg] dal
@@ -85,7 +81,11 @@ UpwindStats computeUpwindStats({
   required SessionWind wind,
   List<(int, int)> excludeRanges = const <(int, int)>[],
 }) {
-  final List<double> hs = _headings(track);
+  // Stessa geometria delle manovre, per costruzione: l'heading è quello di
+  // `maneuver_detector.headings` (fix round 1 — la copia locale poteva
+  // divergere da una correzione al bearing applicata a un file solo).
+  // E2.9 fonde le due chiamate in un'unica passata.
+  final List<double> hs = headings(track);
   final List<int> keep = <int>[];
   final List<int> run = <int>[];
 
