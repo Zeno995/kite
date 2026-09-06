@@ -18,9 +18,11 @@ class SynthSession {
   final int expectedFoilTimeS;
   final int expectedPumpCount;
 
-  /// Distanza percorsa in movimento (m), nota per costruzione: 0 per le
-  /// tracce stazionarie, che servono proprio a verificare che il motore non
-  /// la inventi.
+  /// Distanza percorsa (m), nota per costruzione: la somma di `speedMs · dt`
+  /// su ogni passo emesso dal walker, cioè esattamente il cammino che il
+  /// rider sintetico ha fatto. Vale 0 solo dove il rider **non si è mosso**
+  /// (traccia stazionaria: il jitter GPS è rumore, non cammino), mai per
+  /// "non calcolato": ogni builder la valorizza.
   final double expectedDistanceM;
 
   /// Secondi con velocità ≥ soglia di movimento e senza buchi temporali.
@@ -59,6 +61,12 @@ class _Walker {
   double lat = 43.0;
   double lon = 10.0;
   int tMs = 0;
+
+  /// Cammino percorso finora (m): somma di `speedMs · dt` sui passi emessi.
+  /// È la ground truth della distanza, indipendente da come il motore la
+  /// calcola (haversine sui punti) e dalle soglie di `thresholds.dart`.
+  double distanceM = 0;
+
   var _windowIndex = 0;
   final track = <TrackPoint>[];
   final imu = <ImuWindow>[];
@@ -81,6 +89,7 @@ class _Walker {
     // Approssimazione locale: 1° lat ≈ 111111 m; 1° lon ≈ 111111*cos(lat) m.
     lat += d * cos(h) / 111111;
     lon += d * sin(h) / (111111 * cos(lat * pi / 180));
+    distanceM += d;
     track.add(TrackPoint(
         tMs: clockMs,
         lat: lat,
@@ -178,6 +187,7 @@ SynthSession buildKiteSession({
     expectedJumps: jumps,
     expectedManeuvers: legs - 1,
     travelAxisDeg: 90,
+    expectedDistanceM: w.distanceM,
     expectedMovingTimeS: w.track.length - 1,
   );
 }
@@ -238,6 +248,7 @@ SynthSession buildWingSession({
     // le virate (8 s, rms 0.1, ≥3 m/s) restano sul foil: contano nel foil time
     expectedFoilTimeS: foilSegments * foilSeconds + (foilSegments - 1) * 8,
     expectedPumpCount: pumpBursts,
+    expectedDistanceM: w.distanceM,
     expectedMovingTimeS: w.track.length - 1,
   );
 }
@@ -274,6 +285,9 @@ SynthSession buildStationaryJitterSession({int seconds = 300, double jitterM = 3
     expectedJumps: const [],
     expectedManeuvers: 0,
     travelAxisDeg: 0,
+    // il rider è fermo: 0 è la distanza misurata, non un campo non calcolato
+    expectedDistanceM: 0,
+    expectedMovingTimeS: 0,
   );
 }
 
@@ -300,6 +314,7 @@ SynthSession buildSlowTurnSession({double degPerSecond = 8}) {
     expectedJumps: const [],
     expectedManeuvers: 1,
     travelAxisDeg: 90,
+    expectedDistanceM: w.distanceM,
     expectedMovingTimeS: w.track.length - 1,
   );
 }
@@ -329,6 +344,7 @@ SynthSession buildHeadingJitterSession({double jitterDeg = 20}) {
     expectedJumps: const [],
     expectedManeuvers: 1,
     travelAxisDeg: 90,
+    expectedDistanceM: w.distanceM,
     expectedMovingTimeS: w.track.length - 1,
   );
 }
@@ -353,6 +369,9 @@ SynthSession buildGpsGapSession({int gapS = 600}) {
     expectedJumps: const [],
     expectedManeuvers: 0,
     travelAxisDeg: 90,
+    // il rider non si sposta durante il buco (nessun punto emesso): la
+    // distanza vera è solo quella dei 1800 passi a 10 m/s
+    expectedDistanceM: w.distanceM,
     // 1798 intervalli da 1 s: il buco non conta come tempo in movimento
     expectedMovingTimeS: 1798,
   );

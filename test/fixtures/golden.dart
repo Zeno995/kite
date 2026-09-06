@@ -42,9 +42,29 @@ class GoldenSession {
 /// `flutter test`).
 Directory goldenDirectory() => Directory('test/fixtures/golden');
 
-List<GoldenSession> loadGoldenSessions() {
-  final Directory dir = goldenDirectory();
-  if (!dir.existsSync()) return const [];
+/// Cartella vuota e cartella assente sono due cose diverse.
+///
+/// Vuota = nessun golden registrato ancora (field test E13): i test che la
+/// consumano si dichiarano `skipped` con il motivo. Assente/illeggibile =
+/// il loader sta guardando nel posto sbagliato (cartella spostata o
+/// rinominata, `flutter test` lanciato da un'altra cwd): sarebbe uno skip
+/// perenne che nessuno nota, quindi è un fallimento duro.
+///
+/// [from] serve solo ai test di questo loader (cartella inesistente, riga IMU
+/// malformata): in produzione la cartella è sempre [goldenDirectory].
+List<GoldenSession> loadGoldenSessions({Directory? from}) {
+  final Directory dir = from ?? goldenDirectory();
+  if (!dir.existsSync()) {
+    throw StateError(
+      'cartella dei golden non trovata: "${dir.path}" risolta in '
+      '"${dir.absolute.path}" (cwd: "${Directory.current.path}"). '
+      'Non è "nessun golden registrato": è il loader che guarda nel posto '
+      'sbagliato. Eseguire `flutter test` dalla root del package, o '
+      'aggiornare goldenDirectory() se la cartella è stata spostata.',
+    );
+  }
+  // listSync() propaga FileSystemException se la cartella è illeggibile:
+  // anche quello deve essere un errore visibile, non uno skip silenzioso.
   final List<File> files = dir
       .listSync()
       .whereType<File>()

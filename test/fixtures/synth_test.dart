@@ -44,6 +44,25 @@ void main() {
     expect(s.expectedDistanceM, 0);
   });
 
+  test('distanza attesa: somma di speedMs·dt, nota per costruzione', () {
+    // 2 bordi col salto (59×12 + 12 + 11 + 10 = 741 m), 2 bordi pieni
+    // (60×12 = 720 m), 3 virate da 8 s a 6 m/s (144 m).
+    expect(buildKiteSession().expectedDistanceM, closeTo(3066, 0.001));
+    // per segmento: 20×2 + 5×3.5 + 40×5 = 257,5 m; 2 segmenti + virata 8×4.
+    expect(buildWingSession().expectedDistanceM, closeTo(547, 0.001));
+  });
+
+  test('buco GPS: il buco non aggiunge cammino alla distanza attesa', () {
+    final s = buildGpsGapSession(gapS: 600);
+    // 1800 punti a 10 m/s; durante il buco il rider non emette punti e non
+    // percorre nulla.
+    expect(s.expectedDistanceM, closeTo(18000, 0.001));
+    // invariante: con dt = 1 s la distanza è la somma delle velocità dei punti
+    final double fromTrack =
+        s.payload.track.fold<double>(0, (double a, p) => a + p.speedMs);
+    expect(s.expectedDistanceM, closeTo(fromTrack, 0.001));
+  });
+
   test('virata lenta: rotazione graduale sotto la soglia di stabilità per punto', () {
     final s = buildSlowTurnSession(degPerSecond: 8);
     expect(s.expectedManeuvers, 1);
