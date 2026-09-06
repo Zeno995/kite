@@ -39,6 +39,12 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+    // `feedPostProvider`/`postCommentsProvider` sono `autoDispose` (N260,
+    // E1.13): senza un listener persistente il container li libererebbe fra
+    // un `await` e l'altro, azzerando lo stato che questi test costruiscono
+    // a mano evento per evento.
+    container.listen(feedPostProvider('p1'), (_, _) {});
+    container.listen(postCommentsProvider('p1'), (_, _) {});
     await container.read(feedPostProvider('p1').future);
   });
 

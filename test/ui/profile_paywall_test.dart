@@ -33,6 +33,10 @@ class _FakeProfileApi implements ProfileApi {
   final Map<String, Map<String, dynamic>> profiles = {};
   final Set<String> takenUsernames = {};
 
+  /// (follower, followee) pairs — stessa forma di
+  /// `test/data/profile_repository_test.dart:15`'s `FakeProfileApi.follows`.
+  final Set<(String, String)> follows = {};
+
   @override
   Future<Map<String, dynamic>?> fetchProfile(String userId) async {
     final Map<String, dynamic>? row = profiles[userId];
@@ -66,19 +70,24 @@ class _FakeProfileApi implements ProfileApi {
       'https://storage.test/$userId/avatar.jpg';
 
   @override
-  Future<int> countFollowers(String userId) async => 0;
+  Future<int> countFollowers(String userId) async => follows.where((pair) => pair.$2 == userId).length;
 
   @override
-  Future<int> countFollowing(String userId) async => 0;
+  Future<int> countFollowing(String userId) async => follows.where((pair) => pair.$1 == userId).length;
 
   @override
-  Future<bool> isFollowing({required String followerId, required String followeeId}) async => false;
+  Future<bool> isFollowing({required String followerId, required String followeeId}) async =>
+      follows.contains((followerId, followeeId));
 
   @override
-  Future<void> follow({required String followerId, required String followeeId}) async {}
+  Future<void> follow({required String followerId, required String followeeId}) async {
+    follows.add((followerId, followeeId));
+  }
 
   @override
-  Future<void> unfollow({required String followerId, required String followeeId}) async {}
+  Future<void> unfollow({required String followerId, required String followeeId}) async {
+    follows.remove((followerId, followeeId));
+  }
 
   @override
   Future<void> insertReport({
@@ -471,6 +480,77 @@ void main() {
     ];
 
     testWidgets(
+      'identity section: una fetch fallita mostra "Profilo non disponibile" + RIPROVA, mai 0 follower (N310)',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final _FailingProfileApi api = _FailingProfileApi();
+
+        await tester.pumpWidget(
+          _profileApp(prefs, db, extraOverrides: realProfileOverrides('u1', api)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('profile-identity-error')), findsOneWidget);
+        expect(find.text('Profilo non disponibile'), findsOneWidget);
+        expect(find.text('RIPROVA'), findsOneWidget);
+        // Data honesty: mai contatori inventati né "Scegli uno username" su errore.
+        expect(find.textContaining('0 follower'), findsNothing);
+        expect(find.text('Scegli uno username'), findsNothing);
+
+        // Il retry rifà davvero entrambe le fetch.
+        api.failing = false;
+        await tester.tap(find.byKey(const ValueKey('profile-identity-retry')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('profile-identity-error')), findsNothing);
+        expect(find.text('@riderone'), findsOneWidget);
+
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
+      'toggleFollowAction invalida anche i contatori del follower (A37)',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final _FakeProfileApi api = _FakeProfileApi()
+          ..profiles['u1'] = {'id': 'u1', 'username': 'riderone'}
+          ..profiles['other'] = {'id': 'other', 'username': 'sofia'};
+
+        late WidgetRef capturedRef;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              preferencesProvider.overrideWithValue(prefs),
+              kiteDbProvider.overrideWithValue(db),
+              ...realProfileOverrides('u1', api),
+            ],
+            child: MaterialApp(
+              theme: kiteDarkTheme,
+              home: Consumer(
+                builder: (BuildContext context, WidgetRef ref, Widget? child) {
+                  capturedRef = ref;
+                  final ProfileCounts? counts = ref.watch(profileCountsProvider('u1')).valueOrNull;
+                  return Scaffold(
+                    body: Text(counts == null ? '—' : 'following:${counts.following}'),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('following:0'), findsOneWidget);
+
+        await toggleFollowAction(capturedRef, 'other', currentlyFollowing: false);
+        await tester.pumpAndSettle();
+
+        expect(find.text('following:1'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
       'identity section (T12): signed in + online shows real follower/following '
       'counts and a "choose username" prompt when none is claimed yet',
       (tester) async {
@@ -709,4 +789,28 @@ void main() {
       await tester.pumpAndSettle();
     });
   });
+}
+
+/// Fallisce finché [failing] è `true` — per lo stato d'errore onesto della
+/// identity row (N310).
+class _FailingProfileApi extends _FakeProfileApi {
+  bool failing = true;
+
+  @override
+  Future<Map<String, dynamic>?> fetchProfile(String userId) async {
+    if (failing) throw Exception('rete non disponibile');
+    return {'id': userId, 'username': 'riderone'};
+  }
+
+  @override
+  Future<int> countFollowers(String userId) async {
+    if (failing) throw Exception('rete non disponibile');
+    return 0;
+  }
+
+  @override
+  Future<int> countFollowing(String userId) async {
+    if (failing) throw Exception('rete non disponibile');
+    return 0;
+  }
 }

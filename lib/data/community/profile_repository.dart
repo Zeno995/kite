@@ -421,10 +421,15 @@ class ProfileRepository {
   Future<bool> isFollowing({required String followerId, required String followeeId}) =>
       _api.isFollowing(followerId: followerId, followeeId: followeeId);
 
+  /// I due `count` sono indipendenti: `Future.wait` li paga una volta sola
+  /// invece di due RTT in serie (N264 — su rete mobile a 300 ms il mini
+  /// profilo passava da ~1,2 s a ~0,6 s).
   Future<ProfileCounts> counts(String userId) async {
-    final int followers = await _api.countFollowers(userId);
-    final int following = await _api.countFollowing(userId);
-    return ProfileCounts(followers: followers, following: following);
+    final List<int> both = await Future.wait<int>([
+      _api.countFollowers(userId),
+      _api.countFollowing(userId),
+    ]);
+    return ProfileCounts(followers: both[0], following: both[1]);
   }
 
   static const Set<String> _kValidTargetKinds = {'session', 'comment', 'profile'};
@@ -517,33 +522,31 @@ final profileRepositoryProvider = Provider<ProfileRepository?>((ref) {
   return api == null ? null : ProfileRepository(api);
 });
 
-/// The signed-in user's own resolved profile — `null` when signed out,
-/// offline, or the fetch fails. Invalidated after every mutation that
-/// touches it (`claimUsernameAction`/`setDisplayNameAction`/`uploadAvatarAction`
-/// below) so the Profile screen picks up the change immediately.
-final myProfileProvider = FutureProvider<Profile?>((ref) async {
+/// Il profilo dell'utente autenticato. `null` **solo** quando è davvero
+/// assente (sloggato, offline, riga inesistente): un errore di rete resta un
+/// `AsyncError` e la UI mostra "Profilo non disponibile · RIPROVA" (N310).
+/// Prima un `catch (_)` lo trasformava in `null` e, essendo il provider non
+/// autoDispose, quel `null` restava in cache fino al riavvio: il Profilo
+/// mostrava "Scegli uno username" a chi lo username ce l'aveva.
+/// `autoDispose`: uscendo dalla tab Profilo la entry si libera e al rientro
+/// si rifà la fetch (N260).
+final myProfileProvider = FutureProvider.autoDispose<Profile?>((ref) async {
   final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
   final String? userId = ref.watch(authUserProvider).valueOrNull?.id;
   if (repo == null || userId == null) return null;
-  try {
-    return await repo.fetchProfile(userId);
-  } catch (e, st) {
-    KiteLog.w('profile', 'fetch profilo proprio fallito', error: e, stackTrace: st);
-    return null;
-  }
+  return repo.fetchProfile(userId);
 });
 
-/// Real follower/following counts for [userId] — used by both the Profile
-/// screen (own counts) and the mini profile sheet (another rider's).
-final profileCountsProvider = FutureProvider.family<ProfileCounts, String>((ref, userId) async {
+/// Contatori follower/following reali di [userId]. Nessun fallback `0/0` su
+/// errore (N310: erano numeri inventati) — l'errore arriva alla UI, che
+/// mostra `—`. `autoDispose` per la stessa ragione di [myProfileProvider].
+final profileCountsProvider = FutureProvider.autoDispose.family<ProfileCounts, String>((
+  ref,
+  userId,
+) async {
   final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
   if (repo == null) return const ProfileCounts(followers: 0, following: 0);
-  try {
-    return await repo.counts(userId);
-  } catch (e, st) {
-    KiteLog.w('profile', 'counts follower fallito per $userId', error: e, stackTrace: st);
-    return const ProfileCounts(followers: 0, following: 0);
-  }
+  return repo.counts(userId);
 });
 
 /// Bundle the mini-profile sheet needs in one round trip of provider reads —
@@ -556,17 +559,26 @@ class MiniProfileData {
   final bool isFollowing;
 }
 
-/// `null` — offline, the user doesn't exist, or the fetch failed.
-final miniProfileProvider = FutureProvider.family<MiniProfileData?, String>((ref, userId) async {
+/// `null` — offline o l'utente non esiste. `autoDispose` (N260): riaprendo la
+/// sheet di un rider i contatori vengono rifatti invece di restare quelli
+/// della prima apertura. `fetchProfile` deve precedere le altre due (serve a
+/// sapere se il profilo esiste), ma `counts` e `isFollowing` sono
+/// indipendenti fra loro e partono insieme (N264).
+final miniProfileProvider = FutureProvider.autoDispose.family<MiniProfileData?, String>((
+  ref,
+  userId,
+) async {
   final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
   if (repo == null) return null;
   final Profile? profile = await repo.fetchProfile(userId);
   if (profile == null) return null;
-  final ProfileCounts counts = await repo.counts(userId);
   final String? me = ref.watch(authUserProvider).valueOrNull?.id;
-  final bool following = (me == null || me == userId)
-      ? false
-      : await repo.isFollowing(followerId: me, followeeId: userId);
+  final (ProfileCounts counts, bool following) = await (
+    repo.counts(userId),
+    (me == null || me == userId)
+        ? Future<bool>.value(false)
+        : repo.isFollowing(followerId: me, followeeId: userId),
+  ).wait;
   return MiniProfileData(profile: profile, counts: counts, isFollowing: following);
 });
 
@@ -600,10 +612,11 @@ Future<void> uploadAvatarAction(WidgetRef ref, Uint8List bytes) async {
 
 /// Toggles follow state on [targetUserId] for the signed-in user, then
 /// refreshes both [miniProfileProvider] and [profileCountsProvider] for that
-/// target. Caller must already have gated this behind `ensureSignedIn`
-/// (same "mutations pass through ensureSignedIn" convention every other
-/// community mutation in this codebase follows) — a `null` current user
-/// here is a defensive no-op.
+/// target **and** for the signed-in user itself (A37: a follow also moves
+/// the follower's own FOLLOWING count). Caller must already have gated this
+/// behind `ensureSignedIn` (same "mutations pass through ensureSignedIn"
+/// convention every other community mutation in this codebase follows) — a
+/// `null` current user here is a defensive no-op.
 Future<void> toggleFollowAction(WidgetRef ref, String targetUserId, {required bool currentlyFollowing}) async {
   final ProfileRepository? repo = ref.read(profileRepositoryProvider);
   final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
@@ -615,6 +628,10 @@ Future<void> toggleFollowAction(WidgetRef ref, String targetUserId, {required bo
   }
   ref.invalidate(miniProfileProvider(targetUserId));
   ref.invalidate(profileCountsProvider(targetUserId));
+  // A37: un follow cambia anche il FOLLOWING *del follower*. Senza queste due
+  // righe la tab Profilo restava ferma al valore precedente fino al riavvio.
+  ref.invalidate(miniProfileProvider(userId));
+  ref.invalidate(profileCountsProvider(userId));
 }
 
 Future<void> reportAction(

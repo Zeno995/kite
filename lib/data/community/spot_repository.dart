@@ -385,8 +385,13 @@ class SpotGroupRepository {
     final Map<String, dynamic>? row = await _api.fetchGroupBySpot(spotId);
     if (row == null) return null;
     final String groupId = row['id'] as String;
-    final int memberCount = await _api.countMembers(groupId);
-    final bool member = userId == null ? false : await _api.isMember(groupId: groupId, userId: userId);
+    // `groupId` serve a entrambe, ma fra loro sono indipendenti (N264).
+    final (int memberCount, bool member) = await (
+      _api.countMembers(groupId),
+      userId == null
+          ? Future<bool>.value(false)
+          : _api.isMember(groupId: groupId, userId: userId),
+    ).wait;
     return SpotGroupInfo(groupId: groupId, memberCount: memberCount, isMember: member);
   }
 

@@ -555,4 +555,82 @@ void main() {
       expect(api.profiles['user-A']!['display_name'], 'Enzo');
     });
   });
+
+  group('provider del profilo — errori e round trip (E1.13)', () {
+    test('profileCountsProvider propaga l\'errore invece di cacheare 0/0 (N310)', () async {
+      final _ThrowingProfileApi api = _ThrowingProfileApi();
+      final ProviderContainer container = ProviderContainer(
+        overrides: [profileRepositoryProvider.overrideWithValue(ProfileRepository(api))],
+      );
+      addTearDown(container.dispose);
+
+      await expectLater(
+        container.read(profileCountsProvider('me').future),
+        throwsA(isA<SocketExceptionStub>()),
+      );
+      // E resta un errore anche alla seconda lettura: nessun 0/0 in cache.
+      await expectLater(
+        container.read(profileCountsProvider('me').future),
+        throwsA(isA<SocketExceptionStub>()),
+      );
+    });
+
+    test('ProfileRepository.counts lancia followers e following in parallelo (N264)', () async {
+      final _SlowProfileApi api = _SlowProfileApi();
+      final ProfileRepository repo = ProfileRepository(api);
+
+      final ProfileCounts counts = await repo.counts('u1');
+
+      expect(counts.followers, 3);
+      expect(counts.following, 5);
+      // Entrambe le chiamate sono partite prima che la prima si completasse.
+      expect(api.maxConcurrent, 2);
+    });
+  });
+}
+
+/// Ogni lettura fallisce — usata per verificare che i provider non
+/// trasformino un errore transitorio in un valore finto cacheato.
+class _ThrowingProfileApi extends FakeProfileApi {
+  @override
+  Future<Map<String, dynamic>?> fetchProfile(String userId) async {
+    callLog.add('fetchProfile:$userId');
+    throw const SocketExceptionStub();
+  }
+
+  @override
+  Future<int> countFollowers(String userId) async => throw const SocketExceptionStub();
+
+  @override
+  Future<int> countFollowing(String userId) async => throw const SocketExceptionStub();
+}
+
+/// `FakeProfileApi` (riga 8) implementa `ProfileApi` con metodi concreti:
+/// `extends` funziona senza modifiche al file esistente.
+
+class SocketExceptionStub implements Exception {
+  const SocketExceptionStub();
+  @override
+  String toString() => 'rete non disponibile';
+}
+
+/// Conta quante chiamate sono contemporaneamente in volo: `maxConcurrent == 2`
+/// prova che `counts` non le esegue in serie.
+class _SlowProfileApi extends FakeProfileApi {
+  int inFlight = 0;
+  int maxConcurrent = 0;
+
+  Future<int> _delayed(int value) async {
+    inFlight++;
+    if (inFlight > maxConcurrent) maxConcurrent = inFlight;
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    inFlight--;
+    return value;
+  }
+
+  @override
+  Future<int> countFollowers(String userId) => _delayed(3);
+
+  @override
+  Future<int> countFollowing(String userId) => _delayed(5);
 }

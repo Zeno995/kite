@@ -157,36 +157,39 @@ class LeaderboardRepository {
     String? currentUserId,
     int limit = 50,
   }) async {
-    final List<Map<String, dynamic>> rows = await _api.fetchLeaderboard(
-      period: period.wire,
-      sport: sport.name,
-      metric: metric.wire,
-      spotId: spotId,
-      limit: limit,
-    );
+    final (List<Map<String, dynamic>> rows, Map<String, dynamic>? myRow) = await (
+      _api.fetchLeaderboard(
+        period: period.wire,
+        sport: sport.name,
+        metric: metric.wire,
+        spotId: spotId,
+        limit: limit,
+      ),
+      currentUserId == null
+          ? Future<Map<String, dynamic>?>.value()
+          : _api.fetchMyRank(
+              period: period.wire,
+              sport: sport.name,
+              metric: metric.wire,
+              spotId: spotId,
+            ),
+    ).wait;
+
     final List<LeaderboardEntry> entries = [
       for (final Map<String, dynamic> row in rows)
         if (currentUserId == null || row['user_id'] != currentUserId) _parseEntry(row, sport),
     ]..sort((a, b) => a.rank.compareTo(b.rank));
 
     LeaderboardEntry? you;
-    if (currentUserId != null) {
-      final Map<String, dynamic>? myRow = await _api.fetchMyRank(
-        period: period.wire,
-        sport: sport.name,
-        metric: metric.wire,
-        spotId: spotId,
+    if (myRow != null) {
+      you = LeaderboardEntry(
+        rank: (myRow['rank'] as num).toInt(),
+        name: 'You',
+        sport: sport,
+        jumpsCount: null,
+        valueM: (myRow['value'] as num).toDouble(),
+        isYou: true,
       );
-      if (myRow != null) {
-        you = LeaderboardEntry(
-          rank: (myRow['rank'] as num).toInt(),
-          name: 'You',
-          sport: sport,
-          jumpsCount: null,
-          valueM: (myRow['value'] as num).toDouble(),
-          isYou: true,
-        );
-      }
     }
     return LeaderboardPage(entries: entries, you: you);
   }

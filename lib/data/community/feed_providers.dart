@@ -305,8 +305,10 @@ final feedPostsProvider = AsyncNotifierProvider<FeedPostsNotifier, FeedPostsStat
 ///
 /// Notifier (non più `FutureProvider`) perché il realtime e le mutazioni
 /// locali devono poter **correggere** il conteggio senza rileggere la riga
-/// con i suoi 5 embed a ogni evento (N258).
-class PostDetailNotifier extends FamilyAsyncNotifier<PostDetail?, String> {
+/// con i suoi 5 embed a ogni evento (N258). `AutoDispose` (N260): il pop di
+/// `PostDetailScreen` libera post e lista commenti, e la riapertura rifetcha
+/// invece di mostrare contatori/commenti fermi alla prima apertura.
+class PostDetailNotifier extends AutoDisposeFamilyAsyncNotifier<PostDetail?, String> {
   @override
   Future<PostDetail?> build(String sessionId) async {
     final FeedRepository? repo = ref.watch(feedRepositoryProvider);
@@ -353,11 +355,16 @@ class PostDetailNotifier extends FamilyAsyncNotifier<PostDetail?, String> {
   }
 }
 
-final feedPostProvider = AsyncNotifierProvider.family<PostDetailNotifier, PostDetail?, String>(
+final feedPostProvider = AsyncNotifierProvider.autoDispose.family<PostDetailNotifier, PostDetail?, String>(
   PostDetailNotifier.new,
 );
 
-final postCommentsProvider = FutureProvider.family<List<Comment>, String>((ref, sessionId) async {
+/// `autoDispose` (N260): stessa ragione di [feedPostProvider] — la lista
+/// commenti non deve restare ferma alla prima apertura del post.
+final postCommentsProvider = FutureProvider.autoDispose.family<List<Comment>, String>((
+  ref,
+  sessionId,
+) async {
   final FeedRepository? repo = ref.watch(feedRepositoryProvider);
   if (repo == null) return const [];
   return repo.fetchComments(sessionId);

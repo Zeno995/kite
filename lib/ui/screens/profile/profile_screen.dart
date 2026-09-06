@@ -372,11 +372,63 @@ class _RealIdentitySection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (ref.watch(profileRepositoryProvider) == null) return const SizedBox.shrink();
 
-    final Profile? profile = ref.watch(myProfileProvider).valueOrNull;
-    final ProfileCounts counts =
-        ref.watch(profileCountsProvider(userId)).valueOrNull ??
-        const ProfileCounts(followers: 0, following: 0);
+    final AsyncValue<Profile?> profileAsync = ref.watch(myProfileProvider);
+    final AsyncValue<ProfileCounts> countsAsync = ref.watch(profileCountsProvider(userId));
+
+    // N310 — data honesty: un errore di rete non diventa "Scegli uno
+    // username" né "0 follower". Riga d'errore con RIPROVA che rifà davvero
+    // entrambe le fetch.
+    if (profileAsync.hasError || countsAsync.hasError) {
+      return Container(
+        key: const ValueKey('profile-identity-error'),
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          border: Border.all(color: colors.hairlineSubtle),
+          borderRadius: BorderRadius.circular(KiteRadii.r2),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Profilo non disponibile',
+                style: KiteText.note(color: colors.textTertiary),
+              ),
+            ),
+            Semantics(
+              button: true,
+              child: InkWell(
+                key: const ValueKey('profile-identity-retry'),
+                onTap: () {
+                  ref.invalidate(myProfileProvider);
+                  ref.invalidate(profileCountsProvider(userId));
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                  child: Text(
+                    'RIPROVA',
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w500,
+                      fontSize: 10,
+                      color: colors.signal,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final Profile? profile = profileAsync.valueOrNull;
+    final ProfileCounts? counts = countsAsync.valueOrNull;
     final String usernameLabel = profile?.username != null ? '@${profile!.username}' : 'Scegli uno username';
+    // Durante il caricamento i contatori sono `—`, mai 0 (data honesty).
+    final String countsLabel = counts == null
+        ? '— follower · — following'
+        : '${counts.followers} follower · ${counts.following} following';
 
     return Semantics(
       button: true,
@@ -422,7 +474,7 @@ class _RealIdentitySection extends ConsumerWidget {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      '${counts.followers} follower · ${counts.following} following',
+                      countsLabel,
                       style: TextStyle(
                         fontFamily: 'IBMPlexMono',
                         fontWeight: FontWeight.w400,
