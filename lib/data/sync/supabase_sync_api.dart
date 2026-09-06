@@ -135,6 +135,49 @@ class SupabaseSyncApi implements SyncApi {
     );
   });
 
+  @override
+  Future<List<RemoteOwnSession>> fetchOwnSessions({
+    DateTime? beforeStartedAt,
+    String? beforeId,
+    int limit = kPullPageSize,
+  }) => _guarded(() async {
+    final dynamic result = await _client.rpc<dynamic>(
+      'get_own_sessions',
+      params: {
+        'p_before_started_at': beforeStartedAt?.toUtc().toIso8601String(),
+        'p_before_id': beforeId,
+        'p_limit': limit,
+      },
+    );
+    return [
+      for (final Map<String, dynamic> row in (result as List).cast<Map<String, dynamic>>())
+        RemoteOwnSession.fromJson(row),
+    ];
+  });
+
+  @override
+  Future<List<RemoteGear>> fetchOwnGear() => _guarded(() async {
+    final List<Map<String, dynamic>> rows = await _client
+        .from('gear')
+        .select('id,user_id,kind,name,size_label');
+    return [
+      for (final Map<String, dynamic> row in rows)
+        RemoteGear(
+          id: row['id'] as String,
+          userId: row['user_id'] as String,
+          kind: row['kind'] as String,
+          name: row['name'] as String,
+          sizeLabel: (row['size_label'] as String?) ?? '',
+        ),
+    ];
+  });
+
+  @override
+  Future<List<int>> downloadTrack(String trackRef) => _guarded(() async {
+    final Uint8List bytes = await _client.storage.from('tracks').download(trackRef);
+    return bytes;
+  });
+
   /// Runs [action], passing whatever it throws through [classifySyncError].
   /// Se la classificazione restituisce la stessa istanza (errore
   /// transitorio) l'eccezione risale intatta con il suo stack; altrimenti

@@ -32,6 +32,54 @@ class FakeSyncApi implements SyncApi {
     if (error != null) throw error;
   }
 
+  /// Lettura (N141): il "server" da cui `pullOwnSessions` ripesca lo
+  /// storico. `ownSessions` è la tabella `sessions` remota vista dalla RPC
+  /// `get_own_sessions`, `storedTracks` è il bucket `tracks` indicizzato per
+  /// path.
+  final List<RemoteOwnSession> ownSessions = [];
+  final List<RemoteGear> ownGear = [];
+  final Map<String, List<int>> storedTracks = {};
+  final List<String> downloadedTrackRefs = [];
+  int fetchOwnSessionsCalls = 0;
+
+  @override
+  Future<List<RemoteOwnSession>> fetchOwnSessions({
+    DateTime? beforeStartedAt,
+    String? beforeId,
+    int limit = kPullPageSize,
+  }) async {
+    fetchOwnSessionsCalls++;
+    _maybeThrow('fetchOwnSessions');
+    final List<RemoteOwnSession> sorted = List.of(ownSessions)
+      ..sort((a, b) {
+        final int byDate = b.startedAt.compareTo(a.startedAt);
+        return byDate != 0 ? byDate : b.id.compareTo(a.id);
+      });
+    final Iterable<RemoteOwnSession> after = beforeStartedAt == null
+        ? sorted
+        : sorted.where(
+            (s) =>
+                s.startedAt.isBefore(beforeStartedAt) ||
+                (s.startedAt.isAtSameMomentAs(beforeStartedAt) && s.id.compareTo(beforeId ?? '') < 0),
+          );
+    return after.take(limit).toList();
+  }
+
+  @override
+  Future<List<RemoteGear>> fetchOwnGear() async {
+    _maybeThrow('fetchOwnGear');
+    return List.of(ownGear);
+  }
+
+  @override
+  Future<List<int>> downloadTrack(String trackRef) async {
+    downloadedTrackRefs.add(trackRef);
+    _maybeThrow('downloadTrack');
+    final List<int>? bytes = storedTracks[trackRef];
+    if (bytes == null) throw const SyncPermanentException('404', 'track assente');
+    return bytes;
+  }
+
   @override
   Future<String> uploadTrack(String sessionId, String userId, List<int> gzipBytes) async {
     uploadTrackCalls.add(sessionId);

@@ -19,6 +19,10 @@
 /// below are safe to repeat.
 library;
 
+/// Righe per pagina di [SyncApi.fetchOwnSessions] — allineato al `p_limit`
+/// di `get_own_sessions` (che clampa comunque a 200 lato server).
+const int kPullPageSize = 50;
+
 abstract interface class SyncApi {
   /// Uploads the gzip-compressed track JSON to Storage bucket `tracks` at
   /// `<userId>/<sessionId>.json.gz` (upsert allowed by the bucket's own
@@ -62,6 +66,28 @@ abstract interface class SyncApi {
     Map<String, dynamic>? conditions,
     required DateTime clientUpdatedAt,
   });
+
+  /// RPC `get_own_sessions` — una pagina di sessioni **proprie**, dalla più
+  /// recente, con metriche e id del gear collegato. Cursore keyset esclusivo
+  /// su `(started_at, id)`: `null` per la prima pagina. Serve al ripristino
+  /// dello storico dopo un reinstall (N141); non tocca mai le sessioni di
+  /// altri utenti (RLS `sessions_select_own`, la funzione è `security
+  /// invoker`).
+  Future<List<RemoteOwnSession>> fetchOwnSessions({
+    DateTime? beforeStartedAt,
+    String? beforeId,
+    int limit,
+  });
+
+  /// Tutto il gear dell'utente (`gear` RLS `gear_own`) — il catalogo locale
+  /// va ripopolato prima di ricollegarlo alle sessioni scaricate.
+  Future<List<RemoteGear>> fetchOwnGear();
+
+  /// Scarica dal bucket privato `tracks` l'oggetto a [trackRef] (il valore
+  /// di `session_metrics.track_ref`, scritto da [uploadTrack] e finora mai
+  /// riletto). Restituisce i byte gzip *non* scompattati: la decompressione
+  /// avviene fuori dall'isolate UI.
+  Future<List<int>> downloadTrack(String trackRef);
 }
 
 /// Thrown by a [SyncApi] implementation when a request failed because the
@@ -231,4 +257,71 @@ class RemoteGear {
     'name': name,
     'size_label': sizeLabel,
   };
+}
+
+/// Una riga di `get_own_sessions`: la sessione, il suo blob metriche
+/// versionato, il riferimento alla traccia e gli id del gear collegato.
+class RemoteOwnSession {
+  const RemoteOwnSession({
+    required this.id,
+    required this.sport,
+    required this.spotId,
+    required this.startedAt,
+    required this.durationS,
+    required this.visibility,
+    required this.notes,
+    required this.feeling,
+    required this.conditions,
+    required this.publishedAt,
+    required this.clientUpdatedAt,
+    required this.metrics,
+    required this.metricsVersion,
+    required this.trackRef,
+    required this.trackVersion,
+    required this.gearIds,
+  });
+
+  factory RemoteOwnSession.fromJson(Map<String, dynamic> row) => RemoteOwnSession(
+    id: row['id'] as String,
+    sport: row['sport'] as String,
+    spotId: row['spot_id'] as String?,
+    startedAt: DateTime.parse(row['started_at'] as String).toUtc(),
+    durationS: (row['duration_s'] as num).toInt(),
+    visibility: row['visibility'] as String,
+    notes: row['notes'] as String?,
+    feeling: (row['feeling'] as num?)?.toInt(),
+    conditions: (row['conditions'] as Map?)?.cast<String, dynamic>(),
+    publishedAt: row['published_at'] == null
+        ? null
+        : DateTime.parse(row['published_at'] as String).toUtc(),
+    clientUpdatedAt: row['client_updated_at'] == null
+        ? null
+        : DateTime.parse(row['client_updated_at'] as String).toUtc(),
+    metrics: (row['metrics'] as Map?)?.cast<String, dynamic>(),
+    metricsVersion: (row['metrics_version'] as num?)?.toInt() ?? 1,
+    trackRef: row['track_ref'] as String?,
+    trackVersion: (row['track_version'] as num?)?.toInt() ?? 1,
+    gearIds: (row['gear_ids'] as List<dynamic>?)?.cast<String>() ?? const [],
+  );
+
+  final String id;
+  final String sport;
+  final String? spotId;
+  final DateTime startedAt;
+  final int durationS;
+  final String visibility;
+  final String? notes;
+  final int? feeling;
+  final Map<String, dynamic>? conditions;
+  final DateTime? publishedAt;
+  final DateTime? clientUpdatedAt;
+
+  /// `null` se `session_metrics` non ha (ancora) una riga per la sessione —
+  /// una pubblicazione interrotta prima della RPC atomica di `publish_session`.
+  /// La sessione viene saltata invece di essere inserita con metriche finte.
+  final Map<String, dynamic>? metrics;
+  final int metricsVersion;
+  final String? trackRef;
+  final int trackVersion;
+  final List<String> gearIds;
 }

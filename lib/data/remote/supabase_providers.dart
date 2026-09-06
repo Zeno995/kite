@@ -107,6 +107,10 @@ final syncResumeProvider = Provider<void>((ref) {
     // as every other drain trigger (`SyncService._kick`, `main.dart`'s own
     // `_kickSync`) — the outbox drains in the background.
     unawaited(sync.drainOnce());
+    // N141: il primo evento auth dopo l'avvio è anche quello del ripristino
+    // di sessione, quindi questa è l'unica sede necessaria — a DB pieno il
+    // pull inserisce 0 righe e costa una RPC.
+    unawaited(sync.pullOwnSessions());
   });
   ref.onDispose(sub.cancel);
 });

@@ -24,6 +24,7 @@ import 'package:drift/drift.dart';
 
 import '../../core/kite_log.dart';
 import '../../domain/session_metrics.dart';
+import '../../domain/sport.dart';
 import '../../metrics/thresholds.dart';
 import '../db.dart';
 import '../session_dao.dart';
@@ -102,6 +103,12 @@ class SyncService {
   bool _authPaused = false;
   bool _draining = false;
 
+  /// `true` mentre un [pullOwnSessions] è in corso: il ripristino post-
+  /// reinstall è idempotente ma costoso (una RPC per pagina più un download
+  /// per traccia), e il listener auth può innescarlo due volte di fila
+  /// (`initialSession` seguito da `tokenRefreshed`).
+  bool _pulling = false;
+
   /// Invocata alla fine di ogni [drainOnce] (anche senza entry): il
   /// `SyncScheduler` la usa per riarmare il timer sul prossimo retry (N144).
   void Function()? onDrainFinished;
@@ -140,6 +147,108 @@ class SyncService {
   /// resume/start, or just let the next enqueue do it).
   void resumeAfterAuth() {
     _authPaused = false;
+  }
+
+  /// Ripopola il DB locale dalle sessioni già pubblicate sul server
+  /// (N141 — reinstall o nuovo iPhone senza ripristino da backup: il watch
+  /// cancella il payload dopo l'ack, `TransferOutbox.swift`, quindi il
+  /// server è l'unica copia rimasta). Restituisce quante sessioni ha
+  /// inserito.
+  ///
+  /// Regole: mai sovrascrivere una riga locale (le annotazioni locali
+  /// vincono sempre — stessa first-write-wins di `insertFullSession`); una
+  /// sessione senza blob metriche, o con un blob che il parser versionato
+  /// rifiuta, viene saltata e loggata invece di essere inserita con numeri
+  /// inventati; una traccia mancante o non scaricabile non impedisce il
+  /// recupero della sessione (traccia vuota = "nessun tracciato", non un
+  /// tracciato finto).
+  Future<int> pullOwnSessions() async {
+    final String? userId = _currentUserId();
+    if (userId == null || _authPaused || _pulling) return 0;
+    _pulling = true;
+    var inserted = 0;
+    try {
+      await db.sessionDao.upsertPulledGear(await api.fetchOwnGear());
+
+      DateTime? beforeStartedAt;
+      String? beforeId;
+      while (true) {
+        final List<RemoteOwnSession> rows = await api.fetchOwnSessions(
+          beforeStartedAt: beforeStartedAt,
+          beforeId: beforeId,
+          limit: kPullPageSize,
+        );
+        if (rows.isEmpty) break;
+        for (final RemoteOwnSession row in rows) {
+          if (await _insertPulled(row, userId)) inserted++;
+        }
+        beforeStartedAt = rows.last.startedAt;
+        beforeId = rows.last.id;
+        if (rows.length < kPullPageSize) break;
+      }
+    } on SyncAuthException catch (e, st) {
+      _authPaused = true;
+      KiteLog.w('sync', 'pullOwnSessions: sessione non valida', error: e, stackTrace: st);
+    } catch (e, st) {
+      // Best-effort: un pull fallito non deve impedire l'uso dell'app né
+      // bloccare il worker di scrittura; riparte al prossimo sign-in.
+      KiteLog.w('sync', 'pullOwnSessions fallito', error: e, stackTrace: st);
+    } finally {
+      _pulling = false;
+    }
+    return inserted;
+  }
+
+  /// `true` se la riga è stata davvero inserita.
+  Future<bool> _insertPulled(RemoteOwnSession row, String userId) async {
+    if (await db.sessionDao.metaById(row.id) != null) return false;
+
+    final Map<String, dynamic>? blob = row.metrics;
+    if (blob == null) {
+      KiteLog.w('sync', 'pull: sessione ${row.id} senza session_metrics, saltata');
+      return false;
+    }
+    final Map<String, dynamic> metricsJson = Map<String, dynamic>.of(blob)..remove('v');
+    try {
+      // Solo validazione: se il blob non è leggibile con la sua versione,
+      // meglio nessuna sessione che una con metriche inventate.
+      SessionMetrics.fromJson(metricsJson, version: row.metricsVersion);
+    } catch (e, st) {
+      KiteLog.w('sync', 'pull: metriche illeggibili per ${row.id}', error: e, stackTrace: st);
+      return false;
+    }
+
+    String trackJson = '[]';
+    final String? trackRef = row.trackRef;
+    if (trackRef != null) {
+      try {
+        final List<int> gz = await api.downloadTrack(trackRef);
+        trackJson = await Isolate.run(() => utf8.decode(gzip.decode(gz)));
+      } catch (e, st) {
+        KiteLog.w('sync', 'pull: traccia $trackRef non scaricata', error: e, stackTrace: st);
+      }
+    }
+
+    await db.sessionDao.insertPulledSession(
+      id: row.id,
+      sport: Sport.fromName(row.sport),
+      startedAt: row.startedAt,
+      durationS: row.durationS,
+      metricsJson: jsonEncode(metricsJson),
+      trackJson: trackJson,
+      metricsVersion: row.metricsVersion,
+      trackVersion: row.trackVersion,
+      visibility: row.visibility,
+      ownerUserId: userId,
+      spotId: row.spotId,
+      notes: row.notes,
+      feeling: row.feeling,
+      conditionsJson: row.conditions == null ? null : jsonEncode(row.conditions),
+      publishedAt: row.publishedAt,
+      clientUpdatedAt: row.clientUpdatedAt,
+    );
+    await db.sessionDao.linkPulledGear(row.id, row.gearIds);
+    return true;
   }
 
   /// Istante in cui varrà la pena ridrenare, `null` a coda vuota — il

@@ -2,12 +2,14 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import '../core/kite_log.dart';
 import '../domain/session_metrics.dart';
 import '../domain/session_summary.dart';
 import '../domain/sport.dart';
 import '../domain/track_codec.dart';
 import '../domain/track_point.dart';
 import 'db.dart';
+import 'sync/sync_api.dart' show RemoteGear;
 
 part 'session_dao.g.dart';
 
@@ -102,6 +104,89 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
       ),
       mode: InsertMode.insertOrIgnore,
     );
+  }
+
+  /// Inserimento di una sessione **scaricata dal server** (N141). Come
+  /// [insertFullSessionEncoded] è `insertOrIgnore` (first-write-wins: una
+  /// riga locale con le sue annotazioni non viene mai sovrascritta), ma
+  /// scrive anche le colonne di pubblicazione, che l'ingest dal watch non
+  /// conosce: `visibility`, `publishedAt`, `clientUpdatedAt`,
+  /// `syncStatus = 'synced'`, `publishedByUserId`, `conditionsJson`.
+  Future<void> insertPulledSession({
+    required String id,
+    required Sport sport,
+    required DateTime startedAt,
+    required int durationS,
+    required String metricsJson,
+    required String trackJson,
+    required int metricsVersion,
+    required int trackVersion,
+    required String visibility,
+    required String ownerUserId,
+    String? spotId,
+    String? notes,
+    int? feeling,
+    String? conditionsJson,
+    DateTime? publishedAt,
+    DateTime? clientUpdatedAt,
+  }) {
+    return into(sessions).insert(
+      SessionsCompanion.insert(
+        id: id,
+        sport: sport,
+        startedAt: startedAt,
+        durationS: durationS,
+        metricsJson: metricsJson,
+        trackJson: trackJson,
+        metricsVersion: Value(metricsVersion),
+        trackVersion: Value(trackVersion),
+        visibility: Value(visibility),
+        publishedAt: Value(publishedAt),
+        clientUpdatedAt: Value(clientUpdatedAt),
+        syncStatus: const Value('synced'),
+        publishedByUserId: Value(ownerUserId),
+        spotId: Value(spotId),
+        notes: Value(notes),
+        feeling: Value(feeling),
+        conditionsJson: Value(conditionsJson),
+      ),
+      mode: InsertMode.insertOrIgnore,
+    );
+  }
+
+  /// Catalogo gear scaricato dal server (N141): insert-or-ignore, così un
+  /// gear già presente in locale conserva nome e taglia dell'utente.
+  Future<void> upsertPulledGear(List<RemoteGear> items) async {
+    for (final RemoteGear g in items) {
+      await into(gearItems).insert(
+        GearItemsCompanion.insert(id: g.id, kind: g.kind, name: g.name, sizeLabel: g.sizeLabel),
+        mode: InsertMode.insertOrIgnore,
+      );
+    }
+  }
+
+  /// Link sessione ↔ gear ripristinati dopo il pull (N141). `insertOrIgnore`
+  /// copre il link già presente, **non** la FK: in sqlite le clausole di
+  /// conflitto non si applicano alle foreign key (e `PRAGMA foreign_keys` è
+  /// ON, `KiteDb.beforeOpen`), quindi un gear id sconosciuto al catalogo
+  /// locale farebbe fallire l'intero recupero della sessione. Viene invece
+  /// saltato e loggato: meglio una sessione senza il suo gear che nessuna
+  /// sessione.
+  Future<void> linkPulledGear(String sessionId, List<String> gearIds) async {
+    if (gearIds.isEmpty) return;
+    final List<GearRow> known =
+        await (select(gearItems)..where((t) => t.id.isIn(gearIds))).get();
+    final Set<String> knownIds = {for (final GearRow g in known) g.id};
+    for (final String gearId in gearIds) {
+      if (!knownIds.contains(gearId)) {
+        KiteLog.w('sync', 'pull: gear $gearId assente dal catalogo, link a $sessionId saltato');
+        continue;
+      }
+      await into(sessionGear).insert(
+        SessionGearCompanion.insert(sessionId: sessionId, gearId: gearId),
+        mode: InsertMode.insertOrIgnore,
+      );
+    }
   }
 
   Future<List<SessionRow>> allSessions() => (select(sessions)
