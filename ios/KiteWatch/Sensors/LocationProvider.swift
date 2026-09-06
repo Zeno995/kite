@@ -1,15 +1,17 @@
 import CoreLocation
 import KiteWatchCore
 
-/// Wrapper sottile su CLLocationManager: nessuna logica oltre alla mappatura
-/// CLLocation → LocationSample (contratto Task 6). tMs è relativo all'istante
-/// in cui `start()` è stato chiamato (timestamp del fix, non wall-clock del
-/// callback, per restare fedele all'orario reale della misura GPS).
+/// Wrapper sottile su CLLocationManager: nessuna logica oltre alla traduzione
+/// CLLocation → GpsFix, che `LocationSampleMapper` filtra e mappa in
+/// LocationSample (contratto Task 6). tMs è relativo all'istante in cui
+/// `start()` è stato chiamato (timestamp del fix, non wall-clock del callback,
+/// per restare fedele all'orario reale della misura GPS).
 final class LocationProvider: NSObject, LocationProviding, CLLocationManagerDelegate {
   var onSample: ((LocationSample) -> Void)?
 
   private let manager = CLLocationManager()
   private var startDate: Date?
+  private var lastSample: LocationSample?
 
   override init() {
     super.init()
@@ -27,6 +29,7 @@ final class LocationProvider: NSObject, LocationProviding, CLLocationManagerDele
 
   func start() {
     startDate = Date()
+    lastSample = nil
     manager.requestWhenInUseAuthorization()
     // Legale su watchOS solo con una sessione HKWorkoutSession attiva (già
     // avviata da WorkoutController prima di qui, cfr. AppModel.beginSession):
@@ -41,11 +44,16 @@ final class LocationProvider: NSObject, LocationProviding, CLLocationManagerDele
   }
 
   func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-    guard let startDate, let loc = locations.last else { return }
-    let tMs = max(0, Int(loc.timestamp.timeIntervalSince(startDate) * 1000))
-    let speedMs = loc.speed < 0 ? 0 : loc.speed               // -1 = non disponibile (contratto)
-    let accuracyM = loc.horizontalAccuracy < 0 ? nil : loc.horizontalAccuracy // <0 = non valido (contratto)
-    onSample?(LocationSample(tMs: tMs, lat: loc.coordinate.latitude, lon: loc.coordinate.longitude,
-                              speedMs: speedMs, accuracyM: accuracyM))
+    guard let startDate else { return }
+    let fixes = locations.map {
+      GpsFix(timestamp: $0.timestamp, lat: $0.coordinate.latitude, lon: $0.coordinate.longitude,
+             speedMs: $0.speed, horizontalAccuracyM: $0.horizontalAccuracy)
+    }
+    let samples = LocationSampleMapper.map(fixes: fixes, startDate: startDate,
+                                           now: Date(), previous: lastSample)
+    for s in samples {
+      lastSample = s
+      onSample?(s)
+    }
   }
 }
