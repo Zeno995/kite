@@ -16,13 +16,9 @@ public enum WatchError: Equatable {
   case permissionDenied(StartBlocker)
 }
 
-/// Conferma di stop aperta sulla watch. N168: lo Stop manuale è a due passi —
-/// con le mani bagnate un tap solo ferma la sessione per sbaglio. N36: la
-/// variante `idle` è la proposta dell'auto-stop, con il countdown residuo.
-public enum StopPrompt: Equatable {
-  case manual
-  case idle(IdleReason, secondsLeft: Int)
-}
+/// `StopPrompt` (N36/N168) vive in `KiteWatchCore` insieme a
+/// `StopPromptPolicy`: la regola di transizione fra prompt manuale e proposta
+/// di auto-stop è logica testabile, e qui non c'è un target di test.
 
 /// Stato UI dell'app watch (contratto Task 7).
 public enum SessionState: Equatable {
@@ -60,10 +56,19 @@ public final class AppModel {
   /// Conferma di stop aperta (N36/N168), `nil` se non c'è nulla da confermare.
   public private(set) var stopPrompt: StopPrompt?
   private var idleCountdown: Task<Void, Never>?
+  /// Scadenza della conferma manuale: un dialog aperto e mai risposto (schermo
+  /// che si spegne, guanti, distrazione) non deve restare a schermo per il
+  /// resto della sessione.
+  private var manualPromptTimeout: Task<Void, Never>?
   /// Secondi di grazia prima che l'auto-stop chiuda da solo: chi è rientrato a
   /// riva senza guardare la watch non deve perdere la sessione, chi l'ha
   /// dimenticata non deve registrare all'infinito (spec §8).
   static let idleCountdownS = 30
+  /// Dopo quanto una conferma manuale senza risposta si chiude da sola. Si
+  /// chiude *continuando* a registrare, mai fermando: chi ha aperto il dialog
+  /// e non ha confermato non ha chiesto di finire. A quel punto la sessione è
+  /// di nuovo sotto l'auto-stop, che è chi deve decidere quando è finita.
+  static let manualPromptTimeoutS = 60
 
   private let locationProvider = LocationProvider()
   private let motionProvider = MotionProvider()
@@ -275,9 +280,17 @@ public final class AppModel {
   /// è il caso che l'auto-stop esiste per coprire (watch dimenticata che
   /// registra per ore, lamentela numero uno contro WOO).
   private func startIdleCountdown(_ reason: IdleReason) {
-    guard state == .recording, stopPrompt == nil else { return }
+    guard state == .recording else { return }
+    // Il caso interessante è `stopPrompt == .manual`: scartare qui l'emissione
+    // significherebbe perderla per sempre (il detector l'ha già consumata e la
+    // watch, ferma, non produrrà mai il campione veloce che la riarma). La
+    // regola sta in `StopPromptPolicy`, dove `swift test` la copre.
+    guard case .open(let prompt) = StopPromptPolicy.onIdle(
+      current: stopPrompt, reason: reason, secondsLeft: Self.idleCountdownS) else { return }
+    manualPromptTimeout?.cancel(); manualPromptTimeout = nil
+    idleCountdown?.cancel()
     WKInterfaceDevice.current().play(.notification)
-    stopPrompt = .idle(reason, secondsLeft: Self.idleCountdownS)
+    stopPrompt = prompt
     idleCountdown = Task { @MainActor [weak self] in
       var left = Self.idleCountdownS
       while left > 0 {
@@ -298,6 +311,16 @@ public final class AppModel {
   public func requestStop() {
     guard state == .recording, stopPrompt == nil else { return }
     stopPrompt = .manual
+    // Nessuna risposta entro `manualPromptTimeoutS`: il dialog si chiude e la
+    // registrazione continua. Non è una scorciatoia per fermare (chi non
+    // conferma non ha chiesto di finire): serve a non lasciare la sessione
+    // dietro una conferma aperta, dove né l'utente né l'auto-stop la vedono.
+    manualPromptTimeout = Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: UInt64(Self.manualPromptTimeoutS) * 1_000_000_000)
+      guard !Task.isCancelled, let self, self.stopPrompt == .manual else { return }
+      watchLog.info("conferma manuale senza risposta: chiusa, la sessione continua")
+      self.dismissStopPrompt()
+    }
   }
 
   /// "Termina sessione" nella conferma, e la scadenza del countdown. Il
@@ -309,6 +332,7 @@ public final class AppModel {
   /// sessione.
   public func dismissStopPrompt() {
     idleCountdown?.cancel(); idleCountdown = nil
+    manualPromptTimeout?.cancel(); manualPromptTimeout = nil
     stopPrompt = nil
     recorder?.rearmIdle()
   }
@@ -382,6 +406,7 @@ public final class AppModel {
     // sopravvive alla sessione: un `stopPrompt` stantio bloccherebbe
     // `requestStop` e riaprirebbe il dialog sulla sessione successiva.
     idleCountdown?.cancel(); idleCountdown = nil
+    manualPromptTimeout?.cancel(); manualPromptTimeout = nil
     stopPrompt = nil
     guard let recorder else { return }
     self.recorder = nil

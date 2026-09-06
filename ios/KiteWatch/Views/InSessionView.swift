@@ -45,27 +45,65 @@ struct InSessionView: View {
     }
     .padding()
     .background(Color.black)
-    .confirmationDialog(promptTitle, isPresented: Binding(
-      get: { model.stopPrompt != nil },
-      set: { if !$0 { model.dismissStopPrompt() } }),
-      titleVisibility: .visible) {
-      Button("Termina sessione", role: .destructive) { model.confirmStop() }
-      Button("Continua", role: .cancel) { model.dismissStopPrompt() }
+    .overlay {
+      if let prompt = model.stopPrompt { stopPromptOverlay(prompt) }
     }
   }
 
-  /// Titolo della conferma: manuale (N168) oppure proposta di auto-stop con il
-  /// countdown residuo (N36).
-  private var promptTitle: String {
-    switch model.stopPrompt {
+  /// Conferma di stop (N36/N168).
+  ///
+  /// Overlay e non `confirmationDialog`: il titolo di un dialog viene valutato
+  /// alla presentazione e SwiftUI non lo rinfresca finché resta presentato,
+  /// mentre `isPresented` qui è vero per tutti i 30 s del countdown. Il numero
+  /// nel titolo sarebbe rimasto congelato sul valore iniziale — un conto alla
+  /// rovescia fermo mentre la sessione si chiude, e la promozione del prompt
+  /// manuale a proposta di auto-stop invisibile. Questa è una view normale:
+  /// `model` è `@Observable`, quindi ogni riscrittura di `stopPrompt` la
+  /// ridisegna.
+  private func stopPromptOverlay(_ prompt: StopPrompt) -> some View {
+    ZStack {
+      Color.black.opacity(0.94).ignoresSafeArea()
+      ScrollView {
+        VStack(spacing: 8) {
+          Text(promptTitle(prompt))
+            .font(.headline)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(.white)
+          if case .idle(_, let s) = prompt {
+            Text("Stop automatico fra \(s) s")
+              .font(.footnote.monospacedDigit())
+              .foregroundStyle(.white.opacity(0.85))
+          }
+          Button {
+            model.confirmStop()
+          } label: {
+            Text("Termina sessione").frame(maxWidth: .infinity, minHeight: 48)
+          }
+          .buttonStyle(.borderedProminent)
+          .tint(.red)
+          Button {
+            model.dismissStopPrompt()
+          } label: {
+            Text("Continua").frame(maxWidth: .infinity, minHeight: 48)
+          }
+          .buttonStyle(.bordered)
+        }
+        .padding(.vertical, 8)
+      }
+    }
+  }
+
+  /// Titolo della conferma: manuale (N168) oppure proposta di auto-stop (N36).
+  /// Statico — i secondi residui stanno nella riga sotto, che si ridisegna.
+  private func promptTitle(_ prompt: StopPrompt) -> String {
+    switch prompt {
     case .manual: return "Terminare la sessione?"
     // I minuti sono derivati dalle soglie, non scritti a mano: se la soglia si
     // ricalibra, il testo non può restare indietro a raccontare un'altra cosa.
-    case .idle(.stationary, let s):
-      return "Fermo da \(WatchThresholds.idleAfterMs / 60_000) min. Sessione finita? Stop fra \(s) s"
-    case .idle(.noGps, let s):
-      return "Nessun GPS da \(WatchThresholds.gpsSilenceAfterMs / 60_000) min. Sessione finita? Stop fra \(s) s"
-    case nil: return ""
+    case .idle(.stationary, _):
+      return "Fermo da \(WatchThresholds.idleAfterMs / 60_000) min. Sessione finita?"
+    case .idle(.noGps, _):
+      return "Nessun GPS da \(WatchThresholds.gpsSilenceAfterMs / 60_000) min. Sessione finita?"
     }
   }
 
