@@ -35,12 +35,15 @@ struct SummaryView: View {
           .padding(.top, 2)
       }
 
+      // minHeight 56 (non 44): tap target ≥48pt è un vincolo globale
+      // ui-spec §1.3/§4 su ogni elemento UI nuovo, non solo N163/E3.8 (fix
+      // review round 1 — questi due bottoni sono nuovi di questo task).
       HStack(spacing: 8) {
         Button(role: .destructive) {
           model.discard()
         } label: {
           Text("Scarta")
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 56)
         }
         .buttonStyle(.bordered)
 
@@ -49,7 +52,7 @@ struct SummaryView: View {
         } label: {
           Text("Fine")
             .font(.title3.bold())
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 56)
         }
         .buttonStyle(.borderedProminent)
         .tint(.blue)

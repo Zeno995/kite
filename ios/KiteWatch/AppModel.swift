@@ -62,6 +62,15 @@ public final class AppModel {
   /// banner, solo il bottone "Fine".
   public private(set) var discardHint: String?
 
+  /// Workout HealthKit (se esiste) prodotto da `stop()` per la sessione
+  /// mostrata in summary — risolto una volta sola da `waitForFinishedWorkout`
+  /// e riusato tale e quale da `discard()` (N167/N231, fix review round 1):
+  /// mai riletto da uno stato condiviso di `workoutController` che potrebbe
+  /// ancora appartenere a un ciclo diverso. `nil` anche per una sessione
+  /// `.empty` (già gestita direttamente in `stop()`) o se HealthKit non ha
+  /// prodotto un `HKWorkout`.
+  private var pendingWorkoutForDiscard: HKWorkout?
+
   /// Conferma di stop aperta (N36/N168), `nil` se non c'è nulla da confermare.
   public private(set) var stopPrompt: StopPrompt?
   private var idleCountdown: Task<Void, Never>?
@@ -430,6 +439,15 @@ public final class AppModel {
     state = .saving
     let outbox = transferManager.outbox!
     let workoutController = self.workoutController
+    // N167/N231 (fix review round 1): l'id della sessione che sta per essere
+    // chiusa, letto ORA — nessun altro `begin`/`resume` può intervenire nel
+    // frattempo (`state` è già `.saving`, un solo recorder alla volta) prima
+    // che `recorder.stop()` sotto inneschi `workoutController.end()` per
+    // QUESTA sessione. Serve a correlare il workout HealthKit (asincrono)
+    // che ne risulterà, invece di leggere uno stato condiviso che può ancora
+    // appartenere alla sessione precedente (bug reale corretto in review:
+    // sessione A tenuta, sessione B vuota subito dopo → veniva cancellata A).
+    let cycleID = workoutController.currentCycleID
     Task.detached(priority: .userInitiated) { [weak self] in
       let outcome: Result<(WatchPayload, DiscardVerdict), Error> = Result {
         let payload = try recorder.stop()
@@ -465,6 +483,14 @@ public final class AppModel {
         }
         return (payload, verdict)
       }
+      // N167/N231 (fix review round 1): attende SEMPRE l'esito HealthKit di
+      // QUESTO ciclo prima di decidere se scartare — sia qui per il ramo
+      // `.empty` automatico, sia più tardi per `discard()` (bottone "Scarta"
+      // in summary), che riusa `resolvedWorkout` invece di rileggere uno
+      // stato condiviso del controller. `nil` se il salvataggio non ha
+      // prodotto un `HKWorkout` o se l'esito non arriva entro il timeout di
+      // sicurezza di `WorkoutController` — mai il workout di un altro ciclo.
+      let resolvedWorkout = await workoutController.waitForFinishedWorkout(cycle: cycleID)
       await MainActor.run {
         guard let self else { return }
         switch outcome {
@@ -472,12 +498,15 @@ public final class AppModel {
           switch verdict {
           case .keep:
             self.discardHint = nil
+            self.pendingWorkoutForDiscard = resolvedWorkout
           case .suggestDiscard(let reason):
             self.discardHint = reason
+            self.pendingWorkoutForDiscard = resolvedWorkout
           case .empty:
             self.discardHint = nil
+            self.pendingWorkoutForDiscard = nil
             self.lastError = .startFailed("Nessun dato GPS registrato")
-            workoutController.discardLastWorkout()
+            workoutController.discardWorkout(resolvedWorkout)
             self.state = .idle
             return
           }
@@ -502,8 +531,19 @@ public final class AppModel {
   /// arriva prima dell'ack) e il workout HealthKit associato.
   public func discard() {
     guard case .summary(let payload) = state else { return }
-    try? transferManager.outbox.acknowledge(sessionId: payload.summary.id)
-    workoutController.discardLastWorkout()
+    do {
+      try transferManager.outbox.acknowledge(sessionId: payload.summary.id)
+    } catch {
+      // `acknowledge` è già no-op silenzioso per il caso benigno "file non
+      // trovato" (race con l'ack Dart): un `throw` qui è per costruzione un
+      // errore filesystem reale (fix review round 1 — mai un `catch` muto).
+      // Non blocca comunque lo scarto lato utente: il workout HealthKit
+      // viene rimosso in ogni caso, e un file d'outbox rimasto per un errore
+      // di I/O sarà comunque ripulito dal prossimo ack o dalla sweep.
+      watchLog.error("acknowledge fallita in discard(): \(error.localizedDescription, privacy: .public)")
+    }
+    workoutController.discardWorkout(pendingWorkoutForDiscard)
+    pendingWorkoutForDiscard = nil
     discardHint = nil
     state = .idle
   }
@@ -511,6 +551,7 @@ public final class AppModel {
   /// Bottone "Fine" in SummaryView: torna a idle.
   public func finish() {
     discardHint = nil
+    pendingWorkoutForDiscard = nil
     state = .idle
   }
 

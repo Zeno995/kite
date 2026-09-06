@@ -27,12 +27,23 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
   private let healthStore = HKHealthStore()
   private var session: HKWorkoutSession?
   private var builder: HKLiveWorkoutBuilder?
-  /// Ultimo workout salvato su Salute da `finishWorkout` (letto/scritto solo
-  /// sul main, N167): permette a `discardLastWorkout()` di eliminarlo se
-  /// l'utente scarta la sessione appena vista in summary. `nil` se
-  /// `finishWorkout` non ha ancora completato o non ha prodotto un
-  /// `HKWorkout` (device locked al salvataggio, vedi sotto).
-  private var lastFinishedWorkout: HKWorkout?
+  /// Id stabile della sessione corrente, assegnato una volta sola a ogni
+  /// nuova `self.session` (`begin`, `resume`, `discardRecovered`) e mai più
+  /// cambiato finché quella sessione non ha completato la propria chiusura
+  /// HealthKit (il latch `isFinishing` blocca infatti qualunque nuovo
+  /// `begin`/`resume` fino ad allora — invariante su cui si appoggia
+  /// `finishedWorkouts` sotto).
+  ///
+  /// Nato da un bug reale di review (N167/N231, round 1): prima
+  /// `discardLastWorkout()` leggeva un `HKWorkout?` condiviso subito dopo
+  /// aver innescato `end()`, ma `endCollection`→`finishWorkout` sono
+  /// asincroni e arrivano più tardi — quel campo conteneva ancora il workout
+  /// della sessione PRECEDENTE, portando a cancellare quella sbagliata
+  /// (sessione A tenuta, sessione B vuota subito dopo → veniva cancellata A).
+  /// `currentCycleID`/`waitForFinishedWorkout(cycle:)` legano invece la
+  /// decisione di scarto al workout di QUESTA sessione, per id esplicito.
+  private var sessionCycleID = 0
+  private let finishedWorkouts = GenerationGate<HKWorkout?>()
   /// N169: `begin` rifiutato finché il `finishWorkout` precedente non ha
   /// completato. Alzato dalla coda (arbitraria) del delegate HealthKit e letto
   /// da `begin` sul main: ogni accesso passa da `finishLock`, altrimenti la
@@ -62,7 +73,13 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
 
   /// Alza il latch e restituisce la generazione di questo ciclo di chiusura,
   /// armando il watchdog che lo libera se le completion non arrivano.
-  private func beginFinishing() -> Int {
+  ///
+  /// `cycleID` (N167/N231, fix review round 1): stesso watchdog usato anche
+  /// per liberare `finishedWorkouts` se `finishWorkout` non arriva mai entro
+  /// il timeout — altrimenti chi attende `waitForFinishedWorkout(cycle:)`
+  /// resterebbe appeso per sempre invece di ricevere `nil` (nessun workout
+  /// da correlare, mai un valore stantio di un ciclo diverso).
+  private func beginFinishing(cycleID: Int) -> Int {
     finishLock.lock()
     finishing = true
     finishGeneration &+= 1
@@ -70,7 +87,9 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
     finishLock.unlock()
 
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.finishTimeout) { [weak self] in
-      guard let self, self.endFinishing(generation: generation) else { return }
+      guard let self else { return }
+      self.finishedWorkouts.resolve(id: cycleID, value: nil)
+      guard self.endFinishing(generation: generation) else { return }
       workoutLog.error("chiusura HealthKit senza completion entro \(Int(Self.finishTimeout))s: latch rilasciato")
     }
     return generation
@@ -132,6 +151,7 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
 
     self.session = session
     self.builder = builder
+    sessionCycleID &+= 1
 
     let startDate = Date()
     session.startActivity(with: startDate)
@@ -152,6 +172,28 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
     session?.end()
   }
 
+  /// Id stabile della sessione correntemente agganciata (`begin`/`resume`),
+  /// letto da `AppModel` PRIMA di richiedere lo stop: identifica in modo
+  /// univoco il workout che `end()` produrrà in modo asincrono, così la
+  /// decisione di scarto può attendere esattamente QUEL risultato invece di
+  /// leggere uno stato condiviso potenzialmente ancora legato al ciclo
+  /// precedente (N167/N231, fix review round 1).
+  var currentCycleID: Int { sessionCycleID }
+
+  /// Attende l'esito HealthKit (`finishWorkout`) del ciclo `id` — il workout
+  /// prodotto, o `nil` se il salvataggio non ne ha creato uno (device locked)
+  /// o se il completion non è arrivato entro il timeout di sicurezza. Mai il
+  /// valore di un ciclo diverso.
+  func waitForFinishedWorkout(cycle id: Int) async -> HKWorkout? {
+    await withCheckedContinuation { continuation in
+      DispatchQueue.main.async { [self] in
+        finishedWorkouts.register(id: id) { workout in
+          continuation.resume(returning: workout)
+        }
+      }
+    }
+  }
+
   /// N151: riaggancia la sessione consegnata da `recoverActiveSession`.
   func resume(recovered: Any) {
     guard let session = recovered as? HKWorkoutSession else {
@@ -166,6 +208,7 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
     }
     self.session = session
     self.builder = builder
+    sessionCycleID &+= 1
   }
 
   /// Chiede al sistema una HKWorkoutSession rimasta attiva dopo un crash.
@@ -179,13 +222,19 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
     }
   }
 
-  /// Elimina da Salute il workout appena salvato (N167, bottone "Scarta" in
-  /// summary): no-op se `finishWorkout` non ha ancora completato o non ha
-  /// prodotto un `HKWorkout`. Da chiamare sul main.
-  func discardLastWorkout() {
-    guard let w = lastFinishedWorkout else { return }
-    lastFinishedWorkout = nil
-    healthStore.delete(w) { ok, error in
+  /// Elimina da Salute esattamente il workout passato (N167/N231, bottone
+  /// "Scarta" in summary + ramo `.empty` automatico): no-op se `nil`
+  /// (nessun `HKWorkout` prodotto per quel ciclo, es. device locked al
+  /// salvataggio, o timeout della callback HealthKit).
+  ///
+  /// Deliberatamente NON legge più uno stato "ultimo workout" condiviso: il
+  /// chiamante (`AppModel`) lo ottiene da `waitForFinishedWorkout(cycle:)`,
+  /// garantito specifico della sessione che ha appena chiuso — è così che si
+  /// è corretto il bug di review (round 1) in cui questo metodo cancellava
+  /// il workout della sessione PRECEDENTE invece di quella corrente.
+  func discardWorkout(_ workout: HKWorkout?) {
+    guard let workout else { return }
+    healthStore.delete(workout) { ok, error in
       if let error {
         workoutLog.error("delete workout fallita: \(error.localizedDescription, privacy: .public)")
       }
@@ -197,6 +246,7 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
     session.delegate = self
     self.session = session
     self.builder = session.associatedWorkoutBuilder()
+    sessionCycleID &+= 1
     session.end()
   }
 
@@ -208,7 +258,8 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
     // N169: catturare il builder di QUESTA sessione, non `self.builder`
     // dentro il completion (che una `begin` rapida può aver già sostituito).
     guard let builder = self.builder, workoutSession === self.session else { return }
-    let generation = beginFinishing()
+    let cycleID = sessionCycleID
+    let generation = beginFinishing(cycleID: cycleID)
     builder.endCollection(withEnd: date) { [weak self] success, error in
       if let error {
         workoutLog.error("endCollection fallita: \(error.localizedDescription, privacy: .public)")
@@ -224,11 +275,11 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
           // finishWorkoutWithCompletion:).
           workoutLog.info("finishWorkout completata senza HKWorkout (device locked al salvataggio)")
         }
-        // Sul main (N167): `lastFinishedWorkout` è letto da `discardLastWorkout()`,
-        // chiamata da `AppModel` sul main. Sovrascrive sempre, anche a `nil`,
-        // così un workout senza `HKWorkout` non lascia appeso quello di una
-        // sessione precedente già chiusa.
-        DispatchQueue.main.async { self?.lastFinishedWorkout = workout }
+        // Sul main: risolve `finishedWorkouts` per QUESTO ciclo (N167/N231,
+        // fix review round 1) — chi attende `waitForFinishedWorkout(cycle:)`
+        // riceve esattamente il workout di questa sessione, mai quello di
+        // un ciclo precedente o successivo.
+        DispatchQueue.main.async { self?.finishedWorkouts.resolve(id: cycleID, value: workout) }
         self?.endFinishing(generation: generation)
       }
     }
