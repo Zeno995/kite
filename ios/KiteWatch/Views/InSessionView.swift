@@ -33,11 +33,11 @@ struct InSessionView: View {
       }
 
       Button {
-        model.stop()
+        model.requestStop()
       } label: {
         Text("Stop")
           .font(.title3.bold())
-          .frame(maxWidth: .infinity, minHeight: 44)
+          .frame(maxWidth: .infinity, minHeight: 56)
       }
       .buttonStyle(.borderedProminent)
       .tint(.red)
@@ -45,6 +45,28 @@ struct InSessionView: View {
     }
     .padding()
     .background(Color.black)
+    .confirmationDialog(promptTitle, isPresented: Binding(
+      get: { model.stopPrompt != nil },
+      set: { if !$0 { model.dismissStopPrompt() } }),
+      titleVisibility: .visible) {
+      Button("Termina sessione", role: .destructive) { model.confirmStop() }
+      Button("Continua", role: .cancel) { model.dismissStopPrompt() }
+    }
+  }
+
+  /// Titolo della conferma: manuale (N168) oppure proposta di auto-stop con il
+  /// countdown residuo (N36).
+  private var promptTitle: String {
+    switch model.stopPrompt {
+    case .manual: return "Terminare la sessione?"
+    // I minuti sono derivati dalle soglie, non scritti a mano: se la soglia si
+    // ricalibra, il testo non può restare indietro a raccontare un'altra cosa.
+    case .idle(.stationary, let s):
+      return "Fermo da \(WatchThresholds.idleAfterMs / 60_000) min. Sessione finita? Stop fra \(s) s"
+    case .idle(.noGps, let s):
+      return "Nessun GPS da \(WatchThresholds.gpsSilenceAfterMs / 60_000) min. Sessione finita? Stop fra \(s) s"
+    case nil: return ""
+    }
   }
 
   private func statColumn(value: String, label: String) -> some View {

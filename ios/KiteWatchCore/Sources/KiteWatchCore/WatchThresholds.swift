@@ -31,4 +31,10 @@ public enum WatchThresholds {
   /// morbido, cioè uno che non supera mai `jumpLandingMinPeakG` (ms). Solo
   /// watch, per lo stesso motivo.
   public static let jumpSettledMs = 300
+  /// Sotto questa velocità il rider è fermo (speculare a kMovingSpeedMs Dart).
+  public static let idleSpeedMs = 1.5
+  /// Fermo continuo oltre cui proporre lo stop (ms).
+  public static let idleAfterMs = 300_000
+  /// Nessun fix GPS oltre cui proporre lo stop (ms; watch in tasca/spento).
+  public static let gpsSilenceAfterMs = 600_000
 }

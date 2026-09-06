@@ -438,4 +438,19 @@ final class SessionRecorderTests: XCTestCase {
     XCTAssertNil(recorder.lastJump)
     XCTAssertEqual(second.summary.durationS, 0)
   }
+
+  // MARK: (13) N36 — onIdle dal recorder
+
+  func testRecorderEmitsOnIdleWhenStationary() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
+    var reasons: [IdleReason] = []
+    recorder.onIdle = { reasons.append($0) }
+    try recorder.start(sport: .kite)
+    for t in stride(from: 0, through: WatchThresholds.idleAfterMs + 1000, by: 1000) {
+      location.emit(LocationSample(tMs: t, lat: 43, lon: 10, speedMs: 0.2, accuracyM: 5))
+    }
+    XCTAssertEqual(reasons, [.stationary])
+  }
 }

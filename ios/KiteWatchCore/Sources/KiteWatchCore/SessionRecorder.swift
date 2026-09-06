@@ -70,6 +70,7 @@ public final class SessionRecorder {
 
   private var jumpDetector = JumpDetector()
   private var imuAggregator = ImuAggregator()
+  private var idleDetector = IdleDetector()
 
   private var id = ""
   private var sport: Sport = .kite
@@ -94,6 +95,9 @@ public final class SessionRecorder {
   /// Sessione HealthKit fallita a metà registrazione (A6): i sensori sono già
   /// stati fermati quando questo arriva, il chiamante decide cosa mostrare.
   public var onWorkoutFailure: ((Error) -> Void)?
+  /// N36: la sessione sembra finita e dimenticata. Il recorder NON si ferma da
+  /// solo — chiede: chi osserva apre la conferma al polso (`AppModel`).
+  public var onIdle: ((IdleReason) -> Void)?
 
   /// I sensori sono agganciati e in ascolto. Serve a non fermarli due volte
   /// (fallimento HealthKit seguito da `stop()`) e a ignorare un `onFailure`
@@ -212,6 +216,7 @@ public final class SessionRecorder {
     tMsOffset = 0
     jumpDetector = JumpDetector()
     imuAggregator = ImuAggregator()
+    idleDetector = IdleDetector()
   }
 
   private func attachSensors() {
@@ -290,6 +295,17 @@ public final class SessionRecorder {
                          imu: imuWindows, jumpsOnDevice: jumps)
   }
 
+  /// Clock esterno 1 Hz (E3.7 lo alimenta da un Timer), sulla timeline della
+  /// sessione: serve per la condizione "nessun fix", che per definizione non
+  /// può arrivare dai campioni.
+  public func tick(nowTMs: Int) {
+    if let reason = idleDetector.tick(nowTMs: nowTMs) { onIdle?(reason) }
+  }
+
+  /// L'utente ha risposto "continua" al prompt di auto-stop: il detector
+  /// riparte da zero, altrimenti resterebbe muto per il resto della sessione.
+  public func rearmIdle() { idleDetector.reset() }
+
   private func handle(_ sample: LocationSample) {
     let tMs = sample.tMs + tMsOffset
     let point = TrackPoint(tMs: tMs, lat: sample.lat, lon: sample.lon,
@@ -302,6 +318,19 @@ public final class SessionRecorder {
 
     updateLastTMs(tMs)
     onTick?(sample.speedMs, distanceM, tMs / 1000)
+
+    // Il detector vede `tMs` (timeline della sessione), non `sample.tMs`
+    // (timeline dei provider, rifondata a 0 da ogni `resume`): `tick(nowTMs:)`
+    // è alimentato da un clock esterno sulla timeline della sessione e le due
+    // condizioni si confrontano fra loro. Con l'origine dei provider, dopo una
+    // ripresa il primo `tick` vedrebbe un buco pari a `tMsOffset` e
+    // annuncerebbe "nessun GPS" con il GPS che sta trasmettendo.
+    if let reason = idleDetector.observe(
+      sample: LocationSample(tMs: tMs, lat: sample.lat, lon: sample.lon,
+                             speedMs: sample.speedMs, accuracyM: sample.accuracyM)) {
+      onIdle?(reason)
+    }
+
     maybeFlush(tMs)
   }
 

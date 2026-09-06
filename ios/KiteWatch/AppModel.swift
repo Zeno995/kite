@@ -16,6 +16,14 @@ public enum WatchError: Equatable {
   case permissionDenied(StartBlocker)
 }
 
+/// Conferma di stop aperta sulla watch. N168: lo Stop manuale è a due passi —
+/// con le mani bagnate un tap solo ferma la sessione per sbaglio. N36: la
+/// variante `idle` è la proposta dell'auto-stop, con il countdown residuo.
+public enum StopPrompt: Equatable {
+  case manual
+  case idle(IdleReason, secondsLeft: Int)
+}
+
 /// Stato UI dell'app watch (contratto Task 7).
 public enum SessionState: Equatable {
   case idle
@@ -48,6 +56,14 @@ public final class AppModel {
   /// mai partita. `notice` è invece informativo (recovery riuscita).
   public private(set) var lastError: WatchError?
   public private(set) var notice: String?
+
+  /// Conferma di stop aperta (N36/N168), `nil` se non c'è nulla da confermare.
+  public private(set) var stopPrompt: StopPrompt?
+  private var idleCountdown: Task<Void, Never>?
+  /// Secondi di grazia prima che l'auto-stop chiuda da solo: chi è rientrato a
+  /// riva senza guardare la watch non deve perdere la sessione, chi l'ha
+  /// dimenticata non deve registrare all'infinito (spec §8).
+  static let idleCountdownS = 30
 
   private let locationProvider = LocationProvider()
   private let motionProvider = MotionProvider()
@@ -248,6 +264,53 @@ public final class AppModel {
         self.stop()
       }
     }
+    // N36: il recorder non si ferma da solo, chiede. Qui nasce il countdown.
+    recorder.onIdle = { [weak self] reason in
+      DispatchQueue.main.async { self?.startIdleCountdown(reason) }
+    }
+  }
+
+  /// N36 — auto-stop con conferma al polso: haptic, prompt e countdown. Se
+  /// nessuno risponde entro `idleCountdownS`, la sessione si chiude da sola:
+  /// è il caso che l'auto-stop esiste per coprire (watch dimenticata che
+  /// registra per ore, lamentela numero uno contro WOO).
+  private func startIdleCountdown(_ reason: IdleReason) {
+    guard state == .recording, stopPrompt == nil else { return }
+    WKInterfaceDevice.current().play(.notification)
+    stopPrompt = .idle(reason, secondsLeft: Self.idleCountdownS)
+    idleCountdown = Task { @MainActor [weak self] in
+      var left = Self.idleCountdownS
+      while left > 0 {
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        // Il prompt è sparito (risposta dell'utente o sessione chiusa
+        // altrimenti): il countdown non ha più titolo per fermare nulla.
+        guard let self, case .idle = self.stopPrompt else { return }
+        left -= 1
+        self.stopPrompt = .idle(reason, secondsLeft: left)
+        if left % 10 == 0 { WKInterfaceDevice.current().play(.click) }
+      }
+      self?.confirmStop()   // nessuna risposta: sessione finita
+    }
+  }
+
+  /// Bottone Stop (N168): apre la conferma, non ferma. Due passi, perché con
+  /// le mani bagnate un tap accidentale costerebbe la sessione.
+  public func requestStop() {
+    guard state == .recording, stopPrompt == nil else { return }
+    stopPrompt = .manual
+  }
+
+  /// "Termina sessione" nella conferma, e la scadenza del countdown. Il
+  /// prompt lo chiude `stop()`, che è l'unica uscita da `.recording`.
+  public func confirmStop() { stop() }
+
+  /// "Continua": nessuno stop, e il detector viene riarmato — altrimenti la
+  /// condizione resterebbe consumata e l'auto-stop muto per il resto della
+  /// sessione.
+  public func dismissStopPrompt() {
+    idleCountdown?.cancel(); idleCountdown = nil
+    stopPrompt = nil
+    recorder?.rearmIdle()
   }
 
   /// N151: chiamato da `WatchAppDelegate.handleActiveWorkoutRecovery` e da
@@ -314,6 +377,12 @@ public final class AppModel {
   }
 
   public func stop() {
+    // Qualunque sia la via d'uscita da `.recording` (conferma manuale,
+    // scadenza dell'auto-stop, fallimento HealthKit), nessuna conferma
+    // sopravvive alla sessione: un `stopPrompt` stantio bloccherebbe
+    // `requestStop` e riaprirebbe il dialog sulla sessione successiva.
+    idleCountdown?.cancel(); idleCountdown = nil
+    stopPrompt = nil
     guard let recorder else { return }
     self.recorder = nil
     let store = currentStore
