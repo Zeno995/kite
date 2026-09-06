@@ -27,6 +27,21 @@ class FakeSpotApi implements SpotApi {
     }
     return null;
   }
+
+  /// Filtra sul bounding box come farebbe PostgREST con i quattro `gte`/`lte`.
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async {
+    callLog.add('nearby:${lat.toStringAsFixed(3)},${lon.toStringAsFixed(3)}');
+    return [
+      for (final row in rows)
+        if (((row['lat'] as num) - lat).abs() <= deltaDeg && ((row['lon'] as num) - lon).abs() <= deltaDeg) row,
+    ].take(limit).toList();
+  }
 }
 
 Map<String, dynamic> _row({
@@ -233,6 +248,29 @@ void main() {
       expect(info!.name, 'Lo Stagnone');
     });
   });
+  group('SpotRepository.nearest (A13)', () {
+    test('sceglie lo spot più vicino entro il raggio', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..rows.add(_row(id: 'stagnone', name: 'Lo Stagnone', lat: 37.8700, lon: 12.4500))
+        ..rows.add(_row(id: 'birgi', name: 'Birgi', lat: 37.9000, lon: 12.4900));
+      final SpotRepository repo = SpotRepository(api);
+
+      final SpotMatch? match = await repo.nearest(lat: 37.8710, lon: 12.4510);
+
+      expect(match, isNotNull);
+      expect(match!.info.id, 'stagnone');
+      expect(match.distanceKm, lessThan(1));
+    });
+
+    test('nessuno spot entro il raggio: null, mai il "meno lontano" (data honesty)', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..rows.add(_row(id: 'stagnone', name: 'Lo Stagnone', lat: 37.8700, lon: 12.4500));
+      final SpotRepository repo = SpotRepository(api);
+
+      expect(await repo.nearest(lat: 45.4642, lon: 9.1900), isNull);
+    });
+  });
+
 }
 
 /// Fake [SpotGroupApi] — no network, mirrors `spot_groups`/`group_members`'
@@ -296,5 +334,16 @@ class _FlakySpotApi implements SpotApi {
   Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async {
     if (failNext) throw StateError('rete assente');
     return const [];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async {
+    if (failNext) throw StateError('rete assente');
+    return [row];
   }
 }

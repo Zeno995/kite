@@ -12,6 +12,7 @@ import 'dart:isolate';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/kite_log.dart';
+import '../domain/session_conditions.dart';
 import '../domain/session_metrics.dart';
 import '../domain/sport.dart';
 import '../domain/track_codec.dart';
@@ -169,6 +170,7 @@ class SessionDetail {
     required this.metrics,
     required this.track,
     required this.gear,
+    required this.conditions,
   });
 
   final String id;
@@ -179,6 +181,11 @@ class SessionDetail {
   final String? notes;
   final SessionMetrics metrics;
   final List<TrackPoint> track;
+
+  /// Snapshot meteo catturato all'ingest — `null` finché nessuno è stato
+  /// catturato (o se il blob è illeggibile): il quad WIND/GUST/DIR/AIR mostra
+  /// `—`, mai un numero inventato (N88).
+  final SessionConditions? conditions;
 
   /// Gear linkato a questa sessione via `SessionGear` (0..n righe — una
   /// sessione può non avere gear annotato).
@@ -200,7 +207,21 @@ class SessionDetail {
     ),
     track: decodeTrack(row.trackJson),
     gear: gear,
+    conditions: _decodeConditions(row.id, row.conditionsJson),
   );
+
+  /// `null` (e un warning) invece di far cadere l'intero dettaglio se il blob
+  /// condizioni è illeggibile — stessa regola di [SessionListItem.tryFromMeta]
+  /// per `metricsJson`.
+  static SessionConditions? _decodeConditions(String id, String? json) {
+    if (json == null) return null;
+    try {
+      return SessionConditions.fromJson((jsonDecode(json) as Map).cast<String, dynamic>());
+    } catch (e, st) {
+      KiteLog.w('sessions', 'conditionsJson illeggibile per $id', error: e, stackTrace: st);
+      return null;
+    }
+  }
 }
 
 /// `null` se l'id non esiste (sessione cancellata/mai esistita) — le

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/community/weather_providers.dart';
+import 'package:kite/domain/session_conditions.dart';
 
 /// Offset dello spot usato da ogni fixture: UTC-3 (Jericoacoara). Deliberatamente
 /// diverso da qualunque fuso plausibile della macchina che esegue i test: se il
@@ -42,6 +43,14 @@ class FakeSpotApiForWeather implements SpotApi {
 
   @override
   Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async => const [];
 }
 
 /// `atSpot` è l'ora di **orologio dello spot**, costruita come `DateTime.utc(...)`
@@ -430,6 +439,43 @@ void main() {
       );
 
       await expectLater(repo.fetch('spot-1'), throwsA(isA<StateError>()));
+    });
+  });
+
+  group('WeatherRepository.conditionsAt', () {
+    test('conditionsAt restituisce l\'ora più vicina all\'inizio sessione (N45)', () async {
+      final FakeWeatherApi api = FakeWeatherApi([
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 15), windKn: 17, gustKn: 23, dirDeg: 200, tempC: 29),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 16), windKn: 21, gustKn: 27, dirDeg: 205, tempC: 30),
+      ]);
+      final WeatherRepository repo = WeatherRepository(
+        api,
+        SpotRepository(FakeSpotApiForWeather()),
+        now: () => _utcOf(DateTime.utc(2026, 8, 4, 18)),
+      );
+
+      final SessionConditions? c = await repo.conditionsAt('spot-1', _utcOf(DateTime.utc(2026, 8, 4, 15, 50)));
+
+      expect(c, isNotNull);
+      expect(c!.windKn, 21);
+      expect(c.gustKn, 27);
+      expect(c.dirDeg, 205);
+      expect(c.tempC, 30);
+      expect(c.dirLabel, 'SSW');
+      expect(c.source, 'open-meteo');
+    });
+
+    test('conditionsAt: nessuna ora entro 90 minuti => null, mai un valore inventato', () async {
+      final FakeWeatherApi api = FakeWeatherApi([
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 15), windKn: 17),
+      ]);
+      final WeatherRepository repo = WeatherRepository(
+        api,
+        SpotRepository(FakeSpotApiForWeather()),
+        now: () => _utcOf(DateTime.utc(2026, 8, 4, 18)),
+      );
+
+      expect(await repo.conditionsAt('spot-1', _utcOf(DateTime.utc(2026, 8, 1, 15))), isNull);
     });
   });
 }

@@ -111,6 +111,37 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
   Future<SessionRow?> sessionById(String id) =>
       (select(sessions)..where((t) => t.id.equals(id))).getSingleOrNull();
 
+  /// Unico writer delle annotazioni di una sessione già registrata: spot
+  /// (risolto all'ingest da `SessionEnricher` o scelto a mano dall'editor di
+  /// Session Detail), note, feeling e snapshot condizioni. Prima di questo
+  /// metodo l'unico writer di `spotId`/`spotName`/`notes` era il seed di
+  /// debug, quindi `sessions.spot_id` restava sempre `NULL` e la classifica
+  /// per spot era strutturalmente vuota (audit 13).
+  ///
+  /// Ogni parametro è un `Value<T>`: omesso = colonna intatta, `Value(null)` =
+  /// colonna azzerata. Metriche e traccia non sono raggiungibili da qui — una
+  /// sessione resta immutabile nei dati misurati (spec §4.2).
+  Future<int> updateAnnotations({
+    required String id,
+    Value<String?> spotId = const Value.absent(),
+    Value<String?> spotName = const Value.absent(),
+    Value<String?> notes = const Value.absent(),
+    Value<int?> feeling = const Value.absent(),
+    Value<String?> conditionsJson = const Value.absent(),
+    Value<DateTime?> clientUpdatedAt = const Value.absent(),
+  }) {
+    return (update(sessions)..where((t) => t.id.equals(id))).write(
+      SessionsCompanion(
+        spotId: spotId,
+        spotName: spotName,
+        notes: notes,
+        feeling: feeling,
+        conditionsJson: conditionsJson,
+        clientUpdatedAt: clientUpdatedAt,
+      ),
+    );
+  }
+
   Stream<List<SessionRow>> watchSessions() => (select(sessions)
         ..orderBy([(t) => OrderingTerm.desc(t.startedAt)]))
       .watch();

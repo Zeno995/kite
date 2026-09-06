@@ -18,6 +18,14 @@ class _FakeSpotApi implements SpotApi {
 
   @override
   Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async => const [];
 }
 
 void main() {

@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +9,7 @@ import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/dev/dev_seed.dart';
 import 'package:kite/domain/jump.dart';
+import 'package:kite/domain/session_conditions.dart';
 import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/sport.dart';
@@ -39,6 +43,21 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpAndSettle();
 }
+
+/// Sessione minima e senza numeri "interessanti": le uniche cifre a schermo
+/// nei due test sul quad condizioni sono quelle del blob, così `findsWidgets`
+/// su '18'/'24' non può inciampare in una metrica.
+Future<void> _insertBareSession(KiteDb db, String id) => db.sessionDao.insertFullSession(
+  summary: SessionSummary(id: id, sport: Sport.wing, startedAt: DateTime(2026, 1, 1, 10), durationS: 600),
+  metrics: const SessionMetrics(
+    speed: SpeedStats(maxSpeedMs: 0, avgMovingSpeedMs: 0, distanceM: 0, movingTimeS: 0),
+    jumps: [],
+    maneuvers: [],
+    foil: null,
+    issues: [],
+  ),
+  cleanedTrack: const [],
+);
 
 void main() {
   late KiteDb db;
@@ -126,13 +145,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // ui-spec §3 3.1's own sample shows `22 KT WIND · 27 KT GUST · SSE
-      // DIR · 28° AIR`, but wind/gust/dir/air-temp aren't captured anywhere
-      // in this DB (no wind sensor on the Watch) — the conditions quad must
-      // render only placeholders, never that fabricated value.
+      // DIR · 28° AIR`; il seed non ha alcuno snapshot condizioni, quindi il
+      // quad deve restare a placeholder, mai quel valore inventato.
       expect(find.text('22 KT'), findsNothing);
       expect(find.textContaining('22'), findsNothing);
       expect(find.text('—'), findsWidgets);
-      expect(find.textContaining('forecast sync'), findsOneWidget);
 
       await _settle(tester);
     },
@@ -273,4 +290,48 @@ void main() {
       await _settle(tester);
     },
   );
+
+  testWidgets('quad condizioni: valori reali dal blob, nessuna nota-promessa (N88)', (tester) async {
+    const String sessionId = 'conditions-session';
+    await _insertBareSession(db, sessionId);
+    await db.sessionDao.updateAnnotations(
+      id: sessionId,
+      conditionsJson: Value(
+        jsonEncode(
+          SessionConditions(
+            windKn: 18,
+            gustKn: 24,
+            dirDeg: 200,
+            tempC: 29,
+            observedAtUtc: DateTime.utc(2026, 8, 4, 15),
+            source: 'open-meteo',
+          ).toJson(),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(_appWith(db, sessionId));
+    await tester.pumpAndSettle();
+
+    expect(find.text('18'), findsWidgets);
+    expect(find.text('24'), findsWidgets);
+    expect(find.text('SSW'), findsOneWidget);
+    expect(find.text('29°'), findsOneWidget);
+    expect(find.textContaining('Conditions logging arrives'), findsNothing);
+
+    await _settle(tester);
+  });
+
+  testWidgets('senza blob condizioni il quad resta a — (data honesty)', (tester) async {
+    const String sessionId = 'no-conditions-session';
+    await _insertBareSession(db, sessionId);
+
+    await tester.pumpWidget(_appWith(db, sessionId));
+    await tester.pumpAndSettle();
+
+    expect(find.text('—'), findsWidgets);
+    expect(find.textContaining('Conditions logging arrives'), findsNothing);
+
+    await _settle(tester);
+  });
 }

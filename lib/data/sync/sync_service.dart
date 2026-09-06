@@ -511,7 +511,9 @@ class SyncService {
         visibility: row.visibility,
         notes: row.notes,
         feeling: row.feeling,
-        conditions: null,
+        conditions: row.conditionsJson == null
+            ? null
+            : (jsonDecode(row.conditionsJson!) as Map).cast<String, dynamic>(),
         publishedAt: publishedAt,
         clientUpdatedAt: clientUpdatedAt,
       ),

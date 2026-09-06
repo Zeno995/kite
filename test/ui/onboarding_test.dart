@@ -36,6 +36,14 @@ class _FakeSpotApi implements SpotApi {
     }
     return null;
   }
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async => const [];
 }
 
 class _ThrowingSpotApi implements SpotApi {
@@ -45,6 +53,14 @@ class _ThrowingSpotApi implements SpotApi {
 
   @override
   Future<Map<String, dynamic>?> fetchById(String id) async => throw StateError('rete assente');
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async => throw StateError('rete assente');
 }
 
 /// Same harness as `router_test.dart`: `kiteDbProvider` is now overridden

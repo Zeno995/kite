@@ -8,17 +8,13 @@
 /// jump (height/airtime/landing grade), the 2×2 metric grid, and the
 /// all-time "NEW PB" tag.
 ///
-/// AMBIGUOUS per ui-spec §3 3.1's own "Data class" note: the mockup's
-/// conditions quad shows `22 KT WIND · 27 KT GUST · SSE DIR · 28° AIR`, but
-/// the Watch has no wind sensor and nothing in this DB captures wind/gust/
-/// dir/air-temp — those are presumably a forecast-API snapshot that doesn't
-/// exist yet (fase 2/3; `mock_providers.dart`'s `windNowProvider` is the
-/// only place such numbers are real in this app today, and that's a live
-/// "now" reading, not a per-session historical one). Per the task brief's
-/// explicit instruction: render that quad as `—` placeholders only, never
-/// fabricate a value, and add a second, separate provenance note next to it
-/// — distinct from the canonical Watch-tolerance note at the bottom, and
-/// ui-spec's own recommended resolution for this ambiguity.
+/// Il quad condizioni (`22 KT WIND · 27 KT GUST · SSE DIR · 28° AIR` nel
+/// mockup) è REAL da E1.10: il Watch non ha un sensore di vento, ma
+/// `SessionEnricher` cattura all'ingest uno snapshot del forecast per l'ora
+/// della sessione e lo salva in `sessions.conditions_json`
+/// ([SessionDetail.conditions]). Quando quello snapshot manca — sessione
+/// vecchia, nessuno spot noto vicino, forecast che non copre quell'ora — le
+/// quattro celle restano `—`: mai un valore inventato (N45/N88).
 library;
 
 import 'dart:async';
@@ -33,6 +29,7 @@ import '../../../data/session_providers.dart';
 import '../../../data/sync/sync_service.dart';
 import '../../../domain/jump.dart';
 import '../../../domain/maneuver.dart';
+import '../../../domain/session_conditions.dart';
 import '../../../domain/session_metrics.dart';
 import '../../../domain/sport.dart';
 import '../../../domain/track_point.dart';
@@ -270,14 +267,10 @@ class _SessionDetailBody extends ConsumerWidget {
                 const SizedBox(height: KiteSpacing.s4),
                 _MetricGrid(tiles: tiles),
                 const SizedBox(height: KiteSpacing.s4),
-                _ConditionsRow(colors: colors, gearText: gearText),
-                const SizedBox(height: KiteSpacing.s2),
-                // Second, separate provenance note — ui-spec §3 3.1's own
-                // recommended fix for the wind/gust/dir/air ambiguity, kept
-                // distinct from the canonical Watch-tolerance note below.
-                ToleranceNote.inline(
+                _ConditionsRow(
                   colors: colors,
-                  text: 'Conditions logging arrives with forecast sync.',
+                  gearText: gearText,
+                  conditions: detail.conditions,
                 ),
                 const SizedBox(height: KiteSpacing.s3),
                 // Canonical copy (ui-spec §2/§4), verbatim default.
@@ -1356,13 +1349,19 @@ class _MetricGrid extends StatelessWidget {
 // ── Conditions row ──────────────────────────────────────────────────────
 
 class _ConditionsRow extends StatelessWidget {
-  const _ConditionsRow({required this.colors, required this.gearText});
+  const _ConditionsRow({required this.colors, required this.gearText, required this.conditions});
 
   final KiteColors colors;
   final String gearText;
 
+  /// `null` finché nessuno snapshot è stato catturato per questa sessione —
+  /// le quattro celle restano `—` (data honesty), senza più promettere che
+  /// "arriverà con il forecast sync".
+  final SessionConditions? conditions;
+
   @override
   Widget build(BuildContext context) {
+    final SessionConditions? c = conditions;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       decoration: BoxDecoration(
@@ -1375,13 +1374,13 @@ class _ConditionsRow extends StatelessWidget {
         children: [
           Row(
             children: [
-              _ConditionCell(colors: colors, label: 'Wind'),
+              _ConditionCell(colors: colors, label: 'Wind', value: c?.windKn.toString()),
               const SizedBox(width: 18),
-              _ConditionCell(colors: colors, label: 'Gust'),
+              _ConditionCell(colors: colors, label: 'Gust', value: c?.gustKn.toString()),
               const SizedBox(width: 18),
-              _ConditionCell(colors: colors, label: 'Dir'),
+              _ConditionCell(colors: colors, label: 'Dir', value: c?.dirLabel),
               const SizedBox(width: 18),
-              _ConditionCell(colors: colors, label: 'Air'),
+              _ConditionCell(colors: colors, label: 'Air', value: c?.tempC == null ? null : '${c!.tempC}°'),
             ],
           ),
           Text(
@@ -1401,13 +1400,13 @@ class _ConditionsRow extends StatelessWidget {
   }
 }
 
-/// One WIND/GUST/DIR/AIR cell — always `—`, never a fabricated number (no
-/// wind sensor on the Watch, see this file's library doc comment).
+/// Una cella WIND/GUST/DIR/AIR — [value] `null` ⇒ `—`, mai un numero inventato.
 class _ConditionCell extends StatelessWidget {
-  const _ConditionCell({required this.colors, required this.label});
+  const _ConditionCell({required this.colors, required this.label, this.value});
 
   final KiteColors colors;
   final String label;
+  final String? value;
 
   @override
   Widget build(BuildContext context) {
@@ -1416,12 +1415,13 @@ class _ConditionCell extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          '—',
+          value ?? '—',
           style: TextStyle(
             fontFamily: 'IBMPlexMono',
             fontWeight: FontWeight.w600,
             fontSize: 13,
-            color: colors.textTertiary,
+            fontFeatures: const [FontFeature.tabularFigures()],
+            color: value == null ? colors.textTertiary : colors.textPrimary,
           ),
         ),
         const SizedBox(height: 4),

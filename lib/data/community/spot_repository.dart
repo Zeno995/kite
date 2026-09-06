@@ -9,6 +9,8 @@
 /// [SpotRepository] turns raw rows into [SpotInfo].
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -43,6 +45,17 @@ abstract interface class SpotApi {
 
   /// Single spot row by id — `null` if it doesn't exist.
   Future<Map<String, dynamic>?> fetchById(String id);
+
+  /// Spot dentro un riquadro di ±[deltaDeg] attorno a (lat, lon). PostgREST
+  /// non ha PostGIS abilitato su questo progetto: il riquadro è il filtro più
+  /// stretto esprimibile con `gte`/`lte`, la distanza vera si calcola in Dart
+  /// su poche righe.
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  });
 }
 
 const String _kSpotSelect = 'id,name,lat,lon,country';
@@ -72,6 +85,24 @@ class SupabaseSpotApi implements SpotApi {
         .maybeSingle();
     return row;
   }
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async {
+    final List<Map<String, dynamic>> rows = await _client
+        .from('spots')
+        .select(_kSpotSelect)
+        .gte('lat', lat - deltaDeg)
+        .lte('lat', lat + deltaDeg)
+        .gte('lon', lon - deltaDeg)
+        .lte('lon', lon + deltaDeg)
+        .limit(limit);
+    return rows;
+  }
 }
 
 /// Lat/lon for one spot — `WeatherRepository`'s own lookup need. Kept
@@ -81,6 +112,16 @@ class SupabaseSpotApi implements SpotApi {
 class SpotCoordinates {
   const SpotCoordinates({required this.lat, required this.lon});
 
+  final double lat;
+  final double lon;
+}
+
+/// Uno spot noto e quanto dista dal punto interrogato.
+class SpotMatch {
+  const SpotMatch({required this.info, required this.distanceKm, required this.lat, required this.lon});
+
+  final SpotInfo info;
+  final double distanceKm;
   final double lat;
   final double lon;
 }
@@ -150,6 +191,47 @@ class SpotRepository {
     final Object? lon = row['lon'];
     if (lat is! num || lon is! num) return null;
     return SpotCoordinates(lat: lat.toDouble(), lon: lon.toDouble());
+  }
+
+  /// Spot noto più vicino a (lat, lon) entro [maxKm] — `null` se nessuno è
+  /// abbastanza vicino: meglio nessuno spot che quello sbagliato (data
+  /// honesty). 5 km è il raggio scelto perché una sessione di kite/wing sta
+  /// dentro pochi km dal punto di partenza, e gli spot in `spots` sono
+  /// distanti fra loro molto di più.
+  Future<SpotMatch?> nearest({required double lat, required double lon, double maxKm = 5}) async {
+    // ~0.05° di latitudine ≈ 5.5 km; il riquadro è volutamente più largo del
+    // raggio così il filtro fine in Dart non taglia un candidato di bordo.
+    final List<Map<String, dynamic>> rows = await _api.nearby(lat: lat, lon: lon, deltaDeg: 0.1);
+    SpotMatch? best;
+    for (final Map<String, dynamic> row in rows) {
+      final Object? rowLat = row['lat'];
+      final Object? rowLon = row['lon'];
+      if (rowLat is! num || rowLon is! num) continue;
+      final double km = _distanceKm(lat, lon, rowLat.toDouble(), rowLon.toDouble());
+      if (km > maxKm) continue;
+      if (best == null || km < best.distanceKm) {
+        best = SpotMatch(
+          info: _parse(row),
+          distanceKm: km,
+          lat: rowLat.toDouble(),
+          lon: rowLon.toDouble(),
+        );
+      }
+    }
+    return best;
+  }
+
+  /// Haversine, raggio medio terrestre 6371 km — sufficiente a distinguere
+  /// spot distanti chilometri, senza tirare dentro una dipendenza geo.
+  static double _distanceKm(double lat1, double lon1, double lat2, double lon2) {
+    const double r = 6371;
+    double rad(double d) => d * math.pi / 180;
+    final double dLat = rad(lat2 - lat1);
+    final double dLon = rad(lon2 - lon1);
+    final double a =
+        math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(rad(lat1)) * math.cos(rad(lat2)) * math.sin(dLon / 2) * math.sin(dLon / 2);
+    return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a));
   }
 
   SpotInfo _parse(Map<String, dynamic> row, {String? homeSpotId}) {

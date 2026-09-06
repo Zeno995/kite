@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
@@ -89,5 +90,54 @@ void main() {
     expect(track, startsWith('['));
     expect(await db.sessionDao.metaById('nope'), isNull);
     expect(await db.sessionDao.trackJsonById('nope'), isNull);
+  });
+
+  test('updateAnnotations scrive spot/note/feeling/condizioni senza toccare metriche e traccia (A13)', () async {
+    final SynthSession s = buildKiteSession();
+    final analyzed = analyzeSession(s.payload);
+    await db.sessionDao.insertFullSession(
+      summary: s.payload.summary,
+      metrics: analyzed.metrics,
+      cleanedTrack: analyzed.cleanedTrack,
+    );
+    final String id = s.payload.summary.id;
+    final SessionRow before = (await db.sessionDao.sessionById(id))!;
+
+    await db.sessionDao.updateAnnotations(
+      id: id,
+      spotId: const Value('550e8400-e29b-41d4-a716-446655440000'),
+      spotName: const Value('Lo Stagnone'),
+      notes: const Value('gybe pulito'),
+      feeling: const Value(4),
+      conditionsJson: const Value('{"windKn":18}'),
+      clientUpdatedAt: Value(DateTime.utc(2026, 9, 5, 12)),
+    );
+
+    final SessionRow after = (await db.sessionDao.sessionById(id))!;
+    expect(after.spotId, '550e8400-e29b-41d4-a716-446655440000');
+    expect(after.spotName, 'Lo Stagnone');
+    expect(after.notes, 'gybe pulito');
+    expect(after.feeling, 4);
+    expect(after.conditionsJson, '{"windKn":18}');
+    expect(after.metricsJson, before.metricsJson);
+    expect(after.trackJson, before.trackJson);
+  });
+
+  test('updateAnnotations lascia intatto ciò che non passi (Value.absent)', () async {
+    final SynthSession s = buildKiteSession();
+    final analyzed = analyzeSession(s.payload);
+    await db.sessionDao.insertFullSession(
+      summary: s.payload.summary,
+      metrics: analyzed.metrics,
+      cleanedTrack: analyzed.cleanedTrack,
+      spotName: 'Talamone',
+    );
+    final String id = s.payload.summary.id;
+
+    await db.sessionDao.updateAnnotations(id: id, notes: const Value('solo note'));
+
+    final SessionRow after = (await db.sessionDao.sessionById(id))!;
+    expect(after.notes, 'solo note');
+    expect(after.spotName, 'Talamone');
   });
 }

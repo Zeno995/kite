@@ -16,6 +16,7 @@ import 'data/providers.dart';
 import 'data/remote/secure_session_storage.dart';
 import 'data/remote/supabase_env.dart';
 import 'data/remote/supabase_providers.dart';
+import 'data/session_enricher.dart';
 import 'data/session_providers.dart';
 import 'data/session_repository.dart';
 import 'data/sync/sync_scheduler.dart';
@@ -111,6 +112,13 @@ class _KiteAppState extends ConsumerState<KiteApp> with WidgetsBindingObserver {
       // resumes an auth-paused `SyncService` and kicks its drain on every
       // successful sign-in, not only app start/resume.
       ref.read(syncResumeProvider);
+      // Ogni sessione appena arrivata dal watch prova a darsi uno spot e uno
+      // snapshot condizioni (audit 13, N45). Fire-and-forget: l'ingest ha già
+      // salvato tutto il resto, e senza backend `sessionEnricherProvider` è
+      // `null` e l'hook non fa nulla.
+      ref.read(sessionRepositoryProvider).onIngested = (String sessionId) {
+        unawaited(ref.read(sessionEnricherProvider)?.enrich(sessionId) ?? Future<void>.value());
+      };
     });
   }
 

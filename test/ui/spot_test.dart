@@ -27,6 +27,14 @@ class _FakeSpotApi implements SpotApi {
 
   @override
   Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async => const [];
 }
 
 /// Fallisce la prima `fetchById` e poi risponde — replica la rete che torna
@@ -45,6 +53,14 @@ class _FlakySpotApiForScreen implements SpotApi {
 
   @override
   Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async => const [];
 }
 
 class _FakeWeatherApi implements WeatherApi {

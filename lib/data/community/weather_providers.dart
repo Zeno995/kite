@@ -17,6 +17,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/kite_log.dart';
 import '../../domain/community_models.dart';
+import '../../domain/session_conditions.dart';
 import '../../domain/weather_utils.dart';
 import '../remote/supabase_providers.dart';
 import 'spot_repository.dart';
@@ -137,7 +138,14 @@ class _SpotHour {
   final double? tempC;
 }
 
-class WeatherRepository {
+/// Il minimo che `SessionEnricher` deve poter chiamare: così il suo test non
+/// ha bisogno di un [WeatherRepository] intero (né di uno `SpotRepository`
+/// dentro di esso).
+abstract interface class SessionConditionsSource {
+  Future<SessionConditions?> conditionsAt(String spotId, DateTime instantUtc);
+}
+
+class WeatherRepository implements SessionConditionsSource {
   WeatherRepository(this._api, this._spotRepo, {DateTime Function()? now})
     : _now = now ?? DateTime.now;
 
@@ -154,16 +162,61 @@ class WeatherRepository {
   /// "richiesta fallita" è compito del provider e della UI (audit 9/10).
   Future<WeatherSnapshot?> fetch(String spotId) async {
     final DateTime now = _now().toUtc();
+    final WeatherPayload? payload = await _payloadFor(spotId, now);
+    return payload == null ? null : _map(payload, now);
+  }
+
+  /// Payload grezzo, dalla cache se fresco. Estratto da [fetch] perché anche
+  /// [conditionsAt] ne ha bisogno e le due non devono duplicare la rete.
+  Future<WeatherPayload?> _payloadFor(String spotId, DateTime nowUtc) async {
     final _CacheEntry? cached = _cache[spotId];
-    if (cached != null && now.difference(cached.fetchedAt) < _ttl) {
-      return _map(cached.payload, now);
-    }
+    if (cached != null && nowUtc.difference(cached.fetchedAt) < _ttl) return cached.payload;
     final SpotCoordinates? coords = await _spotRepo.coordinatesFor(spotId);
     if (coords == null) return null;
     final WeatherPayload payload = await _api.fetchHourly(lat: coords.lat, lon: coords.lon);
     if (payload.hourly.isEmpty) return null;
-    _cache[spotId] = _CacheEntry(payload, now);
-    return _map(payload, now);
+    _cache[spotId] = _CacheEntry(payload, nowUtc);
+    return payload;
+  }
+
+  /// Condizioni allo spot nell'istante [instantUtc] — l'ora del forecast più
+  /// vicina, purché entro 90 minuti. Fuori da quella finestra (sessione di
+  /// giorni fa, forecast che non copre il passato) restituisce `null`: mai
+  /// un'estrapolazione (N45).
+  @override
+  Future<SessionConditions?> conditionsAt(String spotId, DateTime instantUtc) async {
+    final DateTime target = instantUtc.toUtc();
+    final WeatherPayload? payload = await _payloadFor(spotId, _now().toUtc());
+    if (payload == null) return null;
+    Map<String, dynamic>? bestRow;
+    DateTime? bestAt;
+    Duration bestGap = const Duration(minutes: 90);
+    for (final Map<String, dynamic> row in payload.hourly) {
+      final Object? rawTime = row['time'];
+      if (rawTime is! String) continue;
+      final DateTime? at = DateTime.tryParse(rawTime)?.toUtc();
+      if (at == null) continue;
+      final Duration gap = at.difference(target).abs();
+      if (gap <= bestGap) {
+        bestGap = gap;
+        bestRow = row;
+        bestAt = at;
+      }
+    }
+    if (bestRow == null || bestAt == null) return null;
+    final Object? wind = bestRow['windKn'];
+    final Object? gust = bestRow['gustKn'];
+    final Object? dir = bestRow['dirDeg'];
+    if (wind is! num || gust is! num || dir is! num) return null;
+    final Object? temp = bestRow['tempC'];
+    return SessionConditions(
+      windKn: wind.round(),
+      gustKn: gust.round(),
+      dirDeg: dir.round(),
+      tempC: temp is num ? temp.round() : null,
+      observedAtUtc: bestAt,
+      source: 'open-meteo',
+    );
   }
 
   /// Parse naive → `DateTime` con flag UTC. La stringa di Open-Meteo
