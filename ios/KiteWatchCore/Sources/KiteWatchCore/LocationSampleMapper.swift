@@ -21,9 +21,16 @@ public struct GpsFix: Equatable {
 ///   più vecchi di `maxFixAgeS` rispetto a `now`;
 /// - emette UN sample per fix, nell'ordine di consegna;
 /// - speed < 0: derivata da haversine/dt sul sample precedente; senza
-///   precedente il fix viene scartato (mai uno 0 inventato).
+///   precedente, o se il precedente dista più di `maxDerivationGapS`, il fix
+///   viene scartato (mai uno 0 inventato, mai una media su un buco GPS).
 public enum LocationSampleMapper {
   public static let maxFixAgeS = 5.0
+  /// Gap massimo fra il sample precedente e il fix per poter derivare la
+  /// velocità. `prev` è l'ultimo sample EMESSO e sopravvive a un buco GPS di
+  /// durata arbitraria (polso sott'acqua, tunnel): oltre questa soglia
+  /// `dist/dt` sarebbe una media sul buco, non una velocità istantanea
+  /// misurata, con semantica diversa dagli altri punti (data honesty).
+  public static let maxDerivationGapS = maxFixAgeS
   /// Velocità derivata oltre questa soglia = fix implausibile (speculare a
   /// kMaxPlausibleSpeedMs Dart).
   public static let maxPlausibleSpeedMs = 40.0
@@ -41,7 +48,8 @@ public enum LocationSampleMapper {
 
       var speedMs = fix.speedMs
       if speedMs < 0 {
-        guard let p = prev, tMs > p.tMs else { continue }
+        guard let p = prev, tMs > p.tMs,
+              tMs - p.tMs <= Int(maxDerivationGapS * 1000) else { continue }
         let dist = Geo.haversineM(p.lat, p.lon, fix.lat, fix.lon)
         speedMs = dist / (Double(tMs - p.tMs) / 1000)
         guard speedMs <= maxPlausibleSpeedMs else { continue }
