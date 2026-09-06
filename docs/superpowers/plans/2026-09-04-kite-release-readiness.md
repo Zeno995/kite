@@ -134,23 +134,23 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 
 ### E1 — Sync, auth e strato dati: correttezza e recupero  ·  [`E1-sync-data.md`](2026-09-04-kite-release-readiness/E1-sync-data.md)
 
-- [ ] E1.1 — Schema Drift v3 e igiene delle migrazioni (chiude: N115, N116, N8)
-- [ ] E1.2 — SessionDao proiettato, parser metriche versionato, clock dell'app (chiude: A39, N261, N267, A40, A41, C4)
-- [ ] E1.3 — Ingest fuori dall'isolate UI e traccia compatta (chiude: A42, N262)
-- [ ] E1.4 — SupabaseSyncApi — classificazione errori, RPC `publish_session` atomica, limiti metriche (chiude: A43, N143, N100, N114, N149, N150)
-- [ ] E1.5 — SyncService — ripresa dopo 401, dead-letter, owner, scheduler dei retry, gzip fuori isolate (chiude: A12, A44, N142, N144, A93, N13, N14)
-- [ ] E1.6 — Session Detail — stato sync `failed` con Riprova e widget test del flusso di pubblicazione (chiude: N3)
-- [ ] E1.7 — Auth — seam per Apple, sessione in Keychain, env iniettabile, owner dell'onboarding **[UTENTE]** (chiude: N10, N147, N18, N146)
-- [ ] E1.8 — Meteo — fuso dello spot, parsing tollerante, best window rispetto ad "ora", cache viva **[UTENTE]** (chiude: A10, A11, A90, A38, A45, N305)
-- [ ] E1.9 — Spot — provider `autoDispose`, errori veri in UI, una sola lettura della riga (chiude: A9, A89, N265)
-- [ ] E1.10 — Spot risolto all'ingest, condizioni meteo per sessione, `SessionDao.updateAnnotations` (chiude: A13, N45, N88)
-- [ ] E1.11 — Feed — refresh non distruttivo, recupero dagli errori, contatori allineati, sessioni private fuori dal feed (chiude: A8, A35, A88, A34, N2, N325, C0)
-- [ ] E1.12 — Post aperto — realtime testabile e in-place, `invalidate` sicure, blocco coerente (chiude: A33, N11, N297, N258, N121)
-- [ ] E1.13 — Profilo — errori onesti, contatore FOLLOWING del follower, round trip paralleli, family autoDispose (chiude: N310, A37, N264, N260)
-- [ ] E1.14 — Leaderboard — selettore sport reale, scope spot cablato, invalidazione (chiude: A36, N259)
-- [ ] E1.15 — Commenti paginati e avatar reali in feed, post, commenti e classifica (chiude: N257, N67, N270)
-- [ ] E1.16 — Pull own sessions — lo storico si ripopola dopo reinstall **[UTENTE]** (chiude: N141)
-- [ ] E1.17 — Contract test delle Supabase*Api — le stringhe PostgREST finalmente verificate (chiude: N0)
+- [x] E1.1 — Schema Drift v3 e igiene delle migrazioni (chiude: N115, N116, N8) · d577896
+- [x] E1.2 — SessionDao proiettato, parser metriche versionato, clock dell'app (chiude: A39, N261, N267, A40, A41, C4) · e96cba3
+- [x] E1.3 — Ingest fuori dall'isolate UI e traccia compatta (chiude: A42, N262) · eded0fa
+- [x] E1.4 — SupabaseSyncApi — classificazione errori, RPC `publish_session` atomica, limiti metriche (chiude: A43, N143, N100, N114, N149, N150) · d31a066
+- [x] E1.5 — SyncService — ripresa dopo 401, dead-letter, owner, scheduler dei retry, gzip fuori isolate (chiude: A12, A44, N142, N144, A93, N13, N14) · df5df88
+- [x] E1.6 — Session Detail — stato sync `failed` con Riprova e widget test del flusso di pubblicazione (chiude: N3) · 2b3707c
+- [x] E1.7 — Auth — seam per Apple, sessione in Keychain, env iniettabile, owner dell'onboarding **[UTENTE]** (chiude: N10, N147, N18, N146) · 39124a0
+- [x] E1.8 — Meteo — fuso dello spot, parsing tollerante, best window rispetto ad "ora", cache viva **[UTENTE]** (chiude: A10, A11, A90, A38, A45, N305) · 01a029b
+- [x] E1.9 — Spot — provider `autoDispose`, errori veri in UI, una sola lettura della riga (chiude: A9, A89, N265) · ad757ec
+- [x] E1.10 — Spot risolto all'ingest, condizioni meteo per sessione, `SessionDao.updateAnnotations` (chiude: A13, N45, N88) · ddc5a5e
+- [x] E1.11 — Feed — refresh non distruttivo, recupero dagli errori, contatori allineati, sessioni private fuori dal feed (chiude: A8, A35, A88, A34, N2, N325, C0) · 383637b
+- [x] E1.12 — Post aperto — realtime testabile e in-place, `invalidate` sicure, blocco coerente (chiude: A33, N11, N297, N258, N121) · 93a93b8
+- [x] E1.13 — Profilo — errori onesti, contatore FOLLOWING del follower, round trip paralleli, family autoDispose (chiude: N310, A37, N264, N260) · 4af8070
+- [x] E1.14 — Leaderboard — selettore sport reale, scope spot cablato, invalidazione (chiude: A36, N259) · 8baa29d
+- [x] E1.15 — Commenti paginati e avatar reali in feed, post, commenti e classifica (chiude: N257, N67, N270) · eadbfb6
+- [x] E1.16 — Pull own sessions — lo storico si ripopola dopo reinstall **[UTENTE]** (chiude: N141) · 4074383
+- [x] E1.17 — Contract test delle Supabase*Api — le stringhe PostgREST finalmente verificate (chiude: N0) · 9c21f7f
 
 ### E2 — Motore metriche: correttezza e onestà delle misure  ·  [`E2-metrics.md`](2026-09-04-kite-release-readiness/E2-metrics.md)
 
