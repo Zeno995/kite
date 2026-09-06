@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/domain/maneuver.dart';
+import 'package:kite/domain/session_wind.dart';
 import 'package:kite/domain/track_point.dart';
 import 'package:kite/metrics/geo.dart';
 import 'package:kite/metrics/maneuver_detector.dart';
@@ -75,7 +76,6 @@ void main() {
       expect(m.entrySpeedMs, isNotNull);
       expect(m.exitSpeedMs, isNotNull);
       expect(m.success, isTrue);
-      expect(m.kind, ManeuverKind.tack);
       expect((m.tStartMs - trueStarts[k]).abs(), lessThanOrEqualTo(2000));
       // la virata sintetica dura 8 s: fine e inizio devono racchiuderla
       expect(m.tEndMs - m.tStartMs, greaterThanOrEqualTo(6000));
@@ -136,5 +136,29 @@ void main() {
     final double vmg = upwindVmgMs(s.payload.track, 180);
     expect(vmg, greaterThanOrEqualTo(0));
     expect(vmg, lessThan(12));
+  });
+
+  test('senza vento le manovre restano non classificate (N222)', () {
+    final SynthSession s = buildKiteSession();
+    final List<Maneuver> ms = detectManeuvers(s.payload.track);
+    expect(ms, isNotEmpty);
+    expect(ms.every((Maneuver m) => m.kind == null), isTrue,
+        reason: 'tack/gybe senza vento reale è una moneta truccata');
+  });
+
+  test('lo stesso tracciato con venti opposti dà etichette opposte (N222)', () {
+    final SynthSession s = buildKiteSession();
+    // bordi 90/270, virate che passano per sud: con vento da sud le virate
+    // attraversano il vento (tack), con vento da nord sono strambate.
+    final List<Maneuver> south = detectManeuvers(s.payload.track,
+        wind: const SessionWind(fromDeg: 180, source: WindSource.forecastAxis));
+    final List<Maneuver> north = detectManeuvers(s.payload.track,
+        wind: const SessionWind(fromDeg: 0, source: WindSource.forecastAxis));
+
+    expect(south.map((Maneuver m) => m.kind), everyElement(ManeuverKind.tack));
+    expect(north.map((Maneuver m) => m.kind), everyElement(ManeuverKind.gybe));
+    // il vento cambia solo l'etichetta, non i tempi
+    expect(south.map((Maneuver m) => m.tStartMs).toList(),
+        north.map((Maneuver m) => m.tStartMs).toList());
   });
 }

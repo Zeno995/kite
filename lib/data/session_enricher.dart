@@ -27,8 +27,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/kite_log.dart';
 import '../domain/session_conditions.dart';
+import '../domain/session_metrics.dart';
+import '../domain/session_wind.dart';
 import '../domain/track_codec.dart';
 import '../domain/track_point.dart';
+import '../metrics/metrics_engine.dart';
+import '../metrics/wind.dart';
 import 'community/spot_repository.dart';
 import 'community/weather_providers.dart';
 import 'db.dart';
@@ -144,6 +148,41 @@ class SessionEnricher {
       sessionId,
       conditionsJson: jsonEncode(conditions.toJson()),
     );
+    await _relabelWithWind(sessionId, conditions.dirDeg.toDouble());
+  }
+
+  /// Le manovre sono state rilevate all'ingest, quando il vento non era
+  /// ancora noto: ora che c'è il forecast dello spot per quell'ora si
+  /// possono etichettare (N222). Non ricalcola nulla che non dipenda dal
+  /// vento e non tocca la traccia.
+  Future<void> _relabelWithWind(String sessionId, double windFromDeg) async {
+    final SessionMeta? meta = await db.sessionDao.metaById(sessionId);
+    if (meta == null) return;
+    final String? trackJson = await db.sessionDao.trackJsonById(sessionId);
+    if (trackJson == null) return;
+    final List<TrackPoint> track = decodeTrack(trackJson);
+    final SessionWind? wind =
+        resolveSessionWind(track: track, forecastFromDeg: windFromDeg);
+    if (wind == null) return;
+    final SessionMetrics metrics = SessionMetrics.fromJson(
+      (jsonDecode(meta.metricsJson) as Map).cast<String, dynamic>(),
+      version: meta.metricsVersion,
+    );
+    final int written = await db.sessionDao.replaceMetrics(
+      id: sessionId,
+      metrics: relabelWithWind(
+        metrics: metrics,
+        cleanedTrack: track,
+        wind: wind,
+      ),
+    );
+    if (written == 0) {
+      KiteLog.w(
+        'session',
+        'vento arrivato dopo la pubblicazione di $sessionId: '
+            'manovre non etichettate (sessione immutabile)',
+      );
+    }
   }
 }
 

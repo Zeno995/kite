@@ -10,6 +10,7 @@ import 'package:kite/data/session_dao.dart';
 import 'package:kite/data/sync/outbox_dao.dart';
 import 'package:kite/data/sync/sync_api.dart';
 import 'package:kite/data/sync/sync_service.dart';
+import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/metrics/metrics_engine.dart';
 import 'package:kite/metrics/thresholds.dart';
 
@@ -98,9 +99,9 @@ void main() {
         expect(fake.metrics[id]!.jumpCount, 2);
         expect(fake.metrics[id]!.trackRef, 'user-1/$id.json.gz');
         // Version marker inside the jsonb blob (T3's "nota vincolante").
-        // v2 da E2.6: `maneuvers[].success` nullable e i contatori di
-        // copertura IMU dentro `foil`.
-        expect(fake.metrics[id]!.metrics['v'], 2);
+        // v3 da E2.7: blocco `wind` e `maneuvers[].kind` che può mancare
+        // quando il vento della sessione non è noto (N222).
+        expect(fake.metrics[id]!.metrics['v'], SessionMetrics.currentVersion);
         expect(fake.metrics[id]!.metrics['jumps'], isNotNull);
         expect(fake.gear.keys, ['gear-1']);
         expect(fake.sessionGearLinks[id], ['gear-1']);

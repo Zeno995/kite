@@ -37,7 +37,8 @@ void main() {
         jumps: jumps,
         maneuvers: detectManeuvers(s.payload.track),
         track: s.payload.track,
-        imu: s.payload.imu);
+        imu: s.payload.imu,
+        wind: null);
     expect(issues.where((i) => i.kind == IssueKind.hardLanding), hasLength(1));
   });
 
@@ -49,7 +50,8 @@ void main() {
         jumps: jumps,
         maneuvers: detectManeuvers(s.payload.track),
         track: s.payload.track,
-        imu: s.payload.imu);
+        imu: s.payload.imu,
+        wind: null);
     expect(issues.where((i) => i.kind == IssueKind.hardLanding), isEmpty);
   });
 
@@ -59,7 +61,8 @@ void main() {
         jumps: const [],
         maneuvers: detectManeuvers(s.payload.track),
         track: s.payload.track,
-        imu: s.payload.imu);
+        imu: s.payload.imu,
+        wind: null);
     expect(issues.where((i) => i.kind == IssueKind.touchdownInTurn), isNotEmpty);
   });
 
@@ -69,7 +72,8 @@ void main() {
         jumps: const [],
         maneuvers: detectManeuvers(s.payload.track),
         track: s.payload.track,
-        imu: s.payload.imu);
+        imu: s.payload.imu,
+        wind: null);
     expect(issues.where((i) => i.kind == IssueKind.touchdownInTurn), isEmpty);
   });
 
@@ -79,7 +83,11 @@ void main() {
         onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu, track: s.payload.track);
     final maneuvers = detectManeuvers(s.payload.track);
     final issues = detectIssues(
-        jumps: jumps, maneuvers: maneuvers, track: s.payload.track, imu: s.payload.imu);
+        jumps: jumps,
+        maneuvers: maneuvers,
+        track: s.payload.track,
+        imu: s.payload.imu,
+        wind: null);
     expect(issues, isEmpty);
   });
 
@@ -95,7 +103,11 @@ void main() {
     // letture per secondo, la seconda in coda (vedi imu_producibility.dart).
     expectProducibleAt1Hz(imu);
     final issues = detectIssues(
-        jumps: const [], maneuvers: const [_turn], track: const [], imu: imu);
+        jumps: const [],
+        maneuvers: const [_turn],
+        track: const [],
+        imu: imu,
+        wind: null);
     expect(issues.where((i) => i.kind == IssueKind.touchdownInTurn), isEmpty,
         reason: 'la quota non è mai scesa: 1.2 − 0.6 è ampiezza di rumore, '
             'non un touch-down');
@@ -112,7 +124,11 @@ void main() {
     // letture per secondo, la seconda in coda (vedi imu_producibility.dart).
     expectProducibleAt1Hz(imu);
     final issues = detectIssues(
-        jumps: const [], maneuvers: const [_turn], track: const [], imu: imu);
+        jumps: const [],
+        maneuvers: const [_turn],
+        track: const [],
+        imu: imu,
+        wind: null);
     expect(issues.where((i) => i.kind == IssueKind.touchdownInTurn),
         hasLength(1));
   });
@@ -126,7 +142,11 @@ void main() {
     // letture per secondo, la seconda in coda (vedi imu_producibility.dart).
     expectProducibleAt1Hz(imu);
     final issues = detectIssues(
-        jumps: const [], maneuvers: const [_turn], track: const [], imu: imu);
+        jumps: const [],
+        maneuvers: const [_turn],
+        track: const [],
+        imu: imu,
+        wind: null);
     expect(issues.where((i) => i.kind == IssueKind.touchdownInTurn), isEmpty);
   });
 

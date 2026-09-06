@@ -31,6 +31,7 @@ import '../../../domain/jump.dart';
 import '../../../domain/maneuver.dart';
 import '../../../domain/session_conditions.dart';
 import '../../../domain/session_metrics.dart';
+import '../../../domain/session_wind.dart';
 import '../../../domain/sport.dart';
 import '../../../domain/track_point.dart';
 import '../../../metrics/foil_metrics.dart';
@@ -274,6 +275,11 @@ class _SessionDetailBody extends ConsumerWidget {
                   conditions: detail.conditions,
                 ),
                 const SizedBox(height: KiteSpacing.s3),
+                ToleranceNote.inline(
+                  colors: colors,
+                  text: windProvenanceNote(detail.metrics.wind),
+                ),
+                const SizedBox(height: KiteSpacing.s2),
                 // Canonical copy (ui-spec §2/§4), verbatim default.
                 ToleranceNote.inline(colors: colors),
                 const SizedBox(height: KiteSpacing.s6),
@@ -372,8 +378,25 @@ String _gearCaption(List<GearRow> gear) {
 // `gradeForLandingG`/`gradeTextColor` now live in `jump_grade.dart`, shared
 // with the S4 Jump replay screen (both `session/` files, same A/B/C rule).
 
+/// Da dove viene il vento usato per etichettare le manovre e per la VMG.
+/// Mai una direzione senza provenienza, e mai una direzione quando non c'è:
+/// se il vento non è noto lo dice, invece di mostrare "gybes" contate su
+/// virate qualsiasi (N222).
+String windProvenanceNote(SessionWind? wind) {
+  if (wind == null) {
+    return 'Wind unknown for this session: turns are counted, not classified.';
+  }
+  final int deg = wind.fromDeg.round() % 360;
+  return switch (wind.source) {
+    WindSource.forecast =>
+      'Wind $deg° from the spot forecast at session time.',
+    WindSource.forecastAxis =>
+      'Wind $deg° — spot forecast, refined with this session\'s sailing axis.',
+  };
+}
+
 /// The 2×2 metric grid — ui-spec §3 3.1 + task rule: wing sessions get
-/// foil/pump/gybe tiles (cyan/wing telemetry), kite sessions swap in
+/// foil/pump/turn tiles (cyan/wing telemetry), kite sessions swap in
 /// jump-focused tiles instead (no foil metrics exist for kite — see
 /// `metrics/metrics_engine.dart`: `foil` is only computed when
 /// `sport == Sport.wing`). Top speed (+ delta vs the previous session, any
@@ -426,16 +449,23 @@ List<Widget> _metricTiles({
         ? '—'
         : (foil.pumpCount / (foil.measuredMovingS / 60)).round().toString();
 
-    final List<Maneuver> gybes = metrics.maneuvers
-        .where((m) => m.kind == ManeuverKind.gybe)
-        .toList();
+    // Senza vento reale le virate non sono classificabili: si contano tutte
+    // e l'etichetta lo dice (N222). La nota sopra spiega perché.
+    final bool classified =
+        metrics.maneuvers.any((Maneuver m) => m.kind != null);
+    final List<Maneuver> turns = classified
+        ? metrics.maneuvers
+            .where((Maneuver m) => m.kind == ManeuverKind.gybe)
+            .toList()
+        : metrics.maneuvers;
+    final String turnLabel = classified ? 'Gybes landed' : 'Turns landed';
     // A52: una manovra senza velocità di uscita non è né riuscita né
     // fallita — fuori dal denominatore, non contata come fallimento.
     final List<Maneuver> judged =
-        gybes.where((g) => g.success != null).toList();
-    final int landed = judged.where((g) => g.success!).length;
-    final int totalGybes = judged.length;
-    final double gybeRatio = totalGybes == 0 ? 0 : landed / totalGybes;
+        turns.where((Maneuver m) => m.success != null).toList();
+    final int landed = judged.where((Maneuver m) => m.success!).length;
+    final int totalTurns = judged.length;
+    final double turnRatio = totalTurns == 0 ? 0 : landed / totalTurns;
 
     return [
       MetricTile.plain(colors: colors, value: foilValue, label: foilLabel),
@@ -443,17 +473,17 @@ List<Widget> _metricTiles({
       MetricTile.plain(colors: colors, value: pumpValue, label: 'Pump / min'),
       MetricTile.progress(
         colors: colors,
-        value: totalGybes == 0 ? '—' : '${(gybeRatio * 100).round()}',
-        unit: totalGybes == 0 ? '' : '%',
-        fraction: totalGybes == 0 ? '—' : '$landed/$totalGybes',
-        progress: gybeRatio,
-        label: 'Gybes landed',
+        value: totalTurns == 0 ? '—' : '${(turnRatio * 100).round()}',
+        unit: totalTurns == 0 ? '' : '%',
+        fraction: totalTurns == 0 ? '—' : '$landed/$totalTurns',
+        progress: turnRatio,
+        label: turnLabel,
       ),
     ];
   }
 
   // Kite — jump-focused swap (task rule: "kite sessions swap in
-  // jump-focused tiles per the sport-colour rule" — no foil/pump/gybe data
+  // jump-focused tiles per the sport-colour rule" — no foil/pump/turn data
   // exists for kite sessions, so the grid leans on the jump telemetry the
   // hero card already headlines instead).
   final List<Jump> jumps = metrics.jumps;

@@ -228,6 +228,29 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
   Future<SessionRow?> sessionById(String id) =>
       (select(sessions)..where((t) => t.id.equals(id))).getSingleOrNull();
 
+  /// Riscrive il solo blob metriche di una sessione **non pubblicata** (le
+  /// pubblicate sono immutabili, spec §4.2). Restituisce il numero di righe
+  /// scritte: 0 significa "sessione già pubblicata", non "errore".
+  ///
+  /// `metricsVersion` viene riportato a [SessionMetrics.currentVersion] e
+  /// non incrementato: è la versione **di formato** che
+  /// `SessionMetrics.fromJson(version:)` usa per decidere come leggere il
+  /// blob, non un contatore di revisioni — incrementarla renderebbe la riga
+  /// illeggibile a questa stessa build (`UnsupportedMetricsVersion`). La
+  /// revisione, per il last-write-wins del sync, la marca `clientUpdatedAt`.
+  Future<int> replaceMetrics({
+    required String id,
+    required SessionMetrics metrics,
+  }) =>
+      (update(sessions)..where((t) => t.id.equals(id) & t.publishedAt.isNull()))
+          .write(
+        SessionsCompanion(
+          metricsJson: Value(jsonEncode(metrics.toJson())),
+          metricsVersion: const Value(SessionMetrics.currentVersion),
+          clientUpdatedAt: Value(DateTime.now()),
+        ),
+      );
+
   /// Unico writer delle annotazioni di una sessione già registrata: spot
   /// (risolto all'ingest da `SessionEnricher` o scelto a mano dall'editor di
   /// Session Detail), note, feeling e snapshot condizioni. Prima di questo

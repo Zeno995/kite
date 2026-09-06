@@ -3,6 +3,7 @@ import 'dart:math';
 import '../domain/imu_window.dart';
 import '../domain/jump.dart';
 import '../domain/maneuver.dart';
+import '../domain/session_wind.dart';
 import '../domain/track_point.dart';
 import 'maneuver_detector.dart';
 import 'speed_stats.dart';
@@ -33,6 +34,7 @@ List<RidingIssue> detectIssues({
   required List<Maneuver> maneuvers,
   required List<TrackPoint> track,
   required List<ImuWindow> imu,
+  required SessionWind? wind,
 }) {
   final issues = <RidingIssue>[];
 
@@ -51,7 +53,7 @@ List<RidingIssue> detectIssues({
     }
   }
 
-  // ATTENZIONE ai task che riscrivono questo blocco per intero (E2.7, E2.8 e
+  // ATTENZIONE ai task che riscrivono questo blocco per intero (E2.8 e
   // E2.9 ne portano una copia letterale): quelle copie sono anteriori a E2.4
   // — usano `windows.first.baroAltM` contro `min(baroAltM)`, senza filtro
   // sulle finestre senza quota. Applicarle alla lettera non compilerebbe
@@ -83,25 +85,41 @@ List<RidingIssue> detectIssues({
     }
   }
 
-  if (track.length >= 12) {
-    final windDeg = (estimateTravelAxisDeg(track) + 90) % 360;
-    // Esclude i punti in manovra: sui bordi dritti (90° dal vento stimato,
-    // fuori dal cono di bolina) non c'è mai "vera" bolina, quindi senza
-    // esclusione i soli punti in cono sarebbero quelli delle virate lente,
-    // che confrontati con la velocità media di sessione danno un rapporto
-    // strutturalmente basso e un falso positivo (vedi thresholds.dart).
-    final excludeRanges = [
-      for (final m in maneuvers) (m.tStartMs, m.tEndMs),
-    ];
-    final stats = upwindVmgStats(track, windDeg, excludeRanges: excludeRanges);
-    final avg = computeSpeedStats(track).avgMovingSpeedMs;
-    if (stats.count >= kMinUpwindPoints &&
-        stats.vmgMs > 0 &&
-        avg > 0 &&
-        stats.vmgMs / avg < kLowVmgRatio) {
-      issues.add(RidingIssue(kind: IssueKind.lowUpwindVmg, tMs: 0));
-    }
-  }
+  final RidingIssue? upwind =
+      detectUpwindIssue(track: track, maneuvers: maneuvers, wind: wind);
+  if (upwind != null) issues.add(upwind);
 
   return issues;
+}
+
+/// L'unica issue che dipende dal vento e non dalle finestre IMU: isolata
+/// perché `relabelWithWind` la ricalcola quando il vento arriva dopo
+/// l'ingest, senza rifare l'analisi completa (le finestre IMU non sono
+/// persistite). Senza vento reale non si giudica la bolina: la vecchia
+/// convenzione `asse+90` rendeva "in cono" solo il rumore di heading dei
+/// bordi dritti (N225, chiuso in E2.8).
+RidingIssue? detectUpwindIssue({
+  required List<TrackPoint> track,
+  required List<Maneuver> maneuvers,
+  required SessionWind? wind,
+}) {
+  if (wind == null || track.length < 12) return null;
+  // Esclude i punti in manovra: sui bordi dritti (90° dal vento, fuori dal
+  // cono di bolina) non c'è mai "vera" bolina, quindi senza esclusione i
+  // soli punti in cono sarebbero quelli delle virate lente, che confrontati
+  // con la velocità media di sessione danno un rapporto strutturalmente
+  // basso e un falso positivo (vedi thresholds.dart).
+  final List<(int, int)> excludeRanges = [
+    for (final Maneuver m in maneuvers) (m.tStartMs, m.tEndMs),
+  ];
+  final UpwindVmgStats stats =
+      upwindVmgStats(track, wind.fromDeg, excludeRanges: excludeRanges);
+  final double avg = computeSpeedStats(track).avgMovingSpeedMs;
+  if (stats.count >= kMinUpwindPoints &&
+      stats.vmgMs > 0 &&
+      avg > 0 &&
+      stats.vmgMs / avg < kLowVmgRatio) {
+    return const RidingIssue(kind: IssueKind.lowUpwindVmg, tMs: 0);
+  }
+  return null;
 }

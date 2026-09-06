@@ -3,6 +3,7 @@ import '../metrics/foil_metrics.dart';
 import '../metrics/speed_stats.dart';
 import 'jump.dart';
 import 'maneuver.dart';
+import 'session_wind.dart';
 
 /// Lanciata quando un blob dichiara una versione più recente di quella che
 /// questa build sa leggere (app downgrade, o riga sincronizzata da una
@@ -26,7 +27,9 @@ class SessionMetrics {
   /// essere assenti (manovra non giudicabile, A52) e `foil` porta i
   /// contatori di copertura IMU (A50). Entrambi i parser restano tolleranti
   /// verso i blob v1 già in DB: nessuna migrazione di massa.
-  static const int currentVersion = 2;
+  ///
+  /// v3: blocco `wind` e `maneuvers[].kind` che può mancare (N222).
+  static const int currentVersion = 3;
 
   final SpeedStats speed;
   final List<Jump> jumps;
@@ -34,12 +37,18 @@ class SessionMetrics {
   final FoilMetrics? foil;
   final List<RidingIssue> issues;
 
+  /// Vento della sessione, `null` quando non è noto (nessuno spot risolto o
+  /// forecast non disponibile per quell'ora). Da esso dipendono le etichette
+  /// tack/gybe delle manovre: se è `null`, `Maneuver.kind` è `null` (N222).
+  final SessionWind? wind;
+
   const SessionMetrics({
     required this.speed,
     required this.jumps,
     required this.maneuvers,
     required this.foil,
     required this.issues,
+    this.wind,
   });
 
   Map<String, dynamic> toJson() => {
@@ -48,6 +57,7 @@ class SessionMetrics {
         'maneuvers': maneuvers.map((m) => m.toJson()).toList(),
         'foil': foil?.toJson(),
         'issues': issues.map((i) => i.toJson()).toList(),
+        'wind': wind?.toJson(),
       };
 
   /// [version] è `Sessions.metricsVersion` (o `metrics.v` lato server). I
@@ -72,6 +82,9 @@ class SessionMetrics {
           ? FoilMetrics.fromJson((j['foil'] as Map).cast<String, dynamic>())
           : null,
       issues: _list(j['issues'], RidingIssue.fromJson),
+      wind: j['wind'] is Map
+          ? SessionWind.fromJson((j['wind'] as Map).cast<String, dynamic>())
+          : null,
     );
   }
 

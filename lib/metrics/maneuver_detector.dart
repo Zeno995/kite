@@ -1,14 +1,15 @@
 import 'dart:math';
 
 import '../domain/maneuver.dart';
+import '../domain/session_wind.dart';
 import '../domain/track_point.dart';
 import 'geo.dart';
 import 'thresholds.dart';
 
-/// LIMITE NOTO (spec, vincoli globali): la direzione del vento è stimata
-/// dall'asse di navigazione a meno di 180°. L'etichetta tack/gybe usa la
-/// convenzione vento = asse + 90° e può risultare invertita; la UI futura
-/// permetterà la correzione manuale.
+/// La direzione del vento **non** si stima dalla traccia: arriva dal
+/// forecast dello spot all'ora della sessione (`SessionWind`, E1.10 +
+/// `metrics/wind.dart`). Senza vento le manovre vengono rilevate lo stesso
+/// — sono virate osservate — ma restano senza etichetta tack/gybe (N222).
 
 /// Heading punto-a-punto della traccia (grado i = bearing da i-1 a i).
 List<double> _headings(List<TrackPoint> track) {
@@ -69,10 +70,9 @@ bool _isStableFrom(List<double> hs, int k) {
   return true;
 }
 
-List<Maneuver> detectManeuvers(List<TrackPoint> track) {
+List<Maneuver> detectManeuvers(List<TrackPoint> track, {SessionWind? wind}) {
   if (track.length < 12) return const [];
   final List<double> hs = _headings(track);
-  final double windDeg = (estimateTravelAxisDeg(track) + 90) % 360;
   final List<Maneuver> out = <Maneuver>[];
   var i = 1;
   while (i < track.length) {
@@ -138,10 +138,13 @@ List<Maneuver> detectManeuvers(List<TrackPoint> track) {
       continue;
     }
     final double midHeading = hs[start + (end - start) ~/ 2];
-    // LIMITE NOTO: vedi commento di modulo sopra (vento a meno di 180°).
-    final ManeuverKind kind = angleDiffDeg(midHeading, windDeg) <= 90
-        ? ManeuverKind.tack
-        : ManeuverKind.gybe;
+    // Tack = la prua attraversa il settore da cui viene il vento; gybe = il
+    // settore opposto. Senza vento noto non si etichetta.
+    final ManeuverKind? kind = wind == null
+        ? null
+        : (angleDiffDeg(midHeading, wind.fromDeg) <= 90
+            ? ManeuverKind.tack
+            : ManeuverKind.gybe);
     // due manovre non possono sovrapporsi: se il salto di ricerca non è
     // bastato (traccia irregolare) la seconda è lo stesso evento
     if (out.isEmpty || track[start].tMs > out.last.tEndMs) {

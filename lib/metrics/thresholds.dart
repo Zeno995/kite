@@ -107,6 +107,13 @@ const double kUpwindConeDeg = 75;
 /// manovra (conteggio punti, tipicamente 1 Hz).
 const int kManeuverSpeedWindowPoints = 5;
 
+/// Differenza massima fra le distanze dei due candidati perpendicolari
+/// (asse±90°) dal forecast perché l'asse sia considerato inutile a
+/// disambiguare il lato del vento. `a` e `b` sono opposti, quindi le loro
+/// distanze dal forecast sommano sempre 180°: una differenza ≤ 20° vuol
+/// dire che entrambi distano ~90°, cioè che l'asse è parallelo al vento.
+const double kWindAxisAmbiguousDeg = 20;
+
 // --- jump_refiner.dart --------------------------------------------------
 
 /// Margine prima dello stacco incluso nella finestra IMU/baro di un salto

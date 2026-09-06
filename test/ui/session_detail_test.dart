@@ -13,9 +13,12 @@ import 'package:kite/domain/session_conditions.dart';
 import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/sport.dart';
+import 'package:kite/metrics/metrics_engine.dart';
 import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/session/session_detail_screen.dart';
+
+import '../fixtures/synth.dart';
 
 /// Same rationale as `test/ui/home_test.dart` — `SessionDetailScreen` reads
 /// `sessionDetailProvider`/`sessionsStreamProvider`/`isAllTimePbProvider`,
@@ -371,6 +374,33 @@ void main() {
     // pump/min senza foil non è zero: è sconosciuto
     expect(find.text('PUMP / MIN'), findsOneWidget);
     expect(find.text('—'), findsWidgets);
+
+    await _settle(tester);
+  });
+
+  testWidgets('senza vento il tile conta le virate e la nota lo dice (N222)', (
+    tester,
+  ) async {
+    final SynthSession s = buildWingSession();
+    final analyzed = analyzeSession(s.payload);
+    await db.sessionDao.insertFullSession(
+      summary: s.payload.summary,
+      metrics: analyzed.metrics,
+      cleanedTrack: analyzed.cleanedTrack,
+    );
+
+    await tester.pumpWidget(_appWith(db, s.payload.summary.id));
+    await tester.pumpAndSettle();
+
+    // `MonoLabel` maiuscola le didascalie a render time.
+    expect(find.text('TURNS LANDED'), findsOneWidget);
+    expect(find.text('GYBES LANDED'), findsNothing);
+    expect(
+      find.text(
+        'Wind unknown for this session: turns are counted, not classified.',
+      ),
+      findsOneWidget,
+    );
 
     await _settle(tester);
   });

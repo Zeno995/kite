@@ -10,7 +10,9 @@ import 'package:kite/data/db.dart';
 import 'package:kite/data/session_enricher.dart';
 import 'package:kite/data/sync/sync_api.dart';
 import 'package:kite/data/sync/sync_service.dart';
+import 'package:kite/domain/maneuver.dart';
 import 'package:kite/domain/session_conditions.dart';
+import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/metrics/metrics_engine.dart';
 
 import '../fixtures/fake_sync_api.dart';
@@ -376,6 +378,72 @@ void main() {
       final List<SyncOutboxData> queue = await db.select(db.syncOutbox).get();
       expect(queue, isEmpty);
       expect(api.callLog, isEmpty);
+    });
+  });
+
+  group('etichette tack/gybe dal vento reale (N222)', () {
+    SessionEnricher enricherWithWind() => SessionEnricher(
+      db: db,
+      sync: sync,
+      spots: SpotRepository(
+        _FakeSpotApiNearby(
+          id: '550e8400-e29b-41d4-a716-446655440000',
+          name: 'Talamone',
+          lat: 43.0,
+          lon: 10.0,
+        ),
+      ),
+      weather: _FakeConditions(
+        SessionConditions(
+          windKn: 18,
+          gustKn: 24,
+          dirDeg: 195,
+          tempC: 29,
+          observedAtUtc: startedAt.toUtc(),
+          source: 'open-meteo',
+        ),
+      ),
+    );
+
+    test('quando arrivano le condizioni, le manovre vengono etichettate col vento reale', () async {
+      final SessionRow before = (await db.sessionDao.sessionById(sessionId))!;
+      final SessionMetrics beforeMetrics = SessionMetrics.fromJson(
+        jsonDecodeMap(before.metricsJson),
+        version: before.metricsVersion,
+      );
+      expect(
+        beforeMetrics.maneuvers.every((Maneuver m) => m.kind == null),
+        isTrue,
+      );
+
+      await enricherWithWind().enrich(sessionId);
+
+      final SessionRow after = (await db.sessionDao.sessionById(sessionId))!;
+      final SessionMetrics m = SessionMetrics.fromJson(
+        jsonDecodeMap(after.metricsJson),
+        version: after.metricsVersion,
+      );
+      expect(m.wind, isNotNull);
+      expect(m.wind!.fromDeg, closeTo(180, 12));
+      expect(m.maneuvers, isNotEmpty);
+      expect(m.maneuvers.every((Maneuver x) => x.kind != null), isTrue);
+      // la riga resta leggibile da questa build: metricsVersion è la versione
+      // di FORMATO, non un contatore di revisioni
+      expect(after.metricsVersion, SessionMetrics.currentVersion);
+      // traccia e velocità non toccate
+      expect(after.trackJson, before.trackJson);
+      expect(m.speed.toJson(), beforeMetrics.speed.toJson());
+    });
+
+    test('sessione già pubblicata: metriche mai riscritte (immutabilità §4.2)', () async {
+      await (db.update(db.sessions)..where((t) => t.id.equals(sessionId)))
+          .write(SessionsCompanion(publishedAt: Value(DateTime.utc(2026, 9, 1))));
+      final SessionRow before = (await db.sessionDao.sessionById(sessionId))!;
+
+      await enricherWithWind().enrich(sessionId);
+
+      final SessionRow after = (await db.sessionDao.sessionById(sessionId))!;
+      expect(after.metricsJson, before.metricsJson);
     });
   });
 }
