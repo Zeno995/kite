@@ -65,13 +65,36 @@ void main() {
     expect(out.last.speedMs, 10);
   });
 
+  // A49 — semantica di bordo RATIFICATA: mediano a finestra 3 applicato anche
+  // ai due estremi con finestra "spostata" ([p0,p1,p2] e [pn-3,pn-2,pn-1]) e
+  // finestre lette sempre dall'array PRE-filtro (nessuna cascata).
+  // Il letterale [9,10,10,10,11] della prima stesura del brief descriveva una
+  // variante diversa (bordi non filtrati + cascata) che lascia in piedi lo
+  // spike sul primo punto, quindi non chiude A49 e contraddice i due test di
+  // bordo qui sopra: nessuna implementazione può soddisfare entrambi.
+  // Non toccare questo atteso senza cambiare la semantica di bordo a monte.
   test('uno spike centrale non sopravvive in nessuna posizione della finestra', () {
-    final List<TrackPoint> out =
-        cleanTrack([_p(0, 9), _p(1000, 10), _p(2000, 35), _p(3000, 10), _p(4000, 11)]);
-    // Finestre: [9,10,35] per i due punti di sinistra, [35,10,11] per i due di
-    // destra. Ogni velocità in uscita è una velocità davvero osservata accanto
-    // al punto — lo spike 35 non compare in nessuna posizione.
-    expect(out.map((TrackPoint p) => p.speedMs), [10, 10, 10, 11, 11]);
+    const List<double> input = <double>[9, 10, 35, 10, 11];
+    final List<TrackPoint> out = cleanTrack(<TrackPoint>[
+      for (int i = 0; i < input.length; i++) _p(i * 1000, input[i]),
+    ]);
+    final List<double> speeds = out.map((TrackPoint p) => p.speedMs).toList();
+
+    // Finestre: [9,10,35] per i due punti di sinistra, [10,35,10] per il
+    // centro, [35,10,11] per i due di destra.
+    expect(speeds, <double>[10, 10, 10, 11, 11]);
+
+    // Le due proprietà da cui quel letterale discende, verificate a parte così
+    // che una futura variante di bordo non possa passare di soppiatto.
+    expect(speeds.contains(35), isFalse,
+        reason: 'lo spike non deve sopravvivere in nessuna posizione');
+    for (int i = 0; i < speeds.length; i++) {
+      final int centre = i == 0 ? 1 : (i == speeds.length - 1 ? speeds.length - 2 : i);
+      expect(input.sublist(centre - 1, centre + 2), contains(speeds[i]),
+          reason: 'data honesty: ogni velocità in uscita è osservata nella '
+              'finestra ORIGINALE attorno al punto, mai un valore inventato '
+              'né un valore già filtrato');
+    }
   });
 
   // A54 — plausibilità geometrica
