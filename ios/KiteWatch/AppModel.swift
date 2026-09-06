@@ -69,9 +69,24 @@ public final class AppModel {
   private var isStarting = false
 
   /// La sweep di recovery post-crash, una sola per processo. Tutto ciò che
-  /// potrebbe entrare in conflitto con lei la attende (`start`, e la ripresa
-  /// in `init`) invece di correrle accanto.
+  /// potrebbe entrare in conflitto con lei la attende (`start`) invece di
+  /// correrle accanto; lei, a sua volta, attende `recoveryGate`.
   private let recoveryTask: Task<Void, Never>
+
+  /// Cancello fra la decisione della recovery HealthKit e la sweep (A29): la
+  /// sweep non guarda nessun `session-*.active` finché non sa quale file la
+  /// ripresa ha adottato. Risolto una sola volta per processo, dal primo dei
+  /// due chiamanti di `resumeAfterCrash` (`init` o `WatchAppDelegate`).
+  private let recoveryGate: RecoveryGate
+
+  /// La recovery HealthKit è già stata interrogata in questo processo: la
+  /// risposta vale per entrambi i chiamanti, che non devono duplicarla.
+  private var recoveryStarted = false
+
+  /// Oltre questo tempo senza risposta da `recoverActiveWorkoutSession` la
+  /// sweep parte comunque, senza toccare nessun `.active` (li riprenderà il
+  /// prossimo avvio): restare in attesa bloccherebbe anche `start()`.
+  private static let recoveryDecisionTimeoutS: TimeInterval = 10
 
   /// Recovery post-crash (spec §4.1 "mai una sessione persa").
   ///
@@ -79,26 +94,42 @@ public final class AppModel {
   /// enqueue-a e *cancella* (`CrashSafeStore.clear()`) i file di sessione che
   /// trova, quindi non deve mai girare accanto a qualcuno che sta scrivendo o
   /// leggendo lo stesso file. Tre difese, in ordine:
-  /// 1. `SessionRecovery` non tocca un `session-*.active` modificato negli
-  ///    ultimi `activeGraceS` secondi (la sessione viva, o quella appena
-  ///    interrotta dal crash che stiamo per riprendere);
+  /// 1. la sweep parte solo dopo che la recovery HealthKit (N151) ha deciso, e
+  ///    non tocca il `session-*.active` che la ripresa ha adottato — qualunque
+  ///    sia l'età del file. È il criterio di esclusione esplicito che sostituisce
+  ///    la vecchia finestra sull'mtime: quella sbagliava in entrambi i versi
+  ///    (cancellava sotto un recorder appena montato un file fermo da >10 s, e
+  ///    rinunciava a recuperare un orfano di crash appena scritto);
   /// 2. `start(sport:)` attende `recoveryTask` prima di creare uno store;
-  /// 3. la ripresa (`resumeAfterCrash`) parte solo dopo `recoveryTask`.
+  /// 3. `resumeAfterCrash()` è one-shot: i due chiamanti (questo `init` e
+  ///    `WatchAppDelegate.handleActiveWorkoutRecovery`) condividono la stessa
+  ///    decisione, quindi nessuno può montare un recorder a sweep in corso.
+  ///
+  /// ORDINE (vincolo di E3.2, ripristinato): prima la ripresa, poi la sweep.
+  /// Invertirlo renderebbe la ripresa inutile — la sweep porterebbe via il file
+  /// della sessione interrotta prima che `resume` possa adottarlo.
   public init() {
     transferManager = TransferManager(outboxDirectory: Self.outboxDirectoryURL())
     let outbox = transferManager.outbox!
     let dir = Self.documentsURL()
+    let gate = RecoveryGate()
+    let timeout = Self.recoveryDecisionTimeoutS
+    recoveryGate = gate
     // Il parsing dei JSONL, su una sessione lunga, è multi-MB: fuori dal main
     // thread, altrimenti fa scattare il watchdog di avvio di watchOS.
     recoveryTask = Task.detached(priority: .utility) {
-      for o in SessionRecovery.sweep(directory: dir, outbox: outbox) {
+      let ownership = await gate.ownership(timeoutS: timeout)
+      if case .undecided = ownership {
+        watchLog.error("recovery HealthKit senza risposta entro \(timeout, privacy: .public)s: sweep dei soli file chiusi")
+      }
+      for o in SessionRecovery.sweep(directory: dir, outbox: outbox, activeOwnership: ownership) {
         watchLog.info("recovery \(o.file.lastPathComponent, privacy: .public): \(String(describing: o.result), privacy: .public)")
       }
     }
     // N151: se il sistema ha ancora una HKWorkoutSession attiva, l'app è
-    // ripartita da un crash a sessione aperta.
+    // ripartita da un crash a sessione aperta. Nessuna attesa qui: è la sweep
+    // ad attendere questa decisione.
     Task { @MainActor [weak self] in
-      await self?.recoveryTask.value
       self?.resumeAfterCrash()
     }
   }
@@ -125,7 +156,9 @@ public final class AppModel {
     lastError = nil
     state = .requestingPermissions
     Task { @MainActor in
-      // A29: sweep e sessione viva mai concorrenti.
+      // A29: sweep e sessione viva mai concorrenti. L'attesa include la
+      // decisione della recovery HealthKit, ma è limitata da
+      // `recoveryDecisionTimeoutS`: `start` non può restare appeso.
       await self.recoveryTask.value
       let loc = await self.locationProvider.requestAuthorization()
       let health = await self.workoutController.requestAuthorization()
@@ -152,8 +185,8 @@ public final class AppModel {
     // niente `clear()` distruttivo di una sessione precedente ancora non
     // consegnata. Invariante (l'altra metà è in `SessionRecovery`): un
     // `session-*.active` è la sessione viva — o quella interrotta da un crash,
-    // che la sweep raccoglie solo quando è ferma da più di `activeGraceS`;
-    // diventa `session-*.jsonl` (sempre recuperabile) solo se `stop()` chiude
+    // che la sweep raccoglie solo dopo che la recovery HealthKit ha rinunciato
+    // a riprenderla; diventa `session-*.jsonl` (sempre recuperabile) se `stop()` chiude
     // la sessione ma l'enqueue fallisce. Viene ripulito esplicitamente da
     // `stop()` solo DOPO che `outbox.enqueue` ha scritto la copia durevole.
     let store = CrashSafeStore(fileURL: Self.newStoreFileURL())
@@ -217,13 +250,25 @@ public final class AppModel {
     }
   }
 
-  /// N151: chiamato da `WatchAppDelegate.handleActiveWorkoutRecovery` e, dopo
-  /// la sweep, in `init`.
+  /// N151: chiamato da `WatchAppDelegate.handleActiveWorkoutRecovery` e da
+  /// `init`. One-shot per processo (A29): la risposta di
+  /// `recoverActiveWorkoutSession` riguarda un solo crash e vale per entrambi
+  /// i chiamanti; una seconda interrogazione potrebbe montare un recorder su un
+  /// file che la sweep — già sbloccata dalla prima decisione — sta trattando.
+  /// Qualunque sia l'esito, il cancello viene sempre risolto: è ciò che
+  /// sblocca la sweep (e quindi `start()`).
   public func resumeAfterCrash() {
+    guard !recoveryStarted else { return }
+    recoveryStarted = true
+    let gate = recoveryGate
     workoutController.recoverActiveSession { [weak self] hkSession in
       DispatchQueue.main.async {
-        guard let self, let hkSession else { return }
-        self.resume(recovered: hkSession)
+        var adopted: URL?
+        if let self, let hkSession {
+          adopted = self.resume(recovered: hkSession)
+        }
+        // Da qui la sweep può girare: sa quale `.active` non toccare.
+        Task { await gate.decide(resumed: adopted) }
       }
     }
   }
@@ -232,17 +277,19 @@ public final class AppModel {
   /// id, stessi eventi già persistiti, nuovi campioni appesi in coda) e stessa
   /// HKWorkoutSession. Se lo store non è ricostruibile la sessione HealthKit
   /// viene chiusa in modo pulito invece di restare aperta a consumare batteria.
-  private func resume(recovered hkSession: HKWorkoutSession) {
-    guard state == .idle, !isStarting, recorder == nil else { return }
-    // Il file `.active` più recente è la sessione interrotta. Se il crash è
-    // vecchio di più di `SessionRecovery.activeGraceS` la sweep l'ha già messa
-    // in outbox e cancellata: nulla da riprendere, ma nulla di perso — la
-    // HKWorkoutSession residua viene solo chiusa.
+  ///
+  /// Restituisce il file `.active` adottato — l'unico che la sweep dovrà
+  /// lasciare stare — o `nil` se non c'è stato nulla da riprendere.
+  private func resume(recovered hkSession: HKWorkoutSession) -> URL? {
+    guard state == .idle, !isStarting, recorder == nil else { return nil }
+    // Il file `.active` più recente è la sessione interrotta. La sweep non l'ha
+    // ancora potuto toccare (attende questa decisione), quindi è ancora lì
+    // qualunque sia l'età del crash.
     guard let url = Self.activeStoreFiles().max(by: { Self.modified($0) < Self.modified($1) }),
           case let events = CrashSafeStore.recover(fileURL: url),
           case .started(let draft)? = events.first else {
       workoutController.discardRecovered(hkSession)
-      return
+      return nil
     }
     let store = CrashSafeStore(fileURL: url)
     currentStore = store
@@ -254,11 +301,15 @@ public final class AppModel {
       self.recorder = recorder
       state = .recording
       notice = "Sessione ripresa"
+      return url
     } catch {
       watchLog.error("resume fallita: \(error.localizedDescription, privacy: .public)")
       currentStore = nil
       workoutController.discardRecovered(hkSession)
       lastError = .startFailed(error.localizedDescription)
+      // Nessun recorder vivo su questo file: la sweep può recuperarlo, così i
+      // dati raccolti prima del crash finiscono comunque in outbox.
+      return nil
     }
   }
 
