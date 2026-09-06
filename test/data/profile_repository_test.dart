@@ -1,8 +1,15 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:kite/data/community/profile_repository.dart';
+import 'package:kite/data/providers.dart';
+import 'package:kite/data/remote/auth_repository.dart';
+import 'package:kite/data/remote/supabase_providers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Fake [ProfileApi] — no network, same technique
 /// `test/data/feed_repository_test.dart`'s `FakeFeedApi` uses for [FeedApi].
@@ -117,6 +124,43 @@ Uint8List _noisyJpeg({int size = 800}) {
   }
   return img.encodeJpg(image, quality: 100);
 }
+
+/// Stessa seam minimale di `auth_repository_test.dart` /
+/// `sync_resume_provider_test.dart` — uno `Stream<AuthState>` pilotabile,
+/// nessun `GoTrueClient` reale.
+class _FakeAuthClient implements AuthClient {
+  @override
+  User? currentUser;
+
+  final StreamController<AuthState> _controller = StreamController<AuthState>.broadcast();
+
+  void emit(AuthState state) => _controller.add(state);
+
+  @override
+  Stream<AuthState> get onAuthStateChange => _controller.stream;
+
+  @override
+  Future<void> signOut() async {}
+
+  @override
+  Future<AuthResponse> signInWithIdToken({
+    required OAuthProvider provider,
+    required String idToken,
+    String? nonce,
+  }) => throw UnimplementedError('not exercised by this test');
+
+  Future<void> close() => _controller.close();
+}
+
+User _user(String id) => User(
+  id: id,
+  appMetadata: const {},
+  userMetadata: const {},
+  aud: 'authenticated',
+  createdAt: '2026-08-04T00:00:00.000Z',
+);
+
+Session _session(User user) => Session(accessToken: 'test-access-token', tokenType: 'bearer', user: user);
 
 void main() {
   group('compressAvatarBytes', () {
@@ -401,6 +445,42 @@ void main() {
       expect((await repo.fetchProfile('a'))!.displayLabel, 'Marco');
       expect((await repo.fetchProfile('b'))!.displayLabel, 'sofiam');
       expect((await repo.fetchProfile('c'))!.displayLabel, 'Rider');
+    });
+  });
+
+  group('profileBootstrapProvider (owner delle prefs di onboarding — N146)', () {
+    test('spinge le prefs solo per il primo utente del device (N146)', () async {
+      SharedPreferences.setMockInitialValues({'pref_display_name': 'Enzo', 'pref_level': 'intermediate'});
+      final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
+      final FakeProfileApi api = FakeProfileApi()
+        ..profiles['user-A'] = {'id': 'user-A', 'display_name': null, 'level': null, 'sports': <String>[], 'home_spot_id': null}
+        ..profiles['user-B'] = {'id': 'user-B', 'display_name': null, 'level': null, 'sports': <String>[], 'home_spot_id': null};
+      final _FakeAuthClient auth = _FakeAuthClient();
+      addTearDown(auth.close);
+      final ProviderContainer container = ProviderContainer(
+        overrides: [
+          preferencesProvider.overrideWithValue(prefs),
+          profileRepositoryProvider.overrideWithValue(ProfileRepository(api)),
+          authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(auth)),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(profileBootstrapProvider);
+
+      auth.emit(AuthState(AuthChangeEvent.signedIn, _session(_user('user-A'))));
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(api.profiles['user-A']!['display_name'], 'Enzo');
+      expect(prefs.onboardingOwnerUid, 'user-A');
+
+      auth.emit(AuthState(AuthChangeEvent.signedIn, _session(_user('user-B'))));
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      // Le prefs di onboarding appartengono a user-A: un secondo account
+      // sullo stesso device non le eredita.
+      expect(api.profiles['user-B']!['display_name'], isNull);
     });
   });
 }

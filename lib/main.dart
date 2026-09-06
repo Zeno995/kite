@@ -12,6 +12,7 @@ import 'core/crash_reporting.dart';
 import 'data/community/profile_repository.dart';
 import 'data/db.dart';
 import 'data/providers.dart';
+import 'data/remote/secure_session_storage.dart';
 import 'data/remote/supabase_env.dart';
 import 'data/remote/supabase_providers.dart';
 import 'data/session_providers.dart';
@@ -38,11 +39,18 @@ void main() async {
     // Backend condizionale: senza --dart-define-from-file=.env.app una build
     // debug parte offline-only, zero crash (spec §8 — tracking senza login).
     if (backendMode == BackendMode.configured) {
+      const SupabaseEnv env = SupabaseEnv.fromDefines;
       await Supabase.initialize(
-        url: SupabaseEnv.url,
+        url: env.url,
         // `publishableKey` è il parametro non deprecato di supabase_flutter
         // 2.16; accetta comunque la classica anon key JWT (SUPABASE_ANON_KEY).
-        publishableKey: SupabaseEnv.anonKey,
+        publishableKey: env.anonKey,
+        authOptions: FlutterAuthClientOptions(
+          // N147: il default (`SharedPreferencesLocalStorage`) lascia access
+          // e refresh token in chiaro in NSUserDefaults; questo li sposta nel
+          // Keychain migrando quello che c'era.
+          localStorage: SecureSessionStorage(persistSessionKey: env.persistSessionKey),
+        ),
       );
     }
     final db = KiteDb(driftDatabase(name: 'kite'));

@@ -10,10 +10,10 @@ import 'package:kite/ui/foundation/widgets/login_sheet.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Bare-bones [AuthClient] — these tests only assert on the sheet's own
-/// chrome (copy, button presence, dismiss result), never on an actual Apple
-/// round trip (not possible in a widget test — see the task report), so
-/// nothing here needs to do more than exist.
+/// Bare-bones [AuthClient] — the sheet's tests never touch a real Supabase
+/// session, so `signInWithIdToken` just succeeds. Il lato Apple è iniettato
+/// separatamente via [AppleCredentialGetter] (N10), il che rende testabile
+/// anche il percorso "tap → pop(true)" e quello d'errore.
 class _FakeAuthClient implements AuthClient {
   @override
   User? get currentUser => null;
@@ -26,7 +26,7 @@ class _FakeAuthClient implements AuthClient {
     required OAuthProvider provider,
     required String idToken,
     String? nonce,
-  }) => throw UnimplementedError();
+  }) async => AuthResponse();
 
   @override
   Future<void> signOut() async {}
@@ -143,5 +143,62 @@ void main() {
         expect(result, isFalse);
       },
     );
+
+    testWidgets('tap su Apple con credenziale valida: pop(true), ensureSignedIn resolve true', (tester) async {
+      bool? result;
+      final AuthRepository repo = AuthRepository.withAuthClient(
+        _FakeAuthClient(),
+        getAppleCredential: ({required String nonce}) async =>
+            const AuthorizationCredentialAppleID(
+              userIdentifier: 'u',
+              givenName: null,
+              familyName: null,
+              email: null,
+              authorizationCode: 'c',
+              identityToken: 'tok',
+              state: null,
+            ),
+      );
+
+      await tester.pumpWidget(
+        _harness(
+          overrides: [authRepositoryProvider.overrideWithValue(repo)],
+          onResult: (bool r) => result = r,
+        ),
+      );
+
+      await tester.tap(find.text('trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(SignInWithAppleButton));
+      await tester.pumpAndSettle();
+
+      expect(result, isTrue);
+    });
+
+    testWidgets('errore Apple non-cancel: SnackBar "Accesso non riuscito." con RIPROVA', (tester) async {
+      final AuthRepository repo = AuthRepository.withAuthClient(
+        _FakeAuthClient(),
+        getAppleCredential: ({required String nonce}) async =>
+            throw const SignInWithAppleAuthorizationException(
+              code: AuthorizationErrorCode.failed,
+              message: 'boom',
+            ),
+      );
+
+      await tester.pumpWidget(
+        _harness(
+          overrides: [authRepositoryProvider.overrideWithValue(repo)],
+          onResult: (_) {},
+        ),
+      );
+
+      await tester.tap(find.text('trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(SignInWithAppleButton));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Accesso non riuscito.'), findsOneWidget);
+      expect(find.text('RIPROVA'), findsOneWidget);
+    });
   });
 }

@@ -24,4 +24,4 @@ BackendMode resolveBackendMode({required bool configured, required bool releaseM
 }
 
 BackendMode get currentBackendMode =>
-    resolveBackendMode(configured: SupabaseEnv.configured, releaseMode: kReleaseMode);
+    resolveBackendMode(configured: SupabaseEnv.fromDefines.configured, releaseMode: kReleaseMode);

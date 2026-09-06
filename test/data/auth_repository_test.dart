@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/remote/auth_repository.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 User _user(String id, {String? email}) => User(
@@ -48,6 +49,35 @@ class _FakeAuthClient implements AuthClient {
   }) => throw UnimplementedError('not exercised by these tests');
 
   Future<void> close() => _controller.close();
+}
+
+/// Registra ogni chiamata a `signInWithIdToken` — serve a verificare *cosa*
+/// arriva a Supabase (identity token e nonce **raw**) mentre ad Apple va il
+/// nonce **hashato** (N10): senza la seam [AppleCredentialGetter] questo
+/// percorso era coperto solo dal field test.
+class _RecordingAuthClient implements AuthClient {
+  final List<String> idTokens = [];
+  final List<String?> nonces = [];
+
+  @override
+  User? get currentUser => null;
+
+  @override
+  Stream<AuthState> get onAuthStateChange => const Stream.empty();
+
+  @override
+  Future<AuthResponse> signInWithIdToken({
+    required OAuthProvider provider,
+    required String idToken,
+    String? nonce,
+  }) async {
+    idTokens.add(idToken);
+    nonces.add(nonce);
+    return AuthResponse();
+  }
+
+  @override
+  Future<void> signOut() async {}
 }
 
 void main() {
@@ -159,5 +189,53 @@ void main() {
         expect(events, [u1, u2]);
       },
     );
+  });
+
+  group('AuthRepository.signInWithApple (seam AppleCredentialGetter — N10)', () {
+    test('nonce hash ad Apple, raw a Supabase, idToken passato (N10)', () async {
+      final _RecordingAuthClient client = _RecordingAuthClient();
+      String? nonceSeenByApple;
+      final AuthRepository repo = AuthRepository.withAuthClient(
+        client,
+        getAppleCredential: ({required String nonce}) async {
+          nonceSeenByApple = nonce;
+          return const AuthorizationCredentialAppleID(
+            userIdentifier: 'apple-uid',
+            givenName: null,
+            familyName: null,
+            email: null,
+            authorizationCode: 'code',
+            identityToken: 'id-token',
+            state: null,
+          );
+        },
+      );
+
+      await repo.signInWithApple();
+
+      expect(client.idTokens, ['id-token']);
+      expect(client.nonces.single, isNotNull);
+      expect(hashNonce(client.nonces.single!), nonceSeenByApple);
+    });
+
+    test('identityToken assente → AuthRepositoryException, nessuna chiamata a Supabase', () async {
+      final _RecordingAuthClient client = _RecordingAuthClient();
+      final AuthRepository repo = AuthRepository.withAuthClient(
+        client,
+        getAppleCredential: ({required String nonce}) async =>
+            const AuthorizationCredentialAppleID(
+              userIdentifier: 'apple-uid',
+              givenName: null,
+              familyName: null,
+              email: null,
+              authorizationCode: 'code',
+              identityToken: null,
+              state: null,
+            ),
+      );
+
+      await expectLater(repo.signInWithApple(), throwsA(isA<AuthRepositoryException>()));
+      expect(client.idTokens, isEmpty);
+    });
   });
 }

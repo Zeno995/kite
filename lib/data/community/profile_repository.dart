@@ -637,23 +637,32 @@ final profileBootstrapProvider = Provider<void>((ref) {
     final ProfileRepository? repo = ref.read(profileRepositoryProvider);
     if (repo == null) return;
     final KitePreferences prefs = ref.read(preferencesProvider);
-    // Best-effort, fire-and-forget — a network flake here must never crash
-    // the app (same "no crash" spirit as `main.dart`'s own `_kickSync`);
-    // `validHomeSpotId` also guards a legacy non-uuid mock home-spot pref
-    // (`spot_repository.dart`'s own doc comment) from ever reaching the
-    // uuid FK column.
-    unawaited(
-      repo
-          .pushOnboardingProfileIfNeeded(
-            userId: user.id,
-            displayName: prefs.displayName,
-            level: prefs.level,
-            sports: sportsArrayFromPref(prefs.sport),
-            homeSpotId: validHomeSpotId(prefs.homeSpot),
-          )
-          .catchError((Object e, StackTrace st) {
-            KiteLog.w('profile', 'push onboarding profilo fallito per ${user.id}', error: e, stackTrace: st);
-          }),
-    );
+    // N146: le prefs di onboarding sono di CHI ha fatto l'onboarding su
+    // questo device, non del device. Senza questo gate un secondo account
+    // (prestito del telefono, account di test) si ritrovava nome, livello,
+    // sport e spot di casa di un altro rider spinti sul proprio profilo.
+    final String? owner = prefs.onboardingOwnerUid;
+    if (owner != null && owner != user.id) return;
+    unawaited(() async {
+      try {
+        // Best-effort — un errore di rete qui non deve mai far crashare
+        // l'app (stesso spirito "no crash" di `main.dart`'s `_kickSync`);
+        // `validHomeSpotId` guarda anche una pref home-spot legacy non-uuid
+        // (`spot_repository.dart`) dal raggiungere la colonna FK uuid.
+        await repo.pushOnboardingProfileIfNeeded(
+          userId: user.id,
+          displayName: prefs.displayName,
+          level: prefs.level,
+          sports: sportsArrayFromPref(prefs.sport),
+          homeSpotId: validHomeSpotId(prefs.homeSpot),
+        );
+        // Solo dopo un push andato a buon fine: se fallisce, il prossimo
+        // login dello stesso utente riprova (la push è idempotente) invece
+        // di consumare l'owner a vuoto.
+        if (owner == null) await prefs.setOnboardingOwnerUid(user.id);
+      } catch (e, st) {
+        KiteLog.w('profile', 'push onboarding profilo fallito per ${user.id}', error: e, stackTrace: st);
+      }
+    }());
   });
 });

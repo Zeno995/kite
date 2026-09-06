@@ -1,15 +1,20 @@
 /// Sign in with Apple, wired to Supabase auth (T8 — ui-spec community auth).
 ///
-/// **Testability seam**: `GoTrueClient`/`SupabaseClient` are concrete classes
-/// with constructors that stand up real HTTP/storage machinery — there's no
-/// clean way to hand a test a fake one. Instead [AuthRepository] depends on
-/// [AuthClient], an interface covering only the four members it actually
-/// calls (`signInWithIdToken`, `signOut`, `onAuthStateChange`, `currentUser`).
-/// The public constructor still matches the task contract exactly
-/// (`AuthRepository(SupabaseClient client)`) and wraps it in the real
-/// [_GoTrueAuthClient] adapter; [AuthRepository.withAuthClient] is the
-/// `@visibleForTesting` seam unit tests use to inject a fake, hitting no
-/// network at all.
+/// **Due seam di testabilità**, una per lato del flusso:
+///
+/// - Supabase: `GoTrueClient`/`SupabaseClient` are concrete classes with
+///   constructors that stand up real HTTP/storage machinery — there's no
+///   clean way to hand a test a fake one. Instead [AuthRepository] depends
+///   on [AuthClient], an interface covering only the four members it
+///   actually calls (`signInWithIdToken`, `signOut`, `onAuthStateChange`,
+///   `currentUser`). The public constructor takes a `SupabaseClient` and
+///   wraps it in the real [_GoTrueAuthClient] adapter;
+///   [AuthRepository.withAuthClient] is the `@visibleForTesting` seam unit
+///   tests use to inject a fake, hitting no network at all.
+/// - Apple: `SignInWithApple.getAppleIDCredential` is a static over a
+///   platform channel, so `signInWithApple()` itself was untestable (N10) —
+///   [AppleCredentialGetter] makes it an injectable parameter, defaulting to
+///   the real plugin call in production.
 library;
 
 import 'dart:convert';
@@ -103,14 +108,36 @@ String generateRawNonce({int length = 32}) {
 @visibleForTesting
 String hashNonce(String raw) => sha256.convert(utf8.encode(raw)).toString();
 
+/// Seam sul plugin nativo (N10): `SignInWithApple.getAppleIDCredential` è
+/// uno static che parla via platform channel, quindi qualunque test che
+/// arrivasse al login moriva lì. Iniettando la funzione, un test può
+/// verificare che ad Apple vada il nonce **hashato** e a Supabase quello
+/// **raw** senza toccare il canale nativo; in produzione il default resta
+/// [_nativeAppleCredential].
+typedef AppleCredentialGetter =
+    Future<AuthorizationCredentialAppleID> Function({required String nonce});
+
+Future<AuthorizationCredentialAppleID> _nativeAppleCredential({
+  required String nonce,
+}) => SignInWithApple.getAppleIDCredential(
+  scopes: const [
+    AppleIDAuthorizationScopes.email,
+    AppleIDAuthorizationScopes.fullName,
+  ],
+  nonce: nonce,
+);
+
 class AuthRepository {
-  AuthRepository(SupabaseClient client)
-    : _auth = _GoTrueAuthClient(client.auth);
+  AuthRepository(SupabaseClient client, {AppleCredentialGetter? getAppleCredential})
+    : _auth = _GoTrueAuthClient(client.auth),
+      _getAppleCredential = getAppleCredential ?? _nativeAppleCredential;
 
   @visibleForTesting
-  AuthRepository.withAuthClient(this._auth);
+  AuthRepository.withAuthClient(this._auth, {AppleCredentialGetter? getAppleCredential})
+    : _getAppleCredential = getAppleCredential ?? _nativeAppleCredential;
 
   final AuthClient _auth;
+  final AppleCredentialGetter _getAppleCredential;
 
   /// Signed-in user, `null` when signed out — re-derived from
   /// [AuthClient.onAuthStateChange] (a `BehaviorSubject` on the real
@@ -145,13 +172,7 @@ class AuthRepository {
     final String hashedNonce = hashNonce(rawNonce);
 
     final AuthorizationCredentialAppleID credential =
-        await SignInWithApple.getAppleIDCredential(
-          scopes: const [
-            AppleIDAuthorizationScopes.email,
-            AppleIDAuthorizationScopes.fullName,
-          ],
-          nonce: hashedNonce,
-        );
+        await _getAppleCredential(nonce: hashedNonce);
 
     final String? idToken = credential.identityToken;
     if (idToken == null) {

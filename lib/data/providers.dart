@@ -42,6 +42,7 @@ class KitePreferences {
   static const String _kDisplayName = 'pref_display_name';
   static const String _kPermHealth = 'pref_perm_health';
   static const String _kPermLocation = 'pref_perm_location';
+  static const String _kOnboardingOwner = 'pref_onboarding_owner_uid';
 
   /// Gate iniziale del router: `false` finché l'onboarding (S1) non chiama
   /// [setOnboardingDone].
@@ -89,6 +90,15 @@ class KitePreferences {
   bool get permLocation => _prefs.getBool(_kPermLocation) ?? false;
   Future<void> setPermLocation(bool value) =>
       _prefs.setBool(_kPermLocation, value);
+
+  /// Utente Supabase per cui le prefs di onboarding sono già state spinte
+  /// su `profiles` (N146): un secondo account sullo stesso device non le
+  /// eredita. `null` finché nessun login ha ancora consumato le prefs.
+  /// [clearOnboardingOwner] è il rovescio, consumato dal signOut (E4).
+  String? get onboardingOwnerUid => _prefs.getString(_kOnboardingOwner);
+  Future<void> setOnboardingOwnerUid(String uid) =>
+      _prefs.setString(_kOnboardingOwner, uid);
+  Future<void> clearOnboardingOwner() => _prefs.remove(_kOnboardingOwner);
 }
 
 /// Iniettato da `main()` con l'istanza `SharedPreferences` già caricata
