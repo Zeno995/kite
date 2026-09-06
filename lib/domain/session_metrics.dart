@@ -21,7 +21,12 @@ class SessionMetrics {
   /// Versione del formato di [toJson]. Alzarla a ogni modifica del blob e
   /// gestire il vecchio formato in [fromJson] (lettura lazy, mai migrazione
   /// di massa delle righe locali).
-  static const int currentVersion = 1;
+  ///
+  /// v2: `maneuvers[].success` / `entrySpeedMs` / `exitSpeedMs` possono
+  /// essere assenti (manovra non giudicabile, A52) e `foil` porta i
+  /// contatori di copertura IMU (A50). Entrambi i parser restano tolleranti
+  /// verso i blob v1 già in DB: nessuna migrazione di massa.
+  static const int currentVersion = 2;
 
   final SpeedStats speed;
   final List<Jump> jumps;

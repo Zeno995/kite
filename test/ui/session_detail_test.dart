@@ -335,4 +335,43 @@ void main() {
 
     await _settle(tester);
   });
+
+  testWidgets('wing senza metriche foil: tile a "—", mai 0:00 (N319)', (
+    tester,
+  ) async {
+    await db.sessionDao.insertFullSession(
+      summary: SessionSummary(
+        id: 'wing-no-imu',
+        sport: Sport.wing,
+        startedAt: DateTime(2026, 1, 2, 10),
+        durationS: 1800,
+      ),
+      metrics: const SessionMetrics(
+        speed: SpeedStats(
+          maxSpeedMs: 9,
+          avgMovingSpeedMs: 7,
+          distanceM: 12000,
+          movingTimeS: 1500,
+        ),
+        jumps: [],
+        maneuvers: [],
+        foil: null,
+        issues: [],
+      ),
+      cleanedTrack: const [],
+    );
+
+    await tester.pumpWidget(_appWith(db, 'wing-no-imu'));
+    await tester.pumpAndSettle();
+
+    // `MonoLabel` maiuscola le didascalie a render time (cfr. gli altri
+    // test di questo file sul tag 'NEW PB').
+    expect(find.text('FOIL TIME · —'), findsOneWidget);
+    expect(find.text('0:00'), findsNothing);
+    // pump/min senza foil non è zero: è sconosciuto
+    expect(find.text('PUMP / MIN'), findsOneWidget);
+    expect(find.text('—'), findsWidgets);
+
+    await _settle(tester);
+  });
 }

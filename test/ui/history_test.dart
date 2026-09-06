@@ -376,4 +376,53 @@ void main() {
 
     await _settle(tester);
   });
+
+  testWidgets(
+    'le sessioni con copertura IMU insufficiente non entrano nella media '
+    'foil (A50)',
+    (tester) async {
+      await _insertSession(
+        db,
+        id: 'w-good',
+        sport: Sport.wing,
+        startedAt: now.subtract(const Duration(days: 2)),
+        spotName: 'Lo Stagnone',
+        durationS: 1800,
+        foil: const FoilMetrics(
+          foilTimeS: 1200,
+          foilRatio: 0.68,
+          pumpCount: 40,
+          measuredMovingS: 1765,
+          unknownMovingS: 0,
+        ),
+        movingTimeS: 1765,
+      );
+      await _insertSession(
+        db,
+        id: 'w-blind',
+        sport: Sport.wing,
+        startedAt: now.subtract(const Duration(days: 3)),
+        spotName: 'Lo Stagnone',
+        durationS: 1800,
+        foil: const FoilMetrics(
+          foilTimeS: 10,
+          foilRatio: 0.02,
+          pumpCount: 1,
+          measuredMovingS: 60,
+          unknownMovingS: 1700,
+        ),
+        movingTimeS: 1760,
+      );
+
+      await tester.pumpWidget(_appWith(db));
+      await tester.pumpAndSettle();
+
+      // 68%, non la media 35% falsata dalla sessione senza IMU. Il periodo
+      // precedente è vuoto, quindi il tile è quello senza delta e il valore
+      // include l'unità ('68%', cfr. `_foilTile`).
+      expect(find.text('68%'), findsOneWidget);
+      expect(find.text('35%'), findsNothing);
+      await _settle(tester);
+    },
+  );
 }

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/domain/session_metrics.dart';
+import 'package:kite/domain/watch_payload.dart';
 import 'package:kite/metrics/metrics_engine.dart';
 import '../fixtures/synth.dart';
 
@@ -27,5 +28,16 @@ void main() {
       final m = analyzeSession(s.payload).metrics;
       expect(SessionMetrics.fromJson(m.toJson()).toJson(), m.toJson());
     }
+  });
+
+  test('wing senza IMU: foil assente (null), non zero (N319)', () {
+    final SynthSession s = buildWingSession();
+    final WatchPayload noImu = WatchPayload(
+      summary: s.payload.summary,
+      track: s.payload.track,
+      imu: const [],
+      jumpsOnDevice: const [],
+    );
+    expect(analyzeSession(noImu).metrics.foil, isNull);
   });
 }

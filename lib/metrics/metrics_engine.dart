@@ -19,6 +19,9 @@ import 'speed_stats.dart';
     speed: computeSpeedStats(track),
     jumps: jumps,
     maneuvers: maneuvers,
+    // `foil` è null sia per il kite (metrica che non esiste) sia per una
+    // sessione wing senza finestre IMU (N319): in entrambi i casi la UI
+    // mostra `—`, mai uno zero.
     foil: payload.summary.sport == Sport.wing
         ? computeFoilMetrics(track: track, imu: payload.imu)
         : null,

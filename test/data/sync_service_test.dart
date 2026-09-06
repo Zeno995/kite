@@ -98,7 +98,9 @@ void main() {
         expect(fake.metrics[id]!.jumpCount, 2);
         expect(fake.metrics[id]!.trackRef, 'user-1/$id.json.gz');
         // Version marker inside the jsonb blob (T3's "nota vincolante").
-        expect(fake.metrics[id]!.metrics['v'], 1);
+        // v2 da E2.6: `maneuvers[].success` nullable e i contatori di
+        // copertura IMU dentro `foil`.
+        expect(fake.metrics[id]!.metrics['v'], 2);
         expect(fake.metrics[id]!.metrics['jumps'], isNotNull);
         expect(fake.gear.keys, ['gear-1']);
         expect(fake.sessionGearLinks[id], ['gear-1']);

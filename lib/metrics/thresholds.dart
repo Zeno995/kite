@@ -82,6 +82,18 @@ const double kJumpWindowBaroWeight = 0.3;
 /// soglia l'heading è considerato stabile (bordo dritto).
 const double kHeadingStableDeg = 10;
 
+/// Punti consecutivi che devono restare entro [kHeadingStableDeg] dal primo
+/// perché la rotazione sia considerata conclusa. Con traccia a 1 Hz sono 3
+/// secondi di bordo dritto: con un punto solo, una virata lenta (rotazione
+/// ≤ 10°/punto) veniva chiusa subito e riaperta poco dopo, contando due
+/// volte la stessa strambata (N224).
+const int kManeuverStablePoints = 3;
+
+/// Durata minima di una manovra credibile (ms). Una virata reale, anche
+/// aggressiva, dura secondi: sotto questa soglia si tratta di rumore di
+/// heading, non di una manovra (N224 produceva manovre di durata zero).
+const int kManeuverMinDurationMs = 2000;
+
 /// Punti saltati dopo la fine di una manovra rilevata (fine manovra +
 /// finestra d'uscita), prima di riprendere la ricerca della successiva
 /// (conteggio punti, tipicamente 1 Hz).
@@ -171,6 +183,12 @@ const int kJumpTakeoffSpeedWindowMs = 2000;
 /// considerato "pumping" (dislocamento/decollo) e non volo pieno sul foil
 /// (m/s, tipicamente 0.5-2.0).
 const double kPumpMaxSpeedOverFoilMs = 1.0;
+
+/// Frazione minima del tempo in movimento coperta da finestre IMU perché le
+/// metriche foil siano presentabili come misura. Sotto questa soglia la UI
+/// mostra `—`: una sessione in cui il 70% dei secondi non ha finestra IMU
+/// non ha un "foil time basso", ha un foil time non misurato (A50).
+const double kMinFoilCoverage = 0.5;
 
 // --- limiti di pubblicazione ---------------------------------------------
 

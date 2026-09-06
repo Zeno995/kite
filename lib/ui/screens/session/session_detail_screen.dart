@@ -33,6 +33,7 @@ import '../../../domain/session_conditions.dart';
 import '../../../domain/session_metrics.dart';
 import '../../../domain/sport.dart';
 import '../../../domain/track_point.dart';
+import '../../../metrics/foil_metrics.dart';
 import '../../../metrics/geo.dart';
 import '../../../metrics/thresholds.dart';
 import '../../foundation/format.dart';
@@ -401,47 +402,50 @@ List<Widget> _metricTiles({
         );
 
   if (sport == Sport.wing) {
-    final foil = metrics.foil;
-    final int foilTimeS = foil?.foilTimeS ?? 0;
-    final int foilPct = foil == null ? 0 : (foil.foilRatio * 100).round();
-    final String foilValue =
-        '${foilTimeS ~/ 60}:${(foilTimeS % 60).toString().padLeft(2, '0')}';
+    final FoilMetrics? foil = metrics.foil;
+    // `—` quando il foil non è stato misurato (nessuna finestra IMU, o
+    // copertura sotto kMinFoilCoverage): una sessione senza dato non ha
+    // 0:00 di foil (N319, A50).
+    final bool foilMeasured = foil != null && foil.isReliable;
+    final String foilValue;
+    final String foilLabel;
+    if (foilMeasured) {
+      final int foilTimeS = foil.foilTimeS;
+      foilValue =
+          '${foilTimeS ~/ 60}:${(foilTimeS % 60).toString().padLeft(2, '0')}';
+      foilLabel = 'Foil time · ${(foil.foilRatio * 100).round()}%';
+    } else {
+      foilValue = '—';
+      foilLabel = 'Foil time · —';
+    }
 
-    // Pump rate normalized per minute of *moving* time (`SpeedStats.
-    // movingTimeS`) rather than raw session duration — `FoilMetrics.
-    // pumpCount` is a total burst count, not already a rate, and moving
-    // time excludes idle/beach time the raw duration would otherwise dilute
-    // the rate with.
-    final int movingS = metrics.speed.movingTimeS;
-    final int pumpPerMin = (foil == null || movingS <= 0)
-        ? 0
-        : (foil.pumpCount / (movingS / 60)).round();
+    // Pump rate normalizzato sul tempo in movimento *misurato* (i secondi
+    // senza finestra IMU non hanno prodotto burst osservabili, quindi non
+    // possono stare al denominatore).
+    final String pumpValue = !foilMeasured || foil.measuredMovingS <= 0
+        ? '—'
+        : (foil.pumpCount / (foil.measuredMovingS / 60)).round().toString();
 
     final List<Maneuver> gybes = metrics.maneuvers
         .where((m) => m.kind == ManeuverKind.gybe)
         .toList();
-    final int landed = gybes.where((g) => g.success).length;
-    final int totalGybes = gybes.length;
+    // A52: una manovra senza velocità di uscita non è né riuscita né
+    // fallita — fuori dal denominatore, non contata come fallimento.
+    final List<Maneuver> judged =
+        gybes.where((g) => g.success != null).toList();
+    final int landed = judged.where((g) => g.success!).length;
+    final int totalGybes = judged.length;
     final double gybeRatio = totalGybes == 0 ? 0 : landed / totalGybes;
-    final int gybePct = (gybeRatio * 100).round();
 
     return [
-      MetricTile.plain(
-        colors: colors,
-        value: foilValue,
-        label: 'Foil time · $foilPct%',
-      ),
+      MetricTile.plain(colors: colors, value: foilValue, label: foilLabel),
       speedTile,
-      MetricTile.plain(
-        colors: colors,
-        value: '$pumpPerMin',
-        label: 'Pump / min',
-      ),
+      MetricTile.plain(colors: colors, value: pumpValue, label: 'Pump / min'),
       MetricTile.progress(
         colors: colors,
-        value: '$gybePct',
-        unit: '%',
-        fraction: '$landed/$totalGybes',
+        value: totalGybes == 0 ? '—' : '${(gybeRatio * 100).round()}',
+        unit: totalGybes == 0 ? '' : '%',
+        fraction: totalGybes == 0 ? '—' : '$landed/$totalGybes',
         progress: gybeRatio,
         label: 'Gybes landed',
       ),

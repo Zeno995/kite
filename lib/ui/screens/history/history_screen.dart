@@ -38,6 +38,7 @@ import 'package:go_router/go_router.dart';
 import '../../../data/session_providers.dart';
 import '../../../domain/jump.dart';
 import '../../../domain/sport.dart';
+import '../../../metrics/foil_metrics.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
@@ -330,23 +331,30 @@ class _WingAverages {
   final int? avgPumpPerMin;
 }
 
-/// Averaged only across wing sessions with foil metrics (kite sessions never
-/// have `foil` populated — `metrics/metrics_engine.dart`). `null` fields mean
-/// no wing/foil data exists in [sessions] at all, not zero.
+/// Averaged only across wing sessions whose foil metrics were actually
+/// measured (kite sessions never have `foil` populated —
+/// `metrics/metrics_engine.dart`). `null` fields mean no such wing/foil data
+/// exists in [sessions] at all, not zero.
 _WingAverages _wingAverages(List<SessionListItem> sessions) {
+  // Solo le sessioni wing il cui foil è stato davvero misurato: una
+  // sessione con IMU quasi assente ha foilRatio ~0 per mancanza di dato e
+  // trascinerebbe giù la media storica (A50, N319).
   final List<SessionListItem> wing = sessions
-      .where((s) => s.sport == Sport.wing && s.metrics.foil != null)
+      .where((s) =>
+          s.sport == Sport.wing &&
+          s.metrics.foil != null &&
+          s.metrics.foil!.isReliable)
       .toList();
   if (wing.isEmpty) return const _WingAverages();
 
   double foilSum = 0;
   double pumpSum = 0;
   var pumpCount = 0;
-  for (final s in wing) {
-    foilSum += s.metrics.foil!.foilRatio;
-    final int movingS = s.metrics.speed.movingTimeS;
-    if (movingS > 0) {
-      pumpSum += s.metrics.foil!.pumpCount / (movingS / 60);
+  for (final SessionListItem s in wing) {
+    final FoilMetrics foil = s.metrics.foil!;
+    foilSum += foil.foilRatio;
+    if (foil.measuredMovingS > 0) {
+      pumpSum += foil.pumpCount / (foil.measuredMovingS / 60);
       pumpCount++;
     }
   }

@@ -36,74 +36,126 @@ double estimateTravelAxisDeg(List<TrackPoint> track) {
   return ((atan2(s, c) / 2) * 180 / pi + 360) % 180;
 }
 
-/// Media velocità dei punti nell'intervallo [from, to) (estremo to escluso).
-double _avgSpeed(List<TrackPoint> track, int from, int to) {
+/// Media della velocità dei soli punti **in movimento** nell'intervallo
+/// [from, to) (estremo escluso). `null` quando l'intervallo non contiene
+/// punti in movimento: una finestra vuota (manovra che arriva a fine
+/// traccia) o tutta ferma (rider che si ferma subito dopo l'ultima virata)
+/// non ha una velocità media, e restituire 0 marcava per sempre come
+/// "fallita" una manovra riuscita (A52).
+double? _avgMovingSpeed(List<TrackPoint> track, int from, int to) {
   var sum = 0.0;
   var count = 0;
   for (var i = max(0, from); i < min(track.length, to); i++) {
+    if (track[i].speedMs < kMovingSpeedMs) continue;
     sum += track[i].speedMs;
     count++;
   }
-  return count == 0 ? 0 : sum / count;
+  return count == 0 ? null : sum / count;
+}
+
+/// Vero se, a partire da [k], l'heading resta entro [kHeadingStableDeg] per
+/// [kManeuverStablePoints] punti consecutivi: è così che si riconosce il
+/// bordo nuovo dopo la rotazione. Guardare il solo delta punto-punto (come
+/// prima) chiudeva la manovra al primo punto di una virata lenta (N224).
+/// A meno di [kManeuverStablePoints] punti dalla fine della traccia non c'è
+/// abbastanza materiale per dichiarare la stabilità: `false`, e sarà il
+/// chiamante a chiudere la manovra sull'ultimo punto.
+bool _isStableFrom(List<double> hs, int k) {
+  final int last = k + kManeuverStablePoints - 1;
+  if (last >= hs.length) return false;
+  for (var m = k + 1; m <= last; m++) {
+    if (angleDiffDeg(hs[k], hs[m]) > kHeadingStableDeg) return false;
+  }
+  return true;
 }
 
 List<Maneuver> detectManeuvers(List<TrackPoint> track) {
   if (track.length < 12) return const [];
-  final hs = _headings(track);
-  final windDeg = (estimateTravelAxisDeg(track) + 90) % 360;
-  final out = <Maneuver>[];
+  final List<double> hs = _headings(track);
+  final double windDeg = (estimateTravelAxisDeg(track) + 90) % 360;
+  final List<Maneuver> out = <Maneuver>[];
   var i = 1;
   while (i < track.length) {
-    // cerca, in una finestra ≤ kManeuverWindowMs, il primo punto in cui
-    // l'heading si è spostato oltre soglia rispetto a track[i]
-    var j = i + 1;
+    // A14: da fermo l'heading è puro rumore GPS (la posizione oscilla di
+    // qualche metro fra un fix e l'altro e il bearing salta di 180°). Un
+    // punto sotto la soglia di movimento non può aprire una manovra.
+    if (track[i].speedMs < kMovingSpeedMs) {
+      i++;
+      continue;
+    }
+    // cerca, in una finestra ≤ kManeuverWindowMs, il primo punto in
+    // movimento in cui l'heading si è spostato oltre soglia rispetto a
+    // track[i]
     var found = -1;
-    while (j < track.length &&
-        track[j].tMs - track[i].tMs <= kManeuverWindowMs) {
+    for (var j = i + 1;
+        j < track.length && track[j].tMs - track[i].tMs <= kManeuverWindowMs;
+        j++) {
+      if (track[j].speedMs < kMovingSpeedMs) continue;
       if (angleDiffDeg(hs[i], hs[j]) >= kManeuverHeadingDeg) {
         found = j;
         break; // prima soglia superata, non l'ultima: evita finestre gonfiate
       }
-      j++;
     }
     if (found == -1) {
       i++;
       continue;
     }
-    // l'inizio reale della manovra è il primo punto (i, found] in cui
-    // l'heading punto-punto rompe la stabilità del bordo dritto, non track[i]
-    // stesso (che è solo il punto da cui è partita la ricerca della soglia)
+    // N224: l'inizio è il primo punto che ha lasciato l'heading di entrata,
+    // misurato sulla rotazione CUMULATA rispetto a hs[i] — in una virata
+    // lenta il delta punto-punto non supera mai kHeadingStableDeg e il
+    // vecchio criterio faceva coincidere inizio e fine (durata zero).
     var start = found;
     for (var k = i + 1; k <= found; k++) {
-      if (angleDiffDeg(hs[k - 1], hs[k]) > kHeadingStableDeg) {
+      if (angleDiffDeg(hs[i], hs[k]) > kHeadingStableDeg) {
         start = k;
         break;
       }
     }
-    // estende fino a heading stabile (variazione ≤ kHeadingStableDeg per punto)
-    var end = start;
-    while (end + 1 < track.length &&
-        angleDiffDeg(hs[end], hs[end + 1]) > kHeadingStableDeg) {
-      end++;
+    // La manovra finisce dove il rider ritrova un bordo dritto, oppure dove
+    // si ferma (dopo, l'heading è di nuovo solo rumore).
+    var end = track.length - 1;
+    for (var k = found; k < track.length; k++) {
+      if (track[k].speedMs < kMovingSpeedMs) {
+        end = max(start, k - 1);
+        break;
+      }
+      if (_isStableFrom(hs, k)) {
+        end = k;
+        break;
+      }
     }
-    final entry = _avgSpeed(
-        track, start - kManeuverSpeedWindowPoints, start);
-    final exit = _avgSpeed(
-        track, end + 1, end + 1 + kManeuverSpeedWindowPoints);
-    final midHeading = hs[start + (end - start) ~/ 2];
+    if (track[end].tMs - track[start].tMs < kManeuverMinDurationMs) {
+      i = found + 1;
+      continue;
+    }
+    final double? entry =
+        _avgMovingSpeed(track, start - kManeuverSpeedWindowPoints, start);
+    final double? exit =
+        _avgMovingSpeed(track, end + 1, end + 1 + kManeuverSpeedWindowPoints);
+    if (entry == null) {
+      // nessuna velocità di ingresso misurata: non è una manovra osservata
+      i = end + kManeuverSkipPoints;
+      continue;
+    }
+    final double midHeading = hs[start + (end - start) ~/ 2];
     // LIMITE NOTO: vedi commento di modulo sopra (vento a meno di 180°).
-    final kind = angleDiffDeg(midHeading, windDeg) <= 90
+    final ManeuverKind kind = angleDiffDeg(midHeading, windDeg) <= 90
         ? ManeuverKind.tack
         : ManeuverKind.gybe;
-    out.add(Maneuver(
-      tStartMs: track[start].tMs,
-      tEndMs: track[end].tMs,
-      kind: kind,
-      success: entry > 0 && exit / entry >= kManeuverSuccessSpeedRatio,
-      entrySpeedMs: entry,
-      exitSpeedMs: exit,
-    ));
-    i = end + kManeuverSkipPoints; // salta oltre la manovra e la finestra di uscita
+    // due manovre non possono sovrapporsi: se il salto di ricerca non è
+    // bastato (traccia irregolare) la seconda è lo stesso evento
+    if (out.isEmpty || track[start].tMs > out.last.tEndMs) {
+      out.add(Maneuver(
+        tStartMs: track[start].tMs,
+        tEndMs: track[end].tMs,
+        kind: kind,
+        success:
+            exit == null ? null : exit / entry >= kManeuverSuccessSpeedRatio,
+        entrySpeedMs: entry,
+        exitSpeedMs: exit,
+      ));
+    }
+    i = end + kManeuverSkipPoints; // salta oltre la manovra e la sua uscita
   }
   return out;
 }
