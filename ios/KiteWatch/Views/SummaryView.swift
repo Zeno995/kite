@@ -35,10 +35,16 @@ struct SummaryView: View {
         .foregroundStyle(WatchTheme.textSecondary)
         .multilineTextAlignment(.center)
 
+      // Fix review round 1: MAI `signal` (amber) qui — ui-spec §1.3 lo riserva
+      // a jumps/PB/azione primaria, e questo badge può comparire sullo stesso
+      // schermo del testo giallo di `discardHint` sotto (due amber = uno dei
+      // due è sbagliato). Sempre `textSecondary`, coerente con StartView:41-53
+      // che usa lo stesso badge sempre in `textSecondary` a prescindere da
+      // `reachable`.
       if let badge = SyncBadge.text(pending: model.pendingTransfers, reachable: model.phoneReachable) {
         Text(badge)
           .font(WatchTheme.label)
-          .foregroundStyle(model.phoneReachable ? WatchTheme.textSecondary : WatchTheme.signal)
+          .foregroundStyle(WatchTheme.textSecondary)
       }
 
       // N167: suggerimento di `DiscardPolicy` per una sessione breve —
