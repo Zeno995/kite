@@ -183,9 +183,10 @@ struct InSessionView: View {
     String(format: "%.2f", model.live.distanceM / 1000)
   }
 
-  /// "H 2.4m · 0.8s" (contratto, formato esatto dal brief).
+  /// "≈ H 2.4m · 0.8s": la tilde dice che è la stima on-device (solo baro),
+  /// non il valore raffinato che l'iPhone mostrerà dopo l'ack.
   private func jumpText(_ jump: Jump) -> String {
     let airtimeS = Double(jump.airtimeMs) / 1000
-    return String(format: "H %.1fm · %.1fs", jump.heightM, airtimeS)
+    return String(format: "≈ H %.1fm · %.1fs", jump.heightM, airtimeS)
   }
 }

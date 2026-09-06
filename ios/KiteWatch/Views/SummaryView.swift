@@ -26,6 +26,21 @@ struct SummaryView: View {
       statRow(label: "Salti", value: "\(payload.jumpsOnDevice.count)")
       statRow(label: "Salto max", value: maxJumpText)
 
+      // N236: i valori del polso vengono dal solo barometro on-device;
+      // l'iPhone li raffina con la fusione baro/IMU (jump_refiner.dart) e può
+      // mostrare cifre diverse. Etichettarli come stima è l'unico modo onesto
+      // di presentarli senza far sembrare inaffidabile la misura.
+      Text("≈ stima live · valori definitivi sull'iPhone")
+        .font(WatchTheme.label)
+        .foregroundStyle(WatchTheme.textSecondary)
+        .multilineTextAlignment(.center)
+
+      if let badge = SyncBadge.text(pending: model.pendingTransfers, reachable: model.phoneReachable) {
+        Text(badge)
+          .font(WatchTheme.label)
+          .foregroundStyle(model.phoneReachable ? WatchTheme.textSecondary : WatchTheme.signal)
+      }
+
       // N167: suggerimento di `DiscardPolicy` per una sessione breve —
       // informativo, non blocca "Fine": è l'utente a decidere.
       if let hint = model.discardHint {
@@ -88,9 +103,9 @@ struct SummaryView: View {
   /// posizione).
   private var maxJumpText: String {
     guard let maxJump = payload.jumpsOnDevice.max(by: { $0.heightM < $1.heightM }) else {
-      return "–"
+      return "—"
     }
     let airtimeS = Double(maxJump.airtimeMs) / 1000
-    return String(format: "H %.1fm · %.1fs", maxJump.heightM, airtimeS)
+    return String(format: "≈ H %.1fm · %.1fs", maxJump.heightM, airtimeS)
   }
 }

@@ -14,6 +14,9 @@ public enum WatchError: Equatable {
   case startFailed(String)
   /// N156/N307: uno dei due permessi necessari manca — la sessione non parte.
   case permissionDenied(StartBlocker)
+  /// N166: enqueue/flush verso l'outbox fallito — la sessione NON è persa
+  /// (resta il file di store), ma l'utente deve saperlo.
+  case transferFailed(String)
 }
 
 /// `StopPrompt` (N36/N168) vive in `KiteWatchCore` insieme a
@@ -64,6 +67,11 @@ public final class AppModel {
   /// mai partita. `notice` è invece informativo (recovery riuscita).
   public private(set) var lastError: WatchError?
   public private(set) var notice: String?
+
+  /// N166: stato di consegna verso l'iPhone, per `SyncBadge` in StartView/
+  /// SummaryView. Aggiornato da `TransferManager.onStateChange`.
+  public private(set) var pendingTransfers = 0
+  public private(set) var phoneReachable = false
 
   /// Suggerimento di scarto per la sessione appena mostrata in summary
   /// (N167/N231, `DiscardPolicy`): `nil` se la sessione è normale — niente
@@ -178,6 +186,15 @@ public final class AppModel {
     // ad attendere questa decisione.
     Task { @MainActor [weak self] in
       self?.resumeAfterCrash()
+    }
+    // N166: `self` è già interamente inizializzato qui — tutte le stored
+    // property sopra sono assegnate — quindi la closure può catturarlo
+    // debolmente senza violare la definite initialization di Swift.
+    transferManager.onStateChange = { [weak self] pending, reachable in
+      DispatchQueue.main.async {
+        self?.pendingTransfers = pending
+        self?.phoneReachable = reachable
+      }
     }
   }
 
@@ -470,6 +487,10 @@ public final class AppModel {
     // sessione A tenuta, sessione B vuota subito dopo → veniva cancellata A).
     let cycleID = workoutController.currentCycleID
     Task.detached(priority: .userInitiated) { [weak self] in
+      // N166: popolata dal ramo `catch` dell'enqueue qui sotto e letta più giù
+      // dentro `MainActor.run` — mai scritta né letta fuori da questo stesso
+      // `Task`, quindi nessuna race nonostante non sia isolata a un attore.
+      var transferFailureMessage: String?
       let outcome: Result<(WatchPayload, DiscardVerdict), Error> = Result {
         let payload = try recorder.stop()
         let verdict = DiscardPolicy.verdict(for: payload)
@@ -485,6 +506,7 @@ public final class AppModel {
             try? store?.clear()
           } catch {
             watchLog.error("enqueue fallito: \(error.localizedDescription, privacy: .public)")
+            transferFailureMessage = error.localizedDescription
             // Resta la rete di sicurezza, ma la sessione è chiusa: da
             // `.active` a `.jsonl`, così la prossima sweep la raccoglie
             // subito invece di aspettare la grazia sui file ancora "vivi".
@@ -530,6 +552,12 @@ public final class AppModel {
             workoutController.discardWorkout(resolvedWorkout)
             self.state = .idle
             return
+          }
+          // N166: la sessione NON è persa (resta il file di store, la sweep
+          // successiva la ripresenterà) ma l'invio verso l'iPhone è fallito —
+          // l'utente lo vede al posto di credere la consegna già in corso.
+          if let transferFailureMessage {
+            self.lastError = .transferFailed(transferFailureMessage)
           }
           self.state = .summary(payload)
         case .failure(let error):

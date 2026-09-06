@@ -34,6 +34,12 @@ public final class TransferOutbox {
   private let sender: PayloadSending
   private let queue = DispatchQueue(label: "com.enzocorsiero.kite.TransferOutbox")
 
+  /// Notificato con il numero di payload ancora in outbox dopo ogni
+  /// enqueue/acknowledge (N166: il polso deve poter mostrare "N in attesa").
+  /// Invocato FUORI da `queue.sync` — la coda seriale non è rientrante e il
+  /// consumatore legge `pendingSessionIds`.
+  public var onPendingChanged: ((Int) -> Void)?
+
   public init(directory: URL, sender: PayloadSending) {
     self.directory = directory
     self.sender = sender
@@ -50,6 +56,7 @@ public final class TransferOutbox {
       try payload.jsonData().write(to: url, options: .atomic)
       sender.sendPayloadFile(url, sessionId: payload.summary.id)
     }
+    notifyPending()
   }
 
   /// Ack dall'iPhone (id sessione persistita lato Dart): elimina il file.
@@ -62,6 +69,7 @@ public final class TransferOutbox {
       guard FileManager.default.fileExists(atPath: url.path) else { return }
       try FileManager.default.removeItem(at: url)
     }
+    notifyPending()
   }
 
   /// Richiamato a ogni activation/reachability: ritenta l'invio di ogni file
@@ -91,5 +99,10 @@ public final class TransferOutbox {
 
   private func fileURL(for sessionId: String) -> URL {
     directory.appendingPathComponent("\(sessionId).json")
+  }
+
+  private func notifyPending() {
+    guard let onPendingChanged else { return }
+    onPendingChanged(pendingSessionIds.count)
   }
 }

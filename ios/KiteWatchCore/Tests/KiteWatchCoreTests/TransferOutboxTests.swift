@@ -149,4 +149,20 @@ final class TransferOutboxTests: XCTestCase {
     XCTAssertEqual(Set(outbox.pendingSessionIds), Set(ids).subtracting(toAcknowledge),
                    "l'accesso concorrente non deve corrompere lo stato: solo gli id acknowledged devono mancare")
   }
+
+  // MARK: (N166) enqueue/acknowledge notificano il numero di pendenti
+
+  func testPendingChangedFiresOnEnqueueAndAcknowledge() throws {
+    let sender = FakePayloadSender()
+    let outbox = TransferOutbox(directory: tempDir(), sender: sender)
+    var observed: [Int] = []
+    outbox.onPendingChanged = { observed.append($0) }
+
+    try outbox.enqueue(samplePayload(id: "s1"))
+    try outbox.enqueue(samplePayload(id: "s2"))
+    try outbox.acknowledge(sessionId: "s1")
+    try outbox.acknowledge(sessionId: "sconosciuta")   // no-op: nessun cambio
+
+    XCTAssertEqual(observed, [1, 2, 1, 1])
+  }
 }
