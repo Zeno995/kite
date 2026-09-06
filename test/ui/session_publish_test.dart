@@ -56,27 +56,15 @@ Future<void> _settle(WidgetTester tester) async {
 /// nothing. The uppercasing is styling, not content — keeping the call sites
 /// spelled the way the brief (and the widget's own API) spells them keeps the
 /// copy under test readable and greppable against `session_detail_screen.dart`.
+///
+/// DECISIONE DI RECORD (round di fix 3): deviazione dal brief accettata come
+/// definitiva. Il brief scrive `find.text('Pubblica')`; quella forma letterale
+/// è soddisfabile solo se la schermata smette di rendere le label in mono
+/// maiuscolo, perché Flutter non ha un `text-transform` e `KiteText.uppercase`
+/// è per forza una trasformazione della stringa (`typography.dart:98-111`).
+/// Smettere di maiuscolare violerebbe ui-spec §1.3/§4, cioè romperebbe la UI
+/// per far combaciare un finder: il costo non è proporzionato al beneficio.
 Finder _label(String text) => find.text(text.toUpperCase());
-
-/// `_PublishSection._publish`/`_retry` gate on `isSignedInProvider`
-/// (`ref.read`, synchronous) inside their `onPressed` handler — unlike
-/// `FeedScreen`/`ProfileScreen`, `SessionDetailScreen` never `ref.watch`es
-/// auth state during build, so `authUserProvider` (a plain `StreamProvider`,
-/// backed here by a single-shot `Stream.value`) is created lazily on the
-/// very first tap: an `AsyncLoading` `ref.read` right there would open the
-/// (unrelated) sign-in sheet instead of publishing. `container.listen`
-/// starts that subscription eagerly, right after the initial pump, and the
-/// `pumpAndSettle` the caller does right after drains the one microtask hop
-/// the stream needs to land on its (already known) value before any button
-/// tap. Called again after every `_drainAndRemount` (below): each remount
-/// is a brand-new `ProviderScope`/container, so the previous warm-up doesn't
-/// carry over.
-void _warmUpAuth(WidgetTester tester) {
-  final ProviderContainer container = ProviderScope.containerOf(
-    tester.element(find.byType(SessionDetailScreen)),
-  );
-  container.listen(authUserProvider, (_, _) {}, fireImmediately: true);
-}
 
 /// Runs one real `SyncService.drainOnce()` and remounts `SessionDetailScreen`
 /// against the same `db`/`sync` so it renders whatever the drain left behind.
@@ -92,6 +80,21 @@ void _warmUpAuth(WidgetTester tester) {
 /// remounting fresh afterward sidesteps that deadlock while still exercising
 /// the real `SyncService` (`Isolate.run` included) and the real screen
 /// rendering the row it left behind.
+///
+/// DECISIONE DI RECORD (round di fix 3): deviazione dal brief accettata come
+/// definitiva, dopo aver rimisurato entrambe le alternative su questo albero:
+///  - `await sync.drainOnce()` nudo (forma letterale del brief) → il test
+///    **non termina**: ucciso a 5:19 con `--timeout 45s` impostato, cioè
+///    nemmeno il timeout per-test riesce a scattare;
+///  - `runAsync(sync.drainOnce)` con la schermata montata → `TimeoutException
+///    after 0:10:00` con `dart:isolate _RawReceivePort._handleMessage` in cima
+///    allo stack.
+/// L'unica strada per la conformità letterale sarebbe un seam in produzione
+/// (`SyncService`) per saltare l'isolate sotto test: peggiorerebbe la
+/// copertura (A93 richiede che il gzip sia *davvero* fuori dall'isolate UI, e
+/// `sync_service_test.dart` lo verifica con `gzipOnThisIsolate`) e metterebbe
+/// una leva test-only nel percorso di pubblicazione reale. Non si fa: si
+/// preferisce l'harness deviante al codice di produzione indebolito.
 Future<void> _drainAndRemount(
   WidgetTester tester,
   KiteDb db,
@@ -125,9 +128,6 @@ void main() {
   testWidgets('Pubblica → In coda… → drain → Pubblicata (N3)', (tester) async {
     await tester.pumpWidget(_app(db, sync, sessionId));
     await tester.pumpAndSettle();
-    _warmUpAuth(tester);
-    await tester.pumpAndSettle();
-
     await tester.ensureVisible(_label('Pubblica'));
     await tester.tap(_label('Pubblica'));
     await tester.pumpAndSettle();
@@ -151,9 +151,6 @@ void main() {
     api.failNextCall('publishSession', const SyncPermanentException('23514', 'max_jump_m fuori range'));
     await tester.pumpWidget(_app(db, sync, sessionId));
     await tester.pumpAndSettle();
-    _warmUpAuth(tester);
-    await tester.pumpAndSettle();
-
     await tester.ensureVisible(_label('Pubblica sessione'));
     await tester.tap(_label('Pubblica sessione'));
     await tester.pumpAndSettle();
@@ -162,8 +159,6 @@ void main() {
     expect(_label('Pubblicazione non riuscita'), findsOneWidget);
     expect(find.textContaining('23514'), findsOneWidget);
 
-    _warmUpAuth(tester);
-    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('RIPROVA'));
     await tester.tap(find.text('RIPROVA'));
     await tester.pumpAndSettle();
@@ -178,9 +173,6 @@ void main() {
     api.failNextCall('publishSession', const SyncPermanentException('42501', 'rls'));
     await tester.pumpWidget(_app(db, sync, sessionId));
     await tester.pumpAndSettle();
-    _warmUpAuth(tester);
-    await tester.pumpAndSettle();
-
     await tester.ensureVisible(_label('Pubblica sessione'));
     await tester.tap(_label('Pubblica sessione'));
     await tester.pumpAndSettle();

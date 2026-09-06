@@ -1537,6 +1537,19 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
 
   @override
   Widget build(BuildContext context) {
+    // Tiene vivo lo stato auth da questa schermata, non solo da feed/profilo.
+    // `_publish`/`_retry` fanno `ref.read(isSignedInProvider)` (sincrono)
+    // dentro `onPressed`, e quel provider deriva da `authUserProvider`, uno
+    // `StreamProvider`: se nessuno lo osserva prima del tap, viene creato
+    // proprio lì ed è ancora `AsyncLoading` (uno stream non consegna mai il
+    // primo evento in modo sincrono), quindi `isSignedInProvider` vale
+    // `false` e un utente *già loggato* si vede la login sheet a vuoto.
+    // `watch` qui apre la sottoscrizione al primo frame della sezione, molto
+    // prima che il dito arrivi sul bottone. Il valore non serve al layout:
+    // il gate resta in `_publish`/`_retry`, che devono poter aprire la sheet
+    // quando l'utente è davvero disconnesso.
+    ref.watch(isSignedInProvider);
+
     final KiteColors colors = widget.colors;
     final bool neverPublished = widget.syncStatus == 'local';
 
