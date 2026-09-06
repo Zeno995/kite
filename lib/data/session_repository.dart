@@ -10,10 +10,14 @@ import 'db.dart';
 /// Risultato serializzato dell'analisi, unico oggetto che attraversa il
 /// confine dell'isolate (solo stringhe e valori primitivi).
 class IngestOutcome {
-  const IngestOutcome({required this.summary, required this.metricsJson, required this.trackJson});
+  const IngestOutcome({required this.summary, this.metricsJson, this.trackJson});
   final SessionSummary summary;
-  final String metricsJson;
-  final String trackJson;
+  final String? metricsJson;
+  final String? trackJson;
+
+  /// N231: nessun campione nel payload — niente da persistere, solo l'id per
+  /// l'ack verso il watch (una sessione 0:00/0 km sarebbe un dato inventato).
+  bool get isEmpty => metricsJson == null;
 }
 
 /// Pipeline di ingest: payload JSON dal watch → parse (con controllo schema)
@@ -33,6 +37,9 @@ class SessionRepository {
   static IngestOutcome analyzeForIngest(Map<String, dynamic> json) {
     try {
       final WatchPayload payload = WatchPayload.fromJson(json);
+      if (payload.track.isEmpty && payload.jumpsOnDevice.isEmpty) {
+        return IngestOutcome(summary: payload.summary);
+      }
       final result = analyzeSession(payload);
       return IngestOutcome(
         summary: payload.summary,
@@ -49,10 +56,15 @@ class SessionRepository {
 
   Future<String> ingestWatchPayload(Map<String, dynamic> json) async {
     final IngestOutcome out = await Isolate.run(() => analyzeForIngest(json));
+    if (out.isEmpty) {
+      // N231: ack idempotente — il watch rilascia l'outbox, ma non c'è
+      // nessuna riga da scrivere né arricchimento da notificare.
+      return out.summary.id;
+    }
     await db.sessionDao.insertFullSessionEncoded(
       summary: out.summary,
-      metricsJson: out.metricsJson,
-      trackJson: out.trackJson,
+      metricsJson: out.metricsJson!,
+      trackJson: out.trackJson!,
     );
     onIngested?.call(out.summary.id);
     return out.summary.id;

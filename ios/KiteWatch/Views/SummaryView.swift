@@ -26,15 +26,34 @@ struct SummaryView: View {
       statRow(label: "Salti", value: "\(payload.jumpsOnDevice.count)")
       statRow(label: "Salto max", value: maxJumpText)
 
-      Button {
-        model.finish()
-      } label: {
-        Text("Fine")
-          .font(.title3.bold())
-          .frame(maxWidth: .infinity, minHeight: 44)
+      // N167: suggerimento di `DiscardPolicy` per una sessione breve —
+      // informativo, non blocca "Fine": è l'utente a decidere.
+      if let hint = model.discardHint {
+        Text("\(hint): scartare?")
+          .font(.caption)
+          .foregroundStyle(.yellow)
+          .padding(.top, 2)
       }
-      .buttonStyle(.borderedProminent)
-      .tint(.blue)
+
+      HStack(spacing: 8) {
+        Button(role: .destructive) {
+          model.discard()
+        } label: {
+          Text("Scarta")
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+
+        Button {
+          model.finish()
+        } label: {
+          Text("Fine")
+            .font(.title3.bold())
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(.blue)
+      }
       .padding(.top, 6)
     }
     .padding()

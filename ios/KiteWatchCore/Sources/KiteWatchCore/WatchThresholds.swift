@@ -37,4 +37,6 @@ public enum WatchThresholds {
   public static let idleAfterMs = 300_000
   /// Nessun fix GPS oltre cui proporre lo stop (ms; watch in tasca/spento).
   public static let gpsSilenceAfterMs = 600_000
+  /// Sotto questa durata (s) lo stop propone lo scarto (N167/N231).
+  public static let minSessionDurationS = 60
 }

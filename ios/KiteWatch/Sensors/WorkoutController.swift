@@ -27,6 +27,12 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
   private let healthStore = HKHealthStore()
   private var session: HKWorkoutSession?
   private var builder: HKLiveWorkoutBuilder?
+  /// Ultimo workout salvato su Salute da `finishWorkout` (letto/scritto solo
+  /// sul main, N167): permette a `discardLastWorkout()` di eliminarlo se
+  /// l'utente scarta la sessione appena vista in summary. `nil` se
+  /// `finishWorkout` non ha ancora completato o non ha prodotto un
+  /// `HKWorkout` (device locked al salvataggio, vedi sotto).
+  private var lastFinishedWorkout: HKWorkout?
   /// N169: `begin` rifiutato finché il `finishWorkout` precedente non ha
   /// completato. Alzato dalla coda (arbitraria) del delegate HealthKit e letto
   /// da `begin` sul main: ogni accesso passa da `finishLock`, altrimenti la
@@ -173,6 +179,19 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
     }
   }
 
+  /// Elimina da Salute il workout appena salvato (N167, bottone "Scarta" in
+  /// summary): no-op se `finishWorkout` non ha ancora completato o non ha
+  /// prodotto un `HKWorkout`. Da chiamare sul main.
+  func discardLastWorkout() {
+    guard let w = lastFinishedWorkout else { return }
+    lastFinishedWorkout = nil
+    healthStore.delete(w) { ok, error in
+      if let error {
+        workoutLog.error("delete workout fallita: \(error.localizedDescription, privacy: .public)")
+      }
+    }
+  }
+
   /// Chiude in modo pulito una sessione recuperata che non possiamo riprendere.
   func discardRecovered(_ session: HKWorkoutSession) {
     session.delegate = self
@@ -196,7 +215,7 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
       } else if !success {
         workoutLog.error("endCollection non riuscita (success=false, nessun error)")
       }
-      builder.finishWorkout { workout, error in
+      builder.finishWorkout { [weak self] workout, error in
         if let error {
           workoutLog.error("finishWorkout fallita: \(error.localizedDescription, privacy: .public)")
         } else if workout == nil {
@@ -205,6 +224,11 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
           // finishWorkoutWithCompletion:).
           workoutLog.info("finishWorkout completata senza HKWorkout (device locked al salvataggio)")
         }
+        // Sul main (N167): `lastFinishedWorkout` è letto da `discardLastWorkout()`,
+        // chiamata da `AppModel` sul main. Sovrascrive sempre, anche a `nil`,
+        // così un workout senza `HKWorkout` non lascia appeso quello di una
+        // sessione precedente già chiusa.
+        DispatchQueue.main.async { self?.lastFinishedWorkout = workout }
         self?.endFinishing(generation: generation)
       }
     }

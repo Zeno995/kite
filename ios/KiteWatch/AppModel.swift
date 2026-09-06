@@ -26,6 +26,10 @@ public enum SessionState: Equatable {
   /// N156: prompt di sistema aperti, la sessione non esiste ancora.
   case requestingPermissions
   case recording
+  /// N268: `stop()` sta ancora flushando lo store e incodificando il JSON
+  /// (fino a qualche MB su una sessione lunga) fuori dal main thread — la UI
+  /// mostra questo stato invece di restare congelata su "recording".
+  case saving
   case summary(WatchPayload)
 }
 
@@ -52,6 +56,11 @@ public final class AppModel {
   /// mai partita. `notice` è invece informativo (recovery riuscita).
   public private(set) var lastError: WatchError?
   public private(set) var notice: String?
+
+  /// Suggerimento di scarto per la sessione appena mostrata in summary
+  /// (N167/N231, `DiscardPolicy`): `nil` se la sessione è normale — niente
+  /// banner, solo il bottone "Fine".
+  public private(set) var discardHint: String?
 
   /// Conferma di stop aperta (N36/N168), `nil` se non c'è nulla da confermare.
   public private(set) var stopPrompt: StopPrompt?
@@ -400,11 +409,17 @@ public final class AppModel {
     }
   }
 
+  /// Qualunque sia la via d'uscita da `.recording` (conferma manuale,
+  /// scadenza dell'auto-stop, fallimento HealthKit), nessuna conferma
+  /// sopravvive alla sessione: un `stopPrompt` stantio bloccherebbe
+  /// `requestStop` e riaprirebbe il dialog sulla sessione successiva.
+  ///
+  /// N268: il flush finale dello store e l'encode JSON del payload (fino a
+  /// qualche MB su una sessione lunga) girano fuori dal main thread — restare
+  /// sul main qui congelerebbe l'interfaccia sull'ultimo frame di
+  /// `.recording` per la durata dell'encode. `state` passa subito a
+  /// `.saving`, così la UI mostra un feedback invece di restare ferma.
   public func stop() {
-    // Qualunque sia la via d'uscita da `.recording` (conferma manuale,
-    // scadenza dell'auto-stop, fallimento HealthKit), nessuna conferma
-    // sopravvive alla sessione: un `stopPrompt` stantio bloccherebbe
-    // `requestStop` e riaprirebbe il dialog sulla sessione successiva.
     idleCountdown?.cancel(); idleCountdown = nil
     manualPromptTimeout?.cancel(); manualPromptTimeout = nil
     stopPrompt = nil
@@ -412,46 +427,90 @@ public final class AppModel {
     self.recorder = nil
     let store = currentStore
     currentStore = nil
-    do {
-      let payload = try recorder.stop()
-      // Un enqueue fallito non deve impedire di mostrare il summary. Se
-      // riesce, l'outbox ha ora la copia durevole del payload (destinata a
-      // sparire solo con un ack) e il file di store per-sessione non serve
-      // più: lo ripuliamo, altrimenti la prossima sweep lo rimetterebbe in
-      // outbox una seconda volta.
-      do {
-        try transferManager.outbox.enqueue(payload)
-        try? store?.clear()
-      } catch {
-        watchLog.error("enqueue fallito: \(error.localizedDescription, privacy: .public)")
-        // Resta la rete di sicurezza, ma la sessione è chiusa: da `.active` a
-        // `.jsonl`, così la prossima sweep la raccoglie subito invece di
-        // aspettare la grazia sui file ancora "vivi".
-        if let url = store?.fileURL {
-          let pending = url.deletingPathExtension()
-            .appendingPathExtension(SessionRecovery.pendingExtension)
+    state = .saving
+    let outbox = transferManager.outbox!
+    let workoutController = self.workoutController
+    Task.detached(priority: .userInitiated) { [weak self] in
+      let outcome: Result<(WatchPayload, DiscardVerdict), Error> = Result {
+        let payload = try recorder.stop()
+        let verdict = DiscardPolicy.verdict(for: payload)
+        switch verdict {
+        case .keep, .suggestDiscard:
+          // Un enqueue fallito non deve impedire di mostrare il summary. Se
+          // riesce, l'outbox ha ora la copia durevole del payload (destinata
+          // a sparire solo con un ack) e il file di store per-sessione non
+          // serve più: lo ripuliamo, altrimenti la prossima sweep lo
+          // rimetterebbe in outbox una seconda volta.
           do {
-            try FileManager.default.moveItem(at: url, to: pending)
-          } catch let e {
-            watchLog.error("rename .active→.jsonl fallito: \(e.localizedDescription, privacy: .public)")
+            try outbox.enqueue(payload)
+            try? store?.clear()
+          } catch {
+            watchLog.error("enqueue fallito: \(error.localizedDescription, privacy: .public)")
+            // Resta la rete di sicurezza, ma la sessione è chiusa: da
+            // `.active` a `.jsonl`, così la prossima sweep la raccoglie
+            // subito invece di aspettare la grazia sui file ancora "vivi".
+            if let url = store?.fileURL {
+              let pending = url.deletingPathExtension()
+                .appendingPathExtension(SessionRecovery.pendingExtension)
+              do {
+                try FileManager.default.moveItem(at: url, to: pending)
+              } catch let e {
+                watchLog.error("rename .active→.jsonl fallito: \(e.localizedDescription, privacy: .public)")
+              }
+            }
           }
+        case .empty:
+          // N231: niente da consegnare — mai un file 0:00/0 km in outbox.
+          try? store?.clear()
+        }
+        return (payload, verdict)
+      }
+      await MainActor.run {
+        guard let self else { return }
+        switch outcome {
+        case .success(let (payload, verdict)):
+          switch verdict {
+          case .keep:
+            self.discardHint = nil
+          case .suggestDiscard(let reason):
+            self.discardHint = reason
+          case .empty:
+            self.discardHint = nil
+            self.lastError = .startFailed("Nessun dato GPS registrato")
+            workoutController.discardLastWorkout()
+            self.state = .idle
+            return
+          }
+          self.state = .summary(payload)
+        case .failure(let error):
+          // Flush finale fallito: torniamo a idle piuttosto che restare
+          // bloccati su "saving" con un recorder ormai terminato. Il file di
+          // store resta sul disco (nessun `clear()`): è ancora la rete di
+          // sicurezza per una sessione il cui flush finale non è mai stato
+          // confermato.
+          watchLog.error("stop fallito: \(error.localizedDescription, privacy: .public)")
+          self.lastError = .startFailed("Salvataggio fallito: \(error.localizedDescription)")
+          self.state = .idle
         }
       }
-      state = .summary(payload)
-    } catch {
-      // Flush finale fallito: torniamo a idle piuttosto che restare bloccati
-      // su "recording" con un recorder ormai terminato. Il file di store resta
-      // sul disco (nessun `clear()`): è ancora la rete di sicurezza per una
-      // sessione il cui flush finale non è mai stato confermato. Un eventuale
-      // `lastError` già impostato (fallimento HealthKit che ci ha portati
-      // qui) resta quello mostrato.
-      watchLog.error("stop fallita: \(error.localizedDescription, privacy: .public)")
-      state = .idle
     }
+  }
+
+  /// Bottone "Scarta" in SummaryView (N167): l'utente non vuole la sessione
+  /// appena vista (spesso perché breve, dopo il suggerimento di
+  /// `discardHint`) — rimuove il file dall'outbox (mai consegnato a Dart se
+  /// arriva prima dell'ack) e il workout HealthKit associato.
+  public func discard() {
+    guard case .summary(let payload) = state else { return }
+    try? transferManager.outbox.acknowledge(sessionId: payload.summary.id)
+    workoutController.discardLastWorkout()
+    discardHint = nil
+    state = .idle
   }
 
   /// Bottone "Fine" in SummaryView: torna a idle.
   public func finish() {
+    discardHint = nil
     state = .idle
   }
 

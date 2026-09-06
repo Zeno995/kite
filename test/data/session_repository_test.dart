@@ -76,4 +76,14 @@ void main() {
     await expectLater(repo.ingestWatchPayload(j), throwsA(isA<FormatException>()));
     expect(await db.sessionDao.allSessions(), isEmpty);
   });
+
+  test('payload senza campioni: ack (id) ma nessuna riga scritta', () async {
+    final json = buildKiteSession().payload.toJson()
+      ..['track'] = <Map<String, dynamic>>[]
+      ..['imu'] = <Map<String, dynamic>>[]
+      ..['jumpsOnDevice'] = <Map<String, dynamic>>[];
+
+    expect(await repo.ingestWatchPayload(json), 'synth-kite-1');
+    expect(await db.sessionDao.allSessions(), isEmpty);
+  });
 }

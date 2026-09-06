@@ -26,6 +26,8 @@ struct KiteWatchApp: App {
           ProgressView("Permessi…")
         case .recording:
           InSessionView(model: model)
+        case .saving:
+          ProgressView("Salvataggio…")
         case .summary(let payload):
           SummaryView(model: model, payload: payload)
         }
