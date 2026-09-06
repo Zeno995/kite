@@ -1,6 +1,7 @@
 import '../metrics/error_detector.dart';
 import '../metrics/foil_metrics.dart';
 import '../metrics/speed_stats.dart';
+import '../metrics/upwind.dart';
 import 'jump.dart';
 import 'maneuver.dart';
 import 'session_wind.dart';
@@ -34,7 +35,9 @@ class SessionMetrics {
   /// contenga — i blob v1/v2 ne portano sempre uno, scritto dalla vecchia
   /// convenzione `asse+90°`, ed è esattamente l'etichetta che N222 dichiara
   /// non fondata.
-  static const int currentVersion = 3;
+  ///
+  /// v4: blocco `upwind` (VMG e angolo al vento persistiti, N223).
+  static const int currentVersion = 4;
 
   final SpeedStats speed;
   final List<Jump> jumps;
@@ -47,6 +50,11 @@ class SessionMetrics {
   /// tack/gybe delle manovre: se è `null`, `Maneuver.kind` è `null` (N222).
   final SessionWind? wind;
 
+  /// Statistica di bolina (VMG e angolo medio dal vento). `null` quando il
+  /// vento non è noto o quando la sessione non contiene tratti di bolina:
+  /// mai zero, che si leggerebbe come "VMG nulla" (N223).
+  final UpwindStats? upwind;
+
   const SessionMetrics({
     required this.speed,
     required this.jumps,
@@ -54,6 +62,7 @@ class SessionMetrics {
     required this.foil,
     required this.issues,
     this.wind,
+    this.upwind,
   });
 
   Map<String, dynamic> toJson() => {
@@ -63,6 +72,7 @@ class SessionMetrics {
         'foil': foil?.toJson(),
         'issues': issues.map((i) => i.toJson()).toList(),
         'wind': wind?.toJson(),
+        'upwind': upwind?.toJson(),
       };
 
   /// [version] è `Sessions.metricsVersion` (o `metrics.v` lato server). I
@@ -101,6 +111,9 @@ class SessionMetrics {
           : null,
       issues: _list(j['issues'], RidingIssue.fromJson),
       wind: wind,
+      upwind: j['upwind'] is Map
+          ? UpwindStats.fromJson((j['upwind'] as Map).cast<String, dynamic>())
+          : null,
     );
   }
 

@@ -60,8 +60,13 @@ const double kManeuverSuccessSpeedRatio = 0.5;
 /// Perdita di quota barometrica in manovra che segnala un touch-down (wing).
 const double kTurnTouchdownDropM = 0.5;
 
-/// VMG di bolina sotto questa frazione della velocità media = bolina inefficiente.
-const double kLowVmgRatio = 0.4;
+/// Efficienza di bolina (VMG / velocità **sugli stessi punti**, cioè il
+/// coseno dell'angolo medio dal vento) sotto la quale la bolina è
+/// considerata larga: 0,50 ≈ 60° medi dal vento. Sostituisce il vecchio
+/// `kLowVmgRatio`, che confrontava la VMG con la velocità media di TUTTA la
+/// sessione (bordi di lasco inclusi) e produceva un falso positivo su
+/// qualunque sessione con bordi dritti (N225).
+const double kMinUpwindEfficiency = 0.5;
 
 /// Numero minimo di punti "di bolina" (entro il cono contro vento, esclusi
 /// quelli in manovra) perché la statistica lowUpwindVmg sia significativa.
@@ -102,6 +107,11 @@ const int kManeuverSkipPoints = 6;
 /// Cono contro vento entro cui un punto è considerato "di bolina" ai fini
 /// del calcolo VMG (gradi, tipicamente 60-80°).
 const double kUpwindConeDeg = 75;
+
+/// Punti consecutivi dentro il cono di bolina perché il tratto conti come
+/// bordo di bolina e non come picco di rumore di heading (conteggio punti,
+/// tipicamente 1 Hz → 15 secondi).
+const int kMinUpwindRunPoints = 15;
 
 /// Numero di punti usati per la media di velocità di ingresso/uscita di una
 /// manovra (conteggio punti, tipicamente 1 Hz).

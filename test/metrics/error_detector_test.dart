@@ -2,11 +2,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/domain/imu_window.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/maneuver.dart';
+import 'package:kite/domain/session_wind.dart';
+import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/error_detector.dart';
 import 'package:kite/metrics/jump_refiner.dart';
 import 'package:kite/metrics/maneuver_detector.dart';
+import 'package:kite/metrics/upwind.dart';
 import '../fixtures/imu_producibility.dart';
 import '../fixtures/synth.dart';
+import '../fixtures/upwind.dart';
 
 /// Virata di 8 s come una sola manovra, senza passare dal rilevatore.
 const Maneuver _turn = Maneuver(
@@ -34,6 +38,7 @@ void main() {
     final List<Jump> jumps = refineJumps(
         onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu, track: s.payload.track);
     final issues = detectIssues(
+        sport: Sport.kite,
         jumps: jumps,
         maneuvers: detectManeuvers(s.payload.track),
         track: s.payload.track,
@@ -47,6 +52,7 @@ void main() {
     final List<Jump> jumps = refineJumps(
         onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu, track: s.payload.track);
     final issues = detectIssues(
+        sport: Sport.kite,
         jumps: jumps,
         maneuvers: detectManeuvers(s.payload.track),
         track: s.payload.track,
@@ -58,6 +64,7 @@ void main() {
   test('touchdown in virata rilevato sulla sessione wing', () {
     final s = buildWingSession(touchdownInTurn: true);
     final issues = detectIssues(
+        sport: Sport.wing,
         jumps: const [],
         maneuvers: detectManeuvers(s.payload.track),
         track: s.payload.track,
@@ -69,6 +76,7 @@ void main() {
   test('wing senza touchdown → nessun touchdownInTurn', () {
     final s = buildWingSession();
     final issues = detectIssues(
+        sport: Sport.wing,
         jumps: const [],
         maneuvers: detectManeuvers(s.payload.track),
         track: s.payload.track,
@@ -83,6 +91,7 @@ void main() {
         onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu, track: s.payload.track);
     final maneuvers = detectManeuvers(s.payload.track);
     final issues = detectIssues(
+        sport: Sport.kite,
         jumps: jumps,
         maneuvers: maneuvers,
         track: s.payload.track,
@@ -103,6 +112,7 @@ void main() {
     // letture per secondo, la seconda in coda (vedi imu_producibility.dart).
     expectProducibleAt1Hz(imu);
     final issues = detectIssues(
+        sport: Sport.wing,
         jumps: const [],
         maneuvers: const [_turn],
         track: const [],
@@ -124,6 +134,7 @@ void main() {
     // letture per secondo, la seconda in coda (vedi imu_producibility.dart).
     expectProducibleAt1Hz(imu);
     final issues = detectIssues(
+        sport: Sport.wing,
         jumps: const [],
         maneuvers: const [_turn],
         track: const [],
@@ -142,12 +153,65 @@ void main() {
     // letture per secondo, la seconda in coda (vedi imu_producibility.dart).
     expectProducibleAt1Hz(imu);
     final issues = detectIssues(
+        sport: Sport.wing,
         jumps: const [],
         maneuvers: const [_turn],
         track: const [],
         imu: imu,
         wind: null);
     expect(issues.where((i) => i.kind == IssueKind.touchdownInTurn), isEmpty);
+  });
+
+  test('touchdown in virata non viene valutato sulle sessioni kite (N226)', () {
+    final SynthSession s = buildWingSession(touchdownInTurn: true);
+    // stessa traccia e stesse finestre IMU, dichiarate come sessione kite:
+    // il touch-down è un concetto del wing, sul kite è un braccio abbassato
+    final List<RidingIssue> asKite = detectIssues(
+      sport: Sport.kite,
+      jumps: const [],
+      maneuvers: detectManeuvers(s.payload.track),
+      track: s.payload.track,
+      imu: s.payload.imu,
+      wind: null,
+    );
+    expect(asKite.where((i) => i.kind == IssueKind.touchdownInTurn), isEmpty);
+
+    final List<RidingIssue> asWing = detectIssues(
+      sport: Sport.wing,
+      jumps: const [],
+      maneuvers: detectManeuvers(s.payload.track),
+      track: s.payload.track,
+      imu: s.payload.imu,
+      wind: null,
+    );
+    expect(asWing.where((i) => i.kind == IssueKind.touchdownInTurn), isNotEmpty);
+  });
+
+  test('senza vento reale la bolina non viene giudicata (N225)', () {
+    final SynthSession s = buildKiteSession();
+    final List<RidingIssue> issues = detectIssues(
+      sport: Sport.kite,
+      jumps: const [],
+      maneuvers: detectManeuvers(s.payload.track),
+      track: s.payload.track,
+      imu: s.payload.imu,
+      wind: null,
+    );
+    expect(issues.where((i) => i.kind == IssueKind.lowUpwindVmg), isEmpty);
+  });
+
+  test('bolina larga (70° dal vento) → lowUpwindVmg; bolina stretta (45°) → nessuna issue',
+      () {
+    const SessionWind north =
+        SessionWind(fromDeg: 0, source: WindSource.forecastAxis);
+
+    final UpwindStats wide =
+        computeUpwindStats(track: upwindTrack(legAngleDeg: 70), wind: north);
+    expect(detectUpwindIssue(wind: north, upwind: wide), isNotNull);
+
+    final UpwindStats tight =
+        computeUpwindStats(track: upwindTrack(legAngleDeg: 45), wind: north);
+    expect(detectUpwindIssue(wind: north, upwind: tight), isNull);
   });
 
   test('round-trip JSON', () {

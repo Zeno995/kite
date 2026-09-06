@@ -8,6 +8,7 @@ import 'package:kite/domain/watch_payload.dart';
 import 'package:kite/metrics/error_detector.dart';
 import 'package:kite/metrics/maneuver_detector.dart';
 import 'package:kite/metrics/metrics_engine.dart';
+import 'package:kite/metrics/upwind.dart';
 import '../fixtures/synth.dart';
 
 void main() {
@@ -136,6 +137,18 @@ void main() {
           .map((Maneuver m) => m.kind)
           .toList(),
     );
+  });
+
+  test('la VMG di bolina è una metrica persistita (N223)', () {
+    final SynthSession s = buildKiteSession();
+    // vento da sud: i bordi 90/270 sono al traverso, nessuna bolina
+    final SessionMetrics beam =
+        analyzeSession(s.payload, forecastWindFromDeg: 195).metrics;
+    expect(beam.upwind,
+        anyOf(isNull, predicate<UpwindStats>((u) => u.pointCount == 0)));
+
+    // senza vento la metrica è assente, mai zero
+    expect(analyzeSession(s.payload).metrics.upwind, isNull);
   });
 
   test('SessionMetrics round-trip JSON con wind e kind assenti', () {

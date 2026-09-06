@@ -131,13 +131,6 @@ void main() {
     expect(Maneuver.fromJson(m.toJson()).success, isNull);
   });
 
-  test('VMG di bolina è positiva e inferiore alla velocità piena', () {
-    final SynthSession s = buildKiteSession();
-    final double vmg = upwindVmgMs(s.payload.track, 180);
-    expect(vmg, greaterThanOrEqualTo(0));
-    expect(vmg, lessThan(12));
-  });
-
   test('senza vento le manovre restano non classificate (N222)', () {
     final SynthSession s = buildKiteSession();
     final List<Maneuver> ms = detectManeuvers(s.payload.track);

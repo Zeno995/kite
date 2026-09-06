@@ -37,6 +37,7 @@ import '../../../domain/track_point.dart';
 import '../../../metrics/foil_metrics.dart';
 import '../../../metrics/geo.dart';
 import '../../../metrics/thresholds.dart';
+import '../../../metrics/upwind.dart';
 import '../../foundation/format.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
@@ -268,6 +269,8 @@ class _SessionDetailBody extends ConsumerWidget {
                   _EmptyJumpsCard(colors: colors),
                 const SizedBox(height: KiteSpacing.s4),
                 _MetricGrid(tiles: tiles),
+                const SizedBox(height: KiteSpacing.s2),
+                _UpwindRow(colors: colors, upwind: detail.metrics.upwind),
                 const SizedBox(height: KiteSpacing.s4),
                 _ConditionsRow(
                   colors: colors,
@@ -1396,6 +1399,43 @@ class _MetricGrid extends StatelessWidget {
             const SizedBox(width: KiteSpacing.s2),
             Expanded(child: tiles[3]),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+// ── Upwind row ──────────────────────────────────────────────────────────
+
+/// VMG e angolo al vento (spec §3, Must). Due tile a `—` quando la bolina
+/// non è misurata: senza vento reale o senza tratti di bolina sostenuti la
+/// metrica non esiste, e uno zero sarebbe una VMG nulla inventata (N223).
+class _UpwindRow extends StatelessWidget {
+  const _UpwindRow({required this.colors, required this.upwind});
+
+  final KiteColors colors;
+  final UpwindStats? upwind;
+
+  @override
+  Widget build(BuildContext context) {
+    final UpwindStats? u = upwind;
+    final bool measured = u != null && u.pointCount >= kMinUpwindPoints;
+    return Row(
+      children: [
+        Expanded(
+          child: MetricTile.plain(
+            colors: colors,
+            value: measured ? (u.vmgMs * kMsToKt).toStringAsFixed(1) : '—',
+            label: 'Upwind VMG kt',
+          ),
+        ),
+        const SizedBox(width: KiteSpacing.s2),
+        Expanded(
+          child: MetricTile.plain(
+            colors: colors,
+            value: measured ? '${u.avgAngleDeg.round()}' : '—',
+            label: 'Upwind angle °',
+          ),
         ),
       ],
     );

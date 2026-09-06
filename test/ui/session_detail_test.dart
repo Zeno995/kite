@@ -12,9 +12,11 @@ import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/session_conditions.dart';
 import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
+import 'package:kite/domain/session_wind.dart';
 import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/metrics_engine.dart';
 import 'package:kite/metrics/speed_stats.dart';
+import 'package:kite/metrics/upwind.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/session/session_detail_screen.dart';
 
@@ -492,6 +494,64 @@ void main() {
     );
     expect(find.textContaining('Wind unknown'), findsNothing);
     expect(find.text('TURNS LANDED'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets('mostra VMG e angolo al vento, "—" quando non ci sono dati (N223)', (
+    tester,
+  ) async {
+    await db.sessionDao.insertFullSession(
+      summary: SessionSummary(
+        id: 'upwind-session',
+        sport: Sport.wing,
+        startedAt: DateTime(2026, 1, 3, 10),
+        durationS: 3600,
+      ),
+      metrics: const SessionMetrics(
+        speed: SpeedStats(
+          maxSpeedMs: 11,
+          avgMovingSpeedMs: 8,
+          distanceM: 24000,
+          movingTimeS: 3000,
+        ),
+        jumps: [],
+        maneuvers: [],
+        foil: null,
+        issues: [],
+        wind: SessionWind(fromDeg: 0, source: WindSource.forecastAxis),
+        upwind: UpwindStats(
+          vmgMs: 5.66,
+          avgAngleDeg: 45.2,
+          avgSpeedMs: 8,
+          pointCount: 240,
+        ),
+      ),
+      cleanedTrack: const [],
+    );
+
+    await tester.pumpWidget(_appWith(db, 'upwind-session'));
+    await tester.pumpAndSettle();
+
+    // `MonoLabel` maiuscola le didascalie a render time.
+    expect(find.text('UPWIND VMG KT'), findsOneWidget);
+    expect(find.text('11.0'), findsOneWidget); // 5.66 m/s ≈ 11.0 kt
+    expect(find.text('UPWIND ANGLE °'), findsOneWidget);
+    expect(find.text('45'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets('senza bolina misurata i tile VMG mostrano "—" (data honesty)', (
+    tester,
+  ) async {
+    await seedDevDataIfEmpty(db);
+    await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('UPWIND VMG KT'), findsOneWidget);
+    expect(find.text('UPWIND ANGLE °'), findsOneWidget);
+    expect(find.text('—'), findsWidgets);
 
     await _settle(tester);
   });

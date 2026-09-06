@@ -10,6 +10,7 @@ import 'foil_metrics.dart';
 import 'jump_refiner.dart';
 import 'maneuver_detector.dart';
 import 'speed_stats.dart';
+import 'upwind.dart';
 import 'wind.dart';
 
 /// [forecastWindFromDeg] è la direzione da cui soffia il vento allo spot
@@ -29,6 +30,17 @@ import 'wind.dart';
   final jumps = refineJumps(
       onDevice: payload.jumpsOnDevice, imu: payload.imu, track: track);
   final List<Maneuver> maneuvers = detectManeuvers(track, wind: wind);
+  // Una sola passata di bolina per sessione: la stessa statistica alimenta
+  // la metrica persistita e l'issue `lowUpwindVmg`.
+  final UpwindStats? upwind = wind == null
+      ? null
+      : computeUpwindStats(
+          track: track,
+          wind: wind,
+          excludeRanges: <(int, int)>[
+            for (final Maneuver m in maneuvers) (m.tStartMs, m.tEndMs),
+          ],
+        );
   final metrics = SessionMetrics(
     speed: computeSpeedStats(track),
     jumps: jumps,
@@ -40,13 +52,17 @@ import 'wind.dart';
         ? computeFoilMetrics(track: track, imu: payload.imu)
         : null,
     issues: detectIssues(
+      sport: payload.summary.sport,
       jumps: jumps,
       maneuvers: maneuvers,
       track: track,
       imu: payload.imu,
       wind: wind,
+      upwind: upwind,
     ),
     wind: wind,
+    // pointCount 0 = nessun tratto di bolina misurato: metrica assente
+    upwind: upwind != null && upwind.pointCount > 0 ? upwind : null,
   );
   return (metrics: metrics, cleanedTrack: track);
 }
@@ -82,12 +98,16 @@ SessionMetrics relabelWithWind({
     for (final RidingIssue i in metrics.issues)
       if (i.kind != IssueKind.lowUpwindVmg) i,
   ];
-  final RidingIssue? upwind = detectUpwindIssue(
+  final UpwindStats upwind = computeUpwindStats(
     track: cleanedTrack,
-    maneuvers: maneuvers,
     wind: wind,
+    excludeRanges: <(int, int)>[
+      for (final Maneuver m in maneuvers) (m.tStartMs, m.tEndMs),
+    ],
   );
-  if (upwind != null) issues.add(upwind);
+  final RidingIssue? upwindIssue =
+      detectUpwindIssue(wind: wind, upwind: upwind);
+  if (upwindIssue != null) issues.add(upwindIssue);
   return SessionMetrics(
     speed: metrics.speed,
     jumps: metrics.jumps,
@@ -95,5 +115,6 @@ SessionMetrics relabelWithWind({
     foil: metrics.foil,
     issues: issues,
     wind: wind,
+    upwind: upwind.pointCount > 0 ? upwind : null,
   );
 }

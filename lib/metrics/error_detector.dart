@@ -4,10 +4,10 @@ import '../domain/imu_window.dart';
 import '../domain/jump.dart';
 import '../domain/maneuver.dart';
 import '../domain/session_wind.dart';
+import '../domain/sport.dart';
 import '../domain/track_point.dart';
-import 'maneuver_detector.dart';
-import 'speed_stats.dart';
 import 'thresholds.dart';
+import 'upwind.dart';
 
 enum IssueKind {
   hardLanding,
@@ -29,12 +29,17 @@ class RidingIssue {
       RidingIssue(kind: IssueKind.fromName(j['kind'] as String), tMs: j['tMs'] as int);
 }
 
+/// [upwind] è la statistica di bolina già calcolata dal motore (una sola
+/// passata per sessione, cfr. `metrics_engine.dart`); quando non viene
+/// passata e il vento è noto, viene ricalcolata qui sulle stesse esclusioni.
 List<RidingIssue> detectIssues({
+  required Sport sport,
   required List<Jump> jumps,
   required List<Maneuver> maneuvers,
   required List<TrackPoint> track,
   required List<ImuWindow> imu,
   required SessionWind? wind,
+  UpwindStats? upwind,
 }) {
   final issues = <RidingIssue>[];
 
@@ -53,73 +58,77 @@ List<RidingIssue> detectIssues({
     }
   }
 
-  // ATTENZIONE ai task che riscrivono questo blocco per intero (E2.8 e
-  // E2.9 ne portano una copia letterale): quelle copie sono anteriori a E2.4
-  // — usano `windows.first.baroAltM` contro `min(baroAltM)`, senza filtro
-  // sulle finestre senza quota. Applicarle alla lettera non compilerebbe
-  // (`baroAltM` è `double?` da E2.4) e, corrette a mano nel modo ovvio,
-  // rimetterebbero lo stimatore asimmetrico che produce touch-down mai
-  // avvenuti. Il codice giusto è questo.
-  for (final Maneuver m in maneuvers) {
-    // Solo le finestre che hanno davvero una quota misurata: senza barometro
-    // non esiste nessun touch-down da rilevare.
-    final List<ImuWindow> windows = imu
-        .where((ImuWindow w) =>
-            w.tMs >= m.tStartMs && w.tMs <= m.tEndMs && w.minAltM != null)
-        .toList();
-    if (windows.length < 2) continue;
-    // Entrata e fondo si misurano con lo STESSO stimatore, il minimo della
-    // finestra. Prendere il massimo in entrata e il minimo sul fondo
-    // sommerebbe le due code dell'oscillazione barometrica dentro il secondo
-    // (`maxAltM >= baroAltM >= minAltM` per costruzione), e con
-    // `kTurnTouchdownDropM` = 0,5 m basterebbe il rumore di due letture a
-    // ~1 Hz per mostrare all'utente un «touch-down in virata» mai avvenuto.
-    // Min contro min cancella il rumore intra-secondo: la stima è
-    // conservativa e semmai perde un touch-down che inizia già dentro la
-    // finestra d'entrata — un falso negativo, non un numero inventato.
-    final double entryAlt = windows.first.minAltM!;
-    final double minAlt =
-        windows.map((ImuWindow w) => w.minAltM!).reduce(min);
-    if (entryAlt - minAlt >= kTurnTouchdownDropM) {
-      issues.add(RidingIssue(kind: IssueKind.touchdownInTurn, tMs: m.tStartMs));
+  // Il touch-down in virata è un concetto del wingfoil (l'ala tocca l'acqua
+  // e il foil smette di volare). Sul kite un calo barometrico di mezzo metro
+  // in virata è solo un braccio abbassato: valutarlo produceva un'issue
+  // priva di senso, destinata al prompt del coach (N226).
+  if (sport == Sport.wing) {
+    // ATTENZIONE ai task che riscrivono questo blocco per intero (E2.9 ne
+    // porta una copia): le quote di finestra sono opzionali (`ImuWindow`
+    // espone `minAltM`/`maxAltM` come `double?` da E2.4) ed entrata e fondo
+    // si misurano con lo STESSO stimatore, `minAltM`. Le copie anteriori a
+    // E2.4 usano `baroAltM` e qui non compilano; «sistemarle nel modo ovvio»
+    // prendendo `maxAltM` in entrata e `minAltM` sul fondo rimetterebbe lo
+    // stimatore asimmetrico che produce touch-down mai avvenuti.
+    for (final Maneuver m in maneuvers) {
+      // Solo le finestre che hanno davvero una quota misurata: senza
+      // barometro non esiste nessun touch-down da rilevare.
+      final List<ImuWindow> windows = imu
+          .where((ImuWindow w) =>
+              w.tMs >= m.tStartMs && w.tMs <= m.tEndMs && w.minAltM != null)
+          .toList();
+      if (windows.length < 2) continue;
+      // Entrata e fondo si misurano con lo STESSO stimatore, il minimo della
+      // finestra. Prendere il massimo in entrata e il minimo sul fondo
+      // sommerebbe le due code dell'oscillazione barometrica dentro il
+      // secondo (`maxAltM >= baroAltM >= minAltM` per costruzione), e con
+      // `kTurnTouchdownDropM` = 0,5 m basterebbe il rumore di due letture a
+      // ~1 Hz per mostrare all'utente un «touch-down in virata» mai avvenuto.
+      // Min contro min cancella il rumore intra-secondo: la stima è
+      // conservativa e semmai perde un touch-down che inizia già dentro la
+      // finestra d'entrata — un falso negativo, non un numero inventato.
+      final double entryAlt = windows.first.minAltM!;
+      final double minAlt =
+          windows.map((ImuWindow w) => w.minAltM!).reduce(min);
+      if (entryAlt - minAlt >= kTurnTouchdownDropM) {
+        issues
+            .add(RidingIssue(kind: IssueKind.touchdownInTurn, tMs: m.tStartMs));
+      }
     }
   }
 
-  final RidingIssue? upwind =
-      detectUpwindIssue(track: track, maneuvers: maneuvers, wind: wind);
-  if (upwind != null) issues.add(upwind);
+  final UpwindStats? stats = upwind ??
+      (wind == null
+          ? null
+          : computeUpwindStats(
+              track: track,
+              wind: wind,
+              excludeRanges: <(int, int)>[
+                for (final Maneuver m in maneuvers) (m.tStartMs, m.tEndMs),
+              ],
+            ));
+  final RidingIssue? upwindIssue =
+      detectUpwindIssue(wind: wind, upwind: stats);
+  if (upwindIssue != null) issues.add(upwindIssue);
 
   return issues;
 }
 
 /// L'unica issue che dipende dal vento e non dalle finestre IMU: isolata
 /// perché `relabelWithWind` la ricalcola quando il vento arriva dopo
-/// l'ingest, senza rifare l'analisi completa (le finestre IMU non sono
-/// persistite). Senza vento reale non si giudica la bolina: la vecchia
-/// convenzione `asse+90` rendeva "in cono" solo il rumore di heading dei
-/// bordi dritti (N225, chiuso in E2.8).
+/// l'ingest, senza rifare l'analisi completa.
+///
+/// Tre condizioni, tutte necessarie: un vento reale (senza, non c'è nulla da
+/// giudicare — N225), abbastanza punti di bolina sostenuta
+/// ([kMinUpwindPoints]) e un'efficienza sotto [kMinUpwindEfficiency],
+/// misurata sugli stessi punti e non contro la media di sessione.
 RidingIssue? detectUpwindIssue({
-  required List<TrackPoint> track,
-  required List<Maneuver> maneuvers,
   required SessionWind? wind,
+  required UpwindStats? upwind,
 }) {
-  if (wind == null || track.length < 12) return null;
-  // Esclude i punti in manovra: sui bordi dritti (90° dal vento, fuori dal
-  // cono di bolina) non c'è mai "vera" bolina, quindi senza esclusione i
-  // soli punti in cono sarebbero quelli delle virate lente, che confrontati
-  // con la velocità media di sessione danno un rapporto strutturalmente
-  // basso e un falso positivo (vedi thresholds.dart).
-  final List<(int, int)> excludeRanges = [
-    for (final Maneuver m in maneuvers) (m.tStartMs, m.tEndMs),
-  ];
-  final UpwindVmgStats stats =
-      upwindVmgStats(track, wind.fromDeg, excludeRanges: excludeRanges);
-  final double avg = computeSpeedStats(track).avgMovingSpeedMs;
-  if (stats.count >= kMinUpwindPoints &&
-      stats.vmgMs > 0 &&
-      avg > 0 &&
-      stats.vmgMs / avg < kLowVmgRatio) {
-    return const RidingIssue(kind: IssueKind.lowUpwindVmg, tMs: 0);
-  }
-  return null;
+  if (wind == null || upwind == null) return null;
+  if (upwind.pointCount < kMinUpwindPoints) return null;
+  if (upwind.avgSpeedMs <= 0) return null;
+  if (upwind.efficiency >= kMinUpwindEfficiency) return null;
+  return const RidingIssue(kind: IssueKind.lowUpwindVmg, tMs: 0);
 }
