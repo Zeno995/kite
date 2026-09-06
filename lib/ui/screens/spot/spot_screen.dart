@@ -111,7 +111,14 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
   /// 0 = TODAY (mockup default).
   int _dayIndex = 0;
 
-  Scaffold _statusScaffold(KiteColors colors, String message) {
+  /// Fix round 1, Important 1 — [action] era un `_retryScaffold` a parte,
+  /// copia verbatim di questo Scaffold con in mezzo solo il TextButton
+  /// RIPROVA: la rubrica non assolve la duplicazione anche quando il
+  /// pseudocodice del brief la detta alla lettera. Un widget/lista di azioni
+  /// opzionale tra il messaggio e il back chevron copre entrambi i casi
+  /// (nessuna azione = stato attuale "non trovato"/"offline"; un
+  /// `TextButton` RIPROVA = stato di errore recuperabile, audit 9).
+  Scaffold _statusScaffold(KiteColors colors, String message, {Widget? action}) {
     return Scaffold(
       backgroundColor: colors.bgInk,
       body: SafeArea(
@@ -126,6 +133,10 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
                   textAlign: TextAlign.center,
                   style: KiteText.note(color: colors.textTertiary),
                 ),
+                if (action != null) ...[
+                  const SizedBox(height: KiteSpacing.s4),
+                  action,
+                ],
                 const SizedBox(height: KiteSpacing.s4),
                 BackChevron(colors: colors, onTap: () => _goBack(context)),
               ],
@@ -136,40 +147,18 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
     );
   }
 
-  /// Stessa impaginazione di [_statusScaffold] più il bottone che rilegge lo
-  /// spot: senza di esso un errore transitorio restava a schermo finché
-  /// l'utente non killava l'app (audit 9).
-  Scaffold _retryScaffold(KiteColors colors, String message) {
-    return Scaffold(
-      backgroundColor: colors.bgInk,
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(KiteSpacing.s5),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(message, textAlign: TextAlign.center, style: KiteText.note(color: colors.textTertiary)),
-                const SizedBox(height: KiteSpacing.s4),
-                TextButton(
-                  onPressed: () {
-                    ref.read(spotRepositoryProvider)?.invalidateSpot(widget.spotId);
-                    ref.invalidate(spotInfoRealProvider(widget.spotId));
-                    ref.invalidate(weatherProvider(widget.spotId));
-                  },
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(48, 48),
-                    foregroundColor: colors.textPrimary,
-                  ),
-                  child: const Text('RIPROVA'),
-                ),
-                const SizedBox(height: KiteSpacing.s2),
-                BackChevron(colors: colors, onTap: () => _goBack(context)),
-              ],
-            ),
-          ),
-        ),
-      ),
+  /// Azione RIPROVA passata a [_statusScaffold] dal ramo `error:`: senza di
+  /// essa un errore transitorio restava a schermo finché l'utente non
+  /// killava l'app (audit 9).
+  Widget _retryAction(KiteColors colors) {
+    return TextButton(
+      onPressed: () {
+        ref.read(spotRepositoryProvider)?.invalidateSpot(widget.spotId);
+        ref.invalidate(spotInfoRealProvider(widget.spotId));
+        ref.invalidate(weatherProvider(widget.spotId));
+      },
+      style: TextButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: colors.textPrimary),
+      child: const Text('RIPROVA'),
     );
   }
 
@@ -191,7 +180,8 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
         backgroundColor: colors.bgInk,
         body: SafeArea(child: Center(child: CircularProgressIndicator(color: colors.signal))),
       ),
-      error: (Object error, StackTrace stack) => _retryScaffold(colors, _kLoadErrorText),
+      error: (Object error, StackTrace stack) =>
+          _statusScaffold(colors, _kLoadErrorText, action: _retryAction(colors)),
       data: (SpotInfo? spot) {
         if (spot == null) return _statusScaffold(colors, _kNotFoundText);
 
