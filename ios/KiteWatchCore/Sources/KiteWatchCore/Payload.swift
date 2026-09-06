@@ -91,10 +91,20 @@ public struct WatchPayload: Codable, Equatable {
 }
 
 public enum Iso8601Millis {
-  public static func format(_ date: Date) -> String {
+  private static func formatter() -> ISO8601DateFormatter {
     let f = ISO8601DateFormatter()
     f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     f.timeZone = TimeZone(identifier: "UTC")
-    return f.string(from: date)
+    return f
+  }
+
+  public static func format(_ date: Date) -> String {
+    formatter().string(from: date)
+  }
+
+  /// Inverso di `format`. `nil` se la stringa non è nel formato atteso: chi
+  /// chiama deve avere un fallback esplicito, mai un valore inventato.
+  public static func parse(_ string: String) -> Date? {
+    formatter().date(from: string)
   }
 }

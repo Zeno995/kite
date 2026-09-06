@@ -50,9 +50,13 @@ public protocol WorkoutControlling: AnyObject {
 /// motion/workout): NESSUN import di CoreLocation/CoreMotion/HealthKit qui,
 /// le implementazioni reali (thin wrapper) vivono nel target app (ios/KiteWatch/Sensors).
 ///
-/// I `tMs` dei `LocationSample`/`MotionSample` sono per contratto già relativi
-/// all'avvio della sessione (i provider reali se ne occupano); il recorder si
-/// limita a consumarli.
+/// I `tMs` dei `LocationSample`/`MotionSample` sono per contratto relativi
+/// all'ultimo `start()` dei provider (i provider reali se ne occupano). In una
+/// sessione nuova quell'istante coincide con l'inizio della sessione e il
+/// recorder li consuma così come sono; dopo una ripresa post-crash (`resume`)
+/// i provider ripartono da 0 mentre la sessione è già a metà, quindi il
+/// recorder li trasla di `tMsOffset` per riportarli sulla timeline della
+/// sessione.
 public final class SessionRecorder {
   private let location: LocationProviding
   private let motion: MotionProviding
@@ -96,6 +100,21 @@ public final class SessionRecorder {
   /// che arrivasse a sessione già chiusa.
   private var sensorsRunning = false
 
+  /// Traslazione applicata ai `tMs` in arrivo dai provider per riportarli sulla
+  /// timeline della sessione. Vale 0 per una sessione nuova (i provider sono
+  /// avviati nello stesso istante in cui la sessione inizia, quindi le due
+  /// origini coincidono) ed è impostata solo da `resume`.
+  ///
+  /// Serve perché i provider reali rifondano la propria origine temporale ad
+  /// ogni `start()` (`LocationProvider.startDate = Date()`,
+  /// `MotionProvider.startDate = Date()`): dopo una ripresa post-crash i nuovi
+  /// campioni ripartirebbero da tMs ≈ 0 mentre gli eventi già registrati sono
+  /// a centinaia di secondi. Senza questa traslazione la traccia diventerebbe
+  /// non monotona ([0…900000, 0, 1000, …]), `durationS` (= `lastTMs`/1000)
+  /// resterebbe congelata al valore pre-crash e `onTick` rimanderebbe il
+  /// cronometro a 00:00.
+  private var tMsOffset = 0
+
   public init(location: LocationProviding, motion: MotionProviding,
               workout: WorkoutControlling, store: CrashSafeStore,
               now: @escaping () -> Date = Date.init) {
@@ -111,15 +130,7 @@ public final class SessionRecorder {
     self.sport = sport
     startedAt = Iso8601Millis.format(now())
 
-    trackPoints = []; imuWindows = []; jumps = []
-    lastJump = nil
-    lastAltM = nil
-    lastTMs = 0
-    lastFlushTMs = 0
-    distanceM = 0
-    lastLocationTMs = nil
-    jumpDetector = JumpDetector()
-    imuAggregator = ImuAggregator()
+    resetState()
 
     try workout.begin(sport: sport)
     store.append(.started(SessionSummaryDraft(id: id, sport: sport, startedAt: startedAt)))
@@ -134,24 +145,73 @@ public final class SessionRecorder {
     id = draft.id
     sport = draft.sport
     startedAt = draft.startedAt
-    trackPoints = []; imuWindows = []; jumps = []
-    lastJump = nil; lastAltM = nil; lastTMs = 0; lastFlushTMs = 0
-    distanceM = 0; lastLocationTMs = nil
-    jumpDetector = JumpDetector(); imuAggregator = ImuAggregator()
+    resetState()
+
     for e in events {
       switch e {
       case .started: break
       case .track(let p):
-        trackPoints.append(p); updateLastTMs(p.tMs); lastLocationTMs = p.tMs
+        trackPoints.append(p)
+        updateLastTMs(p.tMs)
+        // La distanza va RICOSTRUITA dai fix recuperati con la stessa formula
+        // del percorso live: senza, dopo una ripresa `onTick` ripartirebbe da
+        // 0 metri mentre il cronometro continua, e la InSessionView mostrerebbe
+        // un numero che contraddice la sessione (0,2 km su una da 15 km).
+        accumulateDistance(tMs: p.tMs, speedMs: p.speedMs)
       case .imu(let w):
         imuWindows.append(w); updateLastTMs(w.tMs)
       case .jump(let j):
         jumps.append(j); lastJump = j
       }
     }
-    lastFlushTMs = lastTMs
+    // `lastAltM` NON viene ripristinato dai `baroAltM` recuperati di proposito:
+    // `CMAltimeter` fornisce quota RELATIVA e rifonda la propria origine ad ogni
+    // `startRelativeAltitudeUpdates`, quindi i valori pre-crash e quelli post
+    // ripresa stanno su origini diverse. Meglio nessuna quota (`nil`) sui primi
+    // TrackPoint dopo la ripresa che una quota su un riferimento sbagliato.
+
+    // Origine dei nuovi campioni: i provider ripartono da 0 quando
+    // `attachSensors()` (qui sotto) li riavvia, cioè adesso. Il tempo davvero
+    // trascorso dall'inizio della sessione è `now() - startedAt`; il `max` con
+    // `lastTMs` garantisce la monotonia anche se l'orologio di sistema è stato
+    // spostato indietro o `startedAt` non è parsabile.
+    let elapsedMs = Iso8601Millis.parse(draft.startedAt).map {
+      Int(now().timeIntervalSince($0) * 1000)
+    } ?? lastTMs
+    tMsOffset = max(lastTMs, elapsedMs)
+
+    // Prossimo flush automatico 5s dopo la ripresa. Lasciando `lastFlushTMs`
+    // sui tMs pre-crash mentre i nuovi ripartono dall'offset, `maybeFlush`
+    // resterebbe negativa per tutta la parte ripresa: la sessione più a rischio
+    // perderebbe proprio la rete di sicurezza crash-safe fino a `stop()`.
+    lastFlushTMs = tMsOffset
+
+    // La distanza percorsa mentre l'app era morta non è misurabile: il primo
+    // fix dopo la ripresa integra da QUI, non dall'ultimo fix pre-crash —
+    // altrimenti moltiplicheremmo la velocità corrente per l'intero buco,
+    // inventando metri mai percorsi.
+    lastLocationTMs = tMsOffset
+
     workout.resume(recovered: recovered)
     attachSensors()
+  }
+
+  /// Stato azzerato all'inizio di una sessione (`start`) e di una ripresa
+  /// (`resume`). Unico punto: un campo aggiunto qui non può essere dimenticato
+  /// in uno dei due percorsi e produrre stato stantio nella sessione ripresa.
+  private func resetState() {
+    trackPoints = []
+    imuWindows = []
+    jumps = []
+    lastJump = nil
+    lastAltM = nil
+    lastTMs = 0
+    lastFlushTMs = 0
+    distanceM = 0
+    lastLocationTMs = nil
+    tMsOffset = 0
+    jumpDetector = JumpDetector()
+    imuAggregator = ImuAggregator()
   }
 
   private func attachSensors() {
@@ -231,45 +291,52 @@ public final class SessionRecorder {
   }
 
   private func handle(_ sample: LocationSample) {
-    let point = TrackPoint(tMs: sample.tMs, lat: sample.lat, lon: sample.lon,
+    let tMs = sample.tMs + tMsOffset
+    let point = TrackPoint(tMs: tMs, lat: sample.lat, lon: sample.lon,
                             speedMs: sample.speedMs, accuracyM: sample.accuracyM,
                             baroAltM: lastAltM)
     trackPoints.append(point)
     store.append(.track(point))
 
-    // Distanza: accumulo speedMs * dt tra fix successivi. Scelta deliberata
-    // rispetto a un haversine su lat/lon: più semplice, deterministica nei
-    // test e già "smoothed" dal GPS stesso (speed) invece di derivare da
-    // coordinate rumorose; sufficiente per il feedback live di onTick (non
-    // persistito nel payload).
-    if let prev = lastLocationTMs {
-      let dtS = Double(sample.tMs - prev) / 1000.0
-      if dtS > 0 { distanceM += sample.speedMs * dtS }
-    }
-    lastLocationTMs = sample.tMs
+    accumulateDistance(tMs: tMs, speedMs: sample.speedMs)
 
-    updateLastTMs(sample.tMs)
-    onTick?(sample.speedMs, distanceM, sample.tMs / 1000)
-    maybeFlush(sample.tMs)
+    updateLastTMs(tMs)
+    onTick?(sample.speedMs, distanceM, tMs / 1000)
+    maybeFlush(tMs)
   }
 
   private func handle(_ sample: MotionSample) {
+    let tMs = sample.tMs + tMsOffset
     lastAltM = sample.altM
 
-    if let jump = jumpDetector.add(vertG: sample.vertG, altM: sample.altM, tMs: sample.tMs) {
+    if let jump = jumpDetector.add(vertG: sample.vertG, altM: sample.altM, tMs: tMs) {
       jumps.append(jump)
       store.append(.jump(jump))
       lastJump = jump
       onJump?(jump)
     }
 
-    if let window = imuAggregator.add(vertG: sample.vertG, altM: sample.altM, tMs: sample.tMs) {
+    if let window = imuAggregator.add(vertG: sample.vertG, altM: sample.altM, tMs: tMs) {
       imuWindows.append(window)
       store.append(.imu(window))
     }
 
-    updateLastTMs(sample.tMs)
-    maybeFlush(sample.tMs)
+    updateLastTMs(tMs)
+    maybeFlush(tMs)
+  }
+
+  /// Distanza: accumulo speedMs * dt tra fix successivi. Scelta deliberata
+  /// rispetto a un haversine su lat/lon: più semplice, deterministica nei
+  /// test e già "smoothed" dal GPS stesso (speed) invece di derivare da
+  /// coordinate rumorose; sufficiente per il feedback live di onTick (non
+  /// persistito nel payload). Condivisa fra il percorso live e il replay dei
+  /// fix recuperati in `resume`, così i due non possono divergere.
+  private func accumulateDistance(tMs: Int, speedMs: Double) {
+    if let prev = lastLocationTMs {
+      let dtS = Double(tMs - prev) / 1000.0
+      if dtS > 0 { distanceM += speedMs * dtS }
+    }
+    lastLocationTMs = tMs
   }
 
   private func updateLastTMs(_ tMs: Int) {

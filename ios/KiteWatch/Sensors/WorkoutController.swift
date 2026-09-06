@@ -27,11 +27,58 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
   private let healthStore = HKHealthStore()
   private var session: HKWorkoutSession?
   private var builder: HKLiveWorkoutBuilder?
-  /// N169: `begin` rifiutato finché il `finishWorkout` precedente non ha completato.
+  /// N169: `begin` rifiutato finché il `finishWorkout` precedente non ha
+  /// completato. Alzato dalla coda (arbitraria) del delegate HealthKit e letto
+  /// da `begin` sul main: ogni accesso passa da `finishLock`, altrimenti la
+  /// guardia potrebbe leggere un valore stantio proprio nella finestra di
+  /// restart rapido che deve coprire.
+  private let finishLock = NSLock()
   private var finishing = false
+  /// Identifica il ciclo di chiusura in corso: il watchdog di un ciclo già
+  /// concluso non deve abbassare il latch di quello successivo.
+  private var finishGeneration = 0
+
+  /// Oltre questo tempo una delle due completion HealthKit
+  /// (`endCollection`/`finishWorkout`) è considerata persa e il latch viene
+  /// liberato. Senza, una completion che non arriva mai lascerebbe `begin` a
+  /// lanciare `BusyError` per tutta la vita del processo: l'utente non
+  /// potrebbe più registrare fino al riavvio dell'app.
+  private static let finishTimeout: TimeInterval = 30
 
   struct BusyError: LocalizedError {
     var errorDescription: String? { "Salvataggio della sessione precedente in corso" }
+  }
+
+  private var isFinishing: Bool {
+    finishLock.lock(); defer { finishLock.unlock() }
+    return finishing
+  }
+
+  /// Alza il latch e restituisce la generazione di questo ciclo di chiusura,
+  /// armando il watchdog che lo libera se le completion non arrivano.
+  private func beginFinishing() -> Int {
+    finishLock.lock()
+    finishing = true
+    finishGeneration &+= 1
+    let generation = finishGeneration
+    finishLock.unlock()
+
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.finishTimeout) { [weak self] in
+      guard let self, self.endFinishing(generation: generation) else { return }
+      workoutLog.error("chiusura HealthKit senza completion entro \(Int(Self.finishTimeout))s: latch rilasciato")
+    }
+    return generation
+  }
+
+  /// Abbassa il latch se questo è ancora il ciclo corrente. `true` se è stata
+  /// questa chiamata ad abbassarlo (il watchdog lo usa per loggare solo quando
+  /// è davvero intervenuto).
+  @discardableResult
+  private func endFinishing(generation: Int) -> Bool {
+    finishLock.lock(); defer { finishLock.unlock() }
+    guard finishing, generation == finishGeneration else { return false }
+    finishing = false
+    return true
   }
 
   /// Share types richiesti per salvare la sessione: il workout stesso più le
@@ -54,7 +101,7 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
   }
 
   func begin(sport: Sport) throws {
-    guard !finishing else { throw BusyError() }
+    guard !isFinishing else { throw BusyError() }
 
     let config = HKWorkoutConfiguration()
     config.activityType = .surfingSports
@@ -130,7 +177,7 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
     // N169: catturare il builder di QUESTA sessione, non `self.builder`
     // dentro il completion (che una `begin` rapida può aver già sostituito).
     guard let builder = self.builder, workoutSession === self.session else { return }
-    finishing = true
+    let generation = beginFinishing()
     builder.endCollection(withEnd: date) { [weak self] success, error in
       if let error {
         workoutLog.error("endCollection fallita: \(error.localizedDescription, privacy: .public)")
@@ -146,7 +193,7 @@ final class WorkoutController: NSObject, WorkoutControlling, HKWorkoutSessionDel
           // finishWorkoutWithCompletion:).
           workoutLog.info("finishWorkout completata senza HKWorkout (device locked al salvataggio)")
         }
-        DispatchQueue.main.async { self?.finishing = false }
+        self?.endFinishing(generation: generation)
       }
     }
   }

@@ -19,7 +19,10 @@ public enum StoreEvent: Codable, Equatable {
 /// Persistenza crash-safe append-only in JSONL. Il chiamante decide la cadenza
 /// di flush (5s da spec §4.1); recover ignora l'eventuale ultima riga troncata.
 public final class CrashSafeStore {
-  private let fileURL: URL
+  /// File di backing. Pubblico perché il chiamante deve poter riconoscere lo
+  /// store della sessione VIVA ed escluderlo dalla sweep di recovery, che
+  /// altrimenti lo enqueue-erebbe e lo cancellerebbe sotto i piedi.
+  public let fileURL: URL
   private var buffer: [StoreEvent] = []
   private let encoder = JSONEncoder()
 

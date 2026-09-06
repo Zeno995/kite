@@ -48,10 +48,17 @@ final class SessionRecorderTests: XCTestCase {
   }
 
   func makeRecorder(_ location: FakeLocationProvider, _ motion: FakeMotionProvider,
-                     _ workout: FakeWorkoutController, storeURL: URL) -> SessionRecorder {
+                     _ workout: FakeWorkoutController, storeURL: URL,
+                     now: (() -> Date)? = nil) -> SessionRecorder {
     SessionRecorder(location: location, motion: motion, workout: workout,
-                     store: CrashSafeStore(fileURL: storeURL), now: { self.fixedDate })
+                     store: CrashSafeStore(fileURL: storeURL),
+                     now: now ?? { self.fixedDate })
   }
+
+  /// `startedAt` della sessione interrotta usata dai test di ripresa: la stessa
+  /// epoca di `fixedDate`, così "N secondi dopo l'avvio" si scrive
+  /// `fixedDate.addingTimeInterval(N)`.
+  let crashedStartedAt = "2026-08-01T10:30:00.000Z"
 
   /// Riusa esattamente la forma dello stream sintetico di JumpDetectorTests.feed:
   /// crociera → spike stacco → freefall con bump baro → atterraggio → crociera.
@@ -279,26 +286,156 @@ final class SessionRecorderTests: XCTestCase {
     let location = FakeLocationProvider(); let motion = FakeMotionProvider()
     let workout = FakeWorkoutController()
     let storeURL = tempFile()
-    let draft = SessionSummaryDraft(id: "crash-1", sport: .wing, startedAt: "2026-08-01T10:30:00.000Z")
+    let draft = SessionSummaryDraft(id: "crash-1", sport: .wing, startedAt: crashedStartedAt)
     let events: [StoreEvent] = [
       .started(draft),
       .track(TrackPoint(tMs: 1000, lat: 43, lon: 10, speedMs: 5)),
     ]
-    let recorder = makeRecorder(location, motion, workout, storeURL: storeURL)
+    // Ripresa 900s dopo l'avvio della sessione interrotta.
+    let resumedAt = fixedDate.addingTimeInterval(900)
+    let recorder = makeRecorder(location, motion, workout, storeURL: storeURL, now: { resumedAt })
 
     try recorder.resume(draft: draft, events: events, recovered: "hk-session")
+    // Il provider reale rifonda la propria origine su `start()`: 7s dopo la
+    // ripresa il campione arriva con tMs = 7000, non 907_000.
     location.emit(LocationSample(tMs: 7000, lat: 43.001, lon: 10.001, speedMs: 6, accuracyM: 4))
     let payload = try recorder.stop()
 
     XCTAssertEqual(payload.summary.id, "crash-1")
     XCTAssertEqual(payload.summary.startedAt, draft.startedAt)
-    XCTAssertEqual(payload.track.map { $0.tMs }, [1000, 7000])
-    XCTAssertEqual(payload.summary.durationS, 7)
+    XCTAssertEqual(payload.track.map { $0.tMs }, [1000, 907_000])
+    XCTAssertEqual(payload.summary.durationS, 907)
     XCTAssertEqual(workout.resumedWith as? String, "hk-session")
     XCTAssertNil(workout.beganSport, "resume non deve aprire una nuova HKWorkoutSession")
     XCTAssertEqual(location.startCount, 1)
     // lo store contiene solo il nuovo evento: i vecchi restano nel file originale, non ri-appesi
     let recovered = CrashSafeStore.recover(fileURL: storeURL)
     XCTAssertEqual(recovered.count, 1)
+  }
+
+  // MARK: (9) N151 — i provider ripartono da tMs 0: traccia monotona, durata e cronometro coerenti
+
+  func testResumeRebasesProviderTimestampsOntoSessionTimeline() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let draft = SessionSummaryDraft(id: "crash-2", sport: .kite, startedAt: crashedStartedAt)
+    let events: [StoreEvent] = [
+      .started(draft),
+      .track(TrackPoint(tMs: 0, lat: 43, lon: 10, speedMs: 5)),
+      .track(TrackPoint(tMs: 900_000, lat: 43.05, lon: 10.05, speedMs: 5)),
+    ]
+    // Crash a 900s, app rilanciata a 905s.
+    let resumedAt = fixedDate.addingTimeInterval(905)
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile(), now: { resumedAt })
+    var ticks: [(speedMs: Double, distanceM: Double, elapsedS: Int)] = []
+    recorder.onTick = { ticks.append(($0, $1, $2)) }
+
+    try recorder.resume(draft: draft, events: events, recovered: "hk")
+    // Origine rifondata dai provider reali: entrambi gli stream ripartono da 0.
+    location.emit(LocationSample(tMs: 0, lat: 43.05, lon: 10.05, speedMs: 5, accuracyM: 4))
+    motion.emit(MotionSample(tMs: 500, vertG: 1.0, altM: 0.0))
+    location.emit(LocationSample(tMs: 1000, lat: 43.051, lon: 10.051, speedMs: 5, accuracyM: 4))
+    let payload = try recorder.stop()
+
+    XCTAssertEqual(payload.track.map { $0.tMs }, [0, 900_000, 905_000, 906_000],
+                   "i nuovi campioni vanno traslati sulla timeline della sessione, non appesi a tMs 0")
+    XCTAssertTrue(zip(payload.track, payload.track.dropFirst()).allSatisfy { $0.tMs < $1.tMs },
+                  "la traccia deve restare strettamente monotona dopo una ripresa")
+    XCTAssertEqual(payload.summary.durationS, 906,
+                   "durationS non deve restare congelata al valore pre-crash")
+    XCTAssertEqual(ticks.first?.elapsedS, 905,
+                   "il cronometro riprende da dov'era, non da 00:00")
+    XCTAssertEqual(ticks.last?.elapsedS, 906)
+    // Le finestre imu passano dallo stesso offset.
+    XCTAssertEqual(payload.imu.map { $0.tMs }, [905_000])
+  }
+
+  // MARK: (10) N151 — distanza ricostruita dai fix recuperati (data honesty)
+
+  func testResumeRebuildsDistanceFromRecoveredTrack() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let draft = SessionSummaryDraft(id: "crash-3", sport: .kite, startedAt: crashedStartedAt)
+    let events: [StoreEvent] = [
+      .started(draft),
+      .track(TrackPoint(tMs: 0, lat: 43, lon: 10, speedMs: 5)),
+      .track(TrackPoint(tMs: 10_000, lat: 43.001, lon: 10.001, speedMs: 6)),
+    ]
+    // 6 m/s * 10 s = 60 m già percorsi prima del crash (stessa formula del live).
+    let resumedAt = fixedDate.addingTimeInterval(20)
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile(), now: { resumedAt })
+    var ticks: [(speedMs: Double, distanceM: Double, elapsedS: Int)] = []
+    recorder.onTick = { ticks.append(($0, $1, $2)) }
+
+    try recorder.resume(draft: draft, events: events, recovered: "hk")
+    // 5 s dopo la ripresa (tMs 25_000 in sessione) a 4 m/s: +20 m dalla ripresa,
+    // NON dall'ultimo fix pre-crash (il buco non è misurabile e non va inventato).
+    location.emit(LocationSample(tMs: 5000, lat: 43.002, lon: 10.002, speedMs: 4, accuracyM: 4))
+
+    XCTAssertEqual(ticks.count, 1)
+    XCTAssertEqual(ticks[0].distanceM, 80.0, accuracy: 0.001,
+                   "la distanza deve ripartire dai 60 m già percorsi, non da zero")
+    _ = try recorder.stop()
+  }
+
+  // MARK: (11) N151 — il flush periodico resta vivo dopo una ripresa
+
+  func testResumeKeepsPeriodicFlushAlive() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let storeURL = tempFile()
+    let draft = SessionSummaryDraft(id: "crash-4", sport: .kite, startedAt: crashedStartedAt)
+    let events: [StoreEvent] = [
+      .started(draft),
+      .track(TrackPoint(tMs: 900_000, lat: 43, lon: 10, speedMs: 5)),
+    ]
+    let resumedAt = fixedDate.addingTimeInterval(900)
+    let recorder = makeRecorder(location, motion, workout, storeURL: storeURL, now: { resumedAt })
+
+    try recorder.resume(draft: draft, events: events, recovered: "hk")
+    for i in 0...300 { // 6 s di campioni dopo la ripresa: la soglia dei 5 s va superata
+      motion.emit(MotionSample(tMs: i * 20, vertG: 1.0, altM: 0.0))
+    }
+    // Nessuna stop(): se il flush automatico non scatta, il file resta vuoto.
+
+    let recovered = CrashSafeStore.recover(fileURL: storeURL)
+    XCTAssertFalse(recovered.isEmpty,
+                   "dopo una ripresa il flush periodico deve continuare a scattare")
+    let imuEvents: [ImuWindow] = recovered.compactMap {
+      if case .imu(let w) = $0 { return w }
+      return nil
+    }
+    XCTAssertEqual(imuEvents.first?.tMs, 900_000)
+    XCTAssertEqual(imuEvents.count, 5) // secondi 900..904, chiusi prima del sample che scatta il flush
+  }
+
+  // MARK: (12) N151 — resume azzera lo stato come start (reset condiviso)
+
+  func testResumeDoesNotInheritStateFromAPreviousSession() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
+
+    try recorder.start(sport: .kite)
+    location.emit(LocationSample(tMs: 0, lat: 43, lon: 10, speedMs: 5, accuracyM: 4))
+    location.emit(LocationSample(tMs: 4000, lat: 43.01, lon: 10.01, speedMs: 5, accuracyM: 4))
+    feedJumpStream(motion, startT: 0, airtimeMs: 800, peakLanding: 3.5)
+    let first = try recorder.stop()
+    XCTAssertFalse(first.track.isEmpty)
+    XCTAssertEqual(first.jumpsOnDevice.count, 1)
+
+    // Stessa istanza riusata per riprendere un'altra sessione: nulla della
+    // precedente deve sopravvivere.
+    let draft = SessionSummaryDraft(id: "crash-5", sport: .wing, startedAt: crashedStartedAt)
+    try recorder.resume(draft: draft, events: [.started(draft)], recovered: "hk")
+    let second = try recorder.stop()
+
+    XCTAssertEqual(second.summary.id, "crash-5")
+    XCTAssertEqual(second.summary.sport, .wing)
+    XCTAssertTrue(second.track.isEmpty)
+    XCTAssertTrue(second.jumpsOnDevice.isEmpty)
+    XCTAssertTrue(second.imu.isEmpty)
+    XCTAssertNil(recorder.lastJump)
+    XCTAssertEqual(second.summary.durationS, 0)
   }
 }

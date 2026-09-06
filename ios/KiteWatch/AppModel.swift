@@ -64,36 +64,30 @@ public final class AppModel {
   /// `.recording` (o torna a `.idle` per un fallimento di avvio).
   private var isStarting = false
 
-  /// Recovery post-crash (spec §4.1 "mai una sessione persa") gira qui,
-  /// *prima* che qualunque sessione possa partire: alla creazione di
-  /// `AppModel` scansiona `Documents` per file `session-*.jsonl` residui
-  /// (il file della sessione corrente non esiste ancora a questo punto, cfr.
-  /// nota Task 7 — store per-sessione creato solo in `beginSession`), quindi
-  /// non c'è rischio di spazzare via una sessione in corso.
+  /// La sweep di recovery gira una volta sola per processo (vedi `init`).
+  private var sweepStarted = false
+
+  /// Entro quanto far partire comunque la sweep se `recoverActiveWorkoutSession`
+  /// non richiama (vedi `resumeAfterCrash`).
+  private static let sweepFallbackDelay: TimeInterval = 5
+
+  /// Recovery post-crash (spec §4.1 "mai una sessione persa").
+  ///
+  /// ORDINE VINCOLANTE (A29): prima la ripresa (`resumeAfterCrash`), poi la
+  /// sweep (`startRecoverySweepOnce`). `recoverCrashedSessions` enqueue-a e
+  /// *cancella* (`CrashSafeStore.clear()`) ogni `session-*.jsonl` che trova, e
+  /// la ripresa va a cercare esattamente lo stesso file: lanciate in parallelo
+  /// (la sweep su un task di background, la ripresa dietro un round-trip XPC
+  /// verso healthd) la sweep vincerebbe quasi sempre e la ripresa non
+  /// troverebbe più nulla da riprendere — chiuderebbe la HKWorkoutSession e
+  /// basta; nel caso opposto la stessa sessione finirebbe due volte in outbox
+  /// (una dalla sweep, una da `stop()`).
   public init() {
     transferManager = TransferManager(outboxDirectory: Self.outboxDirectoryURL())
 
-    // Sweep spostata su un task di background (`Task.detached`, priority
-    // `.utility`) invece di girare sincrona qui in `init`: su una JSONL
-    // multi-MB residua da un crash può richiedere abbastanza tempo da far
-    // scattare il watchdog di avvio di watchOS (l'app viene killata se il
-    // main thread resta bloccato troppo a lungo al lancio). `recoverCrashedSessions`
-    // è uno static func che tocca solo `outbox` (thread-safe di suo: coda
-    // seriale interna, cfr. `TransferOutbox`) e il filesystem — nessuno
-    // stato di `AppModel` è coinvolto, quindi nessun problema di
-    // main-actor-safety nello spostarla fuori dal main thread. Nessuna race
-    // con una sessione avviata nel frattempo: il file di store per-sessione
-    // usa un nome `session-<UUID>.jsonl` (vedi `newStoreFileURL`), quindi una
-    // nuova sessione scrive sempre su un file diverso da quelli che questa
-    // sweep sta ancora esaminando.
-    let outbox = transferManager.outbox!
-    Task.detached(priority: .utility) {
-      Self.recoverCrashedSessions(outbox: outbox)
-    }
-
     // N151: se il sistema ha ancora una HKWorkoutSession attiva, l'app è
-    // ripartita da un crash a sessione aperta. Chiesto in coda alla sweep
-    // (l'ordine fra le due è ripreso in E3.4).
+    // ripartita da un crash a sessione aperta. La sweep parte dal completion
+    // di questa (vedi `resumeAfterCrash`).
     resumeAfterCrash()
   }
 
@@ -197,10 +191,45 @@ public final class AppModel {
   }
 
   /// N151: chiamato da `WatchAppDelegate.handleActiveWorkoutRecovery` e in `init`.
+  /// La sweep di recovery parte da qui, e solo dopo che la ripresa ha deciso
+  /// (vedi l'ordine vincolante documentato su `init`).
   public func resumeAfterCrash() {
     workoutController.recoverActiveSession { [weak self] hkSession in
-      guard let hkSession else { return }
-      DispatchQueue.main.async { self?.resume(recovered: hkSession) }
+      DispatchQueue.main.async {
+        guard let self else { return }
+        if let hkSession { self.resume(recovered: hkSession) }
+        self.startRecoverySweepOnce()
+      }
+    }
+    // Rete di sicurezza: se `recoverActiveWorkoutSession` non richiamasse mai
+    // (healthd non raggiungibile), la sweep resterebbe bloccata per sempre e
+    // le sessioni residue da un crash non arriverebbero mai in outbox. Il
+    // latch `sweepStarted` rende innocuo l'arrivo di entrambi i percorsi.
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.sweepFallbackDelay) { [weak self] in
+      self?.startRecoverySweepOnce()
+    }
+  }
+
+  /// Avvia la sweep di recovery, una volta sola per processo.
+  ///
+  /// I candidati sono presi QUI, sul main, nell'istante in cui sappiamo qual è
+  /// lo store della sessione viva (`currentStore`, appena impostato da una
+  /// ripresa riuscita): quel file è escluso, e un file creato dopo — sessione
+  /// avviata dall'utente nel frattempo — semplicemente non è nella lista.
+  /// Sul main gira solo `contentsOfDirectory` (pochi elementi); il parsing dei
+  /// JSONL, che su una sessione lunga è multi-MB e può far scattare il
+  /// watchdog di avvio di watchOS, resta sul task di background.
+  private func startRecoverySweepOnce() {
+    guard !sweepStarted else { return }
+    sweepStarted = true
+    guard let outbox = transferManager.outbox else {
+      watchLog.error("sweep di recovery saltata: outbox non disponibile")
+      return
+    }
+    let live = currentStore?.fileURL.standardizedFileURL
+    let candidates = Self.activeStoreFiles().filter { $0.standardizedFileURL != live }
+    Task.detached(priority: .utility) {
+      Self.recoverCrashedSessions(outbox: outbox, files: candidates)
     }
   }
 
@@ -306,25 +335,21 @@ public final class AppModel {
     return dir.appendingPathComponent("outbox", isDirectory: true)
   }
 
-  /// Scansiona `Documents` per store `session-*.jsonl` residui. Invariante
-  /// (vedi `beginSession`/`stop`): un file `session-*.jsonl` su disco
-  /// significa "sessione non ancora consegnata all'outbox" — una sessione
-  /// terminata normalmente viene ripulita da `stop()` subito dopo un
-  /// `outbox.enqueue` riuscito, quindi ciò che questa scansione trova a un
-  /// nuovo avvio sono solo sessioni interrotte da crash (nessuna `stop()`
-  /// mai arrivata) o il cui enqueue era fallito. Solo i file con almeno un
-  /// `.started` *e* almeno un campione (track/imu/jump) vengono ricostruiti
-  /// ed enqueued: un file con solo `.started` non porta nulla di utile da
-  /// trasferire, e viene lasciato sul disco invece di essere cancellato "a
-  /// caso" (fuori scope per questo task — nessuna pulizia di file senza
-  /// dati).
-  private static func recoverCrashedSessions(outbox: TransferOutbox) {
-    let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-      ?? FileManager.default.temporaryDirectory
-    guard let files = try? FileManager.default.contentsOfDirectory(
-      at: dir, includingPropertiesForKeys: nil) else { return }
-
-    for url in files where url.lastPathComponent.hasPrefix("session-") && url.pathExtension == "jsonl" {
+  /// Ricostruisce ed enqueue-a gli store `session-*.jsonl` residui passati in
+  /// `files` (selezionati da `startRecoverySweepOnce`, che esclude lo store
+  /// della sessione viva). Invariante (vedi `beginSession`/`stop`): un file
+  /// `session-*.jsonl` su disco significa "sessione non ancora consegnata
+  /// all'outbox" — una sessione terminata normalmente viene ripulita da
+  /// `stop()` subito dopo un `outbox.enqueue` riuscito, quindi ciò che arriva
+  /// qui a un nuovo avvio sono solo sessioni interrotte da crash (nessuna
+  /// `stop()` mai arrivata) o il cui enqueue era fallito. Solo i file con
+  /// almeno un `.started` *e* almeno un campione (track/imu/jump) vengono
+  /// ricostruiti ed enqueued: un file con solo `.started` non porta nulla di
+  /// utile da trasferire, e viene lasciato sul disco invece di essere
+  /// cancellato "a caso" (fuori scope per questo task — nessuna pulizia di
+  /// file senza dati).
+  private static func recoverCrashedSessions(outbox: TransferOutbox, files: [URL]) {
+    for url in files {
       let events = CrashSafeStore.recover(fileURL: url)
       let hasStarted = events.contains {
         if case .started = $0 { return true }
