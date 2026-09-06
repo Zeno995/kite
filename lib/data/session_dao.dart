@@ -142,6 +142,28 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
     );
   }
 
+  /// Sessioni a cui manca ancora lo spot risolto **o** lo snapshot
+  /// condizioni, dalla più recente. È la coda di riprova di
+  /// `SessionEnricher`: l'arricchimento gira all'ingest, quando il telefono
+  /// è spesso senza dati (watch sincronizzato in spiaggia), e senza questa
+  /// query un fallimento di rete lasciava la sessione senza spot né
+  /// condizioni per sempre — nessun retry, nessuna coda (fix round 1,
+  /// Rilievo 1).
+  ///
+  /// [limit] tiene il costo della riprova bounded: un utente con anni di
+  /// sessioni mai risolte (spot troppo lontano da qualunque riga di `spots`)
+  /// non deve pagare una chiamata di rete per ognuna a ogni foreground.
+  Future<List<String>> idsNeedingEnrichment({int limit = 20}) async {
+    final List<TypedResult> rows =
+        await (selectOnly(sessions)
+              ..addColumns([sessions.id])
+              ..where(sessions.spotId.isNull() | sessions.conditionsJson.isNull())
+              ..orderBy([OrderingTerm.desc(sessions.startedAt)])
+              ..limit(limit))
+            .get();
+    return [for (final TypedResult r in rows) r.read(sessions.id)!];
+  }
+
   Stream<List<SessionRow>> watchSessions() => (select(sessions)
         ..orderBy([(t) => OrderingTerm.desc(t.startedAt)]))
       .watch();

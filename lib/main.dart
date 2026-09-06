@@ -119,6 +119,7 @@ class _KiteAppState extends ConsumerState<KiteApp> with WidgetsBindingObserver {
       ref.read(sessionRepositoryProvider).onIngested = (String sessionId) {
         unawaited(ref.read(sessionEnricherProvider)?.enrich(sessionId) ?? Future<void>.value());
       };
+      _kickEnrichment();
     });
   }
 
@@ -138,6 +139,7 @@ class _KiteAppState extends ConsumerState<KiteApp> with WidgetsBindingObserver {
         // congelati all'istante del primo build.
         ref.invalidate(appClockProvider);
         _kickSync();
+        _kickEnrichment();
         // Il forecast invecchia mentre l'app è in background: senza questo, un
         // processo vivo da stamattina mostrava il vento delle 09:00 alle 17:00
         // (audit 10). Invalidare la family sveglia solo le istanze ancora
@@ -150,6 +152,18 @@ class _KiteAppState extends ConsumerState<KiteApp> with WidgetsBindingObserver {
       case AppLifecycleState.hidden:
         break;
     }
+  }
+
+  /// Avvio e ritorno in foreground: ripassa sulle sessioni rimaste senza
+  /// spot o senza condizioni. L'arricchimento all'ingest gira nel momento
+  /// peggiore possibile — watch sincronizzato in spiaggia, telefono senza
+  /// dati — e senza questa riprova quelle sessioni restavano incomplete per
+  /// sempre (fix round 1, Rilievo 1). Fire-and-forget come ogni altro kick
+  /// qui accanto; no-op senza backend configurato.
+  void _kickEnrichment() {
+    unawaited(
+      ref.read(sessionEnricherProvider)?.enrichPending() ?? Future<void>.value(),
+    );
   }
 
   /// Foreground/avvio: se c'è un utente, un worker eventualmente in pausa

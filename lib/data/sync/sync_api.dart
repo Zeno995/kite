@@ -40,15 +40,26 @@ abstract interface class SyncApi {
   });
 
   /// RPC `update_session_meta` — the only way to touch a published
-  /// session's `notes`/`feeling`/`visibility` after the initial publish.
-  /// Server applies last-write-wins on `client_updated_at`: a stale call
-  /// (older `clientUpdatedAt` than what's already stored) is silently a
-  /// no-op, never an error.
+  /// session's `notes`/`feeling`/`visibility`/`spot_id`/`conditions` after
+  /// the initial publish. Server applies last-write-wins on
+  /// `client_updated_at`: a stale call (older `clientUpdatedAt` than what's
+  /// already stored) is silently a no-op, never an error.
+  ///
+  /// Ogni chiamata manda lo **stato completo** della riga locale, non un
+  /// patch: i campi passati `null` azzerano le colonne corrispondenti. Da
+  /// qui passa anche la riparazione di una sessione pubblicata prima che
+  /// `SessionEnricher` avesse finito (migration
+  /// `20260906090000_session_meta_annotations.sql`): senza `spotId`/
+  /// `conditions` su questa RPC quella riga remota restava senza spot e
+  /// senza condizioni per sempre, perché `publishSession` è
+  /// insert-or-ignore.
   Future<void> updateSessionMeta({
     required String sessionId,
     String? notes,
     int? feeling,
     required String visibility,
+    String? spotId,
+    Map<String, dynamic>? conditions,
     required DateTime clientUpdatedAt,
   });
 }

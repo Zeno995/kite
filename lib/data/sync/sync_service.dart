@@ -296,6 +296,57 @@ class SyncService {
     _kick();
   }
 
+  /// Annotazioni scritte **dall'app, non dall'utente**: lo spot risolto dal
+  /// primo fix GPS e lo snapshot condizioni catturati da `SessionEnricher`
+  /// dopo l'ingest. Passano di qui, e non dritte al DAO, per due ragioni che
+  /// il percorso diretto non copriva (fix round 1, Rilievo 2):
+  ///
+  /// 1. bumpano `clientUpdatedAt`, altrimenti il LWW del server scarterebbe
+  ///    la riparazione come stantia;
+  /// 2. accodano un `update_session_meta` quando la sessione è già
+  ///    pubblicata (o in coda di pubblicazione — `publishedAt` è scritto
+  ///    all'accodamento). L'arricchimento dura due-tre chiamate di rete: se
+  ///    l'utente tocca PUBBLICA nel frattempo, il drain legge la riga prima
+  ///    che spot e condizioni ci siano, e `publishSession` è
+  ///    insert-or-ignore — senza questo enqueue quel record remoto resterebbe
+  ///    senza spot (fuori dalla classifica per spot) e senza condizioni per
+  ///    sempre.
+  ///
+  /// Un parametro `null` significa "non toccare quella colonna": questo
+  /// metodo non azzera mai nulla, e non sfiora né note né feeling né
+  /// visibilità, che restano dell'utente.
+  Future<void> saveEnrichment(
+    String id, {
+    String? spotId,
+    String? spotName,
+    String? conditionsJson,
+  }) async {
+    if (spotId == null && spotName == null && conditionsJson == null) return;
+    final SessionMeta? row = await db.sessionDao.metaById(id);
+    if (row == null) return;
+
+    final DateTime now = _now();
+    await db.sessionDao.updateAnnotations(
+      id: id,
+      spotId: spotId == null ? const Value.absent() : Value(spotId),
+      spotName: spotName == null ? const Value.absent() : Value(spotName),
+      conditionsJson: conditionsJson == null
+          ? const Value.absent()
+          : Value(conditionsJson),
+      clientUpdatedAt: Value(now),
+    );
+
+    if (row.publishedAt == null) return;
+
+    await _outboxDao.enqueue(
+      kind: _kKindUpdateSessionMeta,
+      refId: id,
+      now: now,
+      userId: row.publishedByUserId,
+    );
+    _kick();
+  }
+
   /// If a drain is already running (however it was started — an explicit
   /// test/lifecycle call *or* a previous [_kick]), this enqueue must not be
   /// lost: [_draining] is checked *before* [autoDrain], so [_kickPending]
@@ -511,9 +562,7 @@ class SyncService {
         visibility: row.visibility,
         notes: row.notes,
         feeling: row.feeling,
-        conditions: row.conditionsJson == null
-            ? null
-            : (jsonDecode(row.conditionsJson!) as Map).cast<String, dynamic>(),
+        conditions: _decodeConditions(row),
         publishedAt: publishedAt,
         clientUpdatedAt: clientUpdatedAt,
       ),
@@ -586,7 +635,33 @@ class SyncService {
       notes: row.notes,
       feeling: row.feeling,
       visibility: row.visibility,
+      // Spot e condizioni viaggiano qui, non solo nel publish: sono scritti
+      // da `SessionEnricher` *dopo* l'ingest e spesso dopo che la
+      // pubblicazione è già partita. Questa è la loro unica via di
+      // riparazione — `publishSession` è insert-or-ignore.
+      spotId: row.spotId,
+      conditions: _decodeConditions(row),
       clientUpdatedAt: row.clientUpdatedAt ?? _now(),
     );
+  }
+
+  /// Blob condizioni della riga, o `null` se assente **o illeggibile**: un
+  /// `conditions_json` corrotto non deve far fallire (e quindi mandare in
+  /// dead-letter) una pubblicazione che per il resto è valida. Loggato, mai
+  /// inghiottito in silenzio.
+  Map<String, dynamic>? _decodeConditions(SessionMeta row) {
+    final String? raw = row.conditionsJson;
+    if (raw == null) return null;
+    try {
+      return (jsonDecode(raw) as Map).cast<String, dynamic>();
+    } catch (e, st) {
+      KiteLog.w(
+        'sync',
+        'sessione ${row.id}: conditions_json illeggibile, pubblicata senza condizioni',
+        error: e,
+        stackTrace: st,
+      );
+      return null;
+    }
   }
 }

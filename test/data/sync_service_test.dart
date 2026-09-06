@@ -645,6 +645,53 @@ void main() {
     expect(fake.sessions[id]!.visibility, 'public');
   });
 
+  test('conditions_json corrotto: pubblica senza condizioni invece di fallire', () async {
+    final String id = await seedSession();
+    await (db.update(db.sessions)..where((t) => t.id.equals(id)))
+        .write(const SessionsCompanion(conditionsJson: Value('{non-json')));
+    final FakeSyncApi fake = FakeSyncApi();
+    final SyncService service = SyncService(
+      db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false,
+    );
+
+    await service.publishSession(id, 'public');
+    await service.drainOnce();
+
+    expect(fake.sessions[id], isNotNull);
+    expect(fake.sessions[id]!.conditions, isNull);
+    expect((await db.sessionDao.metaById(id))!.syncStatus, 'synced');
+  });
+
+  test('saveEnrichment: spot e condizioni arrivano al remoto anche dopo la pubblicazione', () async {
+    final String id = await seedSession();
+    final FakeSyncApi fake = FakeSyncApi();
+    DateTime clock = DateTime.utc(2026, 1, 1, 10);
+    final SyncService service = SyncService(
+      db: db, api: fake, now: () => clock, currentUserId: () => 'user-1', autoDrain: false,
+    );
+    await service.publishSession(id, 'public');
+    await service.drainOnce();
+    expect(fake.sessions[id]!.spotId, isNull);
+
+    clock = clock.add(const Duration(minutes: 1));
+    await service.saveEnrichment(
+      id,
+      spotId: '550e8400-e29b-41d4-a716-446655440000',
+      conditionsJson: '{"v":1,"windKn":18,"gustKn":24,"dirDeg":200,'
+          '"tempC":29,"observedAt":"2026-01-01T09:00:00.000Z","source":"open-meteo"}',
+    );
+    await service.drainOnce();
+
+    final UpdateMetaCall call = fake.updateSessionMetaCalls.single;
+    expect(call.spotId, '550e8400-e29b-41d4-a716-446655440000');
+    expect(call.conditions!['windKn'], 18);
+    // `.toUtc()`: drift restituisce le colonne datetime con il flag "local"
+    // pur essendo l'istante giusto — stessa normalizzazione di RemoteSession.
+    expect(call.clientUpdatedAt.toUtc(), clock);
+    expect(fake.sessions[id]!.spotId, '550e8400-e29b-41d4-a716-446655440000');
+    expect(fake.sessions[id]!.conditions!['gustKn'], 24);
+  });
+
   test('nextDueAt: null a coda vuota, now per entry fresche, il min dei nextRetryAt altrimenti', () async {
     final String id = await seedSession();
     final FakeSyncApi fake = FakeSyncApi();

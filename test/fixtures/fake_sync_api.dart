@@ -76,6 +76,8 @@ class FakeSyncApi implements SyncApi {
     String? notes,
     int? feeling,
     required String visibility,
+    String? spotId,
+    Map<String, dynamic>? conditions,
     required DateTime clientUpdatedAt,
   }) async {
     _maybeThrow('updateSessionMeta');
@@ -84,8 +86,30 @@ class FakeSyncApi implements SyncApi {
       notes: notes,
       feeling: feeling,
       visibility: visibility,
+      spotId: spotId,
+      conditions: conditions,
       clientUpdatedAt: clientUpdatedAt,
     ));
+    // Come la RPC: stato completo, LWW sul server. Qui la riga "remota" viene
+    // aggiornata solo se esiste — un `update_session_meta` drenato per una
+    // sessione mai pubblicata è un no-op, non un errore.
+    final RemoteSession? existing = sessions[sessionId];
+    if (existing != null && !existing.clientUpdatedAt.isAfter(clientUpdatedAt)) {
+      sessions[sessionId] = RemoteSession(
+        id: existing.id,
+        userId: existing.userId,
+        sport: existing.sport,
+        spotId: spotId,
+        startedAt: existing.startedAt,
+        durationS: existing.durationS,
+        visibility: visibility,
+        notes: notes,
+        feeling: feeling,
+        conditions: conditions,
+        publishedAt: existing.publishedAt,
+        clientUpdatedAt: clientUpdatedAt,
+      );
+    }
     callLog.add('updateSessionMeta:$sessionId');
   }
 }
@@ -96,6 +120,8 @@ class UpdateMetaCall {
     required this.notes,
     required this.feeling,
     required this.visibility,
+    required this.spotId,
+    required this.conditions,
     required this.clientUpdatedAt,
   });
 
@@ -103,5 +129,7 @@ class UpdateMetaCall {
   final String? notes;
   final int? feeling;
   final String visibility;
+  final String? spotId;
+  final Map<String, dynamic>? conditions;
   final DateTime clientUpdatedAt;
 }

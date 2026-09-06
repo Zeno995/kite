@@ -117,6 +117,8 @@ class SupabaseSyncApi implements SyncApi {
     String? notes,
     int? feeling,
     required String visibility,
+    String? spotId,
+    Map<String, dynamic>? conditions,
     required DateTime clientUpdatedAt,
   }) => _guarded(() async {
     await _client.rpc<dynamic>(
@@ -126,6 +128,8 @@ class SupabaseSyncApi implements SyncApi {
         'p_notes': notes,
         'p_feeling': feeling,
         'p_visibility': visibility,
+        'p_spot_id': spotId,
+        'p_conditions': conditions,
         'p_client_updated_at': clientUpdatedAt.toUtc().toIso8601String(),
       },
     );
