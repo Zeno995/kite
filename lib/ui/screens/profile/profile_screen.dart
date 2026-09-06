@@ -395,27 +395,22 @@ class _RealIdentitySection extends ConsumerWidget {
                 style: KiteText.note(color: colors.textTertiary),
               ),
             ),
-            Semantics(
-              button: true,
-              child: InkWell(
-                key: const ValueKey('profile-identity-retry'),
-                onTap: () {
-                  ref.invalidate(myProfileProvider);
-                  ref.invalidate(profileCountsProvider(userId));
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-                  child: Text(
-                    'RIPROVA',
-                    style: TextStyle(
-                      fontFamily: 'IBMPlexMono',
-                      fontWeight: FontWeight.w500,
-                      fontSize: 10,
-                      color: colors.signal,
-                    ),
-                  ),
+            TextButton(
+              key: const ValueKey('profile-identity-retry'),
+              onPressed: () {
+                ref.invalidate(myProfileProvider);
+                ref.invalidate(profileCountsProvider(userId));
+              },
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                foregroundColor: colors.textPrimary,
+                textStyle: const TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w500,
+                  fontSize: 10,
                 ),
               ),
+              child: const Text('RIPROVA'),
             ),
           ],
         ),
