@@ -53,6 +53,10 @@ const String _riderName = 'Rider';
 /// hero shows this instead of a fabricated number.
 const String _kNoWeatherCaption = 'Meteo non disponibile';
 
+/// Distinto da [_kNoWeatherCaption]: qui il meteo non manca, la richiesta è
+/// fallita — e il pull-to-refresh è il modo per riprovare (A10).
+const String _kWeatherErrorNote = 'Meteo non caricato — trascina per riprovare.';
+
 final class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
@@ -101,70 +105,89 @@ final class HomeScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: colors.bgInk,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-            KiteSpacing.s5,
-            KiteSpacing.s3,
-            KiteSpacing.s5,
-            KiteSpacing.s8,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Header(colors: colors, riderName: _riderName, now: now),
-              // No home spot set: the whole spot band collapses. Showing it
-              // would mean a full first screen of '—' for a name, a wind
-              // numeral and a caption that no data will ever fill, plus a
-              // dashed '+' tile with no picker behind it. Honesty by
-              // omission, not by placeholder — with a home spot set the
-              // hero keeps its own '—' fallback for a missing forecast.
-              if (homeSpotId != null) ...[
-                const SizedBox(height: KiteSpacing.s5),
-                _HomeSpotHero(
+        child: RefreshIndicator(
+          color: colors.signal,
+          onRefresh: () async {
+            if (homeSpotId == null) return;
+            ref.invalidate(spotInfoRealProvider(homeSpotId));
+            ref.invalidate(weatherProvider(homeSpotId));
+          },
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(
+              KiteSpacing.s5,
+              KiteSpacing.s3,
+              KiteSpacing.s5,
+              KiteSpacing.s8,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Header(colors: colors, riderName: _riderName, now: now),
+                // No home spot set: the whole spot band collapses. Showing it
+                // would mean a full first screen of '—' for a name, a wind
+                // numeral and a caption that no data will ever fill, plus a
+                // dashed '+' tile with no picker behind it. Honesty by
+                // omission, not by placeholder — with a home spot set the
+                // hero keeps its own '—' fallback for a missing forecast.
+                if (homeSpotId != null) ...[
+                  const SizedBox(height: KiteSpacing.s5),
+                  _HomeSpotHero(
+                    colors: colors,
+                    homeSpot: homeSpot,
+                    weather: weather,
+                    // push, not go — keeps Home on the stack so back from
+                    // Spot returns here.
+                    onFullForecastTap: () => context.push(KiteRoutes.spot(homeSpotId)),
+                  ),
+                  // Onestà: la hero mostra "—" sia quando il forecast non
+                  // esiste sia quando la richiesta è fallita. Solo qui si dice
+                  // che c'è stato un errore, con l'azione per rimediare (A10).
+                  if (weatherAsync.hasError) ...[
+                    const SizedBox(height: KiteSpacing.s2),
+                    Text(
+                      _kWeatherErrorNote,
+                      style: KiteText.note(color: colors.textTertiary),
+                    ),
+                  ],
+                  const SizedBox(height: KiteSpacing.s3),
+                  _SecondarySpotsRow(colors: colors),
+                ],
+                const SizedBox(height: KiteSpacing.s6),
+                _SectionHeader(
                   colors: colors,
-                  homeSpot: homeSpot,
-                  weather: weather,
-                  // push, not go — keeps Home on the stack so back from
-                  // Spot returns here.
-                  onFullForecastTap: () => context.push(KiteRoutes.spot(homeSpotId)),
+                  title: 'Last session',
+                  // `null` until the stream's first emission lands — avoids a
+                  // one-frame "ALL 0 ›" flash on a fresh app start, before the
+                  // real count (possibly non-zero) is known.
+                  actionLabel: sessionsAsync.when<String?>(
+                    data: (list) => 'ALL ${list.length} ›',
+                    loading: () => null,
+                    error: (_, _) => null,
+                  ),
+                  onTap: () => context.go(KiteRoutes.history),
                 ),
                 const SizedBox(height: KiteSpacing.s3),
-                _SecondarySpotsRow(colors: colors),
-              ],
-              const SizedBox(height: KiteSpacing.s6),
-              _SectionHeader(
-                colors: colors,
-                title: 'Last session',
-                // `null` until the stream's first emission lands — avoids a
-                // one-frame "ALL 0 ›" flash on a fresh app start, before the
-                // real count (possibly non-zero) is known.
-                actionLabel: sessionsAsync.when<String?>(
-                  data: (list) => 'ALL ${list.length} ›',
-                  loading: () => null,
-                  error: (_, _) => null,
+                lastSession == null
+                    ? _EmptyLastSessionCard(colors: colors)
+                    : _LastSessionCard(
+                        colors: colors,
+                        session: lastSession,
+                        track: lastSessionTrack,
+                        isPB: isPB,
+                        now: now,
+                      ),
+                const SizedBox(height: KiteSpacing.s6),
+                _SectionHeader(
+                  colors: colors,
+                  title: '30 days',
+                  actionLabel: 'TRENDS ›',
+                  onTap: () => context.go(KiteRoutes.history),
                 ),
-                onTap: () => context.go(KiteRoutes.history),
-              ),
-              const SizedBox(height: KiteSpacing.s3),
-              lastSession == null
-                  ? _EmptyLastSessionCard(colors: colors)
-                  : _LastSessionCard(
-                      colors: colors,
-                      session: lastSession,
-                      track: lastSessionTrack,
-                      isPB: isPB,
-                      now: now,
-                    ),
-              const SizedBox(height: KiteSpacing.s6),
-              _SectionHeader(
-                colors: colors,
-                title: '30 days',
-                actionLabel: 'TRENDS ›',
-                onTap: () => context.go(KiteRoutes.history),
-              ),
-              const SizedBox(height: KiteSpacing.s3),
-              _ThirtyDayTiles(colors: colors, stats: thirtyDay),
-            ],
+                const SizedBox(height: KiteSpacing.s3),
+                _ThirtyDayTiles(colors: colors, stats: thirtyDay),
+              ],
+            ),
           ),
         ),
       ),
@@ -332,7 +355,7 @@ class _HomeSpotHero extends StatelessWidget {
       for (final h in forecast) maxKt == 0 ? 0.0 : h.windKt / maxKt,
     ];
     final String windowLabel = bestIdx.isEmpty
-        ? ''
+        ? 'NESSUNA FINESTRA UTILE OGGI'
         : 'BEST WINDOW ${forecast[bestIdx.first].hourLabel}–'
               '${forecast[bestIdx.last].hourLabel}';
 

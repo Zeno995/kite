@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class _ThrowingWeatherApi implements WeatherApi {
   @override
-  Future<List<Map<String, dynamic>>> fetchHourly({required double lat, required double lon}) async {
+  Future<WeatherPayload> fetchHourly({required double lat, required double lon}) async {
     throw const FormatException('payload inatteso');
   }
 }
@@ -65,7 +65,7 @@ void main() {
     });
   });
 
-  test('weatherProvider: errore → null (data honesty) E un warning in KiteLog, non silenzio', () async {
+  test('weatherProvider: errore propagato alla UI E un warning in KiteLog, non silenzio', () async {
     final List<KiteLogRecord> got = [];
     void sink(KiteLogRecord r) => got.add(r);
     KiteLog.addSink(sink);
@@ -79,8 +79,12 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final WeatherSnapshot? snap = await container.read(weatherProvider('spot-1').future);
-    expect(snap, isNull);
+    // A10: l'errore non diventa più un `null` indistinguibile da "spot senza
+    // meteo" — la UI deve poter mostrare lo stato d'errore con il retry.
+    await expectLater(
+      container.read(weatherProvider('spot-1').future),
+      throwsA(isA<FormatException>()),
+    );
     expect(got.where((KiteLogRecord r) => r.tag == 'weather' && r.level == KiteLogLevel.warning), hasLength(1));
     expect(got.single.error, isA<FormatException>());
   });

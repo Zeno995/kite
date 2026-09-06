@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_bootstrap.dart';
 import 'core/crash_reporting.dart';
 import 'data/community/profile_repository.dart';
+import 'data/community/weather_providers.dart';
 import 'data/db.dart';
 import 'data/providers.dart';
 import 'data/remote/secure_session_storage.dart';
@@ -129,6 +130,11 @@ class _KiteAppState extends ConsumerState<KiteApp> with WidgetsBindingObserver {
         // congelati all'istante del primo build.
         ref.invalidate(appClockProvider);
         _kickSync();
+        // Il forecast invecchia mentre l'app è in background: senza questo, un
+        // processo vivo da stamattina mostrava il vento delle 09:00 alle 17:00
+        // (audit 10). Invalidare la family sveglia solo le istanze ancora
+        // osservate da una schermata montata.
+        ref.invalidate(weatherProvider);
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
         _scheduler?.cancel();

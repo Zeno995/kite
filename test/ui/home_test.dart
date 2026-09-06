@@ -37,14 +37,39 @@ class _FakeWeatherApi implements WeatherApi {
   final List<Map<String, dynamic>> hourly;
 
   @override
-  Future<List<Map<String, dynamic>>> fetchHourly({required double lat, required double lon}) async => hourly;
+  Future<WeatherPayload> fetchHourly({required double lat, required double lon}) async => WeatherPayload(
+    hourly: hourly,
+    utcOffsetSeconds: _kSpotOffsetSeconds,
+    timezone: 'Europe/Rome',
+  );
 }
 
-Map<String, dynamic> _hourAtLocal(DateTime local, {double windKn = 22, double gustKn = 27, double dirDeg = 157}) => {
-  'time': local.toUtc().toIso8601String(),
+/// Fuso dello spot delle fixture: UTC+2 (Lo Stagnone, agosto). Le ore sono
+/// costruite come orologio *dello spot* (`DateTime.utc(...)`) e convertite in
+/// istante UTC qui, così le etichette attese non dipendono dal fuso della
+/// macchina che esegue i test.
+const int _kSpotOffsetSeconds = 2 * 3600;
+
+DateTime _utcOf(DateTime atSpot) => atSpot.subtract(const Duration(seconds: _kSpotOffsetSeconds));
+
+String _naive(DateTime atSpot) =>
+    '${atSpot.year.toString().padLeft(4, '0')}-${atSpot.month.toString().padLeft(2, '0')}-'
+    '${atSpot.day.toString().padLeft(2, '0')}T${atSpot.hour.toString().padLeft(2, '0')}:'
+    '${atSpot.minute.toString().padLeft(2, '0')}';
+
+Map<String, dynamic> _hourAtSpot(
+  DateTime atSpot, {
+  double windKn = 22,
+  double gustKn = 27,
+  double dirDeg = 157,
+  double tempC = 26,
+}) => {
+  'time': _utcOf(atSpot).toIso8601String(),
+  'localTime': _naive(atSpot),
   'windKn': windKn,
   'gustKn': gustKn,
   'dirDeg': dirDeg,
+  'tempC': tempC,
 };
 
 /// Only `kiteDbProvider`/`preferencesProvider` need overriding by default —
@@ -153,7 +178,7 @@ void main() {
       tester,
     ) async {
       final KitePreferences prefs = await _freshPrefs(homeSpot: _kHomeSpotUuid);
-      final DateTime fixedNow = DateTime(2026, 8, 4, 12);
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
       final _FakeSpotApi spotApi = _FakeSpotApi({
         'id': _kHomeSpotUuid,
         'name': 'Lo Stagnone',
@@ -162,8 +187,8 @@ void main() {
         'country': 'IT',
       });
       final _FakeWeatherApi weatherApi = _FakeWeatherApi([
-        _hourAtLocal(DateTime(2026, 8, 4, 11), windKn: 20, gustKn: 25, dirDeg: 150),
-        _hourAtLocal(DateTime(2026, 8, 4, 12), windKn: 22, gustKn: 27, dirDeg: 157),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 11), windKn: 20, gustKn: 25, dirDeg: 150),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 12), windKn: 22, gustKn: 27, dirDeg: 157),
       ]);
 
       await tester.pumpWidget(

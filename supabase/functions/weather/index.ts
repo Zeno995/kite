@@ -62,7 +62,10 @@ Deno.serve(async (req: Request) => {
   const forecastUrl = new URL(OPEN_METEO_URL);
   forecastUrl.searchParams.set('latitude', String(lat));
   forecastUrl.searchParams.set('longitude', String(lon));
-  forecastUrl.searchParams.set('hourly', 'wind_speed_10m,wind_gusts_10m,wind_direction_10m');
+  forecastUrl.searchParams.set(
+    'hourly',
+    'wind_speed_10m,wind_gusts_10m,wind_direction_10m,temperature_2m',
+  );
   forecastUrl.searchParams.set('wind_speed_unit', 'kn');
   forecastUrl.searchParams.set('forecast_days', '3');
   forecastUrl.searchParams.set('timezone', 'auto');

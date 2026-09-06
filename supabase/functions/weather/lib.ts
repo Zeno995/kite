@@ -3,15 +3,29 @@
 // orchestra fetch verso Open-Meteo e lettura/scrittura della cache.
 
 export interface NormalizedHourly {
+  /** Istante assoluto in ISO UTC — usato solo per il confronto con "adesso". */
   time: string;
+  /**
+   * Ora di orologio **allo spot**, naive e senza offset, esattamente come
+   * Open-Meteo la restituisce con `timezone=auto` (es. "2026-08-04T14:00").
+   * È questa (non `time` riconvertita nel fuso del telefono) a dare etichette
+   * e bucket giornalieri corretti per uno spot fuori dal fuso dell'utente
+   * (audit 11/90); essendo per-riga è anche DST-aware.
+   */
+  localTime: string;
   windKn: number;
   gustKn: number;
   dirDeg: number;
+  /** `null` quando l'upstream non fornisce la temperatura per quell'ora. */
+  tempC: number | null;
 }
 
 export interface NormalizedPayload {
   fetchedAt: string;
   source: 'open-meteo';
+  /** IANA, es. "America/Fortaleza" — informativo, il client usa l'offset. */
+  timezone: string;
+  utcOffsetSeconds: number;
   hourly: NormalizedHourly[];
 }
 
@@ -80,10 +94,12 @@ export interface OpenMeteoHourly {
   wind_speed_10m: number[];
   wind_gusts_10m: number[];
   wind_direction_10m: number[];
+  temperature_2m?: number[];
 }
 
 export interface OpenMeteoResponse {
   utc_offset_seconds: number;
+  timezone: string;
   hourly: OpenMeteoHourly;
 }
 
@@ -92,8 +108,9 @@ export interface OpenMeteoResponse {
  * offset nell'ISO (es. "2026-08-04T14:00"). Interpretando la stringa naive
  * come se fosse UTC otteniamo lo stesso valore di orologio del locale;
  * sottraendo l'offset (locale = UTC + offset => UTC = locale - offset)
- * arriviamo all'istante UTC corretto, cosi' il client fa i conti in modo
- * uniforme senza conoscere il fuso dello spot.
+ * arriviamo all'istante UTC corretto. La stringa naive viene comunque
+ * propagata come `localTime`: il client ne ha bisogno per etichettare e
+ * raggruppare le ore nel fuso dello spot.
  */
 function localNaiveToUtcIso(localTime: string, utcOffsetSeconds: number): string {
   const asIfUtc = new Date(`${localTime}:00Z`);
@@ -101,17 +118,44 @@ function localNaiveToUtcIso(localTime: string, utcOffsetSeconds: number): string
   return new Date(utcMs).toISOString();
 }
 
-/** Mappa la risposta Open-Meteo nel formato normalizzato del contratto. */
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Mappa la risposta Open-Meteo nel formato normalizzato del contratto. Le ore
+ * con un campo vento mancante/non numerico vengono **scartate**, non riempite
+ * con uno zero: una singola lacuna upstream non deve né inventare un dato né
+ * far cadere l'intero forecast (audit 38, lato client e lato server).
+ */
 export function mapOpenMeteoResponse(
   data: OpenMeteoResponse,
   fetchedAt: string = new Date().toISOString(),
 ): NormalizedPayload {
-  const { time, wind_speed_10m, wind_gusts_10m, wind_direction_10m } = data.hourly;
-  const hourly: NormalizedHourly[] = time.map((t, i) => ({
-    time: localNaiveToUtcIso(t, data.utc_offset_seconds),
-    windKn: wind_speed_10m[i],
-    gustKn: wind_gusts_10m[i],
-    dirDeg: wind_direction_10m[i],
-  }));
-  return { fetchedAt, source: 'open-meteo', hourly };
+  const { time, wind_speed_10m, wind_gusts_10m, wind_direction_10m, temperature_2m } = data.hourly;
+  const hourly: NormalizedHourly[] = [];
+  for (let i = 0; i < time.length; i++) {
+    const localTime = time[i];
+    const windKn = finiteOrNull(wind_speed_10m?.[i]);
+    const gustKn = finiteOrNull(wind_gusts_10m?.[i]);
+    const dirDeg = finiteOrNull(wind_direction_10m?.[i]);
+    if (typeof localTime !== 'string' || windKn === null || gustKn === null || dirDeg === null) {
+      continue;
+    }
+    hourly.push({
+      time: localNaiveToUtcIso(localTime, data.utc_offset_seconds),
+      localTime,
+      windKn,
+      gustKn,
+      dirDeg,
+      tempC: finiteOrNull(temperature_2m?.[i]),
+    });
+  }
+  return {
+    fetchedAt,
+    source: 'open-meteo',
+    timezone: data.timezone,
+    utcOffsetSeconds: data.utc_offset_seconds,
+    hourly,
+  };
 }

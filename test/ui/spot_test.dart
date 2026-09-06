@@ -35,7 +35,11 @@ class _FakeWeatherApi implements WeatherApi {
   final List<Map<String, dynamic>> hourly;
 
   @override
-  Future<List<Map<String, dynamic>>> fetchHourly({required double lat, required double lon}) async => hourly;
+  Future<WeatherPayload> fetchHourly({required double lat, required double lon}) async => WeatherPayload(
+    hourly: hourly,
+    utcOffsetSeconds: _kSpotOffsetSeconds,
+    timezone: 'Europe/Rome',
+  );
 }
 
 /// Fake [SpotGroupApi] — no network, same technique
@@ -122,11 +126,32 @@ List<Override> _signedInOverrides(String userId) => [
   authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient(_fakeUser(userId)))),
 ];
 
-Map<String, dynamic> _hourAtLocal(DateTime local, {double windKn = 22, double gustKn = 27, double dirDeg = 157}) => {
-  'time': local.toUtc().toIso8601String(),
+/// Fuso dello spot delle fixture: UTC+2 (Lo Stagnone, agosto). Le ore sono
+/// costruite come orologio *dello spot* (`DateTime.utc(...)`) e convertite in
+/// istante UTC qui, così le etichette attese non dipendono dal fuso della
+/// macchina che esegue i test.
+const int _kSpotOffsetSeconds = 2 * 3600;
+
+DateTime _utcOf(DateTime atSpot) => atSpot.subtract(const Duration(seconds: _kSpotOffsetSeconds));
+
+String _naive(DateTime atSpot) =>
+    '${atSpot.year.toString().padLeft(4, '0')}-${atSpot.month.toString().padLeft(2, '0')}-'
+    '${atSpot.day.toString().padLeft(2, '0')}T${atSpot.hour.toString().padLeft(2, '0')}:'
+    '${atSpot.minute.toString().padLeft(2, '0')}';
+
+Map<String, dynamic> _hourAtSpot(
+  DateTime atSpot, {
+  double windKn = 22,
+  double gustKn = 27,
+  double dirDeg = 157,
+  double tempC = 26,
+}) => {
+  'time': _utcOf(atSpot).toIso8601String(),
+  'localTime': _naive(atSpot),
   'windKn': windKn,
   'gustKn': gustKn,
   'dirDeg': dirDeg,
+  'tempC': tempC,
 };
 
 Future<KitePreferences> _freshPrefs({String? homeSpot}) async {
@@ -197,7 +222,7 @@ void main() {
 
     testWidgets('renders the real NOW hero numeral + gust/direction caption', (tester) async {
       final KitePreferences prefs = await _freshPrefs();
-      final DateTime fixedNow = DateTime(2026, 8, 4, 12);
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
 
       await tester.pumpWidget(
         _wrap(
@@ -205,7 +230,7 @@ void main() {
           prefs,
           overrides: onlineOverrides(
             spotRow: spotRow(),
-            hourly: [_hourAtLocal(DateTime(2026, 8, 4, 12), windKn: 22, gustKn: 27, dirDeg: 157)],
+            hourly: [_hourAtSpot(DateTime.utc(2026, 8, 4, 12), windKn: 22, gustKn: 27, dirDeg: 157)],
             now: fixedNow,
           ),
         ),
@@ -220,7 +245,7 @@ void main() {
 
     testWidgets('renders the real "BEST WINDOW HH–HH" pill under the forecast bars', (tester) async {
       final KitePreferences prefs = await _freshPrefs();
-      final DateTime fixedNow = DateTime(2026, 8, 4, 8);
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 8));
 
       await tester.pumpWidget(
         _wrap(
@@ -229,10 +254,10 @@ void main() {
           overrides: onlineOverrides(
             spotRow: spotRow(),
             hourly: [
-              _hourAtLocal(DateTime(2026, 8, 4, 8), windKn: 10),
-              _hourAtLocal(DateTime(2026, 8, 4, 9), windKn: 12),
-              _hourAtLocal(DateTime(2026, 8, 4, 17), windKn: 22),
-              _hourAtLocal(DateTime(2026, 8, 4, 18), windKn: 26),
+              _hourAtSpot(DateTime.utc(2026, 8, 4, 8), windKn: 10),
+              _hourAtSpot(DateTime.utc(2026, 8, 4, 9), windKn: 12),
+              _hourAtSpot(DateTime.utc(2026, 8, 4, 17), windKn: 22),
+              _hourAtSpot(DateTime.utc(2026, 8, 4, 18), windKn: 26),
             ],
             now: fixedNow,
           ),
@@ -245,7 +270,7 @@ void main() {
 
     testWidgets('marks HOME SPOT when the spot id matches the saved home spot pref', (tester) async {
       final KitePreferences prefs = await _freshPrefs(homeSpot: _kSpotUuid);
-      final DateTime fixedNow = DateTime(2026, 8, 4, 12);
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
 
       await tester.pumpWidget(
         _wrap(
@@ -253,7 +278,7 @@ void main() {
           prefs,
           overrides: onlineOverrides(
             spotRow: spotRow(),
-            hourly: [_hourAtLocal(DateTime(2026, 8, 4, 12))],
+            hourly: [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
             now: fixedNow,
           ),
         ),
@@ -266,7 +291,7 @@ void main() {
 
     testWidgets('a different spot than the saved home spot shows the plain SPOT eyebrow', (tester) async {
       final KitePreferences prefs = await _freshPrefs(homeSpot: 'a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1');
-      final DateTime fixedNow = DateTime(2026, 8, 4, 12);
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
 
       await tester.pumpWidget(
         _wrap(
@@ -274,7 +299,7 @@ void main() {
           prefs,
           overrides: onlineOverrides(
             spotRow: spotRow(),
-            hourly: [_hourAtLocal(DateTime(2026, 8, 4, 12))],
+            hourly: [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
             now: fixedNow,
           ),
         ),
@@ -289,7 +314,7 @@ void main() {
       tester,
     ) async {
       final KitePreferences prefs = await _freshPrefs();
-      final DateTime fixedNow = DateTime(2026, 8, 4, 12);
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
 
       await tester.pumpWidget(
         _wrap(
@@ -297,7 +322,7 @@ void main() {
           prefs,
           overrides: onlineOverrides(
             spotRow: spotRow(country: null),
-            hourly: [_hourAtLocal(DateTime(2026, 8, 4, 12))],
+            hourly: [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
             now: fixedNow,
           ),
         ),
@@ -336,7 +361,7 @@ void main() {
       tester,
     ) async {
       final KitePreferences prefs = await _freshPrefs();
-      final DateTime fixedNow = DateTime(2026, 8, 4, 8);
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 8));
 
       await tester.pumpWidget(
         _wrap(
@@ -345,9 +370,9 @@ void main() {
           overrides: onlineOverrides(
             spotRow: spotRow(),
             hourly: [
-              _hourAtLocal(DateTime(2026, 8, 4, 8), windKn: 12),
-              _hourAtLocal(DateTime(2026, 8, 4, 9), windKn: 14),
-              _hourAtLocal(DateTime(2026, 8, 5, 8), windKn: 25),
+              _hourAtSpot(DateTime.utc(2026, 8, 4, 8), windKn: 12),
+              _hourAtSpot(DateTime.utc(2026, 8, 4, 9), windKn: 14),
+              _hourAtSpot(DateTime.utc(2026, 8, 5, 8), windKn: 25),
             ],
             now: fixedNow,
           ),
@@ -366,7 +391,7 @@ void main() {
 
     testWidgets('renders the verbatim OSM attribution footer', (tester) async {
       final KitePreferences prefs = await _freshPrefs();
-      final DateTime fixedNow = DateTime(2026, 8, 4, 12);
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
 
       await tester.pumpWidget(
         _wrap(
@@ -374,7 +399,7 @@ void main() {
           prefs,
           overrides: onlineOverrides(
             spotRow: spotRow(),
-            hourly: [_hourAtLocal(DateTime(2026, 8, 4, 12))],
+            hourly: [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
             now: fixedNow,
           ),
         ),
@@ -386,7 +411,7 @@ void main() {
 
     testWidgets('no ANTEPRIMA mock-preview banner — this screen graduated to real data', (tester) async {
       final KitePreferences prefs = await _freshPrefs();
-      final DateTime fixedNow = DateTime(2026, 8, 4, 12);
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
 
       await tester.pumpWidget(
         _wrap(
@@ -394,7 +419,7 @@ void main() {
           prefs,
           overrides: onlineOverrides(
             spotRow: spotRow(),
-            hourly: [_hourAtLocal(DateTime(2026, 8, 4, 12))],
+            hourly: [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
             now: fixedNow,
           ),
         ),
@@ -409,7 +434,7 @@ void main() {
       'same as "today at this spot" (still no backend for that one)',
       (tester) async {
         final KitePreferences prefs = await _freshPrefs();
-        final DateTime fixedNow = DateTime(2026, 8, 4, 12);
+        final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
 
         await tester.pumpWidget(
           _wrap(
@@ -417,7 +442,7 @@ void main() {
             prefs,
             overrides: onlineOverrides(
               spotRow: spotRow(),
-              hourly: [_hourAtLocal(DateTime(2026, 8, 4, 12))],
+              hourly: [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
               now: fixedNow,
             ),
           ),

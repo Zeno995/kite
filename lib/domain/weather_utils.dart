@@ -57,13 +57,15 @@ class BestWindowResult {
 
 /// Best 2h-consecutive window (max average [HourlyForecast.windKt]) among
 /// the entries whose [HourlyForecast.hourLabel] falls between 08:00 and
-/// 20:00 local time inclusive (T11 contract) — i.e. the last eligible pair
-/// is `19:00`–`20:00`. Ties keep the earliest window (deterministic: a
-/// flat-wind day always resolves to its first eligible pair, never an
-/// arbitrary one). `null` when fewer than 2 eligible, *consecutive* hours
-/// exist — not enough data for any 2h window — never a guessed/fabricated
-/// window (global-constraints.md's data-honesty rule).
-BestWindowResult? bestWindow(List<HourlyForecast> hours) {
+/// 20:00 inclusive (T11 contract) — i.e. the last eligible pair is
+/// `19:00`–`20:00`. Ties keep the earliest window. `null` when fewer than 2
+/// eligible, *consecutive* hours exist — mai una finestra inventata.
+///
+/// [nowHour] (ora di orologio **allo spot**, non del telefono) scarta le
+/// coppie già concluse: senza di esso la hero card annunciava alle 19:00 una
+/// "BEST WINDOW 10:00–11:00" del mattino passato (audit 45). Va passato solo
+/// per il giorno corrente; per i giorni futuri resta `null`.
+BestWindowResult? bestWindow(List<HourlyForecast> hours, {int? nowHour}) {
   final List<HourlyForecast> eligible = [
     for (final h in hours)
       if (_hourOf(h.hourLabel) >= 8 && _hourOf(h.hourLabel) <= 20) h,
@@ -77,6 +79,9 @@ BestWindowResult? bestWindow(List<HourlyForecast> hours) {
     if (_hourOf(eligible[i + 1].hourLabel) != _hourOf(eligible[i].hourLabel) + 1) {
       continue;
     }
+    // La finestra vale finché la sua ora di fine non è passata: alle 17:05 la
+    // coppia 17-18 è ancora utile, la 16-17 no.
+    if (nowHour != null && _hourOf(eligible[i + 1].hourLabel) <= nowHour) continue;
     final double avg = (eligible[i].windKt + eligible[i + 1].windKt) / 2;
     if (avg > bestAvg) {
       bestAvg = avg;

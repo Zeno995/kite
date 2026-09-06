@@ -2,18 +2,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/community/weather_providers.dart';
 
-/// Fake [WeatherApi] — no network, returns the `weather` Edge Function's
-/// `hourly` array verbatim (`time`/`windKn`/`gustKn`/`dirDeg`).
+/// Offset dello spot usato da ogni fixture: UTC-3 (Jericoacoara). Deliberatamente
+/// diverso da qualunque fuso plausibile della macchina che esegue i test: se il
+/// codice ricadesse su `toLocal()` (A11/A90) le asserzioni sulle etichette
+/// fallirebbero ovunque tranne che in Brasile.
+const int _kSpotOffsetSeconds = -3 * 3600;
+
+/// Fake [WeatherApi] — nessuna rete, restituisce il payload normalizzato che la
+/// Edge Function `weather` produce dopo questo task.
 class FakeWeatherApi implements WeatherApi {
-  FakeWeatherApi(this.hourly);
+  FakeWeatherApi(this.hourly, {this.utcOffsetSeconds = _kSpotOffsetSeconds, this.timezone = 'America/Fortaleza'});
 
   final List<Map<String, dynamic>> hourly;
+  final int utcOffsetSeconds;
+  final String? timezone;
   int callCount = 0;
 
   @override
-  Future<List<Map<String, dynamic>>> fetchHourly({required double lat, required double lon}) async {
+  Future<WeatherPayload> fetchHourly({required double lat, required double lon}) async {
     callCount++;
-    return hourly;
+    return WeatherPayload(hourly: hourly, utcOffsetSeconds: utcOffsetSeconds, timezone: timezone);
   }
 }
 
@@ -34,22 +42,29 @@ class FakeSpotApiForWeather implements SpotApi {
   Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async => const [];
 }
 
-/// [local] is a *local* wall-clock `DateTime` (e.g. `DateTime(2026, 8, 4,
-/// 17)`) — converted to the UTC ISO string the real Edge Function would
-/// send, exactly mirroring what `WeatherRepository._map`'s own
-/// `.toUtc().toLocal()` round-trip does. Building fixtures this way (rather
-/// than a hardcoded UTC string) keeps every assertion on local hour labels
-/// deterministic regardless of the machine running the test.
-Map<String, dynamic> _hourAtLocal(
-  DateTime local, {
-  double windKn = 15,
-  double gustKn = 20,
-  double dirDeg = 180,
+/// `atSpot` è l'ora di **orologio dello spot**, costruita come `DateTime.utc(...)`
+/// per non trascinarsi dietro il fuso del runner: da lì si derivano sia la
+/// stringa naive `localTime` che il vero istante UTC (`utc = locale - offset`).
+String _naive(DateTime atSpot) =>
+    '${atSpot.year.toString().padLeft(4, '0')}-${atSpot.month.toString().padLeft(2, '0')}-'
+    '${atSpot.day.toString().padLeft(2, '0')}T${atSpot.hour.toString().padLeft(2, '0')}:'
+    '${atSpot.minute.toString().padLeft(2, '0')}';
+
+DateTime _utcOf(DateTime atSpot) => atSpot.subtract(const Duration(seconds: _kSpotOffsetSeconds));
+
+Map<String, dynamic> _hourAtSpot(
+  DateTime atSpot, {
+  double? windKn = 15,
+  double? gustKn = 20,
+  double? dirDeg = 180,
+  double? tempC = 26,
 }) => {
-  'time': local.toUtc().toIso8601String(),
+  'time': _utcOf(atSpot).toIso8601String(),
+  'localTime': _naive(atSpot),
   'windKn': windKn,
   'gustKn': gustKn,
   'dirDeg': dirDeg,
+  'tempC': tempC,
 };
 
 void main() {
@@ -73,16 +88,15 @@ void main() {
     });
 
     test('maps the closest-past hour into WindNow (speed/gust rounded, dirLabel from dirDeg)', () async {
-      final DateTime fixedNow = DateTime(2026, 8, 4, 12, 30);
       final FakeWeatherApi api = FakeWeatherApi([
-        _hourAtLocal(DateTime(2026, 8, 4, 11), windKn: 14.4, gustKn: 18.6, dirDeg: 150),
-        _hourAtLocal(DateTime(2026, 8, 4, 12), windKn: 22.4, gustKn: 27.6, dirDeg: 157),
-        _hourAtLocal(DateTime(2026, 8, 4, 13), windKn: 24, gustKn: 29, dirDeg: 160),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 11), windKn: 14.4, gustKn: 18.6, dirDeg: 150),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 12), windKn: 22.4, gustKn: 27.6, dirDeg: 157),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 13), windKn: 24, gustKn: 29, dirDeg: 160),
       ]);
       final WeatherRepository repo = WeatherRepository(
         api,
         SpotRepository(FakeSpotApiForWeather()),
-        now: () => fixedNow,
+        now: () => _utcOf(DateTime.utc(2026, 8, 4, 12, 30)),
       );
 
       final WeatherSnapshot? snapshot = await repo.fetch('spot-1');
@@ -95,10 +109,10 @@ void main() {
     });
 
     test('caches within the 15-minute TTL — a second fetch inside the window skips the network', () async {
-      DateTime clock = DateTime(2026, 8, 4, 12);
+      DateTime clock = _utcOf(DateTime.utc(2026, 8, 4, 12));
       final FakeWeatherApi api = FakeWeatherApi([
-        _hourAtLocal(DateTime(2026, 8, 4, 12)),
-        _hourAtLocal(DateTime(2026, 8, 4, 13)),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 12)),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 13)),
       ]);
       final WeatherRepository repo = WeatherRepository(
         api,
@@ -119,12 +133,11 @@ void main() {
     });
 
     test('caches per-spot independently', () async {
-      final DateTime fixedNow = DateTime(2026, 8, 4, 12);
-      final FakeWeatherApi api = FakeWeatherApi([_hourAtLocal(DateTime(2026, 8, 4, 12))]);
+      final FakeWeatherApi api = FakeWeatherApi([_hourAtSpot(DateTime.utc(2026, 8, 4, 12))]);
       final WeatherRepository repo = WeatherRepository(
         api,
         SpotRepository(FakeSpotApiForWeather()),
-        now: () => fixedNow,
+        now: () => _utcOf(DateTime.utc(2026, 8, 4, 12)),
       );
 
       await repo.fetch('spot-1');
@@ -132,18 +145,17 @@ void main() {
       expect(api.callCount, 2);
     });
 
-    test('buckets hourly entries into today/tomorrow/day-after local calendar days', () async {
-      final DateTime fixedNow = DateTime(2026, 8, 4, 8);
+    test('buckets hourly entries into today/tomorrow/day-after calendar days at the spot', () async {
       final FakeWeatherApi api = FakeWeatherApi([
-        _hourAtLocal(DateTime(2026, 8, 4, 8), windKn: 12),
-        _hourAtLocal(DateTime(2026, 8, 4, 9), windKn: 14),
-        _hourAtLocal(DateTime(2026, 8, 5, 8), windKn: 20),
-        _hourAtLocal(DateTime(2026, 8, 6, 8), windKn: 8),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 8), windKn: 12),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 9), windKn: 14),
+        _hourAtSpot(DateTime.utc(2026, 8, 5, 8), windKn: 20),
+        _hourAtSpot(DateTime.utc(2026, 8, 6, 8), windKn: 8),
       ]);
       final WeatherRepository repo = WeatherRepository(
         api,
         SpotRepository(FakeSpotApiForWeather()),
-        now: () => fixedNow,
+        now: () => _utcOf(DateTime.utc(2026, 8, 4, 8)),
       );
 
       final WeatherSnapshot? snapshot = await repo.fetch('spot-1');
@@ -156,18 +168,17 @@ void main() {
     });
 
     test('flags the real best-window hours via domain/weather_utils.dart bestWindow', () async {
-      final DateTime fixedNow = DateTime(2026, 8, 4, 8);
       final FakeWeatherApi api = FakeWeatherApi([
-        _hourAtLocal(DateTime(2026, 8, 4, 8), windKn: 10),
-        _hourAtLocal(DateTime(2026, 8, 4, 9), windKn: 12),
-        _hourAtLocal(DateTime(2026, 8, 4, 17), windKn: 22),
-        _hourAtLocal(DateTime(2026, 8, 4, 18), windKn: 26),
-        _hourAtLocal(DateTime(2026, 8, 4, 19), windKn: 18),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 8), windKn: 10),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 9), windKn: 12),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 17), windKn: 22),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 18), windKn: 26),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 19), windKn: 18),
       ]);
       final WeatherRepository repo = WeatherRepository(
         api,
         SpotRepository(FakeSpotApiForWeather()),
-        now: () => fixedNow,
+        now: () => _utcOf(DateTime.utc(2026, 8, 4, 8)),
       );
 
       final WeatherSnapshot? snapshot = await repo.fetch('spot-1');
@@ -178,5 +189,115 @@ void main() {
       };
       expect(bestHours, {'17:00', '18:00'});
     });
+
+    test('etichette e bucket seguono il fuso dello spot, non quello del telefono (A11/A90)', () async {
+      final FakeWeatherApi api = FakeWeatherApi([
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 14), windKn: 18),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 23), windKn: 11),
+        _hourAtSpot(DateTime.utc(2026, 8, 5, 1), windKn: 9),
+      ]);
+      final WeatherRepository repo = WeatherRepository(
+        api,
+        SpotRepository(FakeSpotApiForWeather()),
+        now: () => _utcOf(DateTime.utc(2026, 8, 4, 14, 20)),
+      );
+
+      final WeatherSnapshot? snapshot = await repo.fetch('spot-1');
+
+      expect(snapshot, isNotNull);
+      expect(snapshot!.hourly.map((h) => h.hourLabel), ['14:00', '23:00']);
+      expect(snapshot.hourlyTue.map((h) => h.hourLabel), ['01:00']);
+      expect(snapshot.now.speedKt, 18);
+      expect(snapshot.now.tempC, 26);
+    });
+
+    test('una riga con un valore null non abbatte le altre 71 (A38)', () async {
+      final FakeWeatherApi api = FakeWeatherApi([
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 10), windKn: 12),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 11), gustKn: null),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 12), windKn: 16),
+      ]);
+      final WeatherRepository repo = WeatherRepository(
+        api,
+        SpotRepository(FakeSpotApiForWeather()),
+        now: () => _utcOf(DateTime.utc(2026, 8, 4, 12, 5)),
+      );
+
+      final WeatherSnapshot? snapshot = await repo.fetch('spot-1');
+
+      expect(snapshot, isNotNull);
+      expect(snapshot!.hourly.map((h) => h.hourLabel), ['10:00', '12:00']);
+      expect(snapshot.now.speedKt, 16);
+    });
+
+    test('best window di oggi non guarda indietro rispetto all\'ora dello spot (A45)', () async {
+      final FakeWeatherApi api = FakeWeatherApi([
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 9), windKn: 26),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 10), windKn: 28),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 17), windKn: 20),
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 18), windKn: 21),
+        _hourAtSpot(DateTime.utc(2026, 8, 5, 9), windKn: 26),
+        _hourAtSpot(DateTime.utc(2026, 8, 5, 10), windKn: 28),
+      ]);
+      final WeatherRepository repo = WeatherRepository(
+        api,
+        SpotRepository(FakeSpotApiForWeather()),
+        now: () => _utcOf(DateTime.utc(2026, 8, 4, 15)),
+      );
+
+      final WeatherSnapshot? snapshot = await repo.fetch('spot-1');
+
+      final Set<String> bestToday = {
+        for (final h in snapshot!.hourly)
+          if (h.isBestWindow) h.hourLabel,
+      };
+      expect(bestToday, {'17:00', '18:00'}, reason: 'alle 15 la finestra 09-10 è passata');
+      final Set<String> bestTomorrow = {
+        for (final h in snapshot.hourlyTue)
+          if (h.isBestWindow) h.hourLabel,
+      };
+      expect(bestTomorrow, {'09:00', '10:00'}, reason: 'i giorni futuri non filtrano per ora');
+    });
+
+    test('dentro il TTL la cache riusa i rows ma ricalcola Now e i bucket (N305)', () async {
+      DateTime clock = _utcOf(DateTime.utc(2026, 8, 4, 23, 55));
+      final FakeWeatherApi api = FakeWeatherApi([
+        _hourAtSpot(DateTime.utc(2026, 8, 4, 23), windKn: 11),
+        _hourAtSpot(DateTime.utc(2026, 8, 5, 0), windKn: 25),
+        _hourAtSpot(DateTime.utc(2026, 8, 5, 1), windKn: 27),
+      ]);
+      final WeatherRepository repo = WeatherRepository(
+        api,
+        SpotRepository(FakeSpotApiForWeather()),
+        now: () => clock,
+      );
+
+      final WeatherSnapshot? before = await repo.fetch('spot-1');
+      expect(before!.now.speedKt, 11);
+      expect(before.hourly.map((h) => h.hourLabel), ['23:00']);
+
+      clock = clock.add(const Duration(minutes: 10)); // 00:05 allo spot, dentro il TTL
+      final WeatherSnapshot? after = await repo.fetch('spot-1');
+
+      expect(api.callCount, 1, reason: 'niente rete: il TTL di 15 minuti vale ancora');
+      expect(after!.now.speedKt, 25, reason: 'Now ricalcolato sull\'ora corrente, non su quella della fetch');
+      expect(after.hourly.map((h) => h.hourLabel), ['00:00', '01:00'], reason: 'il bucket "oggi" è il giorno nuovo');
+    });
+
+    test('un errore di rete non viene inghiottito: fetch rilancia', () async {
+      final WeatherRepository repo = WeatherRepository(
+        _ThrowingWeatherApi(),
+        SpotRepository(FakeSpotApiForWeather()),
+        now: () => _utcOf(DateTime.utc(2026, 8, 4, 12)),
+      );
+
+      await expectLater(repo.fetch('spot-1'), throwsA(isA<StateError>()));
+    });
   });
+}
+
+class _ThrowingWeatherApi implements WeatherApi {
+  @override
+  Future<WeatherPayload> fetchHourly({required double lat, required double lon}) async =>
+      throw StateError('rete assente');
 }

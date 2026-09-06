@@ -36,7 +36,6 @@ import '../../../core/kite_log.dart';
 import '../../../data/community/spot_repository.dart';
 import '../../../data/community/weather_providers.dart';
 import '../../../domain/community_models.dart';
-import '../../../domain/weather_utils.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
@@ -54,6 +53,10 @@ const List<String> _kDayTabLabels = ['TODAY', 'TUE', 'WED'];
 const String _kOfflineText = 'Serve una connessione per questo spot.';
 const String _kNotFoundText = 'Spot non trovato.';
 const String _kNoWeatherCaption = 'Meteo non disponibile';
+
+/// Distinto da [_kNoWeatherCaption]: il meteo non manca, la richiesta è
+/// fallita — e il pull-to-refresh è il modo per riprovare (A10).
+const String _kWeatherErrorCaption = 'Meteo non caricato — trascina per riprovare.';
 
 /// Verbatim ODbL attribution (T11 contract) — replaces the mock's
 /// "ICON-EU + local station" forecast-provenance footnote, which described a
@@ -152,6 +155,7 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
 
         final AsyncValue<WeatherSnapshot?> weatherAsync = ref.watch(weatherProvider(widget.spotId));
         final WeatherSnapshot? weather = weatherAsync.valueOrNull;
+        final bool weatherFailed = weatherAsync.hasError;
         final List<List<HourlyForecast>> dayForecasts = weather == null
             ? const [<HourlyForecast>[], <HourlyForecast>[], <HourlyForecast>[]]
             : [weather.hourly, weather.hourlyTue, weather.hourlyWed];
@@ -160,52 +164,62 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
         return Scaffold(
           backgroundColor: colors.bgInk,
           body: SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(
-                KiteSpacing.s5,
-                KiteSpacing.s3,
-                KiteSpacing.s5,
-                KiteSpacing.s8,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Header(colors: colors, spot: spot),
-                  const SizedBox(height: KiteSpacing.s5),
-                  _NowHeroCard(colors: colors, wind: weather?.now),
-                  const SizedBox(height: KiteSpacing.s3),
-                  _ForecastCard(
-                    colors: colors,
-                    forecast: activeForecast,
-                    dayIndex: _dayIndex,
-                    onDayChanged: (int i) => setState(() => _dayIndex = i),
-                  ),
-                  const SizedBox(height: KiteSpacing.s4),
-                  _GroupRow(colors: colors, spotId: widget.spotId, spotName: spot.name),
-                  if (spot.todaySessions.isNotEmpty) ...[
-                    const SizedBox(height: KiteSpacing.s6),
-                    _SectionHeader(
-                      colors: colors,
-                      title: 'Today at this spot',
-                      onTap: () => context.go(KiteRoutes.history),
-                    ),
+            child: RefreshIndicator(
+              color: colors.signal,
+              onRefresh: () async {
+                ref.invalidate(spotInfoRealProvider(widget.spotId));
+                ref.invalidate(weatherProvider(widget.spotId));
+                ref.invalidate(spotGroupProvider(widget.spotId));
+              },
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(
+                  KiteSpacing.s5,
+                  KiteSpacing.s3,
+                  KiteSpacing.s5,
+                  KiteSpacing.s8,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Header(colors: colors, spot: spot),
+                    const SizedBox(height: KiteSpacing.s5),
+                    _NowHeroCard(colors: colors, wind: weather?.now, weatherFailed: weatherFailed),
                     const SizedBox(height: KiteSpacing.s3),
-                    for (int i = 0; i < spot.todaySessions.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 8),
-                      _SpotSessionRow(colors: colors, session: spot.todaySessions[i]),
-                    ],
-                  ],
-                  const SizedBox(height: KiteSpacing.s5),
-                  Text(
-                    _kAttributionText,
-                    style: TextStyle(
-                      fontFamily: 'IBMPlexMono',
-                      fontWeight: FontWeight.w400,
-                      fontSize: 9.5,
-                      color: colors.textTertiary,
+                    _ForecastCard(
+                      colors: colors,
+                      forecast: activeForecast,
+                      dayIndex: _dayIndex,
+                      weatherFailed: weatherFailed,
+                      onDayChanged: (int i) => setState(() => _dayIndex = i),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: KiteSpacing.s4),
+                    _GroupRow(colors: colors, spotId: widget.spotId, spotName: spot.name),
+                    if (spot.todaySessions.isNotEmpty) ...[
+                      const SizedBox(height: KiteSpacing.s6),
+                      _SectionHeader(
+                        colors: colors,
+                        title: 'Today at this spot',
+                        onTap: () => context.go(KiteRoutes.history),
+                      ),
+                      const SizedBox(height: KiteSpacing.s3),
+                      for (int i = 0; i < spot.todaySessions.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 8),
+                        _SpotSessionRow(colors: colors, session: spot.todaySessions[i]),
+                      ],
+                    ],
+                    const SizedBox(height: KiteSpacing.s5),
+                    Text(
+                      _kAttributionText,
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexMono',
+                        fontWeight: FontWeight.w400,
+                        fontSize: 9.5,
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -305,16 +319,21 @@ class _SavedBadge extends StatelessWidget {
 /// request failed — renders the honest "—" placeholder (T11 contract: never
 /// a fabricated wind number).
 class _NowHeroCard extends StatelessWidget {
-  const _NowHeroCard({required this.colors, required this.wind});
+  const _NowHeroCard({required this.colors, required this.wind, this.weatherFailed = false});
 
   final KiteColors colors;
   final WindNow? wind;
+
+  /// La fetch è fallita (non "non c'è meteo per questo spot"): la caption lo
+  /// dice e indirizza al pull-to-refresh invece di lasciar credere che lo
+  /// spot non abbia previsioni (A10).
+  final bool weatherFailed;
 
   @override
   Widget build(BuildContext context) {
     final WindNow? w = wind;
     final String caption = w == null
-        ? _kNoWeatherCaption
+        ? (weatherFailed ? _kWeatherErrorCaption : _kNoWeatherCaption)
         : [
             'GUST ${w.gustKt}',
             if (w.dirDeg != null) '${w.dirLabel} ${w.dirDeg}°' else w.dirLabel,
@@ -399,12 +418,16 @@ class _ForecastCard extends StatelessWidget {
     required this.forecast,
     required this.dayIndex,
     required this.onDayChanged,
+    this.weatherFailed = false,
   });
 
   final KiteColors colors;
   final List<HourlyForecast> forecast;
   final int dayIndex;
   final ValueChanged<int> onDayChanged;
+
+  /// Vedi [_NowHeroCard.weatherFailed].
+  final bool weatherFailed;
 
   @override
   Widget build(BuildContext context) {
@@ -427,7 +450,15 @@ class _ForecastCard extends StatelessWidget {
     // window itself is still real: `ForecastBars`' own optional pill under
     // the bars carries the identical `BEST WINDOW HH–HH` wording
     // `home_screen.dart`'s hero uses for the same computed window.
-    final BestWindowResult? best = bestWindow(forecast);
+    //
+    // Unica fonte della finestra: il flag `isBestWindow` che
+    // `WeatherRepository._toForecast` ha già calcolato conoscendo l'ora
+    // *allo spot* (audit 45). Ricalcolarla qui con `bestWindow(forecast)`
+    // ignorava "adesso" e faceva divergere pill e barre.
+    final List<int> bestOrdered = bestIdx.toList()..sort();
+    final String? bestLabel = bestOrdered.isEmpty
+        ? null
+        : 'BEST WINDOW ${forecast[bestOrdered.first].hourLabel}–${forecast[bestOrdered.last].hourLabel}';
 
     return Container(
       padding: const EdgeInsets.all(KiteSpacing.s4),
@@ -451,7 +482,10 @@ class _ForecastCard extends StatelessWidget {
           if (forecast.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(_kNoWeatherCaption, style: KiteText.note(color: colors.textTertiary)),
+              child: Text(
+                weatherFailed ? _kWeatherErrorCaption : _kNoWeatherCaption,
+                style: KiteText.note(color: colors.textTertiary),
+              ),
             )
           else
             ForecastBars(
@@ -459,7 +493,7 @@ class _ForecastCard extends StatelessWidget {
               values: normalized,
               bestWindow: bestIdx,
               hourLabels: hourLabels,
-              bestWindowLabel: best?.label,
+              bestWindowLabel: bestLabel,
               height: 76,
             ),
         ],

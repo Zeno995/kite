@@ -75,6 +75,35 @@ void main() {
       final List<HourlyForecast> hours = _hours({'09:00': 20, '15:00': 25});
       expect(bestWindow(hours), isNull);
     });
+
+    test('nowHour scarta le finestre già chiuse (A45): alle 19 il picco 10-11 non vale più', () {
+      final List<HourlyForecast> hours = _hours({
+        '09:00': 10,
+        '10:00': 28,
+        '11:00': 27,
+        '12:00': 9,
+        '13:00': 9,
+      });
+
+      expect(bestWindow(hours), isNotNull, reason: 'senza nowHour il comportamento storico non cambia');
+      expect(bestWindow(hours, nowHour: 19), isNull);
+    });
+
+    test('nowHour tiene la finestra ancora utile: alle 15 sceglie 17-18', () {
+      final List<HourlyForecast> hours = _hours({
+        '10:00': 28,
+        '11:00': 27,
+        '16:00': 14,
+        '17:00': 22,
+        '18:00': 26,
+      });
+
+      final BestWindowResult? result = bestWindow(hours, nowHour: 15);
+
+      expect(result, isNotNull);
+      expect(result!.startHourLabel, '17:00');
+      expect(result.endHourLabel, '18:00');
+    });
   });
 
   group('compassLabelFor', () {

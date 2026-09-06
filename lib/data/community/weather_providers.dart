@@ -1,13 +1,16 @@
 /// Real wind/forecast data (T11) — `functions.invoke('weather', ...)` (the
 /// already-deployed Edge Function, T7/T8: `GET /functions/v1/weather?lat=..
-/// &lon=..` -> `{fetchedAt, source, cached, hourly:[{time, windKn, gustKn,
-/// dirDeg}]}`, 48-72h). Same split as `feed_repository.dart`: [WeatherApi]
+/// &lon=..` -> `{fetchedAt, source, cached, timezone, utcOffsetSeconds,
+/// hourly:[{time, localTime, windKn, gustKn, dirDeg, tempC}]}`, 48-72h).
+/// Same split as `feed_repository.dart`: [WeatherApi]
 /// is a thin, network-agnostic contract (plain `Map`/`List`, no
 /// `supabase_flutter` type in its public surface); [SupabaseWeatherApi] is
 /// the one real implementation; [WeatherRepository] maps the raw hourly
 /// rows into [WindNow]/[HourlyForecast] and owns the 15-minute in-memory
 /// cache (T11 contract: "Cache meteo in-memory 15 min per spot").
 library;
+
+import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -18,12 +21,26 @@ import '../../domain/weather_utils.dart';
 import '../remote/supabase_providers.dart';
 import 'spot_repository.dart';
 
-/// Thin, network-agnostic contract for the raw `weather` Edge Function
-/// call — returns the decoded `hourly` array verbatim (`time`/`windKn`/
-/// `gustKn`/`dirDeg` per entry), same shape [SupabaseWeatherApi] decodes the
-/// Edge Function's JSON response into.
+/// Payload normalizzato della Edge Function `weather`: le righe orarie più il
+/// fuso dello spot. L'offset è il pezzo che mancava (audit 11/90): senza di
+/// esso il client non ha modo di sapere che ore sono *allo spot* e ricadeva
+/// sul fuso del telefono.
+class WeatherPayload {
+  const WeatherPayload({required this.hourly, required this.utcOffsetSeconds, this.timezone});
+
+  final List<Map<String, dynamic>> hourly;
+  final int utcOffsetSeconds;
+  final String? timezone;
+
+  static const WeatherPayload empty = WeatherPayload(hourly: [], utcOffsetSeconds: 0);
+}
+
+/// Contratto sottile e agnostico rispetto alla rete per la chiamata alla Edge
+/// Function `weather` — restituisce le righe `hourly` così come sono
+/// (`time`/`localTime`/`windKn`/`gustKn`/`dirDeg`/`tempC`) più l'offset dello
+/// spot.
 abstract interface class WeatherApi {
-  Future<List<Map<String, dynamic>>> fetchHourly({required double lat, required double lon});
+  Future<WeatherPayload> fetchHourly({required double lat, required double lon});
 }
 
 class SupabaseWeatherApi implements WeatherApi {
@@ -32,22 +49,29 @@ class SupabaseWeatherApi implements WeatherApi {
   final SupabaseClient _client;
 
   @override
-  Future<List<Map<String, dynamic>>> fetchHourly({required double lat, required double lon}) async {
+  Future<WeatherPayload> fetchHourly({required double lat, required double lon}) async {
     final FunctionResponse response = await _client.functions.invoke(
       'weather',
       method: HttpMethod.get,
       queryParameters: {'lat': '$lat', 'lon': '$lon'},
     );
     final dynamic data = response.data;
-    if (data is! Map) return const [];
+    if (data is! Map) return WeatherPayload.empty;
     final dynamic hourly = data['hourly'];
-    if (hourly is! List) return const [];
-    return hourly.cast<Map<String, dynamic>>();
+    if (hourly is! List) return WeatherPayload.empty;
+    // `utcOffsetSeconds` assente = funzione non ancora ridistribuita: si resta
+    // sul comportamento precedente (offset 0 = etichette in UTC) invece di
+    // fallire, così l'app vecchia e quella nuova convivono durante il rollout.
+    return WeatherPayload(
+      hourly: hourly.cast<Map<String, dynamic>>(),
+      utcOffsetSeconds: (data['utcOffsetSeconds'] as num?)?.toInt() ?? 0,
+      timezone: data['timezone'] as String?,
+    );
   }
 }
 
-/// Current wind + hourly forecast for one spot, bucketed into up to 3 local
-/// calendar days (today/+1/+2) so `spot_screen.dart`'s existing TODAY/TUE/
+/// Current wind + hourly forecast for one spot, bucketed into up to 3
+/// calendar days *at the spot* (today/+1/+2) so `spot_screen.dart`'s existing TODAY/TUE/
 /// WED day-tab switcher keeps working unchanged with real data — only
 /// [hourly] (today) drives the Home hero, which has no day tabs.
 class WeatherSnapshot {
@@ -64,25 +88,37 @@ class WeatherSnapshot {
   final List<HourlyForecast> hourlyWed;
 }
 
+/// In cache i **rows grezzi**, non lo snapshot: `_map` deriva "Now" e il bucket
+/// "oggi" dall'istante di lettura, quindi congelare lo snapshot per 15 minuti
+/// serviva il vento dell'ora della fetch e, a cavallo di mezzanotte, il giorno
+/// sbagliato (N305). Rimappare 72 righe costa nulla.
 class _CacheEntry {
-  const _CacheEntry(this.snapshot, this.fetchedAt);
+  const _CacheEntry(this.payload, this.fetchedAt);
 
-  final WeatherSnapshot snapshot;
+  final WeatherPayload payload;
   final DateTime fetchedAt;
 }
 
-class _LocalHour {
-  const _LocalHour({
-    required this.local,
+class _SpotHour {
+  const _SpotHour({
+    required this.utc,
+    required this.atSpot,
     required this.windKn,
     required this.gustKn,
     required this.dirDeg,
+    required this.tempC,
   });
 
-  final DateTime local;
+  /// Istante assoluto — l'unico confronto legittimo con "adesso".
+  final DateTime utc;
+
+  /// Ora di orologio allo spot, con flag UTC per non mescolare fusi.
+  final DateTime atSpot;
+
   final double windKn;
   final double gustKn;
   final double dirDeg;
+  final double? tempC;
 }
 
 class WeatherRepository {
@@ -96,45 +132,71 @@ class WeatherRepository {
   static const Duration _ttl = Duration(minutes: 15);
   final Map<String, _CacheEntry> _cache = {};
 
-  /// `null` when the spot has no known coordinates (offline, unknown id) or
-  /// the upstream response carries no hourly data — never a fabricated
-  /// snapshot.
+  /// `null` quando lo spot non ha coordinate note o l'upstream non ha righe
+  /// orarie utilizzabili — mai uno snapshot inventato. Gli errori (rete,
+  /// funzione, RLS) **si propagano**: distinguere "non disponibile" da
+  /// "richiesta fallita" è compito del provider e della UI (audit 9/10).
   Future<WeatherSnapshot?> fetch(String spotId) async {
+    final DateTime now = _now().toUtc();
     final _CacheEntry? cached = _cache[spotId];
-    final DateTime now = _now();
     if (cached != null && now.difference(cached.fetchedAt) < _ttl) {
-      return cached.snapshot;
+      return _map(cached.payload, now);
     }
     final SpotCoordinates? coords = await _spotRepo.coordinatesFor(spotId);
     if (coords == null) return null;
-    final List<Map<String, dynamic>> rows = await _api.fetchHourly(
-      lat: coords.lat,
-      lon: coords.lon,
-    );
-    if (rows.isEmpty) return null;
-    final WeatherSnapshot snapshot = _map(rows, now);
-    _cache[spotId] = _CacheEntry(snapshot, now);
-    return snapshot;
+    final WeatherPayload payload = await _api.fetchHourly(lat: coords.lat, lon: coords.lon);
+    if (payload.hourly.isEmpty) return null;
+    _cache[spotId] = _CacheEntry(payload, now);
+    return _map(payload, now);
   }
 
-  WeatherSnapshot _map(List<Map<String, dynamic>> rows, DateTime nowLocal) {
-    final List<_LocalHour> local =
-        [
-          for (final row in rows)
-            _LocalHour(
-              local: DateTime.parse(row['time'] as String).toUtc().toLocal(),
-              windKn: (row['windKn'] as num).toDouble(),
-              gustKn: (row['gustKn'] as num).toDouble(),
-              dirDeg: (row['dirDeg'] as num).toDouble(),
-            ),
-        ]..sort((a, b) => a.local.compareTo(b.local));
+  /// Parse naive → `DateTime` con flag UTC. La stringa di Open-Meteo
+  /// (`2026-08-04T14:00`) non porta offset: interpretarla come UTC la tiene
+  /// confrontabile con l'ora allo spot senza che il fuso del dispositivo entri
+  /// mai nel calcolo.
+  static DateTime? _parseNaiveAsUtc(String raw) {
+    final String trimmed = raw.endsWith('Z') ? raw.substring(0, raw.length - 1) : raw;
+    return DateTime.tryParse('${trimmed}Z');
+  }
 
-    // "Now" = the last entry at or before the current instant, falling back
-    // to the very first entry if every one of them is still in the future
-    // (e.g. the upstream forecast starts at the next full hour).
-    _LocalHour nowHour = local.first;
-    for (final _LocalHour h in local) {
-      if (!h.local.isAfter(nowLocal)) {
+  WeatherSnapshot? _map(WeatherPayload payload, DateTime nowUtc) {
+    final Duration offset = Duration(seconds: payload.utcOffsetSeconds);
+    final DateTime nowAtSpot = nowUtc.add(offset);
+
+    final List<_SpotHour> hours = [];
+    for (final Map<String, dynamic> row in payload.hourly) {
+      // Una singola riga con un campo mancante/di tipo sbagliato viene
+      // saltata, non fa cadere le altre 71 (audit 38).
+      final Object? rawTime = row['time'];
+      final Object? wind = row['windKn'];
+      final Object? gust = row['gustKn'];
+      final Object? dir = row['dirDeg'];
+      if (rawTime is! String || wind is! num || gust is! num || dir is! num) continue;
+      final DateTime? utc = DateTime.tryParse(rawTime)?.toUtc();
+      if (utc == null) continue;
+      final Object? rawLocal = row['localTime'];
+      final DateTime atSpot =
+          (rawLocal is String ? _parseNaiveAsUtc(rawLocal) : null) ?? utc.add(offset);
+      final Object? temp = row['tempC'];
+      hours.add(
+        _SpotHour(
+          utc: utc,
+          atSpot: atSpot,
+          windKn: wind.toDouble(),
+          gustKn: gust.toDouble(),
+          dirDeg: dir.toDouble(),
+          tempC: temp is num ? temp.toDouble() : null,
+        ),
+      );
+    }
+    if (hours.isEmpty) return null;
+    hours.sort((a, b) => a.utc.compareTo(b.utc));
+
+    // "Now" = l'ultima riga non successiva all'istante corrente, con fallback
+    // alla prima se l'intero forecast è ancora nel futuro.
+    _SpotHour nowHour = hours.first;
+    for (final _SpotHour h in hours) {
+      if (!h.utc.isAfter(nowUtc)) {
         nowHour = h;
       } else {
         break;
@@ -145,30 +207,33 @@ class WeatherRepository {
       gustKt: nowHour.gustKn.round(),
       dirLabel: compassLabelFor(nowHour.dirDeg),
       dirDeg: nowHour.dirDeg.round(),
+      tempC: nowHour.tempC?.round(),
     );
 
-    final DateTime today = DateTime(nowLocal.year, nowLocal.month, nowLocal.day);
-    final List<List<_LocalHour>> buckets = [[], [], []];
-    for (final _LocalHour h in local) {
-      final DateTime day = DateTime(h.local.year, h.local.month, h.local.day);
-      final int offset = day.difference(today).inDays;
-      if (offset >= 0 && offset < buckets.length) buckets[offset].add(h);
+    final DateTime todayAtSpot = DateTime.utc(nowAtSpot.year, nowAtSpot.month, nowAtSpot.day);
+    final List<List<_SpotHour>> buckets = [[], [], []];
+    for (final _SpotHour h in hours) {
+      final DateTime day = DateTime.utc(h.atSpot.year, h.atSpot.month, h.atSpot.day);
+      final int dayOffset = day.difference(todayAtSpot).inDays;
+      if (dayOffset >= 0 && dayOffset < buckets.length) buckets[dayOffset].add(h);
     }
 
     return WeatherSnapshot(
       now: windNow,
-      hourly: _toForecast(buckets[0]),
+      // Solo il bucket di oggi filtra le finestre già chiuse (audit 45): per
+      // domani e dopodomani ogni ora è ancora futura.
+      hourly: _toForecast(buckets[0], nowHourAtSpot: nowAtSpot.hour),
       hourlyTue: _toForecast(buckets[1]),
       hourlyWed: _toForecast(buckets[2]),
     );
   }
 
-  static List<HourlyForecast> _toForecast(List<_LocalHour> hours) {
+  static List<HourlyForecast> _toForecast(List<_SpotHour> hours, {int? nowHourAtSpot}) {
     final List<HourlyForecast> plain = [
-      for (final _LocalHour h in hours)
-        HourlyForecast(hourLabel: _hourLabel(h.local), windKt: h.windKn.round(), isBestWindow: false),
+      for (final _SpotHour h in hours)
+        HourlyForecast(hourLabel: _hourLabel(h.atSpot), windKt: h.windKn.round(), isBestWindow: false),
     ];
-    final BestWindowResult? best = bestWindow(plain);
+    final BestWindowResult? best = bestWindow(plain, nowHour: nowHourAtSpot);
     if (best == null) return plain;
     return [
       for (final HourlyForecast f in plain)
@@ -196,17 +261,26 @@ final weatherRepositoryProvider = Provider<WeatherRepository?>((ref) {
   return WeatherRepository(api, spotRepo);
 });
 
-/// One spot's current wind + forecast — `null` when offline, the spot has
-/// no coordinates, or the request failed (upstream error, no network).
-/// [HomeScreen]/[SpotScreen] both render the same "Meteo non disponibile"
-/// honesty fallback either way (T11 contract: never a fabricated number).
-final weatherProvider = FutureProvider.family<WeatherSnapshot?, String>((ref, spotId) async {
+/// Meteo di uno spot. `null` = spot senza coordinate o upstream senza dati
+/// (onestà: "Meteo non disponibile"); un **errore** resta un errore, così la
+/// UI può distinguerlo e offrire "Riprova" (audit 10).
+///
+/// `autoDispose` con `keepAlive` a tempo allineato al TTL del repository: chi
+/// rientra in Home/Spot dopo 15 minuti ottiene una fetch nuova invece del
+/// forecast congelato al primo avvio del processo.
+final weatherProvider = FutureProvider.autoDispose.family<WeatherSnapshot?, String>((
+  ref,
+  spotId,
+) async {
   final WeatherRepository? repo = ref.watch(weatherRepositoryProvider);
   if (repo == null) return null;
+  final KeepAliveLink link = ref.keepAlive();
+  final Timer timer = Timer(const Duration(minutes: 15), link.close);
+  ref.onDispose(timer.cancel);
   try {
     return await repo.fetch(spotId);
   } catch (e, st) {
-    KiteLog.w('weather', 'fetch meteo fallito per spot $spotId', error: e, stackTrace: st);
-    return null;
+    KiteLog.w('weather', 'fetch meteo fallita per $spotId', error: e, stackTrace: st);
+    rethrow;
   }
 });
