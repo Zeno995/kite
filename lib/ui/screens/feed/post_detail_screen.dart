@@ -120,6 +120,14 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     }
   }
 
+  Future<void> _handleLoadOlderComments() async {
+    // Fix round 1, Important 1: `loadOlder` ora torna l'errore invece di
+    // lanciarlo senza handler — qui lo si mostra con lo stesso toast usato
+    // per gli altri fallimenti di questa schermata.
+    final Object? error = await ref.read(postCommentsProvider(widget.postId).notifier).loadOlder();
+    if (error != null && mounted) _showToast(context, 'Commenti precedenti non caricati. Riprova.');
+  }
+
   Future<void> _handleSend() async {
     final String text = _composerController.text.trim();
     if (text.isEmpty || _sending) return;
@@ -266,8 +274,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                       button: true,
                       child: InkWell(
                         key: const ValueKey('post-load-older-comments'),
-                        onTap: () =>
-                            ref.read(postCommentsProvider(widget.postId).notifier).loadOlder(),
+                        onTap: _handleLoadOlderComments,
                         child: Container(
                           alignment: Alignment.center,
                           constraints: const BoxConstraints(minHeight: 48),

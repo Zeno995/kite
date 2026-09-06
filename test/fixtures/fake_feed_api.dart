@@ -73,6 +73,12 @@ class FakeFeedApi implements FeedApi {
   /// bloccato (fix round 1, Important 1).
   Object? failFetchBlockedAlways;
 
+  /// Fallisce **una sola** lettura dei commenti (usata da `loadOlder`, fix
+  /// round 1, Important 1 su E1.15): prima non c'era modo di provare che un
+  /// errore transitorio nel caricare i commenti più vecchi venisse loggato e
+  /// mostrato, invece di lanciare un'eccezione async non gestita.
+  Object? failNextFetchComments;
+
   @override
   Future<List<Map<String, dynamic>>> fetchFeedPage({
     FeedCursor? before,
@@ -127,6 +133,11 @@ class FakeFeedApi implements FeedApi {
     required int limit,
   }) async {
     fetchCommentsCalls++;
+    final Object? failure = failNextFetchComments;
+    if (failure != null) {
+      failNextFetchComments = null;
+      throw failure;
+    }
     final List<Map<String, dynamic>> sorted = List.of(commentsBySession[sessionId] ?? const [])
       ..sort((a, b) {
         final int byDate = (b['created_at'] as String).compareTo(a['created_at'] as String);

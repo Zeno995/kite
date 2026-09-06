@@ -389,11 +389,16 @@ class PostCommentsNotifier extends AutoDisposeFamilyAsyncNotifier<CommentsState,
   }
 
   /// Antepone la pagina di commenti più vecchia. No-op se non ce n'è.
-  Future<void> loadOlder() async {
+  /// `null` = andata bene o nulla da fare, altrimenti l'errore — stesso
+  /// contratto di [FeedPostsNotifier.loadMore] (fix round 1, Important 1):
+  /// prima non c'era alcun `catch`, quindi un errore transiente nel fetch
+  /// diventava un'eccezione async non gestita, senza log né stato d'errore
+  /// visibile al rider.
+  Future<Object?> loadOlder() async {
     final CommentsState? current = state.valueOrNull;
-    if (_loadingOlder || current == null || !current.hasOlder) return;
+    if (_loadingOlder || current == null || !current.hasOlder) return null;
     final FeedRepository? repo = ref.read(feedRepositoryProvider);
-    if (repo == null) return;
+    if (repo == null) return null;
     _loadingOlder = true;
     try {
       final CommentPage page = await repo.fetchComments(arg, before: _olderCursor);
@@ -404,6 +409,10 @@ class PostCommentsNotifier extends AutoDisposeFamilyAsyncNotifier<CommentsState,
           hasOlder: page.hasOlder,
         ),
       );
+      return null;
+    } catch (e, st) {
+      KiteLog.w('feed', 'loadOlder fallito su $arg', error: e, stackTrace: st);
+      return e;
     } finally {
       _loadingOlder = false;
     }

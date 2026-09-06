@@ -907,6 +907,55 @@ void main() {
       expect(find.text('you are banned from here'), findsOneWidget);
     });
 
+    testWidgets(
+      'fix round 1, Important 1 (E1.15): COMMENTI PRECEDENTI fallito mostra un toast, '
+      'nessuna eccezione non gestita, e il bottone resta per un retry',
+      (tester) async {
+        final FakeFeedApi api = FakeFeedApi();
+        api.sessions.add(
+          fakeFeedRow(
+            id: 'feed-molti-commenti',
+            userId: 'sofia-id',
+            startedAt: fixedNow.subtract(const Duration(hours: 5)),
+            commentCount: 51,
+          ),
+        );
+        // 51 righe (`commentPageSize` è 50): la prima pagina espone
+        // `hasOlder: true`, quindi "COMMENTI PRECEDENTI" è a schermo e la
+        // seconda pagina è quella che [FakeFeedApi.failNextFetchComments] fa
+        // fallire.
+        api.commentsBySession['feed-molti-commenti'] = [
+          for (int i = 0; i < 51; i++)
+            {
+              'id': 'c$i',
+              'user_id': 'luca-id',
+              'body': 'commento $i',
+              'created_at': fixedNow.subtract(Duration(minutes: i + 1)).toIso8601String(),
+              'profiles': {'username': 'lucaf', 'display_name': 'Luca Ferrari'},
+              'sessions': {'user_id': 'sofia-id'},
+            },
+        ];
+
+        await tester.pumpWidget(
+          _wrap(const PostDetailScreen(postId: 'feed-molti-commenti'), overrides: repoOverride(api)),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text('COMMENTI PRECEDENTI'));
+        expect(find.text('COMMENTI PRECEDENTI'), findsOneWidget);
+
+        api.failNextFetchComments = Exception('network down');
+        await tester.tap(find.text('COMMENTI PRECEDENTI'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Commenti precedenti non caricati. Riprova.'), findsOneWidget);
+        // Nessuna riscrittura ottimistica: lo stato resta quello della prima
+        // pagina, quindi il bottone di retry è ancora lì.
+        expect(find.text('COMMENTI PRECEDENTI'), findsOneWidget);
+      },
+    );
+
     testWidgets('uscire dal post durante un SEND IT lento non lascia errori (N297)', (tester) async {
       // Il `WidgetRef` dello `State` non sopravvive allo smontaggio: prima di
       // E1.12 la `ref.invalidate` che seguiva l'`await` lanciava uno
