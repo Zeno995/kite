@@ -44,13 +44,21 @@ public enum SessionState: Equatable {
 public final class AppModel {
   public private(set) var state: SessionState = .idle
 
-  /// Ultimo tick live dal recorder (`onTick`): valori SI grezzi (m/s, metri,
-  /// secondi). La conversione a nodi/km/mm:ss è responsabilità delle view
-  /// (concern di presentazione, non di stato applicativo).
-  public private(set) var speedMs: Double = 0
-  public private(set) var distanceM: Double = 0
-  public private(set) var elapsedS: Int = 0
+  /// Ultima istantanea live dal recorder (`onLive`, 1 Hz): valori SI grezzi.
+  /// `speedMs == nil` = nessun fix recente → la view mostra "—" (data honesty).
+  /// La conversione a nodi/km/h:mm:ss è responsabilità delle view (concern di
+  /// presentazione, non di stato applicativo).
+  public private(set) var live = LiveSnapshot(elapsedS: 0, speedMs: nil, distanceM: 0, gps: .searching)
   public private(set) var lastJump: Jump?
+  /// N59: Water Lock attivato all'avvio di questa sessione (schermo bloccato,
+  /// corona per uscire). watchOS non notifica l'uscita manuale dal Water Lock,
+  /// quindi questo resta vero per tutta la sessione: dice "l'abbiamo acceso",
+  /// non "è ancora acceso in questo istante".
+  public private(set) var waterLockActive = false
+
+  /// Clock 1 Hz della sessione in corso (N157), `nil` fuori da `.recording`.
+  private var liveTimer: Task<Void, Never>?
+  private var jumpHaptics = HapticThrottle()
 
   /// Ultimo errore da mostrare (A6): la sessione HealthKit è morta o non è
   /// mai partita. `notice` è invece informativo (recovery riuscita).
@@ -212,10 +220,9 @@ public final class AppModel {
   }
 
   private func beginSession(sport: Sport) {
-    speedMs = 0
-    distanceM = 0
-    elapsedS = 0
+    live = LiveSnapshot(elapsedS: 0, speedMs: nil, distanceM: 0, gps: .searching)
     lastJump = nil
+    jumpHaptics = HapticThrottle()
     lastError = nil
     notice = nil
 
@@ -248,6 +255,8 @@ public final class AppModel {
       // N156: si arriva qui solo dopo che `start` ha atteso i due prompt di
       // sistema, quindi il Water Lock non scatta più con un alert aperto.
       WKInterfaceDevice.current().enableWaterLock()
+      waterLockActive = true
+      startLiveTimer()
     } catch {
       // `workout.begin` fallisce PRIMA che `SessionRecorder.start` scriva
       // `.started` nello store (vedi ordine in `SessionRecorder.start`),
@@ -256,6 +265,7 @@ public final class AppModel {
       lastError = .startFailed(error.localizedDescription)
       self.recorder = nil
       currentStore = nil
+      stopLiveTimer()
       state = .idle
     }
     isStarting = false
@@ -264,16 +274,20 @@ public final class AppModel {
   /// Callback comuni a una sessione nuova (`beginSession`) e a una ripresa
   /// dopo un crash (`resume`).
   private func wire(_ recorder: SessionRecorder) {
-    recorder.onTick = { [weak self] speedMs, distanceM, elapsedS in
-      DispatchQueue.main.async {
-        self?.speedMs = speedMs
-        self?.distanceM = distanceM
-        self?.elapsedS = elapsedS
-      }
+    recorder.onLive = { [weak self] snapshot in
+      DispatchQueue.main.async { self?.live = snapshot }
     }
     recorder.onJump = { [weak self] jump in
       DispatchQueue.main.async {
-        self?.lastJump = jump
+        guard let self else { return }
+        self.lastJump = jump
+        // N158: parità con Hoolan (spec §4.1 "feedback al polso entro 1s"):
+        // il rider atterra col polso abbassato e lo schermo spento, il testo
+        // giallo non lo vede nessuno. `.notification` è l'unico pattern che
+        // si sente attraverso una muta da 4 mm.
+        if self.jumpHaptics.allow(tMs: jump.tTakeoffMs + jump.airtimeMs) {
+          WKInterfaceDevice.current().play(.notification)
+        }
       }
     }
     // A6: la HKWorkoutSession è morta a metà registrazione. I sensori sono
@@ -434,6 +448,7 @@ public final class AppModel {
     stopPrompt = nil
     guard let recorder else { return }
     self.recorder = nil
+    stopLiveTimer()
     let store = currentStore
     currentStore = nil
     state = .saving
@@ -553,6 +568,35 @@ public final class AppModel {
     discardHint = nil
     pendingWorkoutForDiscard = nil
     state = .idle
+  }
+
+  /// Clock 1 Hz che tiene vivo il cronometro anche senza campioni (N157) e
+  /// alimenta la condizione "nessun fix" dell'IdleDetector (E3.5). Non usa
+  /// `Timer`: un `Task` è cancellabile e non richiede un RunLoop attivo.
+  ///
+  /// `start` è l'istante di avvio della sessione, quindi i tMs prodotti qui
+  /// stanno già sulla timeline della sessione — che è ciò che
+  /// `SessionRecorder.tick(nowTMs:)` si aspetta. Per questo il timer è armato
+  /// solo da `beginSession`: dopo una ripresa post-crash la timeline della
+  /// sessione non ricomincia da qui (parte da `startedAt`, e il recorder
+  /// trasla i campioni con `tMsOffset`), quindi lì il live resta alimentato
+  /// dai soli campioni.
+  private func startLiveTimer() {
+    let start = Date()
+    liveTimer?.cancel()
+    liveTimer = Task { @MainActor [weak self] in
+      while !Task.isCancelled {
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        guard let self, self.state == .recording, let recorder = self.recorder else { return }
+        recorder.tick(nowTMs: Int(Date().timeIntervalSince(start) * 1000))
+      }
+    }
+  }
+
+  private func stopLiveTimer() {
+    liveTimer?.cancel()
+    liveTimer = nil
+    waterLockActive = false
   }
 
   /// Nome file univoco per sessione (`session-<UUID>.active`): evita che due

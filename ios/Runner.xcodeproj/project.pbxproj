@@ -19,6 +19,7 @@
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		76BE55576B53B2E8B2466D02 /* TransferManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F700F637457A851B1F3D92D /* TransferManager.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
+		7F663F9C5AE3EAFE96CEB5CD /* WatchTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF535DD7EC4B1040F00FFDCC /* WatchTheme.swift */; };
 		83B75EBD60C1B5613872939B /* LocationProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65BC03C95C80D7B913E74C0 /* LocationProvider.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
@@ -110,6 +111,7 @@
 		A15B55504B466335B74A5BC5 /* Pods-RunnerTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.release.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.release.xcconfig"; sourceTree = "<group>"; };
 		A65BC03C95C80D7B913E74C0 /* LocationProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LocationProvider.swift; sourceTree = "<group>"; };
 		AE0662708F10E8E88C604891 /* InSessionView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InSessionView.swift; sourceTree = "<group>"; };
+		AF535DD7EC4B1040F00FFDCC /* WatchTheme.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchTheme.swift; sourceTree = "<group>"; };
 		B04E3BA4FD3D383B459A9F86 /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
 		B9B270BFE9EA1DFA1BC14AC3 /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
 		C2015C212669B11A74DB02AC /* KiteWatchApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KiteWatchApp.swift; sourceTree = "<group>"; };
@@ -172,6 +174,7 @@
 				90FADE1B59BF6A6BEAF1CD31 /* Info.plist */,
 				0096FFAD5DD37A8D47262BD0 /* Assets.xcassets */,
 				906B66B90363C9D499D1B0B4 /* WatchAppDelegate.swift */,
+				AF535DD7EC4B1040F00FFDCC /* WatchTheme.swift */,
 			);
 			path = KiteWatch;
 			sourceTree = "<group>";
@@ -548,6 +551,7 @@
 				58C3CC1FD2D186616677C270 /* SummaryView.swift in Sources */,
 				76BE55576B53B2E8B2466D02 /* TransferManager.swift in Sources */,
 				FA146942B844403B4A1BC6F3 /* WatchAppDelegate.swift in Sources */,
+				7F663F9C5AE3EAFE96CEB5CD /* WatchTheme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

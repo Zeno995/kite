@@ -6,8 +6,8 @@ import KiteWatchCore
 ///
 /// `WatchPayload` non porta un campo distanza aggregato (decisione Task 6:
 /// non persistita, derivabile dai track point). Riusiamo qui il valore live
-/// già accumulato da `AppModel` durante la sessione (`model.distanceM`,
-/// ultimo tick prima dello Stop) invece di ricalcolarlo dai `track` del
+/// già accumulato da `AppModel` durante la sessione (`model.live.distanceM`,
+/// ultimo snapshot prima dello Stop) invece di ricalcolarlo dai `track` del
 /// payload: stessa cifra vista dall'utente in `InSessionView`, nessuna
 /// logica di aggregazione duplicata nella view.
 struct SummaryView: View {
@@ -76,12 +76,11 @@ struct SummaryView: View {
   }
 
   private var durationText: String {
-    let s = payload.summary.durationS
-    return String(format: "%02d:%02d", s / 60, s % 60)
+    DurationFormat.hms(payload.summary.durationS)
   }
 
   private var distanceText: String {
-    String(format: "%.2f km", model.distanceM / 1000)
+    String(format: "%.2f km", model.live.distanceM / 1000)
   }
 
   /// Salto "massimo" = altezza più alta registrata (coerente col formato

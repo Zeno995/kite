@@ -1,10 +1,9 @@
 import SwiftUI
 import KiteWatchCore
 
-/// Schermata iniziale: scelta sport + avvio sessione (contratto Task 7).
-/// Styling placeholder — alto contrasto e tap target grandi per uso con mani
-/// bagnate/guanti al sole (spec §4.1 "UX polso"), la grafica definitiva
-/// arriva da un task successivo di design.
+/// Schermata iniziale: scelta sport + avvio sessione. Alto contrasto e tap
+/// target grandi per uso con mani bagnate/guanti al sole (spec §4.1 "UX
+/// polso"); colori e tipografia dai token di `WatchTheme` (ui-spec §1.1/§1.4).
 struct StartView: View {
   let model: AppModel
 
@@ -14,7 +13,7 @@ struct StartView: View {
     VStack(spacing: 10) {
       Text("Kite")
         .font(.headline)
-        .foregroundStyle(.white)
+        .foregroundStyle(WatchTheme.textPrimary)
 
       HStack(spacing: 8) {
         sportButton(.kite, label: "Kite")
@@ -29,10 +28,11 @@ struct StartView: View {
           .frame(maxWidth: .infinity, minHeight: 44)
       }
       .buttonStyle(.borderedProminent)
-      .tint(.green)
+      // Unica azione primaria della schermata (ui-spec §1.3 "one signal").
+      .tint(WatchTheme.signal)
     }
     .padding()
-    .background(Color.black)
+    .background(WatchTheme.ink)
     // N55: un avvio fallito (permesso negato, HealthKit che rifiuta) tornava
     // alla schermata iniziale senza dire nulla.
     .alert("Impossibile avviare", isPresented: Binding(
@@ -61,7 +61,7 @@ struct StartView: View {
         .frame(maxWidth: .infinity, minHeight: 44)
     }
     .buttonStyle(.bordered)
-    .tint(selectedSport == sport ? .blue : .gray)
-    .foregroundStyle(.white)
+    .tint(selectedSport == sport ? WatchTheme.measure : WatchTheme.surface)
+    .foregroundStyle(WatchTheme.textPrimary)
   }
 }

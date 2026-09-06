@@ -105,14 +105,14 @@ final class SessionRecorderTests: XCTestCase {
     XCTAssertTrue(workout.ended)
   }
 
-  // MARK: (2) track points = campioni location con baro riempito
+  // MARK: (2) track points = campioni location con baro riempito + live snapshot
 
-  func testTrackPointsCarryLastKnownBaroAltitudeAndFeedOnTick() throws {
+  func testTrackPointsCarryLastKnownBaroAltitudeAndFeedOnLive() throws {
     let location = FakeLocationProvider(); let motion = FakeMotionProvider()
     let workout = FakeWorkoutController()
     let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
-    var ticks: [(speedMs: Double, distanceM: Double, elapsedS: Int)] = []
-    recorder.onTick = { ticks.append(($0, $1, $2)) }
+    var lives: [LiveSnapshot] = []
+    recorder.onLive = { lives.append($0) }
 
     try recorder.start(sport: .kite)
     motion.emit(MotionSample(tMs: 0, vertG: 1.0, altM: 1.5))       // stabilisce baro prima del 1° fix
@@ -129,11 +129,14 @@ final class SessionRecorderTests: XCTestCase {
     XCTAssertEqual(payload.track[1].speedMs, 6.0)
     XCTAssertEqual(payload.track[1].baroAltM, 2.5, "deve riflettere l'ultima quota nota, non la prima")
 
-    XCTAssertEqual(ticks.count, 2)
-    XCTAssertEqual(ticks[1].elapsedS, 1)
-    XCTAssertEqual(ticks[1].speedMs, 6.0)
+    // Cadenza 1 Hz (ui-spec §1.7 "Watch redraws at 1 Hz"): un solo snapshot
+    // per secondo di sessione, non uno per campione.
+    XCTAssertEqual(lives.count, 2)
+    XCTAssertEqual(lives[1].elapsedS, 1)
+    XCTAssertEqual(lives[1].speedMs, 6.0)
+    XCTAssertEqual(lives[1].gps, .good)
     // distanza accumulata come speedMs * dt tra fix successivi (scelta documentata in SessionRecorder)
-    XCTAssertEqual(ticks[1].distanceM, 6.0 * 1.0, accuracy: 0.001)
+    XCTAssertEqual(lives[1].distanceM, 6.0 * 1.0, accuracy: 0.001)
   }
 
   // MARK: (3) salto sintetico → onJump + jumpsOnDevice
@@ -327,8 +330,8 @@ final class SessionRecorderTests: XCTestCase {
     // Crash a 900s, app rilanciata a 905s.
     let resumedAt = fixedDate.addingTimeInterval(905)
     let recorder = makeRecorder(location, motion, workout, storeURL: tempFile(), now: { resumedAt })
-    var ticks: [(speedMs: Double, distanceM: Double, elapsedS: Int)] = []
-    recorder.onTick = { ticks.append(($0, $1, $2)) }
+    var lives: [LiveSnapshot] = []
+    recorder.onLive = { lives.append($0) }
 
     try recorder.resume(draft: draft, events: events, recovered: "hk")
     // Origine rifondata dai provider reali: entrambi gli stream ripartono da 0.
@@ -343,9 +346,9 @@ final class SessionRecorderTests: XCTestCase {
                   "la traccia deve restare strettamente monotona dopo una ripresa")
     XCTAssertEqual(payload.summary.durationS, 906,
                    "durationS non deve restare congelata al valore pre-crash")
-    XCTAssertEqual(ticks.first?.elapsedS, 905,
+    XCTAssertEqual(lives.first?.elapsedS, 905,
                    "il cronometro riprende da dov'era, non da 00:00")
-    XCTAssertEqual(ticks.last?.elapsedS, 906)
+    XCTAssertEqual(lives.last?.elapsedS, 906)
     // Le finestre imu passano dallo stesso offset.
     XCTAssertEqual(payload.imu.map { $0.tMs }, [905_000])
   }
@@ -364,16 +367,16 @@ final class SessionRecorderTests: XCTestCase {
     // 6 m/s * 10 s = 60 m già percorsi prima del crash (stessa formula del live).
     let resumedAt = fixedDate.addingTimeInterval(20)
     let recorder = makeRecorder(location, motion, workout, storeURL: tempFile(), now: { resumedAt })
-    var ticks: [(speedMs: Double, distanceM: Double, elapsedS: Int)] = []
-    recorder.onTick = { ticks.append(($0, $1, $2)) }
+    var lives: [LiveSnapshot] = []
+    recorder.onLive = { lives.append($0) }
 
     try recorder.resume(draft: draft, events: events, recovered: "hk")
     // 5 s dopo la ripresa (tMs 25_000 in sessione) a 4 m/s: +20 m dalla ripresa,
     // NON dall'ultimo fix pre-crash (il buco non è misurabile e non va inventato).
     location.emit(LocationSample(tMs: 5000, lat: 43.002, lon: 10.002, speedMs: 4, accuracyM: 4))
 
-    XCTAssertEqual(ticks.count, 1)
-    XCTAssertEqual(ticks[0].distanceM, 80.0, accuracy: 0.001,
+    XCTAssertEqual(lives.count, 1)
+    XCTAssertEqual(lives[0].distanceM, 80.0, accuracy: 0.001,
                    "la distanza deve ripartire dai 60 m già percorsi, non da zero")
     _ = try recorder.stop()
   }
@@ -452,5 +455,48 @@ final class SessionRecorderTests: XCTestCase {
       location.emit(LocationSample(tMs: t, lat: 43, lon: 10, speedMs: 0.2, accuracyM: 5))
     }
     XCTAssertEqual(reasons, [.stationary])
+  }
+
+  // MARK: (14) N157 — il tempo scorre anche senza un solo fix GPS
+
+  func testElapsedAdvancesFromMotionAndTickWithoutAnyGpsFix() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
+    var lives: [LiveSnapshot] = []
+    recorder.onLive = { lives.append($0) }
+
+    try recorder.start(sport: .kite)
+    // Solo IMU (cold fix GPS in corso): il timer deve comunque avanzare.
+    for i in 0...150 { motion.emit(MotionSample(tMs: i * 20, vertG: 1.0, altM: 0)) }
+    XCTAssertEqual(lives.map { $0.elapsedS }, [0, 1, 2, 3])
+    XCTAssertTrue(lives.allSatisfy { $0.speedMs == nil }, "senza fix la velocità è '—', mai 0.0")
+    XCTAssertTrue(lives.allSatisfy { $0.gps == .searching })
+
+    // Clock esterno 1 Hz (AppModel): avanza anche a sensori muti.
+    recorder.tick(nowTMs: 10_000)
+    XCTAssertEqual(lives.last?.elapsedS, 10)
+  }
+
+  // MARK: (15) N157 — dropout GPS: la velocità torna nil, la durata non torna indietro
+
+  func testStaleFixDropsSpeedToNilAndKeepsElapsedMonotonic() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
+    var lives: [LiveSnapshot] = []
+    recorder.onLive = { lives.append($0) }
+
+    try recorder.start(sport: .kite)
+    location.emit(LocationSample(tMs: 0, lat: 43, lon: 10, speedMs: 7.0, accuracyM: 5.0))
+    XCTAssertEqual(lives.last?.speedMs, 7.0)
+
+    recorder.tick(nowTMs: WatchThresholds.gpsFixStaleAfterMs + 1000)
+    XCTAssertNil(lives.last?.speedMs, "fix vecchio: mai riproporre l'ultima velocità come attuale")
+    XCTAssertEqual(lives.last?.gps, .weak)
+
+    recorder.tick(nowTMs: WatchThresholds.gpsLostAfterMs + 1000)
+    XCTAssertEqual(lives.last?.gps, .lost)
+    XCTAssertEqual(lives.last?.elapsedS, (WatchThresholds.gpsLostAfterMs + 1000) / 1000)
   }
 }

@@ -2,25 +2,28 @@ import SwiftUI
 import KiteWatchCore
 
 /// Schermata durante la sessione attiva: velocità/durata/distanza live +
-/// ultimo salto rilevato, bottone Stop grande (contratto Task 7).
+/// stato GPS/Water Lock + ultimo salto rilevato, bottone Stop grande.
 ///
-/// Conversioni di presentazione (nodi, mm:ss, km) fatte qui: `AppModel`
-/// espone i valori SI grezzi dal tick del recorder, la formattazione è
-/// competenza della view, non dello stato applicativo.
+/// Conversioni di presentazione (nodi, h:mm:ss, km) fatte qui: `AppModel`
+/// espone i valori SI grezzi di `LiveSnapshot`, la formattazione è competenza
+/// della view. Velocità sconosciuta = "—", mai 0.0 (data honesty).
 struct InSessionView: View {
   let model: AppModel
 
   var body: some View {
     VStack(spacing: 6) {
+      gpsBadge
+
       Text(speedText)
-        .font(.system(size: 40, weight: .bold, design: .rounded))
-        .foregroundStyle(.white)
+        .font(WatchTheme.metric(40))
+        .monospacedDigit()
+        .foregroundStyle(WatchTheme.textPrimary)
       Text("nodi")
-        .font(.caption)
-        .foregroundStyle(.white.opacity(0.85))
+        .font(WatchTheme.label)
+        .foregroundStyle(WatchTheme.textSecondary)
 
       HStack(spacing: 16) {
-        statColumn(value: durationText, label: "durata")
+        statColumn(value: DurationFormat.hms(model.live.elapsedS), label: "durata")
         statColumn(value: distanceText, label: "km")
       }
       .padding(.top, 2)
@@ -28,25 +31,75 @@ struct InSessionView: View {
       if let jump = model.lastJump {
         Text(jumpText(jump))
           .font(.callout.bold())
-          .foregroundStyle(.yellow)
+          .monospacedDigit()
+          .foregroundStyle(WatchTheme.signal)
           .padding(.top, 2)
       }
 
       Button {
-        model.requestStop()
+        model.requestStop()   // E3.5: conferma a due passi
       } label: {
         Text("Stop")
           .font(.title3.bold())
           .frame(maxWidth: .infinity, minHeight: 56)
       }
       .buttonStyle(.borderedProminent)
-      .tint(.red)
+      .tint(WatchTheme.alert)
       .padding(.top, 4)
     }
     .padding()
-    .background(Color.black)
+    .background(WatchTheme.ink)
     .overlay {
       if let prompt = model.stopPrompt { stopPromptOverlay(prompt) }
+    }
+  }
+
+  /// N59/N157: stato dell'aggancio GPS sempre a schermo + indicatore Water
+  /// Lock, con i colori dei due glifi omonimi di ui-spec §04 (gps lock verde,
+  /// water lock cyan). Dimensione allineata all'etichetta mono che accompagna
+  /// l'icona, non ai 20 pt del glifo standalone.
+  private var gpsBadge: some View {
+    HStack(spacing: 6) {
+      Image(systemName: gpsIcon)
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(gpsColor)
+      Text(gpsLabel)
+        .font(WatchTheme.label)
+        .foregroundStyle(WatchTheme.textSecondary)
+      if model.waterLockActive {
+        Image(systemName: "drop.fill")
+          .font(.system(size: 11))
+          .foregroundStyle(WatchTheme.measure)
+          .accessibilityLabel("Water Lock attivo")
+      }
+    }
+    .accessibilityElement(children: .combine)
+  }
+
+  private var gpsIcon: String {
+    switch model.live.gps {
+    case .good: return "location.fill"
+    case .weak: return "location"
+    case .searching: return "location.magnifyingglass"
+    case .lost: return "location.slash"
+    }
+  }
+
+  private var gpsColor: Color {
+    switch model.live.gps {
+    case .good: return WatchTheme.ok
+    case .weak: return WatchTheme.textSecondary
+    case .searching: return WatchTheme.textSecondary
+    case .lost: return WatchTheme.alert
+    }
+  }
+
+  private var gpsLabel: String {
+    switch model.live.gps {
+    case .good: return "GPS"
+    case .weak: return "GPS debole"
+    case .searching: return "GPS in ricerca"
+    case .lost: return "GPS perso"
     }
   }
 
@@ -62,17 +115,17 @@ struct InSessionView: View {
   /// ridisegna.
   private func stopPromptOverlay(_ prompt: StopPrompt) -> some View {
     ZStack {
-      Color.black.opacity(0.94).ignoresSafeArea()
+      WatchTheme.ink.opacity(0.94).ignoresSafeArea()
       ScrollView {
         VStack(spacing: 8) {
           Text(promptTitle(prompt))
             .font(.headline)
             .multilineTextAlignment(.center)
-            .foregroundStyle(.white)
+            .foregroundStyle(WatchTheme.textPrimary)
           if case .idle(_, let s) = prompt {
             Text("Stop automatico fra \(s) s")
               .font(.footnote.monospacedDigit())
-              .foregroundStyle(.white.opacity(0.85))
+              .foregroundStyle(WatchTheme.textSecondary)
           }
           Button {
             model.confirmStop()
@@ -80,7 +133,7 @@ struct InSessionView: View {
             Text("Termina sessione").frame(maxWidth: .infinity, minHeight: 48)
           }
           .buttonStyle(.borderedProminent)
-          .tint(.red)
+          .tint(WatchTheme.alert)
           Button {
             model.dismissStopPrompt()
           } label: {
@@ -111,28 +164,23 @@ struct InSessionView: View {
     VStack(spacing: 1) {
       Text(value)
         .font(.body.bold())
-        .foregroundStyle(.white)
+        .monospacedDigit()
+        .foregroundStyle(WatchTheme.textPrimary)
       Text(label)
-        .font(.caption2)
-        .foregroundStyle(.white.opacity(0.85))
+        .font(WatchTheme.label)
+        .foregroundStyle(WatchTheme.textSecondary)
     }
   }
 
-  /// Nodi = m/s * 1.94384, 1 decimale (contratto).
+  /// Nodi = m/s * 1.94384, 1 decimale. Senza fix recente: "—".
   private var speedText: String {
-    String(format: "%.1f", model.speedMs * 1.94384)
-  }
-
-  /// mm:ss (contratto).
-  private var durationText: String {
-    let m = model.elapsedS / 60
-    let s = model.elapsedS % 60
-    return String(format: "%02d:%02d", m, s)
+    guard let speedMs = model.live.speedMs else { return "—" }
+    return String(format: "%.1f", speedMs * 1.94384)
   }
 
   /// km (contratto).
   private var distanceText: String {
-    String(format: "%.2f", model.distanceM / 1000)
+    String(format: "%.2f", model.live.distanceM / 1000)
   }
 
   /// "H 2.4m · 0.8s" (contratto, formato esatto dal brief).

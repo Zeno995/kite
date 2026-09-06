@@ -39,4 +39,14 @@ public enum WatchThresholds {
   public static let gpsSilenceAfterMs = 600_000
   /// Sotto questa durata (s) lo stop propone lo scarto (N167/N231).
   public static let minSessionDurationS = 60
+  /// Accuratezza orizzontale entro cui il fix è considerato agganciato (m,
+  /// ui-spec §04 icona "gps lock").
+  public static let gpsGoodAccuracyM = 20.0
+  /// Oltre questa età l'ultimo fix non alimenta più la velocità live: la UI
+  /// mostra "—" invece di ripetere un valore vecchio (ms).
+  public static let gpsFixStaleAfterMs = 5_000
+  /// Oltre questa età il GPS è dichiarato perso in UI (ms).
+  public static let gpsLostAfterMs = 30_000
+  /// Intervallo minimo fra due feedback aptici di salto (ms).
+  public static let jumpHapticMinIntervalMs = 1_000
 }

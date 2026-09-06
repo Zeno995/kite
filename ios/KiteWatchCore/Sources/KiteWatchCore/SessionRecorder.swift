@@ -87,11 +87,28 @@ public final class SessionRecorder {
   private var distanceM: Double = 0
   private var lastLocationTMs: Int?
 
+  /// Ultimo fix GPS ricevuto, come lo vede la UI: istante sulla timeline della
+  /// sessione, velocità e accuratezza dichiarate. Separati da `lastLocationTMs`
+  /// (che serve all'integrazione della distanza) perché qui conta l'ETÀ del
+  /// fix, non l'intervallo fra due fix.
+  private var lastFixTMs: Int?
+  private var lastFixSpeedMs: Double?
+  private var lastFixAccuracyM: Double?
+  /// Tempo "adesso" della sessione, monotono: il massimo fra tutti i tMs visti
+  /// (campioni o clock esterno).
+  private var liveNowTMs = 0
+  /// Ultimo secondo già emesso su `onLive`; -1 = nessuno.
+  private var lastLiveSecond = -1
+
   public private(set) var lastJump: Jump?
   /// Feedback UI: deve arrivare entro <1s dal salto (spec), qui è sincrono
   /// alla chiamata del detector quindi immediato.
   public var onJump: ((Jump) -> Void)?
-  public var onTick: ((_ speedMs: Double, _ distanceM: Double, _ elapsedS: Int) -> Void)?
+  /// Istantanea live a 1 Hz. Sostituisce `onTick`: quella era invocata SOLO
+  /// dal ramo location, quindi senza fix GPS durata e velocità restavano a
+  /// 00:00/0.0 (N157). Ora la emette qualunque sorgente di tempo — campioni
+  /// location, campioni motion o il clock esterno di `tick(nowTMs:)`.
+  public var onLive: ((LiveSnapshot) -> Void)?
   /// Sessione HealthKit fallita a metà registrazione (A6): i sensori sono già
   /// stati fermati quando questo arriva, il chiamante decide cosa mostrare.
   public var onWorkoutFailure: ((Error) -> Void)?
@@ -115,7 +132,7 @@ public final class SessionRecorder {
   /// campioni ripartirebbero da tMs ≈ 0 mentre gli eventi già registrati sono
   /// a centinaia di secondi. Senza questa traslazione la traccia diventerebbe
   /// non monotona ([0…900000, 0, 1000, …]), `durationS` (= `lastTMs`/1000)
-  /// resterebbe congelata al valore pre-crash e `onTick` rimanderebbe il
+  /// resterebbe congelata al valore pre-crash e `onLive` rimanderebbe il
   /// cronometro a 00:00.
   private var tMsOffset = 0
 
@@ -158,7 +175,7 @@ public final class SessionRecorder {
         trackPoints.append(p)
         updateLastTMs(p.tMs)
         // La distanza va RICOSTRUITA dai fix recuperati con la stessa formula
-        // del percorso live: senza, dopo una ripresa `onTick` ripartirebbe da
+        // del percorso live: senza, dopo una ripresa `onLive` ripartirebbe da
         // 0 metri mentre il cronometro continua, e la InSessionView mostrerebbe
         // un numero che contraddice la sessione (0,2 km su una da 15 km).
         accumulateDistance(tMs: p.tMs, speedMs: p.speedMs)
@@ -168,6 +185,17 @@ public final class SessionRecorder {
         jumps.append(j); lastJump = j
       }
     }
+    // Stato live ripristinato dagli stessi fix recuperati: il cronometro
+    // riprende da `lastTMs` (non da 00:00) e il primo snapshot dopo la ripresa
+    // dice la verità sull'età del fix pre-crash invece di ripartire da
+    // "searching" con una traccia già piena. `lastLiveSecond = -1` perché il
+    // primo `emitLive` dopo la ripresa deve passare, qualunque secondo sia.
+    lastFixTMs = trackPoints.last?.tMs
+    lastFixSpeedMs = trackPoints.last?.speedMs
+    lastFixAccuracyM = trackPoints.last?.accuracyM
+    liveNowTMs = lastTMs
+    lastLiveSecond = -1
+
     // `lastAltM` NON viene ripristinato dai `baroAltM` recuperati di proposito:
     // `CMAltimeter` fornisce quota RELATIVA e rifonda la propria origine ad ogni
     // `startRelativeAltitudeUpdates`, quindi i valori pre-crash e quelli post
@@ -213,6 +241,11 @@ public final class SessionRecorder {
     lastFlushTMs = 0
     distanceM = 0
     lastLocationTMs = nil
+    lastFixTMs = nil
+    lastFixSpeedMs = nil
+    lastFixAccuracyM = nil
+    liveNowTMs = 0
+    lastLiveSecond = -1
     tMsOffset = 0
     jumpDetector = JumpDetector()
     imuAggregator = ImuAggregator()
@@ -295,11 +328,13 @@ public final class SessionRecorder {
                          imu: imuWindows, jumpsOnDevice: jumps)
   }
 
-  /// Clock esterno 1 Hz (E3.7 lo alimenta da un Timer), sulla timeline della
-  /// sessione: serve per la condizione "nessun fix", che per definizione non
-  /// può arrivare dai campioni.
+  /// Clock esterno 1 Hz (`AppModel`), sulla timeline della sessione: alimenta
+  /// la condizione "nessun fix" dell'IdleDetector — che per definizione non può
+  /// arrivare dai campioni — e tiene vivo il live anche quando entrambi gli
+  /// stream sensore tacciono (GPS non ancora agganciato, IMU non disponibile).
   public func tick(nowTMs: Int) {
     if let reason = idleDetector.tick(nowTMs: nowTMs) { onIdle?(reason) }
+    emitLive(nowTMs: nowTMs)
   }
 
   /// L'utente ha risposto "continua" al prompt di auto-stop: il detector
@@ -316,8 +351,12 @@ public final class SessionRecorder {
 
     accumulateDistance(tMs: tMs, speedMs: sample.speedMs)
 
+    lastFixTMs = tMs
+    lastFixSpeedMs = sample.speedMs
+    lastFixAccuracyM = sample.accuracyM
+
     updateLastTMs(tMs)
-    onTick?(sample.speedMs, distanceM, tMs / 1000)
+    emitLive(nowTMs: tMs)
 
     // Il detector vede `tMs` (timeline della sessione), non `sample.tMs`
     // (timeline dei provider, rifondata a 0 da ogni `resume`): `tick(nowTMs:)`
@@ -351,13 +390,14 @@ public final class SessionRecorder {
     }
 
     updateLastTMs(tMs)
+    emitLive(nowTMs: tMs)
     maybeFlush(tMs)
   }
 
   /// Distanza: accumulo speedMs * dt tra fix successivi. Scelta deliberata
   /// rispetto a un haversine su lat/lon: più semplice, deterministica nei
   /// test e già "smoothed" dal GPS stesso (speed) invece di derivare da
-  /// coordinate rumorose; sufficiente per il feedback live di onTick (non
+  /// coordinate rumorose; sufficiente per il feedback live di onLive (non
   /// persistito nel payload). Condivisa fra il percorso live e il replay dei
   /// fix recuperati in `resume`, così i due non possono divergere.
   private func accumulateDistance(tMs: Int, speedMs: Double) {
@@ -370,6 +410,24 @@ public final class SessionRecorder {
 
   private func updateLastTMs(_ tMs: Int) {
     if tMs > lastTMs { lastTMs = tMs }
+  }
+
+  /// Emette al massimo uno snapshot per secondo di sessione: 50 Hz di IMU non
+  /// devono ridisegnare la UI 50 volte (ui-spec §1.7). `liveNowTMs` è
+  /// monotono: un campione arretrato non fa tornare indietro il cronometro.
+  private func emitLive(nowTMs: Int) {
+    liveNowTMs = max(liveNowTMs, nowTMs)
+    let second = liveNowTMs / 1000
+    guard second != lastLiveSecond else { return }
+    lastLiveSecond = second
+
+    let ageMs = lastFixTMs.map { liveNowTMs - $0 }
+    let fresh = (ageMs ?? Int.max) <= WatchThresholds.gpsFixStaleAfterMs
+    onLive?(LiveSnapshot(
+      elapsedS: second,
+      speedMs: fresh ? lastFixSpeedMs : nil,
+      distanceM: distanceM,
+      gps: GpsQuality.evaluate(lastFixAgeMs: ageMs, accuracyM: lastFixAccuracyM)))
   }
 
   private func maybeFlush(_ tMs: Int) {
