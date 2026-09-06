@@ -12,6 +12,17 @@ const double kMaxGpsAccuracyM = 20;
 /// Sotto questa velocità il rider è considerato fermo.
 const double kMovingSpeedMs = 1.5;
 
+/// Distacco temporale massimo fra due punti traccia consecutivi entro cui
+/// l'intervallo è considerato "misurato". Oltre questa soglia c'è un buco
+/// (punti scartati da `cleanTrack`, GPS perso, watch in tasca): del tratto
+/// mancante non si sa nulla, quindi non viene accreditato né come tempo in
+/// movimento né come distanza né come tempo sul foil. 5 s = cinque volte la
+/// cadenza nominale a 1 Hz, abbastanza per assorbire un fix saltato senza
+/// mai coprire un buco reale. Soglia solo Dart: il watch non calcola
+/// distanza o tempo persistiti (cfr. `SessionRecorder.swift:170-178`, valore
+/// live mai incluso nel payload).
+const int kMaxSampleGapMs = 5000;
+
 /// Airtime minimo perché un candidato salto sia valido.
 const int kJumpMinAirtimeMs = 300;
 

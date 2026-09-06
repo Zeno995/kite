@@ -40,9 +40,16 @@ FoilMetrics computeFoilMetrics({
   var pumpCount = 0;
   var inPump = false;
   for (var i = 1; i < track.length; i++) {
-    final p = track[i];
-    final dt = p.tMs - track[i - 1].tMs;
-    final w = bySecond[p.tMs ~/ 1000];
+    final TrackPoint p = track[i];
+    final int dt = p.tMs - track[i - 1].tMs;
+    // A53: oltre kMaxSampleGapMs l'intervallo è un buco, non un secondo di
+    // sessione — né a numeratore (foil) né a denominatore (movimento), e
+    // interrompe l'eventuale burst di pumping in corso.
+    if (dt <= 0 || dt > kMaxSampleGapMs) {
+      inPump = false;
+      continue;
+    }
+    final ImuWindow? w = bySecond[p.tMs ~/ 1000];
     if (p.speedMs >= kMovingSpeedMs) movingMs += dt;
     if (w == null) {
       inPump = false;

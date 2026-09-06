@@ -41,12 +41,19 @@ SpeedStats computeSpeedStats(List<TrackPoint> track) {
   var movingSpeedSum = 0.0;
   var movingCount = 0;
   for (var i = 0; i < track.length; i++) {
-    final p = track[i];
+    final TrackPoint p = track[i];
     if (p.speedMs > maxS) maxS = p.speedMs;
     if (i > 0) {
-      final prev = track[i - 1];
-      distance += haversineM(prev.lat, prev.lon, p.lat, p.lon);
-      if (p.speedMs >= kMovingSpeedMs) movingMs += p.tMs - prev.tMs;
+      final TrackPoint prev = track[i - 1];
+      final int dtMs = p.tMs - prev.tMs;
+      // Un intervallo conta solo se è stato davvero misurato (niente buchi,
+      // A53) e solo se il rider si stava muovendo (A54): da fermo il jitter
+      // GPS a 1 Hz somma chilometri mai percorsi, e quel valore finisce nel
+      // tile distanza e nel backend community (`sync_api.dart` `distance_m`).
+      if (dtMs > 0 && dtMs <= kMaxSampleGapMs && p.speedMs >= kMovingSpeedMs) {
+        distance += haversineM(prev.lat, prev.lon, p.lat, p.lon);
+        movingMs += dtMs;
+      }
     }
     if (p.speedMs >= kMovingSpeedMs) {
       movingSpeedSum += p.speedMs;

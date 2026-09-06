@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/domain/track_point.dart';
 import 'package:kite/metrics/speed_stats.dart';
 
+import '../fixtures/synth.dart';
+
 void main() {
   test('traccia vuota → tutto zero', () {
     final s = computeSpeedStats([]);
@@ -13,21 +15,40 @@ void main() {
 
   test('max, media in movimento, distanza e tempo su traccia nota', () {
     // 3 punti a 1s di distanza, spostamento 0.001° lat ≈ 111.2 m ciascuno.
-    // Il punto fermo (0.5 m/s) non conta per media e tempo in movimento.
-    final track = [
+    // Il punto fermo (0.5 m/s) non conta né per la media, né per il tempo in
+    // movimento, né per la DISTANZA: quel tratto è jitter, non strada fatta.
+    final List<TrackPoint> track = <TrackPoint>[
       const TrackPoint(tMs: 0, lat: 43.000, lon: 10.0, speedMs: 10),
       const TrackPoint(tMs: 1000, lat: 43.001, lon: 10.0, speedMs: 14),
       const TrackPoint(tMs: 2000, lat: 43.002, lon: 10.0, speedMs: 0.5),
     ];
-    final s = computeSpeedStats(track);
+    final SpeedStats s = computeSpeedStats(track);
     expect(s.maxSpeedMs, 14);
     expect(s.avgMovingSpeedMs, closeTo(12, 0.001)); // (10+14)/2
-    expect(s.distanceM, closeTo(222.4, 2));
-    expect(s.movingTimeS, 1); // solo il secondo 0→1000 termina su punto in movimento
+    expect(s.distanceM, closeTo(111.2, 2), reason: 'solo il primo intervallo è in movimento');
+    expect(s.movingTimeS, 1);
   });
 
   test('round-trip JSON', () {
     const s = SpeedStats(maxSpeedMs: 1, avgMovingSpeedMs: 2, distanceM: 3, movingTimeS: 4);
     expect(SpeedStats.fromJson(s.toJson()).toJson(), s.toJson());
+  });
+
+  // A54 — da fermo il jitter non è distanza
+  test('300 s di jitter da fermo: distanza e tempo in movimento restano a zero', () {
+    final SynthSession s = buildStationaryJitterSession(seconds: 300);
+    final SpeedStats stats = computeSpeedStats(s.payload.track);
+    expect(stats.distanceM, s.expectedDistanceM);
+    expect(stats.movingTimeS, s.expectedMovingTimeS);
+    expect(stats.avgMovingSpeedMs, 0);
+  });
+
+  // A53 — un buco temporale non è tempo in movimento
+  test('buco GPS di 600 s: il gap non viene accreditato come tempo in movimento', () {
+    final SynthSession s = buildGpsGapSession(gapS: 600);
+    final SpeedStats stats = computeSpeedStats(s.payload.track);
+    expect(stats.movingTimeS, s.expectedMovingTimeS); // 1798, non 2398
+    expect(stats.distanceM, closeTo(17980, 50),
+        reason: 'i due tratti a 10 m/s, senza inventare il tratto mancante');
   });
 }
