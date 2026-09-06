@@ -121,6 +121,20 @@ public final class SessionRecorder {
     motion.stop()
     workout.end()
 
+    // Salto già atterrato ma non ancora emesso: il detector rinvia
+    // l'emissione di 200 ms (finestra di picco dell'impatto) o 300 ms
+    // (conferma dell'atterraggio morbido), e chi ferma il workout subito dopo
+    // l'atterraggio cade proprio lì. Stesso motivo del flush imu qui sotto, e
+    // stesso trattamento del percorso live: collezione in memoria, evento su
+    // store (così lo recupera anche il recovery da crash), `lastJump` e
+    // `onJump`.
+    if let jump = jumpDetector.flush() {
+      jumps.append(jump)
+      store.append(.jump(jump))
+      lastJump = jump
+      onJump?(jump)
+    }
+
     // Finestra imu in corso (secondo parziale finale): senza questo flush
     // esplicito andrebbe persa, dato che ImuAggregator la chiude solo al
     // cambio di secondo successivo (che a fine sessione non arriva mai).

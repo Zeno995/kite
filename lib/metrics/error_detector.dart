@@ -38,6 +38,11 @@ List<RidingIssue> detectIssues({
 
   for (final j in jumps) {
     if (j.landingPeakG >= kHardLandingG) {
+      // `tTakeoffMs + airtimeMs` è un limite inferiore dell'atterraggio, non
+      // l'atterraggio: dopo N227 `airtimeMs` misura il solo volo e la latenza
+      // spike→freefall (fino a 500 ms) non viaggia nel payload — vedi il doc
+      // di `refineJumps`. L'issue è quindi ancorata fino a mezzo secondo
+      // prima dell'impatto reale. Correzione dell'ancora: A51, task E2.6.
       issues.add(RidingIssue(
           kind: IssueKind.hardLanding, tMs: j.tTakeoffMs + j.airtimeMs));
     }

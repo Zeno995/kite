@@ -1,7 +1,7 @@
 import Foundation
 
-/// Rilevatore salti in tempo reale su stream 50Hz (vertG totale + quota baro).
-/// Macchina a stati:
+/// Rilevatore salti in tempo reale su stream 50Hz (vertG totale + quota baro
+/// opzionale). Macchina a stati:
 /// `riding` → `takeoff` (spike) → `airborne` (caduta libera) → `landing`
 /// (finestra di picco dell'impatto) → `Jump`.
 ///
@@ -12,14 +12,23 @@ import Foundation
 ///   mostrata né sommata in `total_airtime_s` (N227);
 /// - `tTakeoffMs` resta l'istante dello spike: è l'ancora con cui il replay
 ///   e il refiner si allineano alla traccia GPS e alle finestre IMU.
+///   Attenzione: proprio perché `airtimeMs` non include più la latenza,
+///   `tTakeoffMs + airtimeMs` **non** è l'istante di atterraggio ma un suo
+///   limite inferiore (l'atterraggio arriva fino a `jumpFreefallWindowMs`
+///   più tardi). Chi ha bisogno dell'atterraggio deve tenerne conto.
+///
+/// Chi consuma il detector deve chiamare `flush()` quando lo stream finisce:
+/// l'emissione di un salto è rinviata di 200-300 ms rispetto all'atterraggio
+/// (finestra di picco / banda assestata) e senza flush l'ultimo salto della
+/// sessione si perde.
 public struct JumpDetector {
   private enum State {
     case riding
-    case takeoff(tMs: Int, baseAlt: Double)
-    case airborne(tMs: Int, tFreefallMs: Int, baseAlt: Double, maxAlt: Double,
+    case takeoff(tMs: Int, baseAlt: Double?)
+    case airborne(tMs: Int, tFreefallMs: Int, baseAlt: Double?, maxAlt: Double?,
                   settledSinceMs: Int?, peakG: Double)
     case landing(tMs: Int, tFreefallMs: Int, tLandingMs: Int,
-                 baseAlt: Double, maxAlt: Double, peakG: Double)
+                 baseAlt: Double?, maxAlt: Double?, peakG: Double)
   }
 
   private var state: State = .riding
@@ -31,7 +40,7 @@ public struct JumpDetector {
 
   public init() {}
 
-  public mutating func add(vertG: Double, altM: Double, tMs: Int) -> Jump? {
+  public mutating func add(vertG: Double, altM: Double?, tMs: Int) -> Jump? {
     switch state {
     case .riding:
       if vertG >= WatchThresholds.jumpTakeoffPeakG {
@@ -49,7 +58,10 @@ public struct JumpDetector {
       return nil
 
     case .airborne(let t0, let tFree, let baseAlt, let maxAlt, let settledSince, let peakG):
-      let newMax = max(maxAlt, altM)
+      // `nil` propaga: se manca una delle due quote l'altezza non è
+      // misurabile e vale 0 — il consumatore la scarta via
+      // `SessionSummary.baroAvailable == false`, non la mostra.
+      let newMax: Double? = [maxAlt, altM].compactMap { $0 }.max()
       let newPeak = max(peakG, vertG)
       if tMs - tFree > WatchThresholds.jumpMaxAirtimeMs {
         rejectedOverMaxAirtimeCount += 1
@@ -91,11 +103,55 @@ public struct JumpDetector {
     }
   }
 
+  /// Chiude il salto rimasto in sospeso quando lo stream finisce (fine
+  /// sessione), come `ImuAggregator.flush()` fa con il secondo parziale.
+  /// Serve perché l'emissione è **rinviata**: dopo l'atterraggio il detector
+  /// aspetta ancora `jumpLandingPeakWindowMs` (200 ms) per trovare il massimo
+  /// dell'impatto, o `jumpSettledMs` (300 ms) per confermare un atterraggio
+  /// morbido. Il rider che atterra l'ultimo salto e ferma subito il workout
+  /// cade esattamente in quei millisecondi: senza flush quel salto non
+  /// esisterebbe da nessuna parte (né payload, né `.jump` su store, né
+  /// `onJump`).
+  ///
+  /// Emette solo se l'atterraggio è già stato osservato:
+  /// - `.landing`: l'impatto c'è, manca solo il resto della finestra di picco
+  ///   — si emette con il massimo visto finora;
+  /// - `.airborne` con un assestamento già iniziato: il carico è tornato
+  ///   nella banda attorno a 1 g, cioè il rider è di nuovo sull'acqua; si
+  ///   emette con `tLanding` = primo campione assestato, la stessa ancora
+  ///   dell'uscita normale;
+  /// - `.riding`, `.takeoff`, e `.airborne` senza nemmeno un campione
+  ///   assestato: nessun atterraggio osservato, quindi nessun airtime
+  ///   misurabile. Inventarne uno sarebbe un numero non misurato.
+  ///
+  /// I gate restano quelli di `makeJump` (`jumpMinAirtimeMs`), quindi il
+  /// flush non fa passare candidati che lo stream normale avrebbe scartato.
+  public mutating func flush() -> Jump? {
+    let pending = state
+    state = .riding
+    switch pending {
+    case .riding, .takeoff:
+      return nil
+    case .airborne(let t0, let tFree, let baseAlt, let maxAlt, let settledSince, let peakG):
+      guard let since = settledSince else { return nil }
+      return makeJump(t0: t0, tFreefall: tFree, tLanding: since,
+                      baseAlt: baseAlt, maxAlt: maxAlt, peakG: peakG)
+    case .landing(let t0, let tFree, let tLanding, let baseAlt, let maxAlt, let peakG):
+      return makeJump(t0: t0, tFreefall: tFree, tLanding: tLanding,
+                      baseAlt: baseAlt, maxAlt: maxAlt, peakG: peakG)
+    }
+  }
+
   private func makeJump(t0: Int, tFreefall: Int, tLanding: Int,
-                        baseAlt: Double, maxAlt: Double, peakG: Double) -> Jump? {
+                        baseAlt: Double?, maxAlt: Double?, peakG: Double) -> Jump? {
     let airtime = tLanding - tFreefall
     guard airtime >= WatchThresholds.jumpMinAirtimeMs else { return nil }
-    return Jump(tTakeoffMs: t0, airtimeMs: airtime,
-                heightM: max(0, maxAlt - baseAlt), landingPeakG: peakG)
+    let height: Double
+    if let base = baseAlt, let peak = maxAlt {
+      height = max(0, peak - base)
+    } else {
+      height = 0
+    }
+    return Jump(tTakeoffMs: t0, airtimeMs: airtime, heightM: height, landingPeakG: peakG)
   }
 }

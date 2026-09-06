@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/domain/imu_window.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/metrics/jump_refiner.dart';
 import '../fixtures/synth.dart';
@@ -33,5 +34,25 @@ void main() {
     const Jump absurd = Jump(tTakeoffMs: 0, airtimeMs: 12000, heightM: 9.0, landingPeakG: 3.0);
     expect(refineJumps(onDevice: const [absurd], imu: const []), isEmpty,
         reason: 'kJumpMaxAirtimeMs è il gemello Dart di WatchThresholds.jumpMaxAirtimeMs');
+  });
+
+  test(
+      'la finestra di atterraggio non ingloba mai il secondo dello stacco '
+      "(l'ancora tTakeoff+airtime è l'atterraggio meno la latenza)", () {
+    // Stacco a t = 2000, 300 ms di volo puro: l'ancora vale 2300 e con il
+    // margine di 500 ms la soglia scende a 1800, cioè dentro la finestra
+    // dello stacco (tMs 2000, picco 4.5 g). Senza il vincolo il refiner
+    // pubblicherebbe 4.5 g come landingPeakG — hardLanding falso.
+    const List<ImuWindow> imu = <ImuWindow>[
+      ImuWindow(tMs: 1000, vertPeakG: 1.1, vertRmsG: 0.1, baroAltM: 0),
+      ImuWindow(tMs: 2000, vertPeakG: 4.5, vertRmsG: 0.3, baroAltM: 1.5),
+      ImuWindow(tMs: 3000, vertPeakG: 3.2, vertRmsG: 0.3, baroAltM: 0),
+      ImuWindow(tMs: 4000, vertPeakG: 1.0, vertRmsG: 0.1, baroAltM: 0),
+    ];
+    const Jump j =
+        Jump(tTakeoffMs: 2000, airtimeMs: 300, heightM: 1.0, landingPeakG: 3.2);
+    final List<Jump> refined = refineJumps(onDevice: const <Jump>[j], imu: imu);
+    expect(refined.single.landingPeakG, 3.2,
+        reason: 'il picco di stacco non è un atterraggio duro');
   });
 }

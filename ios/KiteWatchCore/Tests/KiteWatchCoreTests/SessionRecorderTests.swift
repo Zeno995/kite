@@ -144,6 +144,46 @@ final class SessionRecorderTests: XCTestCase {
     XCTAssertEqual(payload.jumpsOnDevice, emitted)
   }
 
+  func testJumpLandedJustBeforeStopIsFlushedIntoPayloadAndStore() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let storeURL = tempFile()
+    let recorder = makeRecorder(location, motion, workout, storeURL: storeURL)
+    var emitted: [Jump] = []
+    recorder.onJump = { emitted.append($0) }
+
+    try recorder.start(sport: .kite)
+    var t = 0
+    func step(_ v: Double, _ alt: Double) {
+      motion.emit(MotionSample(tMs: t, vertG: v, altM: alt))
+      t += 20
+    }
+    for _ in 0..<50 { step(1.0, 0) }   // crociera
+    step(4.5, 0)                        // stacco a t = 1000
+    for _ in 0..<40 { step(0.1, 3.0) }  // freefall t = 1020…1800
+    step(3.0, 0)                        // atterraggio a t = 1820
+    // Il rider ferma il workout subito: la finestra di picco (200 ms) non è
+    // scaduta, quindi il detector non ha ancora emesso nulla.
+    XCTAssertTrue(emitted.isEmpty)
+
+    let payload = try recorder.stop()
+
+    XCTAssertEqual(payload.jumpsOnDevice.count, 1,
+                   "l'ultimo salto non si perde perché stop() svuota il detector")
+    XCTAssertEqual(payload.jumpsOnDevice[0].airtimeMs, 800)
+    XCTAssertEqual(payload.jumpsOnDevice[0].landingPeakG, 3.0, accuracy: 0.001)
+    XCTAssertEqual(emitted, payload.jumpsOnDevice)
+    XCTAssertEqual(recorder.lastJump, payload.jumpsOnDevice.first)
+
+    // Anche il recovery da crash lo ritrova: il salto è un evento persistito,
+    // non solo una collezione in memoria.
+    let recoveredJumps: [Jump] = CrashSafeStore.recover(fileURL: storeURL).compactMap {
+      if case .jump(let j) = $0 { return j }
+      return nil
+    }
+    XCTAssertEqual(recoveredJumps, payload.jumpsOnDevice)
+  }
+
   // MARK: (4) finestre imu coprono i secondi della sessione
 
   func testImuWindowsCoverSessionSecondsIncludingFinalPartialFlush() throws {

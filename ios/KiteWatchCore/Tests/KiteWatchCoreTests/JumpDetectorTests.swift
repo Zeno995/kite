@@ -205,4 +205,101 @@ final class JumpDetectorTests: XCTestCase {
     XCTAssertTrue(jumps.isEmpty)
     XCTAssertEqual(d.rejectedOverMaxAirtimeCount, 1, "lo scarto è osservabile, non silenzioso")
   }
+
+  // MARK: quota assente (E3.9 renderà opzionale anche MotionSample.altM)
+
+  func testJumpWithoutAltitudeKeepsAirtimeAndReportsZeroHeight() {
+    var d = JumpDetector()
+    var jump: Jump?
+    var t = 0
+    func step(_ v: Double) {
+      if let j = d.add(vertG: v, altM: nil, tMs: t) { jump = j }
+      t += 20
+    }
+    for _ in 0..<50 { step(1.0) }
+    step(4.5)
+    for _ in 0..<40 { step(0.1) }   // 800 ms di volo
+    step(3.0)
+    for _ in 0..<20 { step(1.0) }   // chiude la finestra di picco dell'atterraggio
+
+    XCTAssertNotNil(jump)
+    XCTAssertEqual(jump?.airtimeMs, 800)
+    XCTAssertEqual(jump?.heightM, 0,
+                   "senza quota l'altezza non è misurabile: 0 nel payload, ma summary.baroAvailable=false la rende non mostrabile")
+  }
+
+  // MARK: flush di fine sessione — l'ultimo salto non si perde
+
+  func testFlushEmitsTheJumpStillInsideTheLandingPeakWindow() {
+    var d = JumpDetector()
+    var jumps: [Jump] = []
+    var t = 0
+    func step(_ v: Double) {
+      if let j = d.add(vertG: v, altM: 0, tMs: t) { jumps.append(j) }
+      t += 20
+    }
+    for _ in 0..<50 { step(1.0) }     // crociera
+    step(4.5)                          // stacco a t = 1000
+    for _ in 0..<40 { step(0.1) }      // freefall t = 1020…1800
+    step(3.0)                          // atterraggio a t = 1820
+    step(4.2)                          // picco vero a t = 1840, dentro la finestra
+
+    XCTAssertTrue(jumps.isEmpty, "l'emissione è ancora rinviata: la finestra di picco non è scaduta")
+    let flushed = d.flush()
+    XCTAssertEqual(flushed?.airtimeMs, 800, "800 ms di volo (1820-1020)")
+    XCTAssertEqual(flushed?.tTakeoffMs, 1000)
+    XCTAssertEqual(flushed?.landingPeakG ?? 0, 4.2, accuracy: 0.001,
+                   "il massimo visto fin lì, non il campione di attraversamento")
+    XCTAssertNil(d.flush(), "il flush consuma lo stato: nessun salto duplicato")
+  }
+
+  func testFlushEmitsTheSoftLandingNotYetConfirmed() {
+    var d = JumpDetector()
+    var jumps: [Jump] = []
+    var t = 0
+    func step(_ v: Double) {
+      if let j = d.add(vertG: v, altM: 0, tMs: t) { jumps.append(j) }
+      t += 20
+    }
+    for _ in 0..<50 { step(1.0) }     // crociera
+    step(4.5)                          // stacco a t = 1000
+    for _ in 0..<35 { step(0.1) }      // freefall t = 1020…1700
+    step(1.8)                          // tocco morbido a t = 1720
+    for _ in 0..<5 { step(1.0) }       // solo 100 ms assestati: jumpSettledMs non è scaduto
+
+    XCTAssertTrue(jumps.isEmpty)
+    let flushed = d.flush()
+    XCTAssertEqual(flushed?.airtimeMs, 720, "volo fino al primo campione assestato (1740-1020)")
+    XCTAssertEqual(flushed?.landingPeakG ?? 0, 1.8, accuracy: 0.001)
+  }
+
+  func testFlushWhileStillAirborneEmitsNothing() {
+    var d = JumpDetector()
+    var t = 0
+    func step(_ v: Double) {
+      _ = d.add(vertG: v, altM: 0, tMs: t)
+      t += 20
+    }
+    for _ in 0..<50 { step(1.0) }
+    step(4.5)
+    for _ in 0..<40 { step(0.1) }      // stream interrotto in caduta libera
+
+    XCTAssertNil(d.flush(),
+                 "nessun atterraggio osservato: l'airtime non è misurato e non si inventa")
+  }
+
+  func testFlushRespectsTheMinimumAirtime() {
+    var d = JumpDetector()
+    var t = 0
+    func step(_ v: Double) {
+      _ = d.add(vertG: v, altM: 0, tMs: t)
+      t += 20
+    }
+    for _ in 0..<50 { step(1.0) }
+    step(4.5)                          // stacco a t = 1000
+    for _ in 0..<10 { step(0.1) }      // 200 ms di volo: sotto jumpMinAirtimeMs
+    step(3.0)                          // atterraggio a t = 1220
+
+    XCTAssertNil(d.flush(), "il flush non fa passare candidati che lo stream avrebbe scartato")
+  }
 }

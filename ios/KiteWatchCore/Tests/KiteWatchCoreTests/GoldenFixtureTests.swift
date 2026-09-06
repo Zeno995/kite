@@ -34,22 +34,23 @@ final class GoldenFixtureTests: XCTestCase {
   }
 
   func testJumpDetectorReplaysTheRawStream() throws {
-    // `JumpDetector.add` vuole ancora `altM: Double` non opzionale (E3.9 lo
-    // renderà `Double?`): finché è così solo gli stream con la quota su ogni
-    // campione sono rigiocabili, e gli altri restano fuori invece di essere
-    // completati con zeri inventati.
-    let sessions = try GoldenFixtures.sessions()
-      .filter { !$0.rawImu.isEmpty && $0.rawImu.allSatisfy { $0.altM != nil } }
+    // `JumpDetector.add` prende `altM: Double?` (E2.3): uno stream senza
+    // quota è rigiocabile lo stesso — l'altezza esce 0 e il consumatore la
+    // scarta via `baroAvailable`, invece di completare i buchi con zeri
+    // inventati. Restano fuori solo i golden senza stream IMU grezzo.
+    let sessions = try GoldenFixtures.sessions().filter { !$0.rawImu.isEmpty }
     try XCTSkipIf(sessions.isEmpty, "nessun golden con stream IMU 50 Hz grezzo")
     for s in sessions {
       var detector = JumpDetector()
       var jumps: [Jump] = []
       for sample in s.rawImu {
-        guard let altM = sample.altM else { continue }
-        if let j = detector.add(vertG: sample.vertG, altM: altM, tMs: sample.tMs) {
+        if let j = detector.add(vertG: sample.vertG, altM: sample.altM, tMs: sample.tMs) {
           jumps.append(j)
         }
       }
+      // Come a fine sessione reale: l'ultimo salto può essere ancora dentro
+      // la finestra di picco quando lo stream finisce.
+      if let j = detector.flush() { jumps.append(j) }
       if let expected = s.truth["jumpCount"] as? Int {
         XCTAssertEqual(jumps.count, expected, "\(s.name): salti ricostruiti dallo stream grezzo")
       }
