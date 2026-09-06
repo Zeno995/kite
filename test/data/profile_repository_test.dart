@@ -113,11 +113,14 @@ class FakeProfileApi implements ProfileApi {
 }
 
 /// Fake che riproduce la sola cosa che conta di una RLS che rifiuta il
-/// follow verso un utente bloccato: il codice PostgREST `42501`.
+/// follow verso un utente bloccato, così come la vede il repository: la
+/// [ProfileBlockedException] già tradotta da `SupabaseProfileApi.follow`
+/// (il codice PostgREST `42501` non attraversa mai [ProfileApi], per lo
+/// stesso motivo per cui un fake non importa mai `supabase_flutter`).
 class _RlsDenyingProfileApi extends FakeProfileApi {
   @override
   Future<void> follow({required String followerId, required String followeeId}) async {
-    throw PostgrestException(message: 'new row violates row-level security policy', code: '42501');
+    throw const ProfileBlockedException();
   }
 }
 
@@ -325,7 +328,7 @@ void main() {
       expect(await repo.isFollowing(followerId: 'me', followeeId: 'them'), isFalse);
     });
 
-    test('follow verso un utente bloccato: 42501 diventa ProfileBlockedException (N121)', () async {
+    test('follow verso un utente bloccato: ProfileBlockedException arriva al chiamante (N121)', () async {
       final _RlsDenyingProfileApi api = _RlsDenyingProfileApi();
       final ProfileRepository repo = ProfileRepository(api);
 

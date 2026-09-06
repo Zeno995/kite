@@ -132,9 +132,10 @@ abstract interface class ProfileApi {
   /// Idempotente su un follow già esistente (23505 assorbito
   /// dall'implementazione). Una RLS che rifiuta la insert — seguire un utente
   /// che ho bloccato, policy `follows_own` di `integrity_hardening.sql` —
-  /// esce come `PostgrestException` con codice `42501`: la traduzione in
-  /// [ProfileBlockedException] è di [ProfileRepository.follow], come per ogni
-  /// altra traduzione di errore in questo file.
+  /// esce come [ProfileBlockedException]: la traduzione avviene
+  /// nell'implementazione, *prima* di attraversare questa interfaccia,
+  /// esattamente come per [claimUsername] (nessun tipo di
+  /// `supabase_flutter` sulla superficie pubblica).
   Future<void> follow({required String followerId, required String followeeId});
 
   Future<void> unfollow({required String followerId, required String followeeId});
@@ -232,7 +233,12 @@ class SupabaseProfileApi implements ProfileApi {
     } on PostgrestException catch (e) {
       // Already following (racing double tap) — idempotent no-op, same
       // spirit as `SupabaseFeedApi.addReaction`'s identical 23505 guard.
-      if (e.code != '23505') rethrow;
+      if (e.code == '23505') return;
+      // RLS rejection: following someone I've blocked (policy `follows_own`,
+      // `integrity_hardening.sql`). Translated here, before crossing the
+      // interface, same as `claimUsername`'s 23505/23514 (N121).
+      if (e.code == '42501') throw const ProfileBlockedException();
+      rethrow;
     }
   }
 
@@ -401,21 +407,13 @@ class ProfileRepository {
     return bustedUrl;
   }
 
-  /// Traduce il rifiuto della RLS (`42501`) in [ProfileBlockedException] —
-  /// il mini profilo ne fa un messaggio dedicato invece del generico
-  /// "riprova", che qui non porterebbe mai da nessuna parte (N121). La
-  /// traduzione vive qui e non in [SupabaseProfileApi] perché è la stessa
-  /// divisione che già segue `claimUsername`: l'api conosce PostgREST, il
-  /// repository decide che errore è per il resto dell'app — ed è l'unico
-  /// dei due lati raggiungibile da un test con una [ProfileApi] finta.
-  Future<void> follow({required String followerId, required String followeeId}) async {
-    try {
-      await _api.follow(followerId: followerId, followeeId: followeeId);
-    } on PostgrestException catch (e) {
-      if (e.code == '42501') throw const ProfileBlockedException();
-      rethrow;
-    }
-  }
+  /// Nessuna regola di business qui: l'idempotenza sul doppio follow (23505)
+  /// e il rifiuto della RLS verso un utente bloccato — [ProfileBlockedException]
+  /// (N121), di cui il mini profilo fa un messaggio dedicato invece del
+  /// generico "riprova" — sono già tradotti da [SupabaseProfileApi.follow],
+  /// prima di attraversare l'interfaccia.
+  Future<void> follow({required String followerId, required String followeeId}) =>
+      _api.follow(followerId: followerId, followeeId: followeeId);
 
   Future<void> unfollow({required String followerId, required String followeeId}) =>
       _api.unfollow(followerId: followerId, followeeId: followeeId);
