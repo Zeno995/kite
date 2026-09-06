@@ -38,6 +38,15 @@ class _FakeSpotApi implements SpotApi {
   }
 }
 
+class _ThrowingSpotApi implements SpotApi {
+  @override
+  Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async =>
+      throw StateError('rete assente');
+
+  @override
+  Future<Map<String, dynamic>?> fetchById(String id) async => throw StateError('rete assente');
+}
+
 /// Same harness as `router_test.dart`: `kiteDbProvider` is now overridden
 /// too — S2 made `HomeScreen` (where onboarding lands on completion) real,
 /// and it reads `sessionsStreamProvider` transitively, which throws unless
@@ -303,6 +312,30 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Nessuno spot trovato.'), findsOneWidget);
+    });
+
+    testWidgets('ricerca fallita: messaggio dedicato, non "Nessuno spot trovato." (A9)', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _ThrowingSpotApi spotApi = _ThrowingSpotApi();
+      await tester.pumpWidget(
+        _appWith(
+          prefs,
+          _freshDb(),
+          extraOverrides: [spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi))],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CONTINUE'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SKIP'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'stagnone');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ricerca non riuscita. Riprova.'), findsOneWidget);
+      expect(find.text('Nessuno spot trovato.'), findsNothing);
     });
   });
 

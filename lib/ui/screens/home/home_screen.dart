@@ -53,9 +53,10 @@ const String _riderName = 'Rider';
 /// hero shows this instead of a fabricated number.
 const String _kNoWeatherCaption = 'Meteo non disponibile';
 
-/// Distinto da [_kNoWeatherCaption]: qui il meteo non manca, la richiesta è
-/// fallita — e il pull-to-refresh è il modo per riprovare (A10).
-const String _kWeatherErrorNote = 'Meteo non caricato — trascina per riprovare.';
+/// Distinto da [_kNoWeatherCaption]: qui il meteo (o lo spot stesso, E1.9)
+/// non manca, la richiesta è fallita — e il pull-to-refresh è il modo per
+/// riprovare (A10, A9).
+const String _kSpotErrorNote = 'Dati dello spot non caricati — trascina per riprovare.';
 
 final class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -109,6 +110,7 @@ final class HomeScreen extends ConsumerWidget {
           color: colors.signal,
           onRefresh: () async {
             if (homeSpotId == null) return;
+            ref.read(spotRepositoryProvider)?.invalidateSpot(homeSpotId);
             ref.invalidate(spotInfoRealProvider(homeSpotId));
             ref.invalidate(weatherProvider(homeSpotId));
           },
@@ -142,11 +144,14 @@ final class HomeScreen extends ConsumerWidget {
                   ),
                   // Onestà: la hero mostra "—" sia quando il forecast non
                   // esiste sia quando la richiesta è fallita. Solo qui si dice
-                  // che c'è stato un errore, con l'azione per rimediare (A10).
-                  if (weatherAsync.hasError) ...[
+                  // che c'è stato un errore, con l'azione per rimediare
+                  // (A10). E1.9: lo stesso vale per lo spot stesso, non solo
+                  // per il meteo (A9) — un errore di rete su
+                  // `spotInfoRealProvider` non deve restare silenzioso.
+                  if (homeSpotAsync.hasError || weatherAsync.hasError) ...[
                     const SizedBox(height: KiteSpacing.s2),
                     Text(
-                      _kWeatherErrorNote,
+                      _kSpotErrorNote,
                       style: KiteText.note(color: colors.textTertiary),
                     ),
                   ],

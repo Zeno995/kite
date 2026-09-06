@@ -30,6 +30,11 @@ const String _kOfflineMessage = 'Serve una connessione per cercare uno spot.';
 const String _kEmptyPromptMessage = 'Cerca uno spot per nome.';
 const String _kNoResultsMessage = 'Nessuno spot trovato.';
 
+/// Distinto da [_kNoResultsMessage]: la query non è mai arrivata a buon fine
+/// — dire "Nessuno spot trovato." in quel caso sarebbe una bugia sui dati
+/// (audit 9).
+const String _kSearchErrorMessage = 'Ricerca non riuscita. Riprova.';
+
 class HomeSpotStep extends ConsumerStatefulWidget {
   const HomeSpotStep({
     super.key,
@@ -90,10 +95,15 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
         : ref.watch(spotSearchProvider(_query));
     final List<SpotInfo> results = resultsAsync.valueOrNull ?? const [];
 
+    // Ordine deliberato: l'errore vince su "nessun risultato" — dire "Nessuno
+    // spot trovato." quando la query non è mai arrivata al server è una
+    // bugia sui dati (audit 9).
     final String statusMessage = offline
         ? _kOfflineMessage
         : _query.isEmpty
         ? _kEmptyPromptMessage
+        : resultsAsync.hasError
+        ? _kSearchErrorMessage
         : (results.isEmpty && !resultsAsync.isLoading)
         ? _kNoResultsMessage
         : '';

@@ -29,6 +29,24 @@ class _FakeSpotApi implements SpotApi {
   Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async => const [];
 }
 
+/// Fallisce la prima `fetchById` e poi risponde — replica la rete che torna
+/// dopo un RIPROVA (A9).
+class _FlakySpotApiForScreen implements SpotApi {
+  _FlakySpotApiForScreen(this.row);
+
+  final Map<String, dynamic> row;
+  bool failNext = true;
+
+  @override
+  Future<Map<String, dynamic>?> fetchById(String id) async {
+    if (failNext) throw StateError('rete assente');
+    return row['id'] == id ? row : null;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async => const [];
+}
+
 class _FakeWeatherApi implements WeatherApi {
   _FakeWeatherApi(this.hourly);
 
@@ -185,6 +203,44 @@ void main() {
           'does-not-exist',
           prefs,
           overrides: [spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi))],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Spot non trovato.'), findsOneWidget);
+    });
+
+    testWidgets('errore di rete sullo spot: messaggio dedicato + RIPROVA che ricarica (A9)', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _FlakySpotApiForScreen api = _FlakySpotApiForScreen({
+        'id': _kSpotUuid,
+        'name': 'Lo Stagnone',
+        'lat': 37.86,
+        'lon': 12.46,
+        'country': 'IT',
+      });
+      await tester.pumpWidget(
+        _wrap(_kSpotUuid, prefs, overrides: [spotRepositoryProvider.overrideWithValue(SpotRepository(api))]),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Impossibile caricare lo spot.'), findsOneWidget);
+      expect(find.text('Spot non trovato.'), findsNothing);
+
+      api.failNext = false;
+      await tester.tap(find.text('RIPROVA'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lo Stagnone'), findsWidgets);
+    });
+
+    testWidgets('spot inesistente: resta "Spot non trovato." (nessun falso errore di rete)', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(
+        _wrap(
+          _kSpotUuid,
+          prefs,
+          overrides: [spotRepositoryProvider.overrideWithValue(SpotRepository(_FakeSpotApi(null)))],
         ),
       );
       await tester.pumpAndSettle();

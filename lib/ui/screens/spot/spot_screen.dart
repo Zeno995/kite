@@ -52,6 +52,11 @@ const List<String> _kDayTabLabels = ['TODAY', 'TUE', 'WED'];
 
 const String _kOfflineText = 'Serve una connessione per questo spot.';
 const String _kNotFoundText = 'Spot non trovato.';
+
+/// Distinto da [_kNotFoundText]: lo spot potrebbe esistere, la richiesta è
+/// fallita — e RIPROVA è il modo per ritentarla, non un backchevron muto
+/// (audit 9).
+const String _kLoadErrorText = 'Impossibile caricare lo spot.';
 const String _kNoWeatherCaption = 'Meteo non disponibile';
 
 /// Distinto da [_kNoWeatherCaption]: il meteo non manca, la richiesta è
@@ -131,6 +136,43 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
     );
   }
 
+  /// Stessa impaginazione di [_statusScaffold] più il bottone che rilegge lo
+  /// spot: senza di esso un errore transitorio restava a schermo finché
+  /// l'utente non killava l'app (audit 9).
+  Scaffold _retryScaffold(KiteColors colors, String message) {
+    return Scaffold(
+      backgroundColor: colors.bgInk,
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(KiteSpacing.s5),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(message, textAlign: TextAlign.center, style: KiteText.note(color: colors.textTertiary)),
+                const SizedBox(height: KiteSpacing.s4),
+                TextButton(
+                  onPressed: () {
+                    ref.read(spotRepositoryProvider)?.invalidateSpot(widget.spotId);
+                    ref.invalidate(spotInfoRealProvider(widget.spotId));
+                    ref.invalidate(weatherProvider(widget.spotId));
+                  },
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    foregroundColor: colors.textPrimary,
+                  ),
+                  child: const Text('RIPROVA'),
+                ),
+                const SizedBox(height: KiteSpacing.s2),
+                BackChevron(colors: colors, onTap: () => _goBack(context)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = context.kiteColors;
@@ -149,7 +191,7 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
         backgroundColor: colors.bgInk,
         body: SafeArea(child: Center(child: CircularProgressIndicator(color: colors.signal))),
       ),
-      error: (Object error, StackTrace stack) => _statusScaffold(colors, _kNotFoundText),
+      error: (Object error, StackTrace stack) => _retryScaffold(colors, _kLoadErrorText),
       data: (SpotInfo? spot) {
         if (spot == null) return _statusScaffold(colors, _kNotFoundText);
 
@@ -167,6 +209,7 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
             child: RefreshIndicator(
               color: colors.signal,
               onRefresh: () async {
+                ref.read(spotRepositoryProvider)?.invalidateSpot(widget.spotId);
                 ref.invalidate(spotInfoRealProvider(widget.spotId));
                 ref.invalidate(weatherProvider(widget.spotId));
                 ref.invalidate(spotGroupProvider(widget.spotId));
@@ -578,8 +621,13 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
   Widget build(BuildContext context) {
     if (ref.watch(spotGroupRepositoryProvider) == null) return const SizedBox.shrink();
     final KiteColors colors = widget.colors;
-    final SpotGroupInfo? group = ref.watch(spotGroupProvider(widget.spotId)).valueOrNull;
-    final int memberCount = group?.memberCount ?? 0;
+    final AsyncValue<SpotGroupInfo?> groupAsync = ref.watch(spotGroupProvider(widget.spotId));
+    final SpotGroupInfo? group = groupAsync.valueOrNull;
+    // `0 MEMBRI` era la stessa cosa per "gruppo vuoto", "sto ancora
+    // caricando" e "la richiesta è fallita" (audit 9). Finché il conteggio
+    // non è noto si mostra `—` e non si offre l'azione.
+    final bool countKnown = groupAsync.hasValue;
+    final String memberLabel = countKnown ? '${group?.memberCount ?? 0} MEMBRI' : '— MEMBRI';
     final bool isMember = group?.isMember ?? false;
 
     return Container(
@@ -607,7 +655,7 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '$memberCount MEMBRI',
+                  memberLabel,
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
@@ -622,7 +670,10 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
           _GroupActionButton(
             colors: colors,
             isMember: isMember,
-            busy: _busy,
+            // Il conteggio non ancora noto blocca l'azione tanto quanto una
+            // mutazione già in corso — join/leave su una card che non sa
+            // ancora se il gruppo esiste sarebbe una scommessa (audit 9).
+            busy: !countKnown || _busy,
             onTap: isMember
                 ? (group == null ? null : () => _handleLeave(group.groupId))
                 : _handleJoin,
