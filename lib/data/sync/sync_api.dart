@@ -266,6 +266,7 @@ class RemoteOwnSession {
     required this.id,
     required this.sport,
     required this.spotId,
+    required this.spotName,
     required this.startedAt,
     required this.durationS,
     required this.visibility,
@@ -285,6 +286,7 @@ class RemoteOwnSession {
     id: row['id'] as String,
     sport: row['sport'] as String,
     spotId: row['spot_id'] as String?,
+    spotName: row['spot_name'] as String?,
     startedAt: DateTime.parse(row['started_at'] as String).toUtc(),
     durationS: (row['duration_s'] as num).toInt(),
     visibility: row['visibility'] as String,
@@ -307,6 +309,14 @@ class RemoteOwnSession {
   final String id;
   final String sport;
   final String? spotId;
+
+  /// Il nome dello spot, dal join su `public.spots` dentro la RPC. Senza
+  /// questo il ripristino era a metà: `spot_id` da solo non è mostrabile e
+  /// Home/Storico avrebbero scritto "—" / "Unnamed spot" per ogni sessione
+  /// recuperata, pur avendo lo spot noto sul server (`spotName` è una
+  /// colonna denormalizzata di `Sessions`, riempita finora solo
+  /// dall'ingest dal watch).
+  final String? spotName;
   final DateTime startedAt;
   final int durationS;
   final String visibility;

@@ -13,6 +13,7 @@ import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
+import 'package:kite/data/session_dao.dart';
 import 'package:kite/data/sync/sync_api.dart';
 import 'package:kite/data/sync/sync_service.dart';
 import 'package:kite/domain/sport.dart';
@@ -36,10 +37,13 @@ RemoteOwnSession _ownSession({
   String? trackRef,
   List<String> gearIds = const [],
   bool withMetrics = true,
+  String? spotId,
+  String? spotName,
 }) => RemoteOwnSession(
   id: id,
   sport: 'wing',
-  spotId: null,
+  spotId: spotId,
+  spotName: spotName,
   startedAt: startedAt,
   durationS: 3600,
   visibility: 'public',
@@ -163,6 +167,147 @@ void main() {
     expect(inserted, 0);
     expect(await db.sessionDao.allSessions(), isEmpty);
     expect(api.downloadedTrackRefs, isEmpty);
+  });
+
+  test('lo spot del server torna con il suo nome, non come "—" (N141)', () async {
+    // La RPC fa il join su `public.spots`: senza `spot_name` ogni sessione
+    // recuperata mostrerebbe "—" in Home e "Unnamed spot" nello Storico,
+    // perché nessun altro percorso riempie `spotName` dopo un reinstall
+    // (`SessionEnricher` lo scrive solo all'ingest dal watch).
+    final FakeSyncApi api = FakeSyncApi()
+      ..ownSessions.add(
+        _ownSession(
+          id: 's1',
+          startedAt: DateTime.utc(2026, 8, 20, 10),
+          spotId: '11111111-2222-3333-4444-555555555555',
+          spotName: 'Lo Stagnone',
+        ),
+      );
+
+    expect(await service(api).pullOwnSessions(), 1);
+    final SessionRow row = (await db.sessionDao.allSessions()).single;
+    expect(row.spotName, 'Lo Stagnone');
+    expect(row.spotId, '11111111-2222-3333-4444-555555555555');
+  });
+
+  test('traccia non scaricata: la sessione si recupera e il pull dopo riprende la traccia', () async {
+    // Su un restore reale sono decine di download seriali su rete mobile:
+    // qualcuno fallisce. La sessione deve comunque tornare, ma la traccia
+    // non deve restare persa per sempre — il server è l'unica copia.
+    final List<int> gz = gzip.encode(
+      utf8.encode(jsonEncode([
+        {'tMs': 0, 'lat': 37.86, 'lon': 12.46, 'speedMs': 7.0},
+      ])),
+    );
+    final FakeSyncApi api = FakeSyncApi()
+      ..storedTracks['me/s1.json.gz'] = gz
+      ..ownSessions.add(
+        _ownSession(
+          id: 's1',
+          startedAt: DateTime.utc(2026, 8, 20, 10),
+          trackRef: 'me/s1.json.gz',
+        ),
+      )
+      ..failNextCall('downloadTrack', const SocketException('rete assente'));
+
+    expect(await service(api).pullOwnSessions(), 1);
+    SessionRow row = (await db.sessionDao.allSessions()).single;
+    expect(jsonDecode(row.trackJson), isEmpty, reason: 'traccia vuota, non finta');
+    expect(row.trackVersion, kTrackPendingVersion, reason: 'marcata da riprovare');
+
+    // Secondo pull: la sessione c'è già (0 inserimenti) ma la traccia sì.
+    expect(await service(api).pullOwnSessions(), 0);
+    row = (await db.sessionDao.allSessions()).single;
+    expect((jsonDecode(row.trackJson) as List), hasLength(1));
+    expect(row.trackVersion, 1);
+  });
+
+  test('la traccia già scaricata non viene mai riscaricata al pull successivo', () async {
+    final List<int> gz = gzip.encode(
+      utf8.encode(jsonEncode([
+        {'tMs': 0, 'lat': 37.86, 'lon': 12.46, 'speedMs': 7.0},
+      ])),
+    );
+    final FakeSyncApi api = FakeSyncApi()
+      ..storedTracks['me/s1.json.gz'] = gz
+      ..ownSessions.add(
+        _ownSession(
+          id: 's1',
+          startedAt: DateTime.utc(2026, 8, 20, 10),
+          trackRef: 'me/s1.json.gz',
+        ),
+      );
+
+    await service(api).pullOwnSessions();
+    await service(api).pullOwnSessions();
+
+    expect(api.downloadedTrackRefs, hasLength(1));
+  });
+
+  test('401 sulla traccia mette in pausa il pull invece di svuotare le altre sessioni', () async {
+    // Il token scade a metà pagina: proseguire con lo stesso token invalido
+    // inserirebbe tutte le righe restanti con traccia vuota e definitiva.
+    final FakeSyncApi api = FakeSyncApi()
+      ..storedTracks['me/s1.json.gz'] = gzip.encode(utf8.encode('[]'))
+      ..storedTracks['me/s2.json.gz'] = gzip.encode(utf8.encode('[]'))
+      ..ownSessions.add(
+        _ownSession(
+          id: 's1',
+          startedAt: DateTime.utc(2026, 8, 20, 10),
+          trackRef: 'me/s1.json.gz',
+        ),
+      )
+      ..ownSessions.add(
+        _ownSession(
+          id: 's2',
+          startedAt: DateTime.utc(2026, 8, 19, 10),
+          trackRef: 'me/s2.json.gz',
+        ),
+      )
+      ..failNextCall('downloadTrack', const SyncAuthException('401'));
+
+    final SyncService svc = service(api);
+    expect(await svc.pullOwnSessions(), 0);
+    // Nessun secondo download con il token invalido, nessuna riga inserita.
+    expect(api.downloadedTrackRefs, hasLength(1));
+    expect(await db.sessionDao.allSessions(), isEmpty);
+    // Worker in pausa: il pull successivo non tocca la rete finché non si
+    // rientra da `resumeAfterAuth`.
+    expect(await svc.pullOwnSessions(), 0);
+    expect(api.fetchOwnSessionsCalls, 1);
+  });
+
+  test('gear non scaricabile: lo storico si ripopola lo stesso', () async {
+    // Una risorsa secondaria (il catalogo gear) non deve azzerare
+    // l'obiettivo primario del pull.
+    final FakeSyncApi api = FakeSyncApi()
+      ..ownGear.add(
+        const RemoteGear(id: 'gear-1', userId: 'me', kind: 'wing', name: 'Duotone', sizeLabel: '6.0'),
+      )
+      ..ownSessions.add(
+        _ownSession(
+          id: 's1',
+          startedAt: DateTime.utc(2026, 8, 20, 10),
+          gearIds: const ['gear-1'],
+        ),
+      )
+      ..failNextCall('fetchOwnGear', const SocketException('rete lenta'));
+
+    expect(await service(api).pullOwnSessions(), 1);
+    expect(await db.sessionDao.allSessions(), hasLength(1));
+    // Il gear sconosciuto non viene collegato, ma la sessione c'è.
+    expect(await db.select(db.sessionGear).get(), isEmpty);
+  });
+
+  test('401 sul gear mette in pausa il pull invece di essere inghiottito', () async {
+    final FakeSyncApi api = FakeSyncApi()
+      ..ownSessions.add(_ownSession(id: 's1', startedAt: DateTime.utc(2026, 8, 20, 10)))
+      ..failNextCall('fetchOwnGear', const SyncAuthException('401'));
+
+    final SyncService svc = service(api);
+    expect(await svc.pullOwnSessions(), 0);
+    expect(api.fetchOwnSessionsCalls, 0);
+    expect(await svc.pullOwnSessions(), 0, reason: 'worker in pausa');
   });
 
   test('sloggato: pullOwnSessions è un no-op senza toccare la rete', () async {

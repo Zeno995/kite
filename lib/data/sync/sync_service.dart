@@ -159,16 +159,34 @@ class SyncService {
   /// vincono sempre — stessa first-write-wins di `insertFullSession`); una
   /// sessione senza blob metriche, o con un blob che il parser versionato
   /// rifiuta, viene saltata e loggata invece di essere inserita con numeri
-  /// inventati; una traccia mancante o non scaricabile non impedisce il
-  /// recupero della sessione (traccia vuota = "nessun tracciato", non un
-  /// tracciato finto).
+  /// inventati; una traccia non scaricabile non impedisce il recupero della
+  /// sessione (traccia vuota = "nessun tracciato", non un tracciato finto)
+  /// ma lascia la riga marcata [kTrackPendingVersion], così che il pull
+  /// successivo riprovi il download invece di darla per persa.
   Future<int> pullOwnSessions() async {
     final String? userId = _currentUserId();
     if (userId == null || _authPaused || _pulling) return 0;
     _pulling = true;
     var inserted = 0;
     try {
-      await db.sessionDao.upsertPulledGear(await api.fetchOwnGear());
+      // Il catalogo gear è una risorsa *secondaria* del ripristino: se la
+      // select fallisce (rete lenta al primo avvio dopo il reinstall, che è
+      // esattamente lo scenario di N141) il pull deve comunque proseguire —
+      // `linkPulledGear` salta i gear id sconosciuti, quindi il peggio è uno
+      // storico senza attrezzatura collegata invece di nessuno storico.
+      // Un 401 però non riguarda il gear ma tutta la sessione: quello risale.
+      try {
+        await db.sessionDao.upsertPulledGear(await api.fetchOwnGear());
+      } on SyncAuthException {
+        rethrow;
+      } catch (e, st) {
+        KiteLog.w(
+          'sync',
+          'pull: catalogo gear non scaricato, proseguo con le sessioni',
+          error: e,
+          stackTrace: st,
+        );
+      }
 
       DateTime? beforeStartedAt;
       String? beforeId;
@@ -201,7 +219,14 @@ class SyncService {
 
   /// `true` se la riga è stata davvero inserita.
   Future<bool> _insertPulled(RemoteOwnSession row, String userId) async {
-    if (await db.sessionDao.metaById(row.id) != null) return false;
+    final SessionMeta? local = await db.sessionDao.metaById(row.id);
+    if (local != null) {
+      // La riga c'è già: non si sovrascrive mai (first-write-wins). L'unica
+      // eccezione è la traccia che un pull precedente non era riuscito a
+      // scaricare — marcata `kTrackPendingVersion`, mai un valore reale.
+      await _completePendingTrack(row, local);
+      return false;
+    }
 
     final Map<String, dynamic>? blob = row.metrics;
     if (blob == null) {
@@ -219,13 +244,19 @@ class SyncService {
     }
 
     String trackJson = '[]';
+    int trackVersion = row.trackVersion;
     final String? trackRef = row.trackRef;
     if (trackRef != null) {
-      try {
-        final List<int> gz = await api.downloadTrack(trackRef);
-        trackJson = await Isolate.run(() => utf8.decode(gzip.decode(gz)));
-      } catch (e, st) {
-        KiteLog.w('sync', 'pull: traccia $trackRef non scaricata', error: e, stackTrace: st);
+      final String? pulled = await _downloadTrackJson(trackRef);
+      if (pulled == null) {
+        // Download fallito: la sessione si recupera comunque (meglio uno
+        // storico completo con una traccia in meno che nessuno storico), ma
+        // la riga resta marcata così che il pull successivo riprovi. Senza
+        // il marcatore la traccia sarebbe persa per sempre: il server era
+        // l'unica copia rimasta e nessun altro percorso la riscarica.
+        trackVersion = kTrackPendingVersion;
+      } else {
+        trackJson = pulled;
       }
     }
 
@@ -237,10 +268,11 @@ class SyncService {
       metricsJson: jsonEncode(metricsJson),
       trackJson: trackJson,
       metricsVersion: row.metricsVersion,
-      trackVersion: row.trackVersion,
+      trackVersion: trackVersion,
       visibility: row.visibility,
       ownerUserId: userId,
       spotId: row.spotId,
+      spotName: row.spotName,
       notes: row.notes,
       feeling: row.feeling,
       conditionsJson: row.conditions == null ? null : jsonEncode(row.conditions),
@@ -249,6 +281,43 @@ class SyncService {
     );
     await db.sessionDao.linkPulledGear(row.id, row.gearIds);
     return true;
+  }
+
+  /// Scarica e scompatta la traccia. `null` = download fallito: chi chiama
+  /// marca la riga perché il pull successivo riprovi. Un [SyncAuthException]
+  /// invece **risale**: con un token scaduto a metà pagina, inghiottirlo qui
+  /// significherebbe proseguire a scaricare con lo stesso token invalido e
+  /// inserire tutte le righe restanti con traccia vuota, mentre la pausa del
+  /// worker arriverebbe solo dal `fetchOwnSessions` successivo.
+  Future<String?> _downloadTrackJson(String trackRef) async {
+    try {
+      final List<int> gz = await api.downloadTrack(trackRef);
+      return await Isolate.run(() => utf8.decode(gzip.decode(gz)));
+    } on SyncAuthException {
+      rethrow;
+    } catch (e, st) {
+      KiteLog.w(
+        'sync',
+        'pull: traccia $trackRef non scaricata, riprovo al prossimo pull',
+        error: e,
+        stackTrace: st,
+      );
+      return null;
+    }
+  }
+
+  /// Riprova il download della traccia di una sessione già in locale ma
+  /// marcata [kTrackPendingVersion] da un pull precedente.
+  Future<void> _completePendingTrack(RemoteOwnSession row, SessionMeta local) async {
+    final String? trackRef = row.trackRef;
+    if (trackRef == null || local.trackVersion != kTrackPendingVersion) return;
+    final String? pulled = await _downloadTrackJson(trackRef);
+    if (pulled == null) return;
+    await db.sessionDao.completePulledTrack(
+      id: row.id,
+      trackJson: pulled,
+      trackVersion: row.trackVersion,
+    );
   }
 
   /// Istante in cui varrà la pena ridrenare, `null` a coda vuota — il

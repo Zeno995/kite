@@ -13,6 +13,17 @@ import 'sync/sync_api.dart' show RemoteGear;
 
 part 'session_dao.g.dart';
 
+/// Marcatore di "traccia ripescata ma non ancora scaricata" (N141, fix
+/// round 1). Una sessione ripristinata dal server il cui `track_ref` esiste
+/// ma il cui download è fallito viene inserita lo stesso — lo storico si
+/// ripopola — con `trackVersion = 0` e `trackJson = '[]'`: 0 non è mai un
+/// valore reale (il server parte da 1, l'ingest dal watch usa il default 1),
+/// quindi il pull successivo riconosce la riga e riprova il download.
+/// Senza il marcatore la traccia sarebbe persa per sempre al primo errore
+/// di rete: `insertPulledSession` è insert-or-ignore e nessun altro
+/// percorso la riscarica.
+const int kTrackPendingVersion = 0;
+
 /// Riga `Sessions` senza `trackJson`: tutto ciò che lista, Home, sync dei
 /// metadati e dettaglio (prima di aprire la traccia) leggono. Il blob della
 /// traccia (~1,3 MB per 3 h) viaggia solo via [SessionDao.trackJsonById] e
@@ -111,7 +122,9 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
   /// riga locale con le sue annotazioni non viene mai sovrascritta), ma
   /// scrive anche le colonne di pubblicazione, che l'ingest dal watch non
   /// conosce: `visibility`, `publishedAt`, `clientUpdatedAt`,
-  /// `syncStatus = 'synced'`, `publishedByUserId`, `conditionsJson`.
+  /// `syncStatus = 'synced'`, `publishedByUserId`, `conditionsJson`, e il
+  /// nome dello spot (`spotName`, dal join della RPC): senza quello Home e
+  /// Storico mostrerebbero "—" per ogni sessione recuperata.
   Future<void> insertPulledSession({
     required String id,
     required Sport sport,
@@ -124,6 +137,7 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
     required String visibility,
     required String ownerUserId,
     String? spotId,
+    String? spotName,
     String? notes,
     int? feeling,
     String? conditionsJson,
@@ -146,12 +160,30 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
         syncStatus: const Value('synced'),
         publishedByUserId: Value(ownerUserId),
         spotId: Value(spotId),
+        spotName: Value(spotName),
         notes: Value(notes),
         feeling: Value(feeling),
         conditionsJson: Value(conditionsJson),
       ),
       mode: InsertMode.insertOrIgnore,
     );
+  }
+
+  /// Secondo tempo del pull (N141, fix round 1): scrive la traccia di una
+  /// sessione inserita con [kTrackPendingVersion] perché al primo giro il
+  /// download era fallito. La `where` sul marcatore è la garanzia che non si
+  /// sovrascriva mai una traccia già buona (né quella di una sessione locale,
+  /// che ha sempre `trackVersion >= 1`). Restituisce le righe scritte.
+  Future<int> completePulledTrack({
+    required String id,
+    required String trackJson,
+    required int trackVersion,
+  }) {
+    return (update(sessions)
+          ..where((t) => t.id.equals(id) & t.trackVersion.equals(kTrackPendingVersion)))
+        .write(
+          SessionsCompanion(trackJson: Value(trackJson), trackVersion: Value(trackVersion)),
+        );
   }
 
   /// Catalogo gear scaricato dal server (N141): insert-or-ignore, così un
