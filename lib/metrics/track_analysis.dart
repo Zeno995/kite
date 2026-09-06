@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import '../domain/track_point.dart';
-import 'geo.dart';
+import 'maneuver_detector.dart' as maneuver_detector;
 import 'speed_stats.dart';
 import 'thresholds.dart';
 
@@ -13,6 +13,18 @@ import 'thresholds.dart';
 /// dentro `detectManeuvers`, dentro `estimateTravelAxisDeg` chiamata da
 /// essa, di nuovo in `detectIssues` e ancora nella statistica di bolina — e
 /// `computeSpeedStats` due volte (N266).
+///
+/// **Review round 1 (rilievo 1):** la prima versione di questo file non
+/// chiamava `headings()` — la riscriveva riga per riga (stessa `bearingDeg`,
+/// stesso ciclo), duplicando esattamente il pericolo descritto dal dartdoc di
+/// `headings()` in `maneuver_detector.dart`: due definizioni dello stesso
+/// calcolo in due file, senza un test di parità, si sarebbero potute
+/// correggere una sola per volta e far divergere in silenzio manovre e
+/// bolina. `TrackAnalysis.of` ora chiama quella funzione (import con prefisso
+/// per non entrare in conflitto col campo `headings` di questa classe): un
+/// fix al bearing applicato lì si vede automaticamente qui, e
+/// `test/metrics/track_analysis_test.dart` blocca una ri-divergenza futura
+/// con un test di parità esplicito.
 class TrackAnalysis {
   const TrackAnalysis._({
     required this.track,
@@ -35,24 +47,22 @@ class TrackAnalysis {
   final SpeedStats speed;
 
   factory TrackAnalysis.of(List<TrackPoint> track) {
-    final List<double> headings = List<double>.filled(track.length, 0);
+    // `headings()` di maneuver_detector.dart: nessuna seconda `bearingDeg`
+    // per punto qui (review round 1, rilievo 1 — vedi dartdoc sopra).
+    final List<double> hs = maneuver_detector.headings(track);
     var s = 0.0;
     var c = 0.0;
     var moving = 0;
     for (var i = 1; i < track.length; i++) {
-      final double h = bearingDeg(
-          track[i - 1].lat, track[i - 1].lon, track[i].lat, track[i].lon);
-      headings[i] = h;
       if (track[i].speedMs < kMovingSpeedMs) continue;
-      final double r = h * pi / 180;
+      final double r = hs[i] * pi / 180;
       s += sin(2 * r);
       c += cos(2 * r);
       moving++;
     }
-    if (headings.length > 1) headings[0] = headings[1];
     return TrackAnalysis._(
       track: track,
-      headings: headings,
+      headings: hs,
       travelAxisDeg: moving == 0 || (s == 0 && c == 0)
           ? null
           : ((atan2(s, c) / 2) * 180 / pi + 360) % 180,

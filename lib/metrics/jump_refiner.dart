@@ -35,14 +35,39 @@ double _plausibleCeilingM(int airtimeMs) =>
 /// Velocità GPS più vicina a [tMs], se esiste un fix entro
 /// [kJumpTakeoffSpeedWindowMs]; `null` se la traccia non dice nulla su quel
 /// momento.
+///
+/// [track] è ordinata per `tMs` (garanzia di `cleanTrack`, come già assume
+/// `ImuIndex`): qui basta una ricerca binaria del punto d'inserimento e il
+/// confronto dei due vicini, invece di scorrere l'intera traccia per ogni
+/// candidato. Con 22 salti su ~11.000 punti lo scan lineare valeva ~240k
+/// iterazioni a sessione — lo stesso ordine di grandezza degli scan IMU che
+/// questo task ha indicizzato altrove (review round 1, rilievo 3: N266
+/// dichiarava chiuso anche questo file, ma lo lasciava O(J×N)).
 double? _speedNear(List<TrackPoint> track, int tMs) {
+  if (track.isEmpty) return null;
+  var lo = 0;
+  var hi = track.length;
+  while (lo < hi) {
+    final int mid = (lo + hi) >> 1;
+    if (track[mid].tMs < tMs) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  // `lo` è il primo indice con `tMs` ≥ del cercato (o `track.length` se
+  // nessuno): il vicino più prossimo è lì o subito prima. Il confronto
+  // sinistra-poi-destra con `<` stretto riproduce, a parità di distanza,
+  // la stessa scelta del vecchio scan in ordine crescente (primo trovato
+  // vince).
   double? speedMs;
   int bestDeltaMs = kJumpTakeoffSpeedWindowMs + 1;
-  for (final TrackPoint p in track) {
-    final int delta = (p.tMs - tMs).abs();
+  for (final int i in <int>[lo - 1, lo]) {
+    if (i < 0 || i >= track.length) continue;
+    final int delta = (track[i].tMs - tMs).abs();
     if (delta < bestDeltaMs) {
       bestDeltaMs = delta;
-      speedMs = p.speedMs;
+      speedMs = track[i].speedMs;
     }
   }
   return bestDeltaMs <= kJumpTakeoffSpeedWindowMs ? speedMs : null;
