@@ -13,6 +13,14 @@ class FakeFeedApi implements FeedApi {
   final List<Map<String, dynamic>> sessions = [];
   final Map<String, List<Map<String, dynamic>>> commentsBySession = {};
 
+  /// Righe commento per [fetchComments] (E1.15) — a differenza di
+  /// [commentsBySession] (che resta la sola backing store di [addComment])
+  /// questa lista è piatta: i test di paginazione lavorano su un'unica
+  /// sessione e non hanno bisogno di una chiave per session id.
+  final List<Map<String, dynamic>> commentRows = [];
+  int? lastCommentLimit;
+  CommentCursor? lastCommentCursor;
+
   /// sessionId -> set of userIds who reacted.
   final Map<String, Set<String>> reactions = {};
 
@@ -78,9 +86,20 @@ class FakeFeedApi implements FeedApi {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> fetchComments(String sessionId) async {
+  Future<List<Map<String, dynamic>>> fetchComments(
+    String sessionId, {
+    CommentCursor? before,
+    required int limit,
+  }) async {
     callLog.add('fetchComments:$sessionId');
-    return List.of(commentsBySession[sessionId] ?? const []);
+    lastCommentLimit = limit;
+    lastCommentCursor = before;
+    final List<Map<String, dynamic>> sorted = List.of(commentRows)
+      ..sort((a, b) => (b['created_at'] as String).compareTo(a['created_at'] as String));
+    final Iterable<Map<String, dynamic>> after = before == null
+        ? sorted
+        : sorted.where((r) => DateTime.parse(r['created_at'] as String).isBefore(before.createdAt));
+    return after.take(limit).toList();
   }
 
   @override
@@ -472,7 +491,7 @@ void main() {
   group('fetchComments', () {
     test('isAuthor is true only for the post owner\'s own comment', () async {
       api.sessions.add(_row(id: 's1', userId: 'author-id', startedAt: fixedNow.toIso8601String()));
-      api.commentsBySession['s1'] = [
+      api.commentRows.addAll([
         {
           'id': 'c1',
           'user_id': 'someone-else',
@@ -489,9 +508,10 @@ void main() {
           'profiles': {'username': 'author', 'display_name': 'The Author'},
           'sessions': {'user_id': 'author-id'},
         },
-      ];
+      ]);
 
-      final List<Comment> comments = await repo.fetchComments('s1');
+      final CommentPage page = await repo.fetchComments('s1');
+      final List<Comment> comments = page.comments;
       expect(comments, hasLength(2));
       expect(comments[0].authorName, 'Luca Ferrari');
       expect(comments[0].isAuthor, isFalse);
@@ -563,4 +583,63 @@ void main() {
       expect(ids, {'a', 'b'});
     });
   });
+
+  group('avatar e paginazione commenti (E1.15)', () {
+    test('_parsePost popola avatarUrl dal profilo embeddato (N67)', () async {
+      final FakeFeedApi api = FakeFeedApi()
+        ..sessions.add(_sessionRow(id: 's1', userId: 'u1', avatarUrl: 'https://cdn/u1.jpg'));
+      final FeedRepository repo = FeedRepository(api, now: () => DateTime.utc(2026, 9, 5, 12));
+
+      final FeedPage page = await repo.fetchFeed();
+
+      expect(page.posts.single.avatarUrl, 'https://cdn/u1.jpg');
+    });
+
+    test('fetchComments chiede al massimo commentPageSize righe e segnala hasOlder (N257)', () async {
+      final FakeFeedApi api = FakeFeedApi();
+      for (int i = 0; i < 60; i++) {
+        api.commentRows.add(_commentRow(id: 'c$i', minutesAgo: 60 - i));
+      }
+      final FeedRepository repo = FeedRepository(api, now: () => DateTime.utc(2026, 9, 5, 12));
+
+      final CommentPage page = await repo.fetchComments('s1');
+
+      expect(api.lastCommentLimit, FeedRepository.commentPageSize + 1);
+      expect(page.comments, hasLength(FeedRepository.commentPageSize));
+      expect(page.hasOlder, isTrue);
+      // Ordine di lettura: dal più vecchio della pagina al più recente.
+      expect(
+        page.comments.first.id,
+        isNot(page.comments.last.id),
+      );
+      expect(page.olderCursor, isNotNull);
+    });
+  });
 }
+
+Map<String, dynamic> _sessionRow({
+  required String id,
+  required String userId,
+  String? avatarUrl,
+}) => {
+  'id': id,
+  'user_id': userId,
+  'sport': 'wing',
+  'started_at': DateTime.utc(2026, 9, 5, 10).toIso8601String(),
+  'duration_s': 3600,
+  'notes': null,
+  'profiles': {'username': 'sofia', 'display_name': 'Sofia Marino', 'avatar_url': avatarUrl},
+  'session_metrics': null,
+  'spots': null,
+  'reactions': {'count': 0},
+  'comments': {'count': 0},
+};
+
+Map<String, dynamic> _commentRow({required String id, required int minutesAgo}) => {
+  'id': id,
+  'user_id': 'u$id',
+  'body': 'commento $id',
+  'created_at': DateTime.utc(2026, 9, 5, 12).subtract(Duration(minutes: minutesAgo)).toIso8601String(),
+  'profiles': {'username': 'r$id', 'display_name': null, 'avatar_url': 'https://cdn/$id.jpg'},
+  'sessions': {'user_id': 'author'},
+};

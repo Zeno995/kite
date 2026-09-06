@@ -121,9 +121,28 @@ class FakeFeedApi implements FeedApi {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> fetchComments(String sessionId) async {
+  Future<List<Map<String, dynamic>>> fetchComments(
+    String sessionId, {
+    CommentCursor? before,
+    required int limit,
+  }) async {
     fetchCommentsCalls++;
-    return List.of(commentsBySession[sessionId] ?? const []);
+    final List<Map<String, dynamic>> sorted = List.of(commentsBySession[sessionId] ?? const [])
+      ..sort((a, b) {
+        final int byDate = (b['created_at'] as String).compareTo(a['created_at'] as String);
+        if (byDate != 0) return byDate;
+        return (b['id'] as String).compareTo(a['id'] as String);
+      });
+    final Iterable<Map<String, dynamic>> after = before == null
+        ? sorted
+        : sorted.where((row) {
+            final DateTime ts = DateTime.parse(row['created_at'] as String);
+            final String id = row['id'] as String;
+            if (ts.isBefore(before.createdAt)) return true;
+            if (ts.isAtSameMomentAs(before.createdAt) && id.compareTo(before.id) < 0) return true;
+            return false;
+          });
+    return after.take(limit).toList();
   }
 
   @override
@@ -247,6 +266,7 @@ Map<String, dynamic> fakeFeedRow({
   int durationS = 8460,
   String? notes,
   String authorName = 'Marco Fadda',
+  String? avatarUrl,
   Map<String, dynamic>? metrics,
   int reactionCount = 0,
   int commentCount = 0,
@@ -259,7 +279,11 @@ Map<String, dynamic> fakeFeedRow({
     'visibility': visibility,
     'duration_s': durationS,
     'notes': notes,
-    'profiles': {'username': authorName.toLowerCase(), 'display_name': authorName, 'avatar_url': null},
+    'profiles': {
+      'username': authorName.toLowerCase(),
+      'display_name': authorName,
+      'avatar_url': avatarUrl,
+    },
     'session_metrics': metrics,
     'spots': spotName == null ? null : {'name': spotName},
     'reactions': [

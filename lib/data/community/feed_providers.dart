@@ -359,16 +359,61 @@ final feedPostProvider = AsyncNotifierProvider.autoDispose.family<PostDetailNoti
   PostDetailNotifier.new,
 );
 
+/// Stato della lista commenti di un post: la pagina più recente più le
+/// eventuali pagine più vecchie già caricate.
+class CommentsState {
+  const CommentsState({required this.comments, required this.hasOlder});
+
+  final List<Comment> comments;
+  final bool hasOlder;
+
+  static const CommentsState empty = CommentsState(comments: [], hasOlder: false);
+}
+
 /// `autoDispose` (N260): stessa ragione di [feedPostProvider] — la lista
 /// commenti non deve restare ferma alla prima apertura del post.
-final postCommentsProvider = FutureProvider.autoDispose.family<List<Comment>, String>((
-  ref,
-  sessionId,
-) async {
-  final FeedRepository? repo = ref.watch(feedRepositoryProvider);
-  if (repo == null) return const [];
-  return repo.fetchComments(sessionId);
-});
+class PostCommentsNotifier extends AutoDisposeFamilyAsyncNotifier<CommentsState, String> {
+  CommentCursor? _olderCursor;
+  bool _loadingOlder = false;
+
+  @override
+  Future<CommentsState> build(String sessionId) async {
+    final FeedRepository? repo = ref.watch(feedRepositoryProvider);
+    if (repo == null) {
+      _olderCursor = null;
+      return CommentsState.empty;
+    }
+    final CommentPage page = await repo.fetchComments(sessionId);
+    _olderCursor = page.olderCursor;
+    return CommentsState(comments: page.comments, hasOlder: page.hasOlder);
+  }
+
+  /// Antepone la pagina di commenti più vecchia. No-op se non ce n'è.
+  Future<void> loadOlder() async {
+    final CommentsState? current = state.valueOrNull;
+    if (_loadingOlder || current == null || !current.hasOlder) return;
+    final FeedRepository? repo = ref.read(feedRepositoryProvider);
+    if (repo == null) return;
+    _loadingOlder = true;
+    try {
+      final CommentPage page = await repo.fetchComments(arg, before: _olderCursor);
+      _olderCursor = page.olderCursor ?? _olderCursor;
+      state = AsyncData<CommentsState>(
+        CommentsState(
+          comments: [...page.comments, ...current.comments],
+          hasOlder: page.hasOlder,
+        ),
+      );
+    } finally {
+      _loadingOlder = false;
+    }
+  }
+}
+
+final postCommentsProvider =
+    AsyncNotifierProvider.autoDispose.family<PostCommentsNotifier, CommentsState, String>(
+      PostCommentsNotifier.new,
+    );
 
 /// Alterna la reazione del signed-in user su [sessionId] e allinea
 /// **entrambe** le viste (post aperto e card in lista) senza rileggere nulla.

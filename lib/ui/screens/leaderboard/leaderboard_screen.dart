@@ -33,6 +33,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../data/community/leaderboard_providers.dart';
+import '../../../data/community/profile_repository.dart' show myProfileProvider;
 import '../../../data/community/spot_repository.dart' show homeSpotIdProvider;
 import '../../../data/remote/supabase_providers.dart';
 import '../../../domain/community_models.dart';
@@ -41,6 +42,7 @@ import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
+import '../../foundation/widgets/kite_avatar.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
@@ -342,7 +344,7 @@ class _SignInCard extends ConsumerWidget {
 /// promoted into its own card above the list. Amber border + amber rank
 /// numeral + amber delta caption are this screen's one permitted "signal"
 /// family — the value itself stays `text.primary`.
-class _YouCard extends StatelessWidget {
+class _YouCard extends ConsumerWidget {
   const _YouCard({required this.colors, required this.entry, required this.unitLabel});
 
   final KiteColors colors;
@@ -350,7 +352,7 @@ class _YouCard extends StatelessWidget {
   final String unitLabel;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return KiteCard(
       colors: colors,
       accentColor: colors.signal.withValues(alpha: 0.45),
@@ -370,14 +372,12 @@ class _YouCard extends StatelessWidget {
               ),
             ),
           ),
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: colors.bgRaised,
-              border: Border.all(color: colors.signal.withValues(alpha: 0.5)),
-            ),
+          KiteAvatar(
+            colors: colors,
+            avatarUrl: ref.watch(myProfileProvider).valueOrNull?.avatarUrl,
+            name: entry.name,
+            size: 34,
+            borderColor: colors.signal.withValues(alpha: 0.5),
           ),
           const SizedBox(width: 13),
           Expanded(
@@ -544,11 +544,7 @@ class _RankedRow extends StatelessWidget {
               ),
             ),
           ),
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: colors.bgRaised),
-          ),
+          KiteAvatar(colors: colors, avatarUrl: entry.avatarUrl, name: entry.name, size: 32),
           const SizedBox(width: 13),
           Expanded(
             child: Column(

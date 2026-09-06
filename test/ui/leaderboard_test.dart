@@ -6,6 +6,7 @@ import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/foundation/widgets/kite_avatar.dart';
 import 'package:kite/ui/foundation/widgets/kite_chips.dart';
 import 'package:kite/ui/screens/leaderboard/leaderboard_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -347,6 +348,25 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(api.callLog.where((c) => c.startsWith('fetchLeaderboard')).length, greaterThan(before));
+    });
+
+    testWidgets('la classifica mostra l\'avatar restituito da get_leaderboard (N67)', (tester) async {
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi()
+        ..rows.add({
+          'rank': 1,
+          'user_id': 'u1',
+          'username': null,
+          'display_name': 'Andrea Bianco',
+          'avatar_url': 'https://cdn/u1.jpg',
+          'value': 14.80,
+        });
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(KiteAvatar), findsWidgets);
+      expect(find.text('A'), findsWidgets);
     });
   });
 }

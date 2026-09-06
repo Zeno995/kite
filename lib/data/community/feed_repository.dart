@@ -46,6 +46,38 @@ class FeedCursor {
   String toString() => 'FeedCursor(startedAt: $startedAt, id: $id)';
 }
 
+/// Cursore keyset dei commenti — stessa forma di [FeedCursor] ma
+/// sull'ordine `created_at desc, id desc` usato per caricare i commenti
+/// *precedenti* (N257: prima `fetchComments` non aveva né `limit` né
+/// `range`, quindi PostgREST tagliava silenziosamente a `max_rows = 1000`
+/// — `supabase/config.toml:18` — e ogni evento realtime riscaricava tutto).
+class CommentCursor {
+  const CommentCursor({required this.createdAt, required this.id});
+
+  final DateTime createdAt;
+  final String id;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CommentCursor && other.createdAt.isAtSameMomentAs(createdAt) && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(createdAt, id);
+}
+
+/// Una pagina di commenti, già ordinata dal più vecchio al più recente
+/// *dentro la pagina* (è l'ordine di lettura); [hasOlder] dice se esistono
+/// commenti ancora più vecchi da caricare con [olderCursor].
+class CommentPage {
+  const CommentPage({required this.comments, required this.hasOlder, required this.olderCursor});
+
+  final List<Comment> comments;
+  final bool hasOlder;
+  final CommentCursor? olderCursor;
+
+  static const CommentPage empty = CommentPage(comments: [], hasOlder: false, olderCursor: null);
+}
+
 /// One page of the feed (contract: `sessions?select=...&order=started_at.
 /// desc&limit=20` + keyset pagination).
 class FeedPage {
@@ -105,11 +137,17 @@ abstract interface class FeedApi {
   /// (private, not mine, not followed).
   Future<Map<String, dynamic>?> fetchSession(String sessionId);
 
-  /// Comments for one session, oldest first. Each row carries its author's
-  /// profile plus the parent session's `user_id` (nested `sessions`
-  /// PostgREST embed) so [FeedRepository] can compute the `AUTHOR` badge
-  /// without a second round trip.
-  Future<List<Map<String, dynamic>>> fetchComments(String sessionId);
+  /// Commenti di una sessione, **dal più recente**, al massimo [limit]
+  /// righe. [before] è un cursore keyset esclusivo su `(created_at, id)`
+  /// per caricare la pagina precedente (più vecchia). Ogni riga porta il
+  /// profilo dell'autore (username, display name, avatar) più lo `user_id`
+  /// della sessione padre, così [FeedRepository] calcola il badge `AUTHOR`
+  /// senza un secondo round trip.
+  Future<List<Map<String, dynamic>>> fetchComments(
+    String sessionId, {
+    CommentCursor? before,
+    required int limit,
+  });
 
   /// Which of [sessionIds] [userId] has already reacted to — one batched
   /// query for the whole page/post, never one call per row (T10 task
@@ -233,12 +271,26 @@ class SupabaseFeedApi implements FeedApi {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> fetchComments(String sessionId) async {
-    final List<Map<String, dynamic>> rows = await _client
+  Future<List<Map<String, dynamic>>> fetchComments(
+    String sessionId, {
+    CommentCursor? before,
+    required int limit,
+  }) async {
+    var query = _client
         .from('comments')
-        .select('id,user_id,body,created_at,profiles!inner(username,display_name),sessions(user_id)')
-        .eq('session_id', sessionId)
-        .order('created_at');
+        .select(
+          'id,user_id,body,created_at,'
+          'profiles!inner(username,display_name,avatar_url),sessions(user_id)',
+        )
+        .eq('session_id', sessionId);
+    if (before != null) {
+      final String ts = before.createdAt.toUtc().toIso8601String();
+      query = query.or('created_at.lt.$ts,and(created_at.eq.$ts,id.lt.${before.id})');
+    }
+    final List<Map<String, dynamic>> rows = await query
+        .order('created_at', ascending: false)
+        .order('id', ascending: false)
+        .limit(limit);
     return rows;
   }
 
@@ -317,6 +369,11 @@ class FeedRepository {
 
   static const int pageSize = 20;
 
+  /// Commenti per pagina. 50 è il compromesso fra "una schermata di lettura
+  /// intera" e "niente 1000 righe in un frame" — con questo tetto la lista
+  /// resta una `Column` senza bisogno di diventare lazy.
+  static const int commentPageSize = 50;
+
   /// One feed page. [blockedUserIds] hides rows authored by a blocked user
   /// *after* the server page is fetched — a page can come back under
   /// [limit] when some of its rows are hidden this way; the caller's
@@ -376,10 +433,27 @@ class FeedRepository {
     return PostDetail(post: _parsePost(row, _now()), reacted: reacted);
   }
 
-  Future<List<Comment>> fetchComments(String sessionId) async {
-    final List<Map<String, dynamic>> rows = await _api.fetchComments(sessionId);
+  Future<CommentPage> fetchComments(String sessionId, {CommentCursor? before, int? limit}) async {
+    final int size = limit ?? commentPageSize;
+    final List<Map<String, dynamic>> rows = await _api.fetchComments(
+      sessionId,
+      before: before,
+      limit: size + 1,
+    );
+    final bool hasOlder = rows.length > size;
+    final List<Map<String, dynamic>> pageRows = hasOlder ? rows.sublist(0, size) : rows;
     final DateTime now = _now();
-    return [for (final Map<String, dynamic> row in rows) _parseComment(row, now)];
+    // Le righe arrivano dal più recente: la pagina si legge al contrario.
+    final List<Comment> comments = [
+      for (final Map<String, dynamic> row in pageRows.reversed) _parseComment(row, now),
+    ];
+    final CommentCursor? olderCursor = pageRows.isEmpty
+        ? before
+        : CommentCursor(
+            createdAt: DateTime.parse(pageRows.last['created_at'] as String).toUtc(),
+            id: pageRows.last['id'] as String,
+          );
+    return CommentPage(comments: comments, hasOlder: hasOlder, olderCursor: olderCursor);
   }
 
   Future<Set<String>> fetchBlockedUserIds(String userId) => _api.fetchBlockedUserIds(userId);
@@ -432,6 +506,7 @@ class FeedRepository {
       id: row['id'] as String,
       authorId: row['user_id'] as String,
       authorName: _authorName(profile),
+      avatarUrl: profile?['avatar_url'] as String?,
       sport: Sport.fromName(row['sport'] as String),
       spotName: (spot?['name'] as String?) ?? '—',
       timeAgoLabel: _timeAgoLabel(DateTime.parse(row['started_at'] as String).toUtc(), now),
@@ -463,6 +538,7 @@ class FeedRepository {
       id: row['id'] as String,
       authorId: row['user_id'] as String,
       authorName: _authorName(profile),
+      avatarUrl: profile?['avatar_url'] as String?,
       isAuthor: session != null && session['user_id'] == row['user_id'],
       timeAgoLabel: _timeAgoLabel(DateTime.parse(row['created_at'] as String).toUtc(), now),
       bodyText: row['body'] as String,

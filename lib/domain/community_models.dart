@@ -43,6 +43,7 @@ class FeedPost {
     this.jumpsCount,
     this.ridingTimeLabel,
     this.captionIt,
+    this.avatarUrl,
   });
 
   final String id;
@@ -54,6 +55,11 @@ class FeedPost {
   /// mock id, never a fabricated-looking real uuid.
   final String authorId;
   final String authorName;
+
+  /// `profiles.avatar_url` dell'autore — già selezionato da `_kFeedSelect`
+  /// (`feed_repository.dart:173`) ma prima mai letto (N270). `null` = nessun
+  /// avatar caricato: la UI mostra l'iniziale, mai un cerchio muto.
+  final String? avatarUrl;
   final Sport sport;
   final String spotName;
   final String timeAgoLabel;
@@ -106,6 +112,7 @@ class FeedPost {
     jumpsCount: jumpsCount,
     ridingTimeLabel: ridingTimeLabel,
     captionIt: captionIt,
+    avatarUrl: avatarUrl,
   );
 }
 
@@ -118,6 +125,7 @@ class Comment {
     required this.isAuthor,
     required this.timeAgoLabel,
     required this.bodyText,
+    this.avatarUrl,
   });
 
   final String id;
@@ -126,6 +134,7 @@ class Comment {
   /// [FeedPost.authorId] (mini profile / report / block targeting).
   final String authorId;
   final String authorName;
+  final String? avatarUrl;
 
   /// `AUTHOR` badge — the comment is from the post's own author.
   final bool isAuthor;
@@ -277,11 +286,16 @@ class LeaderboardEntry {
     required this.valueM,
     this.isYou = false,
     this.weekDeltaLabel,
+    this.avatarUrl,
   });
 
   final int rank;
   final String name;
   final Sport sport;
+
+  /// `avatar_url` restituito da `get_leaderboard`
+  /// (`20260804115519_leaderboard.sql:120`).
+  final String? avatarUrl;
 
   /// `null` per le righe reali (T11): nessuna delle RPC `get_leaderboard`/
   /// `get_my_rank` (T5) restituisce un conteggio salti — mai un valore

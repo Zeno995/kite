@@ -32,6 +32,7 @@ import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
+import '../../foundation/widgets/kite_avatar.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_context.dart';
@@ -198,8 +199,8 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
       data: (PostDetail? detail) {
         if (detail == null) return _statusScaffold(colors, _kNotFoundText);
 
-        final List<Comment> comments =
-            ref.watch(postCommentsProvider(widget.postId)).valueOrNull ?? const [];
+        final CommentsState comments =
+            ref.watch(postCommentsProvider(widget.postId)).valueOrNull ?? CommentsState.empty;
         final FeedPost post = detail.post;
 
         return Scaffold(
@@ -254,17 +255,41 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                   _ReactionBar(
                     colors: colors,
                     sendItCount: post.sendItCount,
-                    commentCount: comments.length,
+                    commentCount: post.commentCount,
                     onSendIt: _reacting ? null : () => _handleSendIt(detail.reacted),
                   ),
                   const SizedBox(height: 22),
-                  MonoLabel('${comments.length} comments', color: colors.textTertiary),
+                  MonoLabel('${post.commentCount} comments', color: colors.textTertiary),
                   const SizedBox(height: 14),
-                  for (int i = 0; i < comments.length; i++) ...[
+                  if (comments.hasOlder) ...[
+                    Semantics(
+                      button: true,
+                      child: InkWell(
+                        key: const ValueKey('post-load-older-comments'),
+                        onTap: () =>
+                            ref.read(postCommentsProvider(widget.postId).notifier).loadOlder(),
+                        child: Container(
+                          alignment: Alignment.center,
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: Text(
+                            'COMMENTI PRECEDENTI',
+                            style: TextStyle(
+                              fontFamily: 'IBMPlexMono',
+                              fontWeight: FontWeight.w500,
+                              fontSize: 10,
+                              color: colors.textTertiary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                  for (int i = 0; i < comments.comments.length; i++) ...[
                     if (i > 0) const SizedBox(height: 14),
                     _CommentRow(
                       colors: colors,
-                      comment: comments[i],
+                      comment: comments.comments[i],
                       // Same centralized `blockUserAndRefreshFeed` as the
                       // post-level "⋯" above, plus this open post's own
                       // comment list — the commenter's own visibility rule
@@ -276,11 +301,11 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                         context,
                         ref,
                         targetKind: 'comment',
-                        targetId: comments[i].id,
-                        targetUserId: comments[i].authorId,
+                        targetId: comments.comments[i].id,
+                        targetUserId: comments.comments[i].authorId,
                         onBlock: () async {
-                          await blockUserAndRefreshFeed(ref, comments[i].authorId);
-                          _container.invalidate(postCommentsProvider(widget.postId));
+                          await blockUserAndRefreshFeed(ref, comments.comments[i].authorId);
+                          ref.invalidate(postCommentsProvider(widget.postId));
                         },
                       ),
                     ),
@@ -337,14 +362,12 @@ class _Header extends StatelessWidget {
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: onAvatarTap,
-                  child: Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: colors.bgRaised,
-                      border: Border.all(color: colors.hairline),
-                    ),
+                  child: KiteAvatar(
+                    colors: colors,
+                    avatarUrl: post.avatarUrl,
+                    name: post.authorName,
+                    size: 30,
+                    borderColor: colors.hairline,
                   ),
                 ),
               ),
@@ -736,10 +759,11 @@ class _CommentRow extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: 30,
-          height: 30,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: colors.bgRaised),
+        KiteAvatar(
+          colors: colors,
+          avatarUrl: comment.avatarUrl,
+          name: comment.authorName,
+          size: 30,
         ),
         const SizedBox(width: 11),
         Expanded(

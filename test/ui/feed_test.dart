@@ -14,6 +14,7 @@ import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/domain/community_models.dart';
 import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/foundation/widgets/kite_avatar.dart';
 import 'package:kite/ui/foundation/widgets/mini_profile_sheet.dart';
 import 'package:kite/ui/screens/feed/feed_screen.dart';
 import 'package:kite/ui/screens/feed/post_detail_screen.dart';
@@ -687,6 +688,29 @@ void main() {
       // Only 25 total sessions — no more pages left.
       expect(find.text('CARICA ALTRI'), findsNothing);
     });
+
+    testWidgets('la card del feed monta l\'avatar del rider, non un cerchio vuoto (N67)', (tester) async {
+      final FakeFeedApi api = FakeFeedApi()
+        ..sessions.add(
+          fakeFeedRow(
+            id: 's1',
+            userId: 'u1',
+            startedAt: fixedNow.subtract(const Duration(hours: 4)),
+            authorName: 'Sofia Marino',
+            avatarUrl: 'https://cdn.test/u1.jpg',
+          ),
+        );
+
+      await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(KiteAvatar), findsOneWidget);
+      final KiteAvatar avatar = tester.widget<KiteAvatar>(find.byType(KiteAvatar));
+      expect(avatar.avatarUrl, 'https://cdn.test/u1.jpg');
+      // In flutter_test ogni richiesta di rete risponde 400: si vede
+      // l'iniziale reale, non un cerchio muto.
+      expect(find.text('S'), findsOneWidget);
+    });
   });
 
   group('PostDetailScreen (ui-spec §3 5.2) — offline/not-found', () {
@@ -721,7 +745,9 @@ void main() {
           metrics: {'max_jump_m': 13.2, 'max_speed_kn': 34.2, 'jump_count': 31},
           durationS: 7440, // 2H04
           reactionCount: 168,
-          commentCount: 1,
+          // Conteggio del server, non la lunghezza della pagina caricata
+          // (N257) — deve coincidere con i 2 commenti seminati sotto.
+          commentCount: 2,
         ),
       );
       api.commentsBySession['feed-sofia-1'] = [

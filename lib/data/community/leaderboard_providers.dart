@@ -208,6 +208,7 @@ class LeaderboardRepository {
       // see `community_models.dart`'s doc comment on this field.
       jumpsCount: null,
       valueM: (row['value'] as num).toDouble(),
+      avatarUrl: row['avatar_url'] as String?,
     );
   }
 }

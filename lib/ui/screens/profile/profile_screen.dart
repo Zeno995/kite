@@ -70,6 +70,7 @@ import '../../../data/session_providers.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
+import '../../foundation/widgets/kite_avatar.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/login_sheet.dart';
@@ -451,7 +452,12 @@ class _RealIdentitySection extends ConsumerWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              _AvatarCircle(colors: colors, avatarUrl: profile?.avatarUrl, size: 40),
+              KiteAvatar(
+                colors: colors,
+                avatarUrl: profile?.avatarUrl,
+                name: profile?.displayLabel ?? 'Rider',
+                size: 40,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -492,33 +498,6 @@ class _RealIdentitySection extends ConsumerWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _AvatarCircle extends StatelessWidget {
-  const _AvatarCircle({required this.colors, required this.avatarUrl, this.size = 56});
-
-  final KiteColors colors;
-  final String? avatarUrl;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final String? url = avatarUrl;
-    return ClipOval(
-      child: Container(
-        width: size,
-        height: size,
-        color: colors.bgRaised,
-        child: url == null
-            ? null
-            : Image.network(
-                url,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stack) => const SizedBox.shrink(),
-              ),
       ),
     );
   }
@@ -633,7 +612,12 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                   onTap: _pickingAvatar ? null : _pickAvatar,
                   child: Opacity(
                     opacity: _pickingAvatar ? 0.5 : 1,
-                    child: _AvatarCircle(colors: colors, avatarUrl: widget.profile?.avatarUrl, size: 72),
+                    child: KiteAvatar(
+                      colors: colors,
+                      avatarUrl: widget.profile?.avatarUrl,
+                      name: widget.profile?.displayLabel ?? 'Rider',
+                      size: 72,
+                    ),
                   ),
                 ),
               ),

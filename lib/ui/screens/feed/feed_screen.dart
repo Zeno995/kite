@@ -27,6 +27,7 @@ import '../../../domain/community_models.dart';
 import '../../../domain/sport.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
+import '../../foundation/widgets/kite_avatar.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
@@ -400,14 +401,12 @@ class _CardHeader extends StatelessWidget {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: onAvatarTap,
-              child: Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: colors.bgRaised,
-                  border: Border.all(color: colors.hairline),
-                ),
+              child: KiteAvatar(
+                colors: colors,
+                avatarUrl: post.avatarUrl,
+                name: post.authorName,
+                size: 32,
+                borderColor: colors.hairline,
               ),
             ),
           ),

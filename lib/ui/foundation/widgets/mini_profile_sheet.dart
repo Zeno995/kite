@@ -14,6 +14,7 @@ import '../../../data/remote/supabase_providers.dart';
 import '../icons.dart';
 import '../tokens.dart';
 import '../typography.dart';
+import 'kite_avatar.dart';
 import 'kite_context.dart';
 import 'login_sheet.dart';
 import 'mono_label.dart';
@@ -152,7 +153,7 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            _Avatar(colors: colors, avatarUrl: profile.avatarUrl),
+            KiteAvatar(colors: colors, avatarUrl: profile.avatarUrl, name: profile.displayLabel, size: 56),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -245,32 +246,6 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
             ),
         ],
       ],
-    );
-  }
-}
-
-class _Avatar extends StatelessWidget {
-  const _Avatar({required this.colors, required this.avatarUrl});
-
-  final KiteColors colors;
-  final String? avatarUrl;
-
-  @override
-  Widget build(BuildContext context) {
-    final String? url = avatarUrl;
-    return ClipOval(
-      child: Container(
-        width: 56,
-        height: 56,
-        color: colors.bgRaised,
-        child: url == null
-            ? null
-            : Image.network(
-                url,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stack) => const SizedBox.shrink(),
-              ),
-      ),
     );
   }
 }
