@@ -23,8 +23,18 @@ const double kMovingSpeedMs = 1.5;
 /// live mai incluso nel payload).
 const int kMaxSampleGapMs = 5000;
 
-/// Airtime minimo perché un candidato salto sia valido.
+/// Airtime minimo perché un candidato salto sia valido (ms). Speculare a
+/// `WatchThresholds.jumpMinAirtimeMs`. Dopo N227 si applica al **volo**
+/// (primo campione in caduta libera → atterraggio), non a volo + latenza di
+/// rilevamento: stesso numero, misura diversa, su entrambi i lati insieme.
 const int kJumpMinAirtimeMs = 300;
+
+/// Airtime massimo plausibile per un salto (ms). Speculare a
+/// `WatchThresholds.jumpMaxAirtimeMs`: il gate esiste anche qui perché un
+/// payload prodotto da una build watch precedente può contenere candidati
+/// oltre soglia, e il refiner è l'ultimo posto in cui possono essere fermati
+/// prima di PB, classifiche e feed.
+const int kJumpMaxAirtimeMs = 10000;
 
 /// Picco G all'atterraggio oltre cui l'atterraggio è "duro".
 const double kHardLandingG = 4.0;

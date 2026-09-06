@@ -9,8 +9,26 @@ public enum WatchThresholds {
   public static let jumpFreefallWindowMs = 500
   /// Airtime minimo valido (ms; speculare a kJumpMinAirtimeMs Dart).
   public static let jumpMinAirtimeMs = 300
-  /// Airtime oltre cui il candidato è scartato come falso (ms; range 3000-8000).
-  public static let jumpMaxAirtimeMs = 5000
-  /// Picco g totale che chiude il salto come atterraggio (unità g; range 1.5-3).
+  /// Airtime (volo puro) oltre cui il candidato è scartato come falso (ms;
+  /// range 3000-8000 nella prima stesura, alzato a 10 s con N227/N229: da
+  /// quando l'airtime non include più la latenza spike→freefall, 5 s
+  /// tagliavano hangtime reali. Oltre i 10 s non c'è più un salto: c'è un
+  /// watch caduto o un sensore fermo). Gemello Dart: `kJumpMaxAirtimeMs`.
+  public static let jumpMaxAirtimeMs = 10_000
+  /// Picco g totale che apre la chiusura del salto come atterraggio
+  /// (unità g; range 1.5-3). Gemello Dart: nessuno.
   public static let jumpLandingMinPeakG = 2.0
+  /// Dopo il primo campione sopra `jumpLandingMinPeakG`, quanto si continua
+  /// a cercare il massimo dell'impatto prima di emettere il salto (ms). Il
+  /// campione di attraversamento non è il picco: a 50 Hz il massimo arriva
+  /// tipicamente 40-120 ms dopo. Solo watch: il motore Dart vede finestre da
+  /// 1 s, non il segnale grezzo.
+  public static let jumpLandingPeakWindowMs = 200
+  /// Semiampiezza della banda attorno a 1 g entro cui il carico è
+  /// "assestato" (unità g). Solo watch, per lo stesso motivo.
+  public static let jumpSettledBandG = 0.35
+  /// Permanenza continua nella banda assestata che chiude un atterraggio
+  /// morbido, cioè uno che non supera mai `jumpLandingMinPeakG` (ms). Solo
+  /// watch, per lo stesso motivo.
+  public static let jumpSettledMs = 300
 }

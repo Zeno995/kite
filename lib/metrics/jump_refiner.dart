@@ -5,7 +5,8 @@ import '../domain/jump.dart';
 import 'thresholds.dart';
 
 /// Raffina i salti rilevati on-device dal watch usando le finestre IMU/baro:
-/// - scarta airtime sotto soglia (falsi positivi da chop)
+/// - scarta airtime fuori dall'intervallo plausibile (falsi positivi da chop
+///   sotto soglia, candidati assurdi sopra `kJumpMaxAirtimeMs`)
 /// - altezza = fusione pesata baro (delta rispetto alla baseline pre-stacco)
 ///   e stima on-device
 /// - landingPeakG = picco G nella sola finestra di atterraggio (da fine
@@ -14,7 +15,8 @@ List<Jump> refineJumps({
   required List<Jump> onDevice,
   required List<ImuWindow> imu,
 }) {
-  final valid = onDevice.where((j) => j.airtimeMs >= kJumpMinAirtimeMs);
+  final Iterable<Jump> valid = onDevice.where(
+      (Jump j) => j.airtimeMs >= kJumpMinAirtimeMs && j.airtimeMs <= kJumpMaxAirtimeMs);
   if (imu.isEmpty) return valid.toList();
 
   return valid.map((j) {

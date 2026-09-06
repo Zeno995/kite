@@ -28,4 +28,10 @@ void main() {
     final refined = refineJumps(onDevice: s.payload.jumpsOnDevice, imu: s.payload.imu);
     expect(refined.single.landingPeakG, 5.5);
   });
+
+  test('scarta candidati oltre l\'airtime massimo (payload da una build watch precedente)', () {
+    const Jump absurd = Jump(tTakeoffMs: 0, airtimeMs: 12000, heightM: 9.0, landingPeakG: 3.0);
+    expect(refineJumps(onDevice: const [absurd], imu: const []), isEmpty,
+        reason: 'kJumpMaxAirtimeMs è il gemello Dart di WatchThresholds.jumpMaxAirtimeMs');
+  });
 }
