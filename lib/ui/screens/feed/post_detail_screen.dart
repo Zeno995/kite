@@ -26,6 +26,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/kite_log.dart';
 import '../../../data/community/feed_providers.dart';
 import '../../../data/community/feed_repository.dart';
+import '../../../data/remote/supabase_providers.dart';
 import '../../../domain/community_models.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
@@ -68,6 +69,7 @@ final class PostDetailScreen extends ConsumerStatefulWidget {
 
 class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
   final TextEditingController _composerController = TextEditingController();
+  late final ProviderContainer _container;
   VoidCallback? _unsubscribeRealtime;
   bool _sending = false;
   bool _reacting = false;
@@ -75,11 +77,20 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
   @override
   void initState() {
     super.initState();
+    // Catturato una volta sola: sopravvive allo smontaggio di questo widget,
+    // quindi le `invalidate`/`patch` che atterrano dopo un `await` non
+    // lanciano più (audit 33, N297). `listen: false` è obbligatorio in
+    // initState.
+    _container = ProviderScope.containerOf(context, listen: false);
     // Realtime only for *this* open post (contract: "solo nel post
     // aperto") — subscribed once here, unsubscribed in [dispose]. A no-op
     // callback when offline/not configured (see `subscribePostRealtime`'s
     // own doc comment).
-    _unsubscribeRealtime = subscribePostRealtime(ref, widget.postId);
+    _unsubscribeRealtime = subscribePostRealtime(
+      _container,
+      widget.postId,
+      currentUserId: _container.read(authRepositoryProvider)?.currentUser?.id,
+    );
   }
 
   @override
@@ -95,13 +106,13 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     if (!signedIn || !mounted) return;
     setState(() => _reacting = true);
     try {
-      await toggleReaction(ref, widget.postId, currentlyReacted: currentlyReacted);
+      await toggleReaction(_container, widget.postId, currentlyReacted: currentlyReacted);
     } catch (e, st) {
       // Fix round 1, Important 3 — was silently swallowed before (no
       // catch at all): a network/RLS failure just left the button looking
       // like nothing happened, with the state reloading on the next
       // provider refresh to reveal it never actually toggled.
-      KiteLog.w('reaction', 'toggle reazione fallito', error: e, stackTrace: st);
+      KiteLog.w('reaction', 'toggle reazione fallito su ${widget.postId}', error: e, stackTrace: st);
       if (mounted) _showToast(context, 'Non è stato possibile aggiornare la reazione. Riprova.');
     } finally {
       if (mounted) setState(() => _reacting = false);
@@ -115,11 +126,16 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     if (!signedIn || !mounted) return;
     setState(() => _sending = true);
     try {
-      await addFeedComment(ref, widget.postId, text);
+      await addFeedComment(_container, widget.postId, text);
       _composerController.clear();
       if (mounted) FocusScope.of(context).unfocus();
     } on FeedValidationException catch (e) {
       if (mounted) _showToast(context, e.message);
+    } catch (e, st) {
+      // Prima esisteva solo il ramo di validazione: una rete caduta lasciava
+      // un'eccezione async non gestita e nessun segnale all'utente (N297).
+      KiteLog.w('feed', 'invio commento fallito su ${widget.postId}', error: e, stackTrace: st);
+      if (mounted) _showToast(context, 'Commento non inviato. Riprova.');
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -264,7 +280,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                         targetUserId: comments[i].authorId,
                         onBlock: () async {
                           await blockUserAndRefreshFeed(ref, comments[i].authorId);
-                          ref.invalidate(postCommentsProvider(widget.postId));
+                          _container.invalidate(postCommentsProvider(widget.postId));
                         },
                       ),
                     ),

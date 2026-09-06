@@ -112,6 +112,15 @@ class FakeProfileApi implements ProfileApi {
   }
 }
 
+/// Fake che riproduce la sola cosa che conta di una RLS che rifiuta il
+/// follow verso un utente bloccato: il codice PostgREST `42501`.
+class _RlsDenyingProfileApi extends FakeProfileApi {
+  @override
+  Future<void> follow({required String followerId, required String followeeId}) async {
+    throw PostgrestException(message: 'new row violates row-level security policy', code: '42501');
+  }
+}
+
 /// A synthetic in-memory JPEG — 800×800 filled with per-pixel random noise
 /// (a flat fill would already compress trivially small at quality 90, never
 /// exercising the quality-lowering loop). No binary asset committed to the
@@ -314,6 +323,16 @@ void main() {
 
       await repo.unfollow(followerId: 'me', followeeId: 'them');
       expect(await repo.isFollowing(followerId: 'me', followeeId: 'them'), isFalse);
+    });
+
+    test('follow verso un utente bloccato: 42501 diventa ProfileBlockedException (N121)', () async {
+      final _RlsDenyingProfileApi api = _RlsDenyingProfileApi();
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await expectLater(
+        repo.follow(followerId: 'me', followeeId: 'marco'),
+        throwsA(isA<ProfileBlockedException>()),
+      );
     });
 
     test('counts reflect real followers/following tallies', () async {

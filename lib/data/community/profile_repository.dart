@@ -128,7 +128,15 @@ abstract interface class ProfileApi {
   Future<int> countFollowers(String userId);
   Future<int> countFollowing(String userId);
   Future<bool> isFollowing({required String followerId, required String followeeId});
+
+  /// Idempotente su un follow già esistente (23505 assorbito
+  /// dall'implementazione). Una RLS che rifiuta la insert — seguire un utente
+  /// che ho bloccato, policy `follows_own` di `integrity_hardening.sql` —
+  /// esce come `PostgrestException` con codice `42501`: la traduzione in
+  /// [ProfileBlockedException] è di [ProfileRepository.follow], come per ogni
+  /// altra traduzione di errore in questo file.
   Future<void> follow({required String followerId, required String followeeId});
+
   Future<void> unfollow({required String followerId, required String followeeId});
 
   Future<void> insertReport({
@@ -139,6 +147,16 @@ abstract interface class ProfileApi {
   });
 
   Future<void> block({required String blockerId, required String blockedId});
+}
+
+/// La RLS rifiuta un follow verso un utente bloccato (policy `follows_own`
+/// di `integrity_hardening.sql`): è un no permanente, non un errore da
+/// "riprova" (N121).
+class ProfileBlockedException implements Exception {
+  const ProfileBlockedException();
+
+  @override
+  String toString() => 'ProfileBlockedException';
 }
 
 const String _kProfileSelect = 'id,username,display_name,avatar_url,home_spot_id,level,sports';
@@ -383,8 +401,21 @@ class ProfileRepository {
     return bustedUrl;
   }
 
-  Future<void> follow({required String followerId, required String followeeId}) =>
-      _api.follow(followerId: followerId, followeeId: followeeId);
+  /// Traduce il rifiuto della RLS (`42501`) in [ProfileBlockedException] —
+  /// il mini profilo ne fa un messaggio dedicato invece del generico
+  /// "riprova", che qui non porterebbe mai da nessuna parte (N121). La
+  /// traduzione vive qui e non in [SupabaseProfileApi] perché è la stessa
+  /// divisione che già segue `claimUsername`: l'api conosce PostgREST, il
+  /// repository decide che errore è per il resto dell'app — ed è l'unico
+  /// dei due lati raggiungibile da un test con una [ProfileApi] finta.
+  Future<void> follow({required String followerId, required String followeeId}) async {
+    try {
+      await _api.follow(followerId: followerId, followeeId: followeeId);
+    } on PostgrestException catch (e) {
+      if (e.code == '42501') throw const ProfileBlockedException();
+      rethrow;
+    }
+  }
 
   Future<void> unfollow({required String followerId, required String followeeId}) =>
       _api.unfollow(followerId: followerId, followeeId: followeeId);

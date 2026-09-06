@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kite/core/kite_log.dart';
 import 'package:kite/data/community/feed_providers.dart';
 import 'package:kite/data/community/feed_repository.dart';
 import 'package:kite/data/community/profile_repository.dart';
@@ -12,11 +13,14 @@ import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/domain/community_models.dart';
 import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/foundation/widgets/mini_profile_sheet.dart';
 import 'package:kite/ui/screens/feed/feed_screen.dart';
 import 'package:kite/ui/screens/feed/post_detail_screen.dart';
 import 'package:kite/ui/screens/leaderboard/leaderboard_screen.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../fixtures/fake_feed_api.dart';
 
 /// Fake [ProfileApi] — no network, same technique
 /// `test/data/profile_repository_test.dart`'s own `FakeProfileApi` uses
@@ -28,7 +32,7 @@ class _FakeProfileApi implements ProfileApi {
   final Set<(String, String)> blocks = {};
 
   /// Fires after [block] records the pair — tests wire this to keep a
-  /// `_FakeFeedApi`'s own `blockedByMe` set in sync, the same way the real
+  /// `FakeFeedApi`'s own `blockedByMe` set in sync, the same way the real
   /// `blocked_users` table backs both `ProfileApi.block`'s insert and
   /// `FeedApi.fetchBlockedUserIds`'s select (two different tables' worth of
   /// fake state in this test file would otherwise silently drift apart).
@@ -91,226 +95,6 @@ class _FakeProfileApi implements ProfileApi {
     blocks.add((blockerId, blockedId));
     onBlockRecorded?.call(blockerId, blockedId);
   }
-}
-
-/// Fake [FeedApi] — no network at all, same technique
-/// `test/data/feed_repository_test.dart`'s own fake uses (and
-/// `sync_service_test.dart`'s `FakeSyncApi` before it): each `_test.dart`
-/// file that needs one defines its own, matching this codebase's
-/// established convention rather than sharing a cross-file fixture.
-class _FakeFeedApi implements FeedApi {
-  final List<Map<String, dynamic>> sessions = [];
-  final Map<String, List<Map<String, dynamic>>> commentsBySession = {};
-
-  /// Extra reactors toggled *during* a test, on top of whatever baseline
-  /// `_row(reactionCount: ...)` baked into the row — [_withLiveCounts] adds
-  /// this set's size to that baseline so `addReaction`/`removeReaction`
-  /// visibly move the count a real server's live `reactions(count)` embed
-  /// would also move after the same mutation.
-  final Map<String, Set<String>> reactions = {};
-
-  Map<String, dynamic> _withLiveCounts(Map<String, dynamic> row) {
-    final String id = row['id'] as String;
-    final List<dynamic> baseline = row['reactions'] as List<dynamic>;
-    final int base = baseline.isEmpty ? 0 : (baseline.first as Map)['count'] as int;
-    final int live = base + (reactions[id]?.length ?? 0);
-    return {...row, 'reactions': [{'count': live}]};
-  }
-
-  /// Quante volte la lista è stata chiesta — serve a provare che il login dal
-  /// feed vuoto non fa partire due fetch concorrenti della prima pagina
-  /// (N325).
-  int feedPageCalls = 0;
-
-  /// Il `currentUserId` di **ogni** chiamata, in ordine: un `null` qui
-  /// significa una pagina chiesta da sloggati — niente filtro proprietario
-  /// lato server né cintura `_isOwnNonPublic`, cioè il buco C0 (fix round 1,
-  /// Important 2).
-  final List<String?> currentUserIds = [];
-
-  /// Errori di rete iniettabili (N2): prima di questo, `_FakeFeedApi` non
-  /// poteva fallire su nessuna lettura, quindi nessun test copriva il
-  /// recupero da un errore transitorio (audit 8/35/88).
-  Object? failNextFetchFeedPage;
-
-  /// Fallisce **una sola** lettura dei bloccati: il provider ritenta, quindi
-  /// questo flag descrive un blip transitorio.
-  Object? failNextFetchBlocked;
-
-  /// Fallisce **ogni** lettura dei bloccati finché non torna `null` — serve a
-  /// provare che un guasto duraturo non fa mai ricomparire nel feed chi ho
-  /// bloccato (fix round 1, Important 1).
-  Object? failFetchBlockedAlways;
-
-  @override
-  Future<List<Map<String, dynamic>>> fetchFeedPage({
-    FeedCursor? before,
-    required int limit,
-    String? currentUserId,
-  }) async {
-    feedPageCalls++;
-    currentUserIds.add(currentUserId);
-    final Object? failure = failNextFetchFeedPage;
-    if (failure != null) {
-      failNextFetchFeedPage = null;
-      throw failure;
-    }
-    // `started_at desc, id desc` — same composite order/tie-break the real
-    // `SupabaseFeedApi` now requests (fix round 1, Important 2).
-    final List<Map<String, dynamic>> sorted = List.of(sessions)
-      ..sort((a, b) {
-        final int byDate = (b['started_at'] as String).compareTo(a['started_at'] as String);
-        if (byDate != 0) return byDate;
-        return (b['id'] as String).compareTo(a['id'] as String);
-      });
-    final List<Map<String, dynamic>> filtered = before == null
-        ? sorted
-        : [
-            for (final row in sorted)
-              if (_isAfterCursor(row, before)) row,
-          ];
-    return filtered.take(limit).map(_withLiveCounts).toList();
-  }
-
-  bool _isAfterCursor(Map<String, dynamic> row, FeedCursor cursor) {
-    final DateTime rowStartedAt = DateTime.parse(row['started_at'] as String);
-    final String rowId = row['id'] as String;
-    if (rowStartedAt.isBefore(cursor.startedAt)) return true;
-    if (rowStartedAt.isAtSameMomentAs(cursor.startedAt) && rowId.compareTo(cursor.id) < 0) return true;
-    return false;
-  }
-
-  @override
-  Future<Map<String, dynamic>?> fetchSession(String sessionId) async {
-    for (final row in sessions) {
-      if (row['id'] == sessionId) return _withLiveCounts(row);
-    }
-    return null;
-  }
-
-  @override
-  Future<List<Map<String, dynamic>>> fetchComments(String sessionId) async {
-    return List.of(commentsBySession[sessionId] ?? const []);
-  }
-
-  @override
-  Future<Set<String>> fetchReactedSessionIds({
-    required String userId,
-    required List<String> sessionIds,
-  }) async {
-    return {
-      for (final id in sessionIds)
-        if (reactions[id]?.contains(userId) == true) id,
-    };
-  }
-
-  /// Kept in sync with a `_FakeProfileApi.onBlockRecorded` hook (real
-  /// blocks go through `blocked_users`, which backs both the insert and
-  /// this select server-side — see that field's own doc comment).
-  final Set<String> blockedByMe = {};
-
-  @override
-  Future<Set<String>> fetchBlockedUserIds(String userId) async {
-    final Object? always = failFetchBlockedAlways;
-    if (always != null) throw always;
-    final Object? failure = failNextFetchBlocked;
-    if (failure != null) {
-      failNextFetchBlocked = null;
-      throw failure;
-    }
-    return Set.of(blockedByMe);
-  }
-
-  /// Fix round 1, Important 3 coverage — forces `addReaction`/
-  /// `removeReaction` to fail so the widget test can prove `_handleSendIt`
-  /// now catches it (SnackBar, no unhandled exception) instead of silently
-  /// swallowing it as before.
-  bool throwOnReact = false;
-
-  @override
-  Future<void> addReaction({required String sessionId, required String userId}) async {
-    if (throwOnReact) throw Exception('network down');
-    (reactions[sessionId] ??= {}).add(userId);
-  }
-
-  @override
-  Future<void> removeReaction({required String sessionId, required String userId}) async {
-    if (throwOnReact) throw Exception('network down');
-    reactions[sessionId]?.remove(userId);
-  }
-
-  @override
-  Future<void> addComment({
-    required String sessionId,
-    required String userId,
-    required String body,
-  }) async {
-    if (body.toLowerCase().contains('banned')) {
-      throw const FeedModerationException('violates check constraint "comments_clean"');
-    }
-    final String authorId = sessions.firstWhere((s) => s['id'] == sessionId)['user_id'] as String;
-    (commentsBySession[sessionId] ??= []).add({
-      'id': 'comment-${commentsBySession[sessionId]!.length}',
-      'user_id': userId,
-      'body': body,
-      'created_at': DateTime.now().toUtc().toIso8601String(),
-      'profiles': {'username': 'you', 'display_name': 'You'},
-      'sessions': {'user_id': authorId},
-    });
-  }
-}
-
-/// [_FakeFeedApi] che sa trattenere la **pagina successiva** finché il test
-/// non apre [gate]: serve a far atterrare un `loadMore` partito prima di un
-/// refresh e concluso dopo (audit 88). Solo le richieste con un cursore
-/// (`before != null`) passano dal gate — la prima pagina, che il refresh
-/// stesso rilegge, non deve poter andare in stallo.
-class _SlowFeedApi extends _FakeFeedApi {
-  Completer<void>? gate;
-
-  @override
-  Future<List<Map<String, dynamic>>> fetchFeedPage({
-    FeedCursor? before,
-    required int limit,
-    String? currentUserId,
-  }) async {
-    if (before != null) await gate?.future;
-    return super.fetchFeedPage(before: before, limit: limit, currentUserId: currentUserId);
-  }
-}
-
-Map<String, dynamic> _row({
-  required String id,
-  required String userId,
-  String sport = 'wing',
-  String? spotName = 'Lo Stagnone',
-  required DateTime startedAt,
-  String visibility = 'public',
-  int durationS = 8460,
-  String? notes,
-  String authorName = 'Marco Fadda',
-  Map<String, dynamic>? metrics,
-  int reactionCount = 0,
-  int commentCount = 0,
-}) {
-  return {
-    'id': id,
-    'user_id': userId,
-    'sport': sport,
-    'started_at': startedAt.toIso8601String(),
-    'visibility': visibility,
-    'duration_s': durationS,
-    'notes': notes,
-    'profiles': {'username': authorName.toLowerCase(), 'display_name': authorName, 'avatar_url': null},
-    'session_metrics': metrics,
-    'spots': spotName == null ? null : {'name': spotName},
-    'reactions': [
-      {'count': reactionCount},
-    ],
-    'comments': [
-      {'count': commentCount},
-    ],
-  };
 }
 
 /// [AuthClient] fixture pilotabile — the "SEND IT"/composer mutation tests
@@ -424,10 +208,30 @@ Widget _wrapWithRouter({required Widget home, List<Override> overrides = const [
   );
 }
 
+/// Il minimo che serve ad aprire il mini profilo fuori dal feed: un bottone
+/// `apri` che chiama `showMiniProfileSheet`.
+class _MiniProfileHarness extends ConsumerWidget {
+  const _MiniProfileHarness({required this.userId});
+
+  final String userId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      body: Center(
+        child: TextButton(
+          onPressed: () => showMiniProfileSheet(context, ref, userId: userId),
+          child: const Text('apri'),
+        ),
+      ),
+    );
+  }
+}
+
 void main() {
   final DateTime fixedNow = DateTime.utc(2026, 8, 4, 12);
 
-  List<Override> repoOverride(_FakeFeedApi api) => [
+  List<Override> repoOverride(FakeFeedApi api) => [
     feedRepositoryProvider.overrideWithValue(FeedRepository(api, now: () => fixedNow)),
   ];
 
@@ -445,7 +249,7 @@ void main() {
     });
 
     testWidgets('empty feed, signed out: shows the empty copy + Accedi CTA', (tester) async {
-      final _FakeFeedApi api = _FakeFeedApi();
+      final FakeFeedApi api = FakeFeedApi();
       await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
       await tester.pumpAndSettle();
 
@@ -460,7 +264,7 @@ void main() {
     testWidgets(
       'empty feed, signed in: shows the "go to sessions" CTA and it navigates to History',
       (tester) async {
-        final _FakeFeedApi api = _FakeFeedApi();
+        final FakeFeedApi api = FakeFeedApi();
         await tester.pumpWidget(
           _wrapWithRouter(
             home: const FeedScreen(),
@@ -481,7 +285,7 @@ void main() {
     testWidgets('apertura del feed già loggati: una sola fetch della prima pagina (N325)', (
       tester,
     ) async {
-      final _FakeFeedApi api = _FakeFeedApi();
+      final FakeFeedApi api = FakeFeedApi();
       await tester.pumpWidget(
         _wrap(const FeedScreen(), overrides: [...repoOverride(api), ..._signedInOverrides('me')]),
       );
@@ -499,9 +303,9 @@ void main() {
       // `build` riparta da solo: senza questo test quell'affermazione non era
       // verificata da nulla e una regressione avrebbe lasciato il feed vuoto
       // dopo l'accesso (fix round 1, Important 3).
-      final _FakeFeedApi api = _FakeFeedApi()
+      final FakeFeedApi api = FakeFeedApi()
         ..sessions.add(
-          _row(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))),
+          fakeFeedRow(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))),
         );
       final _FakeAuthClient auth = _FakeAuthClient()..emitSignedOut();
 
@@ -529,9 +333,9 @@ void main() {
 
   group('FeedScreen — recupero dagli errori (N2)', () {
     testWidgets('blocked_users fallisce al primo build: il feed carica lo stesso (A8)', (tester) async {
-      final _FakeFeedApi api = _FakeFeedApi()
+      final FakeFeedApi api = FakeFeedApi()
         ..failNextFetchBlocked = Exception('network down')
-        ..sessions.add(_row(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))));
+        ..sessions.add(fakeFeedRow(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))));
 
       await tester.pumpWidget(
         _wrap(const FeedScreen(), overrides: [...repoOverride(api), ..._signedInOverrides('me')]),
@@ -549,11 +353,11 @@ void main() {
         // (`sessions_public_select` guarda solo `visibility`), quindi
         // degradare a "nessuno bloccato" li rimetterebbe a schermo. Meglio lo
         // stato di errore, con il pull-to-refresh per riprovare.
-        final _FakeFeedApi api = _FakeFeedApi()
+        final FakeFeedApi api = FakeFeedApi()
           ..failFetchBlockedAlways = Exception('network down')
           ..blockedByMe.add('marco-id')
           ..sessions.add(
-            _row(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))),
+            fakeFeedRow(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))),
           );
 
         await tester.pumpWidget(
@@ -568,7 +372,7 @@ void main() {
         // post del bloccato.
         api.failFetchBlockedAlways = null;
         api.sessions.add(
-          _row(
+          fakeFeedRow(
             id: 'p2',
             userId: 'lea-id',
             authorName: 'Lea Rossi',
@@ -587,13 +391,13 @@ void main() {
     testWidgets('blocked_users fallisce al refresh: vale l\'ultimo set valido, il bloccato non torna', (
       tester,
     ) async {
-      final _FakeFeedApi api = _FakeFeedApi()
+      final FakeFeedApi api = FakeFeedApi()
         ..blockedByMe.add('marco-id')
         ..sessions.add(
-          _row(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))),
+          fakeFeedRow(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))),
         )
         ..sessions.add(
-          _row(
+          fakeFeedRow(
             id: 'p2',
             userId: 'lea-id',
             authorName: 'Lea Rossi',
@@ -622,9 +426,9 @@ void main() {
     });
 
     testWidgets('prima pagina fallita: pull-to-refresh recupera (A8)', (tester) async {
-      final _FakeFeedApi api = _FakeFeedApi()
+      final FakeFeedApi api = FakeFeedApi()
         ..failNextFetchFeedPage = Exception('network down')
-        ..sessions.add(_row(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))));
+        ..sessions.add(fakeFeedRow(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))));
 
       await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
       await tester.pumpAndSettle();
@@ -639,8 +443,8 @@ void main() {
     });
 
     testWidgets('refresh fallito con lista già a schermo: la lista resta, SnackBar (A35)', (tester) async {
-      final _FakeFeedApi api = _FakeFeedApi()
-        ..sessions.add(_row(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))));
+      final FakeFeedApi api = FakeFeedApi()
+        ..sessions.add(fakeFeedRow(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))));
 
       await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
       await tester.pumpAndSettle();
@@ -656,10 +460,10 @@ void main() {
     });
 
     testWidgets('loadMore fallito: CARICA ALTRI resta e avvisa', (tester) async {
-      final _FakeFeedApi api = _FakeFeedApi();
+      final FakeFeedApi api = FakeFeedApi();
       for (int i = 0; i < 25; i++) {
         api.sessions.add(
-          _row(id: 'p$i', userId: 'marco-id', startedAt: fixedNow.subtract(Duration(minutes: i + 1))),
+          fakeFeedRow(id: 'p$i', userId: 'marco-id', startedAt: fixedNow.subtract(Duration(minutes: i + 1))),
         );
       }
 
@@ -679,10 +483,10 @@ void main() {
 
   group('FeedPostsNotifier — coerenza dello stato', () {
     test('un loadMore in volo non sovrascrive un refresh già concluso (A88)', () async {
-      final _SlowFeedApi api = _SlowFeedApi();
+      final SlowFeedApi api = SlowFeedApi();
       for (int i = 0; i < 25; i++) {
         api.sessions.add(
-          _row(id: 'p$i', userId: 'marco-id', startedAt: fixedNow.subtract(Duration(minutes: i + 1))),
+          fakeFeedRow(id: 'p$i', userId: 'marco-id', startedAt: fixedNow.subtract(Duration(minutes: i + 1))),
         );
       }
       final ProviderContainer container = ProviderContainer(overrides: repoOverride(api));
@@ -695,7 +499,7 @@ void main() {
       final Future<Object?> more = notifier.loadMore();
       api.sessions.insert(
         0,
-        _row(id: 'nuovo', userId: 'marco-id', startedAt: fixedNow),
+        fakeFeedRow(id: 'nuovo', userId: 'marco-id', startedAt: fixedNow),
       );
       await notifier.refresh();
       api.gate!.complete();
@@ -713,9 +517,9 @@ void main() {
       // `null` e la pagina partiva da sloggata: niente `or(...)` lato server,
       // niente cintura `_isOwnNonPublic`, e `sessions_select_own` rimetteva
       // nel feed le proprie sessioni private.
-      final _FakeFeedApi api = _FakeFeedApi()
+      final FakeFeedApi api = FakeFeedApi()
         ..sessions.add(
-          _row(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))),
+          fakeFeedRow(id: 'p1', userId: 'marco-id', startedAt: fixedNow.subtract(const Duration(hours: 1))),
         );
       final _FakeAuthClient auth = _FakeAuthClient(); // nessuna emissione, ancora
       final ProviderContainer container = ProviderContainer(
@@ -741,9 +545,9 @@ void main() {
     });
 
     test('patchPost allinea i contatori della card senza rifare la pagina (A34)', () async {
-      final _FakeFeedApi api = _FakeFeedApi()
+      final FakeFeedApi api = FakeFeedApi()
         ..sessions.add(
-          _row(
+          fakeFeedRow(
             id: 'p1',
             userId: 'marco-id',
             startedAt: fixedNow.subtract(const Duration(hours: 1)),
@@ -765,9 +569,9 @@ void main() {
 
   group('FeedScreen (ui-spec §3 5.1) — real cards', () {
     testWidgets('renders a real post with the contract field mapping', (tester) async {
-      final _FakeFeedApi api = _FakeFeedApi()
+      final FakeFeedApi api = FakeFeedApi()
         ..sessions.add(
-          _row(
+          fakeFeedRow(
             id: 'feed-marco-1',
             userId: 'marco-id',
             authorName: 'Marco Fadda',
@@ -802,9 +606,9 @@ void main() {
     });
 
     testWidgets('missing spot/metrics render the honest "—" fallback, not zeros', (tester) async {
-      final _FakeFeedApi api = _FakeFeedApi()
+      final FakeFeedApi api = FakeFeedApi()
         ..sessions.add(
-          _row(
+          fakeFeedRow(
             id: 's1',
             userId: 'u1',
             spotName: null,
@@ -822,7 +626,7 @@ void main() {
     });
 
     testWidgets('LEADERBOARDS link pushes /leaderboard (a genuine push, not go)', (tester) async {
-      final _FakeFeedApi api = _FakeFeedApi();
+      final FakeFeedApi api = FakeFeedApi();
       await tester.pumpWidget(
         _wrapWithRouter(home: const FeedScreen(), overrides: repoOverride(api)),
       );
@@ -842,10 +646,10 @@ void main() {
     testWidgets('shows Carica altri when there are more pages, and loadMore appends them', (
       tester,
     ) async {
-      final _FakeFeedApi api = _FakeFeedApi();
+      final FakeFeedApi api = FakeFeedApi();
       for (int i = 0; i < 25; i++) {
         api.sessions.add(
-          _row(
+          fakeFeedRow(
             id: 'session-$i',
             userId: 'u$i',
             authorName: 'Rider $i',
@@ -887,7 +691,7 @@ void main() {
     });
 
     testWidgets('unknown post id: shows the not-found status message', (tester) async {
-      final _FakeFeedApi api = _FakeFeedApi();
+      final FakeFeedApi api = FakeFeedApi();
       await tester.pumpWidget(
         _wrap(const PostDetailScreen(postId: 'does-not-exist'), overrides: repoOverride(api)),
       );
@@ -898,10 +702,10 @@ void main() {
   });
 
   group('PostDetailScreen (ui-spec §3 5.2) — real post', () {
-    _FakeFeedApi apiWithSofia() {
-      final _FakeFeedApi api = _FakeFeedApi();
+    FakeFeedApi apiWithSofia() {
+      final FakeFeedApi api = FakeFeedApi();
       api.sessions.add(
-        _row(
+        fakeFeedRow(
           id: 'feed-sofia-1',
           userId: 'sofia-id',
           sport: 'kite',
@@ -935,7 +739,7 @@ void main() {
     }
 
     testWidgets('renders header/stats/reaction count/comments for a real post', (tester) async {
-      final _FakeFeedApi api = apiWithSofia();
+      final FakeFeedApi api = apiWithSofia();
       await tester.pumpWidget(
         _wrap(const PostDetailScreen(postId: 'feed-sofia-1'), overrides: repoOverride(api)),
       );
@@ -958,7 +762,7 @@ void main() {
     testWidgets('signed out: tapping SEND IT opens the sign-in sheet instead of reacting', (
       tester,
     ) async {
-      final _FakeFeedApi api = apiWithSofia();
+      final FakeFeedApi api = apiWithSofia();
       await tester.pumpWidget(
         _wrap(const PostDetailScreen(postId: 'feed-sofia-1'), overrides: repoOverride(api)),
       );
@@ -972,7 +776,7 @@ void main() {
     });
 
     testWidgets('signed in: SEND IT toggles a real reaction on then off', (tester) async {
-      final _FakeFeedApi api = apiWithSofia();
+      final FakeFeedApi api = apiWithSofia();
       await tester.pumpWidget(
         _wrap(
           const PostDetailScreen(postId: 'feed-sofia-1'),
@@ -1000,7 +804,7 @@ void main() {
       'fix round 1, Important 3: a failed SEND IT shows an error SnackBar, no unhandled '
       'exception, count stays unchanged',
       (tester) async {
-        final _FakeFeedApi api = apiWithSofia()..throwOnReact = true;
+        final FakeFeedApi api = apiWithSofia()..throwOnReact = true;
         await tester.pumpWidget(
           _wrap(
             const PostDetailScreen(postId: 'feed-sofia-1'),
@@ -1024,7 +828,7 @@ void main() {
     testWidgets('signed in: composer posts a real comment and it appears in the list', (
       tester,
     ) async {
-      final _FakeFeedApi api = apiWithSofia();
+      final FakeFeedApi api = apiWithSofia();
       await tester.pumpWidget(
         _wrap(
           const PostDetailScreen(postId: 'feed-sofia-1'),
@@ -1049,7 +853,7 @@ void main() {
     testWidgets('signed in: a banned-word comment is rejected with the required copy', (
       tester,
     ) async {
-      final _FakeFeedApi api = apiWithSofia();
+      final FakeFeedApi api = apiWithSofia();
       await tester.pumpWidget(
         _wrap(
           const PostDetailScreen(postId: 'feed-sofia-1'),
@@ -1069,6 +873,59 @@ void main() {
       // edit and resubmit, rather than losing what they typed.
       expect(find.text('you are banned from here'), findsOneWidget);
     });
+
+    testWidgets('uscire dal post durante un SEND IT lento non lascia errori (N297)', (tester) async {
+      // Il `WidgetRef` dello `State` non sopravvive allo smontaggio: prima di
+      // E1.12 la `ref.invalidate` che seguiva l'`await` lanciava uno
+      // `StateError` finito nel `catch` generico, quindi la scrittura andava a
+      // buon fine ma nessuna vista veniva allineata — e in log restava un
+      // warning che l'utente non poteva spiegarsi (audit 33, N297).
+      final SlowFeedApi api = SlowFeedApi()
+        ..sessions.add(fakeFeedRow(id: 'p1', userId: 'marco-id', startedAt: fixedNow, reactionCount: 42));
+      final List<Override> overrides = [...repoOverride(api), ..._signedInOverrides('me')];
+      final List<KiteLogRecord> logged = <KiteLogRecord>[];
+      void sink(KiteLogRecord record) => logged.add(record);
+      KiteLog.addSink(sink);
+      addTearDown(() => KiteLog.removeSink(sink));
+
+      await tester.pumpWidget(_wrap(const PostDetailScreen(postId: 'p1'), overrides: overrides));
+      await tester.pumpAndSettle();
+
+      api.gate = Completer<void>();
+      await tester.tap(find.textContaining('SEND IT · 42'));
+      await tester.pump();
+      // Il rider torna indietro mentre la scrittura è ancora in volo: stessa
+      // `ProviderScope` (e stesso container), schermo smontato.
+      await tester.pumpWidget(_wrap(const SizedBox.shrink(), overrides: overrides));
+      await tester.pump();
+      api.gate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(api.reactions['p1'], contains('me'));
+      expect(logged, isEmpty, reason: 'nessun errore dopo lo smontaggio: il container è ancora vivo');
+    });
+
+    testWidgets('commento fallito per rete: toast, nessuna eccezione non gestita (N297)', (tester) async {
+      final FakeFeedApi api = FakeFeedApi()
+        ..sessions.add(fakeFeedRow(id: 'p1', userId: 'marco-id', startedAt: fixedNow))
+        ..throwOnComment = true;
+
+      await tester.pumpWidget(
+        _wrap(
+          const PostDetailScreen(postId: 'p1'),
+          overrides: [...repoOverride(api), ..._signedInOverrides('me')],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'bella sessione');
+      await tester.tap(find.byKey(const Key('postDetailSendButton')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Commento non inviato. Riprova.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('Mini profile sheet + report/block (T12)', () {
@@ -1079,9 +936,9 @@ void main() {
     testWidgets('tapping the feed card avatar opens the mini profile sheet with real data', (
       tester,
     ) async {
-      final _FakeFeedApi feedApi = _FakeFeedApi()
+      final FakeFeedApi feedApi = FakeFeedApi()
         ..sessions.add(
-          _row(
+          fakeFeedRow(
             id: 'feed-marco-1',
             userId: 'marco-id',
             authorName: 'Marco Fadda',
@@ -1111,9 +968,9 @@ void main() {
       'fix round 1, Important 3: a failed Follow tap in the mini profile sheet shows an '
       'error SnackBar, no unhandled exception',
       (tester) async {
-        final _FakeFeedApi feedApi = _FakeFeedApi()
+        final FakeFeedApi feedApi = FakeFeedApi()
           ..sessions.add(
-            _row(id: 'feed-marco-1', userId: 'marco-id', authorName: 'Marco Fadda', startedAt: fixedNow),
+            fakeFeedRow(id: 'feed-marco-1', userId: 'marco-id', authorName: 'Marco Fadda', startedAt: fixedNow),
           );
         final _FakeProfileApi profileApi = _FakeProfileApi()
           ..profiles['marco-id'] = {'id': 'marco-id', 'username': 'marcof'}
@@ -1151,9 +1008,9 @@ void main() {
       'block path (avatar → mini profile → ⋯ → Blocca) — removes the blocked author\'s '
       'post from the feed in the same session, without an app restart',
       (tester) async {
-        final _FakeFeedApi feedApi = _FakeFeedApi()
+        final FakeFeedApi feedApi = FakeFeedApi()
           ..sessions.add(
-            _row(
+            fakeFeedRow(
               id: 's-blocked',
               userId: 'blocked-id',
               authorName: 'Blocked Author',
@@ -1161,7 +1018,7 @@ void main() {
             ),
           )
           ..sessions.add(
-            _row(
+            fakeFeedRow(
               id: 's-other',
               userId: 'other-id',
               authorName: 'Other Rider',
@@ -1212,8 +1069,8 @@ void main() {
     testWidgets('post detail "⋯" opens the action sheet; Segnala → Spam records a report', (
       tester,
     ) async {
-      final _FakeFeedApi feedApi = _FakeFeedApi()
-        ..sessions.add(_row(id: 's1', userId: 'author-1', startedAt: fixedNow));
+      final FakeFeedApi feedApi = FakeFeedApi()
+        ..sessions.add(fakeFeedRow(id: 's1', userId: 'author-1', startedAt: fixedNow));
       final _FakeProfileApi profileApi = _FakeProfileApi();
 
       await tester.pumpWidget(
@@ -1251,8 +1108,8 @@ void main() {
     });
 
     testWidgets('post detail "⋯" → Blocca utente → confirm records a real block', (tester) async {
-      final _FakeFeedApi feedApi = _FakeFeedApi()
-        ..sessions.add(_row(id: 's1', userId: 'author-1', startedAt: fixedNow));
+      final FakeFeedApi feedApi = FakeFeedApi()
+        ..sessions.add(fakeFeedRow(id: 's1', userId: 'author-1', startedAt: fixedNow));
       final _FakeProfileApi profileApi = _FakeProfileApi();
 
       await tester.pumpWidget(
@@ -1282,8 +1139,8 @@ void main() {
     });
 
     testWidgets('a comment row\'s own "⋯" targets that comment, not the post', (tester) async {
-      final _FakeFeedApi feedApi = _FakeFeedApi()
-        ..sessions.add(_row(id: 'feed-sofia-1', userId: 'sofia-id', startedAt: fixedNow))
+      final FakeFeedApi feedApi = FakeFeedApi()
+        ..sessions.add(fakeFeedRow(id: 'feed-sofia-1', userId: 'sofia-id', startedAt: fixedNow))
         ..commentsBySession['feed-sofia-1'] = [
           {
             'id': 'c1',
@@ -1328,6 +1185,50 @@ void main() {
 
       expect(profileApi.reports.single['target_kind'], 'comment');
       expect(profileApi.reports.single['target_id'], 'c1');
+    });
+
+    testWidgets('bloccare dal mini profilo aggiorna il bottone e ne impedisce il ri-follow (N121)', (
+      tester,
+    ) async {
+      // Il trigger di `integrity_hardening.sql` recide le follow nei due
+      // sensi e la RLS rifiuta un nuovo follow: il bottone FOLLOW che restava
+      // a schermo era un'azione che non poteva riuscire (N121).
+      final _FakeProfileApi profileApi = _FakeProfileApi()
+        ..profiles['marco-id'] = {
+          'id': 'marco-id',
+          'username': 'marco',
+          'display_name': 'Marco Fadda',
+          'avatar_url': null,
+        };
+      final FakeFeedApi feedApi = FakeFeedApi();
+      profileApi.onBlockRecorded = (_, String blockedId) => feedApi.blockedByMe.add(blockedId);
+
+      await tester.pumpWidget(
+        _wrap(
+          const _MiniProfileHarness(userId: 'marco-id'),
+          overrides: [
+            ...repoOverride(feedApi),
+            ...profileOverride(profileApi),
+            ..._signedInOverrides('me'),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('apri'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('FOLLOW'), findsOneWidget);
+
+      await tester.tap(find.bySemanticsLabel('More').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Blocca utente'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Blocca'));
+      await tester.pumpAndSettle();
+
+      expect(profileApi.blocks, contains(('me', 'marco-id')));
+      expect(find.text('FOLLOW'), findsNothing);
+      expect(find.text('UTENTE BLOCCATO'), findsOneWidget);
     });
   });
 }

@@ -20,7 +20,8 @@ import '../../core/kite_log.dart';
 import '../../domain/community_models.dart';
 import '../remote/supabase_providers.dart';
 import 'feed_repository.dart';
-import 'profile_repository.dart' show blockAction;
+import 'post_realtime.dart';
+import 'profile_repository.dart' show blockAction, miniProfileProvider, profileCountsProvider;
 
 const int _kFeedPageSize = FeedRepository.pageSize;
 
@@ -298,16 +299,63 @@ final feedPostsProvider = AsyncNotifierProvider<FeedPostsNotifier, FeedPostsStat
   FeedPostsNotifier.new,
 );
 
-/// Single post (post detail, 5.2) + whether the signed-in user has reacted
-/// to it. `null` — missing or RLS-hidden (private, not mine, not followed)
-/// — renders `post_detail_screen.dart`'s "Post not found." state, same
-/// contract the mock `feedPostProvider` had.
-final feedPostProvider = FutureProvider.family<PostDetail?, String>((ref, sessionId) async {
-  final FeedRepository? repo = ref.watch(feedRepositoryProvider);
-  if (repo == null) return null;
-  final String? userId = ref.watch(authUserProvider).valueOrNull?.id;
-  return repo.fetchPost(sessionId, currentUserId: userId);
-});
+/// Post singolo (5.2) + se il signed-in user ha già reagito. `null` = assente
+/// o nascosto dalla RLS (privata, non mia, non seguita) — `post_detail_
+/// screen.dart` lo rende come "Post non trovato.".
+///
+/// Notifier (non più `FutureProvider`) perché il realtime e le mutazioni
+/// locali devono poter **correggere** il conteggio senza rileggere la riga
+/// con i suoi 5 embed a ogni evento (N258).
+class PostDetailNotifier extends FamilyAsyncNotifier<PostDetail?, String> {
+  @override
+  Future<PostDetail?> build(String sessionId) async {
+    final FeedRepository? repo = ref.watch(feedRepositoryProvider);
+    if (repo == null) return null;
+    // `.future`, non `.valueOrNull`: stessa ragione di
+    // [FeedPostsNotifier.build] (N325). `authUserProvider` parte sempre da
+    // `AsyncLoading` e emette subito dopo, quindi leggerne il valore corrente
+    // rileggeva la riga del post **due volte** a ogni apertura — con i suoi 5
+    // embed — la prima da sloggati, con `reacted: false` sbagliato per un
+    // istante.
+    final User? user = await ref.watch(authUserProvider.future);
+    return repo.fetchPost(sessionId, currentUserId: user?.id);
+  }
+
+  /// Rilettura completa — usata solo quando davvero serve (ricomparsa dopo un
+  /// errore, cambio di visibilità). Rilegge con `ref.read`: `ref.watch` vive
+  /// solo dentro [build], e le dipendenze sono già registrate lì.
+  Future<void> reload() async {
+    final FeedRepository? repo = ref.read(feedRepositoryProvider);
+    if (repo == null) {
+      state = const AsyncData<PostDetail?>(null);
+      return;
+    }
+    final String? userId = ref.read(authUserProvider).valueOrNull?.id;
+    state = const AsyncValue<PostDetail?>.loading().copyWithPrevious(state);
+    state = await AsyncValue.guard(() => repo.fetchPost(arg, currentUserId: userId));
+  }
+
+  /// Correzione in loco. No-op finché il post non è caricato: non si inventa
+  /// un [PostDetail] a partire da un delta.
+  void patch({int sendItDelta = 0, int commentDelta = 0, bool? reacted}) {
+    final PostDetail? current = state.valueOrNull;
+    if (current == null) return;
+    if (sendItDelta == 0 && commentDelta == 0 && reacted == null) return;
+    state = AsyncData<PostDetail?>(
+      current.copyWith(
+        post: current.post.copyWith(
+          sendItCount: (current.post.sendItCount + sendItDelta).clamp(0, 1 << 30),
+          commentCount: (current.post.commentCount + commentDelta).clamp(0, 1 << 30),
+        ),
+        reacted: reacted,
+      ),
+    );
+  }
+}
+
+final feedPostProvider = AsyncNotifierProvider.family<PostDetailNotifier, PostDetail?, String>(
+  PostDetailNotifier.new,
+);
 
 final postCommentsProvider = FutureProvider.family<List<Comment>, String>((ref, sessionId) async {
   final FeedRepository? repo = ref.watch(feedRepositoryProvider);
@@ -315,37 +363,43 @@ final postCommentsProvider = FutureProvider.family<List<Comment>, String>((ref, 
   return repo.fetchComments(sessionId);
 });
 
-/// Toggles the signed-in user's reaction on [sessionId] and refreshes
-/// [feedPostProvider] so the post-detail screen picks up the new count/
-/// state. Caller must already have gated this behind `ensureSignedIn`
-/// (contract: "Mutazioni passano da ensureSignedIn") — a `null` current user
-/// here is a defensive no-op, not expected in practice post-gate.
+/// Alterna la reazione del signed-in user su [sessionId] e allinea
+/// **entrambe** le viste (post aperto e card in lista) senza rileggere nulla.
+/// Il chiamante ha già passato da `ensureSignedIn` (contratto: "Mutazioni
+/// passano da ensureSignedIn") — un utente `null` qui è un no-op difensivo.
+///
+/// Prende un [ProviderContainer], non un `WidgetRef`: `WidgetRef.invalidate`
+/// dopo un `await` lancia `StateError` se nel frattempo il widget è stato
+/// smontato — inghiottito nel caso reazione (che quindi restava non
+/// aggiornata) e non gestito nel caso commento (N297). Il container vive
+/// quanto la `ProviderScope`, non quanto lo schermo.
 Future<void> toggleReaction(
-  WidgetRef ref,
+  ProviderContainer container,
   String sessionId, {
   required bool currentlyReacted,
 }) async {
-  final FeedRepository? repo = ref.read(feedRepositoryProvider);
-  final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
+  final FeedRepository? repo = container.read(feedRepositoryProvider);
+  final String? userId = container.read(authRepositoryProvider)?.currentUser?.id;
   if (repo == null || userId == null) return;
   await repo.toggleReaction(sessionId: sessionId, userId: userId, currentlyReacted: currentlyReacted);
-  ref.read(feedPostsProvider.notifier).patchPost(sessionId, sendItDelta: currentlyReacted ? -1 : 1);
-  ref.invalidate(feedPostProvider(sessionId));
+  final int delta = currentlyReacted ? -1 : 1;
+  container.read(feedPostProvider(sessionId).notifier).patch(sendItDelta: delta, reacted: !currentlyReacted);
+  container.read(feedPostsProvider.notifier).patchPost(sessionId, sendItDelta: delta);
 }
 
-/// Posts a new comment on [sessionId], then refreshes both
-/// [postCommentsProvider] and [feedPostProvider] (comment count). Throws
-/// [FeedValidationException] with ready-to-show Italian copy on length/
-/// banned-word rejection — callers show `error.message` directly, e.g. in a
-/// `SnackBar`.
-Future<void> addFeedComment(WidgetRef ref, String sessionId, String body) async {
-  final FeedRepository? repo = ref.read(feedRepositoryProvider);
-  final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
+/// Pubblica un commento su [sessionId], poi allinea i due contatori in loco e
+/// rilegge la sola lista commenti (il testo e l'autore del nuovo commento
+/// richiedono comunque una lettura). Lancia [FeedValidationException] con la
+/// copy italiana pronta da mostrare su rifiuto di lunghezza/moderazione — i
+/// chiamanti mostrano `error.message` direttamente.
+Future<void> addFeedComment(ProviderContainer container, String sessionId, String body) async {
+  final FeedRepository? repo = container.read(feedRepositoryProvider);
+  final String? userId = container.read(authRepositoryProvider)?.currentUser?.id;
   if (repo == null || userId == null) return;
   await repo.addComment(sessionId: sessionId, userId: userId, rawBody: body);
-  ref.read(feedPostsProvider.notifier).patchPost(sessionId, commentDelta: 1);
-  ref.invalidate(postCommentsProvider(sessionId));
-  ref.invalidate(feedPostProvider(sessionId));
+  container.read(feedPostProvider(sessionId).notifier).patch(commentDelta: 1);
+  container.read(feedPostsProvider.notifier).patchPost(sessionId, commentDelta: 1);
+  container.invalidate(postCommentsProvider(sessionId));
 }
 
 /// Blocks [targetUserId] for the signed-in user and refreshes every cached
@@ -370,54 +424,84 @@ Future<void> blockUserAndRefreshFeed(WidgetRef ref, String targetUserId) async {
   await blockAction(ref, targetUserId);
   ref.invalidate(blockedUserIdsProvider);
   ref.invalidate(feedPostsProvider);
+  // Il blocco cancella le follow nei due sensi (trigger
+  // `integrity_hardening.sql`): senza queste, il mini profilo restava su
+  // FOLLOWING e i contatori sui numeri di prima (N121).
+  ref.invalidate(miniProfileProvider(targetUserId));
+  ref.invalidate(profileCountsProvider(targetUserId));
+  final String? me = ref.read(authRepositoryProvider)?.currentUser?.id;
+  if (me != null) {
+    ref.invalidate(miniProfileProvider(me));
+    ref.invalidate(profileCountsProvider(me));
+  }
 }
 
-/// Realtime for one open post — `postgres_changes` on `comments`/
-/// `reactions` filtered to [sessionId] (contract: "Realtime nel post aperto
-/// ... solo nel post aperto"), invalidating both this post's providers on
-/// any change so the screen refetches. Call once from the screen's
-/// `initState` and invoke the returned callback from `dispose`.
+/// Realtime del solo post aperto (contratto: "Realtime nel post aperto …
+/// solo nel post aperto"). Da chiamare una volta in `initState`, invocando
+/// il callback restituito da `dispose`.
 ///
-/// No-op subscription (a callback that does nothing) when
-/// [supabaseClientProvider] is `null` — offline/not configured, and every
-/// widget test (no live client either) — so callers never need to special-
-/// case "is realtime even possible right now" themselves.
-VoidCallback subscribePostRealtime(WidgetRef ref, String sessionId) {
-  final SupabaseClient? client = ref.read(supabaseClientProvider);
-  if (client == null) return () {};
+/// Tre cose che prima non faceva:
+/// - non usa più il `WidgetRef` dello `State`: un evento in arrivo mentre il
+///   `phx_leave` è ancora in volo invocava `ref.invalidate` su un ref
+///   disposto e lanciava `StateError` dentro l'handler del websocket
+///   (audit 33). Ora c'è un flag `disposed` **e** un [ProviderContainer];
+/// - usa il payload: un INSERT/DELETE su `reactions` muove il contatore in
+///   loco, zero richieste, invece di rileggere post + lista commenti (N258);
+/// - i commenti coalescono: una raffica produce una sola rilettura della
+///   lista dopo [commentDebounce].
+///
+/// Sottoscrizione no-op (un callback che non fa nulla) quando
+/// [postRealtimeApiProvider] è `null` — offline/non configurato, e ogni
+/// widget test che non lo overrida.
+VoidCallback subscribePostRealtime(
+  ProviderContainer container,
+  String sessionId, {
+  String? currentUserId,
+  Duration commentDebounce = const Duration(milliseconds: 500),
+}) {
+  final PostRealtimeApi? api = container.read(postRealtimeApiProvider);
+  if (api == null) return () {};
 
-  void onChange(PostgresChangePayload _) {
-    ref.invalidate(feedPostProvider(sessionId));
-    ref.invalidate(postCommentsProvider(sessionId));
+  var disposed = false;
+  Timer? commentTimer;
+
+  int deltaOf(PostRealtimeChange change) => switch (change) {
+    PostRealtimeChange.insert => 1,
+    PostRealtimeChange.delete => -1,
+    PostRealtimeChange.update => 0,
+  };
+
+  void onEvent(PostRealtimeEvent event) {
+    if (disposed) return;
+    // La mia stessa mutazione ha già aggiornato lo stato localmente
+    // (`toggleReaction`/`addFeedComment`): contarla di nuovo raddoppierebbe.
+    if (event.userId != null && event.userId == currentUserId) return;
+    final int delta = deltaOf(event.change);
+    switch (event.table) {
+      case PostRealtimeTable.reactions:
+        if (delta == 0) return;
+        container.read(feedPostProvider(sessionId).notifier).patch(sendItDelta: delta);
+        container.read(feedPostsProvider.notifier).patchPost(sessionId, sendItDelta: delta);
+      case PostRealtimeTable.comments:
+        if (delta != 0) {
+          container.read(feedPostProvider(sessionId).notifier).patch(commentDelta: delta);
+          container.read(feedPostsProvider.notifier).patchPost(sessionId, commentDelta: delta);
+        }
+        // Il testo del commento nuovo (e il suo autore) richiedono comunque
+        // una lettura: una sola, dopo il debounce.
+        commentTimer?.cancel();
+        commentTimer = Timer(commentDebounce, () {
+          if (disposed) return;
+          container.invalidate(postCommentsProvider(sessionId));
+        });
+    }
   }
 
-  final RealtimeChannel channel = client
-      .channel('post-$sessionId')
-      .onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'comments',
-        filter: PostgresChangeFilter(
-          type: PostgresChangeFilterType.eq,
-          column: 'session_id',
-          value: sessionId,
-        ),
-        callback: onChange,
-      )
-      .onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'reactions',
-        filter: PostgresChangeFilter(
-          type: PostgresChangeFilterType.eq,
-          column: 'session_id',
-          value: sessionId,
-        ),
-        callback: onChange,
-      )
-      .subscribe();
+  final VoidCallback unsubscribe = api.subscribe(sessionId: sessionId, onEvent: onEvent);
 
   return () {
-    unawaited(client.removeChannel(channel));
+    disposed = true;
+    commentTimer?.cancel();
+    unsubscribe();
   };
 }

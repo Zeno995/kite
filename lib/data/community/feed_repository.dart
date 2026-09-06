@@ -72,6 +72,12 @@ class PostDetail {
 
   final FeedPost post;
   final bool reacted;
+
+  /// Serve a `PostDetailNotifier.patch`: un evento realtime (o la mia stessa
+  /// mutazione) corregge il conteggio in loco invece di rileggere la riga con
+  /// i suoi 5 embed (N258).
+  PostDetail copyWith({FeedPost? post, bool? reacted}) =>
+      PostDetail(post: post ?? this.post, reacted: reacted ?? this.reacted);
 }
 
 /// Thin, network-agnostic contract for the raw feed queries. Every method

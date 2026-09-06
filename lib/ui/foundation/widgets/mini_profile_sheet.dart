@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/kite_log.dart';
-import '../../../data/community/feed_providers.dart' show blockUserAndRefreshFeed;
+import '../../../data/community/feed_providers.dart' show blockUserAndRefreshFeed, blockedUserIdsProvider;
 import '../../../data/community/profile_repository.dart';
 import '../../../data/remote/supabase_providers.dart';
 import '../icons.dart';
@@ -105,10 +105,14 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
     setState(() => _toggling = true);
     try {
       await toggleFollowAction(ref, widget.userId, currentlyFollowing: widget.data.isFollowing);
+    } on ProfileBlockedException {
+      // La RLS rifiuta il follow verso chi ho bloccato: è un no permanente,
+      // non un "riprova" (N121).
+      _toast('Hai bloccato questo rider: sbloccalo per seguirlo di nuovo.');
     } catch (e, st) {
       // Fix round 1, Important 3 — was silently swallowed before: the
       // button would just sit there un-updated with no explanation.
-      KiteLog.w('follow', 'toggle follow fallito', error: e, stackTrace: st);
+      KiteLog.w('follow', 'toggle follow fallito su ${widget.userId}', error: e, stackTrace: st);
       _toast('Aggiornamento non riuscito. Riprova.');
     } finally {
       if (mounted) setState(() => _toggling = false);
@@ -205,29 +209,40 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
         ),
         if (!isSelf) ...[
           const SizedBox(height: KiteSpacing.s4),
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: OutlinedButton(
-              onPressed: _toggling ? null : _handleFollowTap,
-              style: OutlinedButton.styleFrom(
-                side: BorderSide(
-                  color: widget.data.isFollowing ? colors.hairlineStrong : colors.signal,
-                ),
-                foregroundColor: widget.data.isFollowing ? colors.textPrimary : colors.signal,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(KiteRadii.r1)),
+          // Un utente bloccato non è seguibile (la RLS lo rifiuta): il bottone
+          // sparisce invece di offrire un'azione che non può riuscire (N121).
+          if (ref.watch(blockedUserIdsProvider).valueOrNull?.contains(widget.userId) ?? false)
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: Center(
+                child: MonoLabel('Utente bloccato', color: colors.textTertiary),
               ),
-              child: Text(
-                KiteText.uppercase(widget.data.isFollowing ? 'Following' : 'Follow'),
-                style: TextStyle(
-                  fontFamily: 'IBMPlexMono',
-                  fontWeight: FontWeight.w600,
-                  fontSize: 11,
-                  letterSpacing: 0.14 * 11,
+            )
+          else
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: OutlinedButton(
+                onPressed: _toggling ? null : _handleFollowTap,
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide(
+                    color: widget.data.isFollowing ? colors.hairlineStrong : colors.signal,
+                  ),
+                  foregroundColor: widget.data.isFollowing ? colors.textPrimary : colors.signal,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(KiteRadii.r1)),
+                ),
+                child: Text(
+                  KiteText.uppercase(widget.data.isFollowing ? 'Following' : 'Follow'),
+                  style: TextStyle(
+                    fontFamily: 'IBMPlexMono',
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11,
+                    letterSpacing: 0.14 * 11,
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ],
     );
