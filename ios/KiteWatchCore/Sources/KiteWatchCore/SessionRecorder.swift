@@ -328,13 +328,26 @@ public final class SessionRecorder {
                          imu: imuWindows, jumpsOnDevice: jumps)
   }
 
-  /// Clock esterno 1 Hz (`AppModel`), sulla timeline della sessione: alimenta
-  /// la condizione "nessun fix" dell'IdleDetector — che per definizione non può
-  /// arrivare dai campioni — e tiene vivo il live anche quando entrambi gli
-  /// stream sensore tacciono (GPS non ancora agganciato, IMU non disponibile).
+  /// Clock esterno 1 Hz (`AppModel`): alimenta la condizione "nessun fix"
+  /// dell'IdleDetector — che per definizione non può arrivare dai campioni — e
+  /// tiene vivo il live anche quando entrambi gli stream sensore tacciono (GPS
+  /// non ancora agganciato, IMU non disponibile).
+  ///
+  /// `nowTMs` sta sulla timeline dei PROVIDER, esattamente come i `tMs` dei
+  /// campioni: ms trascorsi dall'ultimo avvio dei sensori. Il recorder lo
+  /// trasla di `tMsOffset` come fa in `handle`, così chi arma il timer non deve
+  /// sapere nulla della timeline della sessione e usa la stessa regola in
+  /// avvio e in ripresa (`let start = Date()` subito dopo `start`/`resume`).
+  /// Per una sessione nuova la traslazione è 0 e le due timeline coincidono.
+  ///
+  /// Senza questa simmetria il clock non poteva essere armato dopo un `resume`
+  /// (l'avrebbe riportato a 00:00 e avrebbe fatto misurare all'IdleDetector il
+  /// silenzio dalla ripresa invece che dall'ultimo fix), e una sessione ripresa
+  /// dopo un crash restava senza cronometro a sensori muti (N157).
   public func tick(nowTMs: Int) {
-    if let reason = idleDetector.tick(nowTMs: nowTMs) { onIdle?(reason) }
-    emitLive(nowTMs: nowTMs)
+    let tMs = nowTMs + tMsOffset
+    if let reason = idleDetector.tick(nowTMs: tMs) { onIdle?(reason) }
+    emitLive(nowTMs: tMs)
   }
 
   /// L'utente ha risposto "continua" al prompt di auto-stop: il detector

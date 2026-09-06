@@ -499,4 +499,52 @@ final class SessionRecorderTests: XCTestCase {
     XCTAssertEqual(lives.last?.gps, .lost)
     XCTAssertEqual(lives.last?.elapsedS, (WatchThresholds.gpsLostAfterMs + 1000) / 1000)
   }
+
+  // MARK: (16) N157 — sessione ripresa: il clock esterno vive sulla timeline dei provider
+
+  /// Il buco lasciato aperto dal primo giro di E3.7: dopo un `resume` il clock
+  /// 1 Hz non era armato, quindi con GPS e IMU entrambi muti il cronometro si
+  /// congelava esattamente come prima del fix. `tick(nowTMs:)` prende ora i ms
+  /// dall'ultimo avvio dei provider — la stessa origine dei campioni — e il
+  /// recorder li trasla di `tMsOffset`: `AppModel` può armare il timer sui due
+  /// percorsi con la stessa regola, senza ricalcolare l'origine della sessione.
+  func testTickAfterResumeAdvancesSessionClockWithSilentSensors() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let draft = SessionSummaryDraft(id: "crash-4", sport: .kite, startedAt: crashedStartedAt)
+    let events: [StoreEvent] = [
+      .started(draft),
+      .track(TrackPoint(tMs: 0, lat: 43, lon: 10, speedMs: 5)),
+      .track(TrackPoint(tMs: 900_000, lat: 43.05, lon: 10.05, speedMs: 5, accuracyM: 4)),
+    ]
+    // Crash a 900s, app rilanciata a 905s.
+    let resumedAt = fixedDate.addingTimeInterval(905)
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile(), now: { resumedAt })
+    var lives: [LiveSnapshot] = []
+    var idles: [IdleReason] = []
+    recorder.onLive = { lives.append($0) }
+    recorder.onIdle = { idles.append($0) }
+
+    try recorder.resume(draft: draft, events: events, recovered: "hk")
+    // Nessun campione dopo la ripresa (GPS non riagganciato, IMU muta): resta
+    // solo il clock di AppModel, che conta dall'istante in cui i provider sono
+    // ripartiti — cioè adesso — non dall'inizio della sessione.
+    for s in 1...3 { recorder.tick(nowTMs: s * 1000) }
+
+    XCTAssertEqual(lives.map { $0.elapsedS }, [906, 907, 908],
+                   "il cronometro di una sessione ripresa non può congelarsi né tornare a 00:00")
+    XCTAssertTrue(lives.allSatisfy { $0.speedMs == nil },
+                  "il fix pre-crash ha 6+ secondi: '—', mai riproporlo come velocità attuale")
+    XCTAssertTrue(lives.allSatisfy { $0.gps == .weak })
+    XCTAssertTrue(idles.isEmpty, "3 s di silenzio non sono un auto-stop")
+
+    // Le due sorgenti di tempo dell'IdleDetector restano confrontabili: un fix
+    // dai provider e un tick dal clock parlano della stessa timeline, quindi il
+    // silenzio si misura dal fix vero e non dalla ripresa.
+    location.emit(LocationSample(tMs: 3500, lat: 43.05, lon: 10.05, speedMs: 5, accuracyM: 4))
+    recorder.tick(nowTMs: 3500 + WatchThresholds.gpsSilenceAfterMs - 1000)
+    XCTAssertTrue(idles.isEmpty, "il silenzio si misura dall'ultimo fix, non dalla ripresa")
+    recorder.tick(nowTMs: 3500 + WatchThresholds.gpsSilenceAfterMs)
+    XCTAssertEqual(idles, [.noGps])
+  }
 }

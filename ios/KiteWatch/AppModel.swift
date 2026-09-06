@@ -419,6 +419,12 @@ public final class AppModel {
       try recorder.resume(draft: draft, events: events, recovered: hkSession)
       self.recorder = recorder
       state = .recording
+      // Stesso clock 1 Hz dell'avvio nuovo (N157): la sessione ripresa non
+      // deve restare appesa ai soli campioni, o con GPS e IMU muti il
+      // cronometro si congelerebbe come prima del fix. L'origine è l'istante
+      // in cui `resume` ha riavviato i provider, cioè adesso — vedi
+      // `startLiveTimer`.
+      startLiveTimer()
       notice = "Sessione ripresa"
       return url
     } catch {
@@ -574,13 +580,18 @@ public final class AppModel {
   /// alimenta la condizione "nessun fix" dell'IdleDetector (E3.5). Non usa
   /// `Timer`: un `Task` è cancellabile e non richiede un RunLoop attivo.
   ///
-  /// `start` è l'istante di avvio della sessione, quindi i tMs prodotti qui
-  /// stanno già sulla timeline della sessione — che è ciò che
-  /// `SessionRecorder.tick(nowTMs:)` si aspetta. Per questo il timer è armato
-  /// solo da `beginSession`: dopo una ripresa post-crash la timeline della
-  /// sessione non ricomincia da qui (parte da `startedAt`, e il recorder
-  /// trasla i campioni con `tMsOffset`), quindi lì il live resta alimentato
-  /// dai soli campioni.
+  /// `start` è l'istante in cui i sensori sono (ri)partiti — `recorder.start`
+  /// e `recorder.resume` chiamano `attachSensors()` come ultima cosa, e questo
+  /// metodo è invocato subito dopo il loro ritorno. I tMs prodotti qui stanno
+  /// quindi sulla stessa timeline dei campioni dei provider, che è ciò che
+  /// `SessionRecorder.tick(nowTMs:)` si aspetta: è il recorder a riportarli
+  /// sulla timeline della sessione con `tMsOffset`.
+  ///
+  /// Per questo la regola è una sola sui due percorsi, avvio nuovo e ripresa
+  /// post-crash: qui non si ricalcola nessuna origine da `startedAt` (lo fa
+  /// già `resume`, e due calcoli separati potrebbero divergere). Senza il timer
+  /// anche in ripresa, una sessione recuperata dopo un crash con GPS e IMU
+  /// muti resterebbe col cronometro congelato — N157 nel suo ramo peggiore.
   private func startLiveTimer() {
     let start = Date()
     liveTimer?.cancel()
