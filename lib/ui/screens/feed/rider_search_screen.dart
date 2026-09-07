@@ -84,7 +84,9 @@ class _RiderSearchScreenState extends ConsumerState<RiderSearchScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 decoration: BoxDecoration(
-                  border: Border.all(color: colors.hairline),
+                  // Campo di ricerca: confine di un controllo interattivo
+                  // (WCAG 1.4.11, ≥3:1) → `hairlineStrong`, non `hairline`.
+                  border: Border.all(color: colors.hairlineStrong),
                   borderRadius: BorderRadius.circular(KiteRadii.r2),
                 ),
                 child: Row(children: [

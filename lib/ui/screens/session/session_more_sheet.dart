@@ -34,7 +34,7 @@ Future<void> showSessionMoreSheet(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            MonoLabel('Sessione', color: colors.textTertiary),
+            MonoLabel('Sessione', color: colors.textMuted),
             const SizedBox(height: KiteSpacing.s3),
             SessionSheetRow(
               rowKey: const ValueKey('session-edit-track-row'),
@@ -106,7 +106,7 @@ Future<bool> confirmAndDeleteSession(
         style: KiteText.body(color: colors.textSecondary),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(d).pop(false), child: Text('Annulla', style: KiteText.body(color: colors.textTertiary))),
+        TextButton(onPressed: () => Navigator.of(d).pop(false), child: Text('Annulla', style: KiteText.body(color: colors.textMuted))),
         TextButton(onPressed: () => Navigator.of(d).pop(true), child: Text('Elimina', style: KiteText.body(color: colors.alert))),
       ],
     ),
@@ -169,8 +169,8 @@ class SessionSheetRow extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(label, style: TextStyle(fontFamily: 'Archivo', fontWeight: FontWeight.w500, fontSize: 13.5,
-                  color: onTap == null ? colors.textTertiary : (destructive ? colors.alert : colors.textPrimary))),
-              if (subtitle != null) Text(subtitle!, style: KiteText.note(color: colors.textTertiary)),
+                  color: onTap == null ? colors.textMuted : (destructive ? colors.alert : colors.textPrimary))),
+              if (subtitle != null) Text(subtitle!, style: KiteText.note(color: colors.textMuted)),
             ],
           ),
         ),

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -153,6 +154,60 @@ void main() {
         expect(contrastRatio(c.onSignal, c.alert), greaterThanOrEqualTo(4.5));
       });
     }
+  });
+
+  // Fix round 2 (rilievo 1): fino a qui la regola N274 «testo tertiary su
+  // bgRaised → textMuted» viveva solo nella prosa del brief e nei commenti.
+  // Questi due test la rendono eseguibile: il primo dice *perché* esiste,
+  // il secondo impedisce che rientri dalla finestra in una sheet nuova.
+  group('Regola N274 — testo dentro una sheet bgRaised', () {
+    test('textTertiary non basta su bgRaised (dark), textMuted sì', () {
+      // È il tema dark il caso che fallisce: 4.25:1, sotto la soglia 4.5.
+      // In light il re-tune di E6.2 porta textTertiary a 4.69:1 — di un
+      // soffio sopra — ma la regola resta unica per entrambi i temi, così
+      // il tier del testo di una sheet non dipende dal tema attivo.
+      expect(
+        contrastRatio(KiteColors.dark.textTertiary, KiteColors.dark.bgRaised),
+        lessThan(4.5),
+      );
+      for (final KiteColors c in [KiteColors.dark, KiteColors.light]) {
+        expect(
+          contrastRatio(c.textMuted, c.bgRaised),
+          greaterThanOrEqualTo(4.5),
+        );
+      }
+    });
+
+    test('nessuna sheet su bgRaised usa colors.textTertiary', () {
+      final List<String> offenders = <String>[];
+      final List<File> sheets = Directory('lib')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((File f) => f.path.endsWith('_sheet.dart'))
+          .toList();
+      // Guardia contro un glob che smette di trovare i file (rename di
+      // cartelle, cwd diversa): se la lista si svuota il test non deve
+      // passare in silenzio.
+      expect(sheets.length, greaterThanOrEqualTo(8));
+      for (final File f in sheets) {
+        final List<String> lines = f.readAsLinesSync();
+        if (!lines.any((String l) => l.contains('bgRaised'))) continue;
+        for (int i = 0; i < lines.length; i++) {
+          final String line = lines[i];
+          if (line.trimLeft().startsWith('//')) continue; // commenti storici
+          if (line.contains('textTertiary')) {
+            offenders.add('${f.path}:${i + 1}');
+          }
+        }
+      }
+      expect(
+        offenders,
+        isEmpty,
+        reason:
+            'ui-spec §1.3: dentro una sheet bgRaised il tier è textMuted, '
+            'non textTertiary (N274). Call site fuori regola: $offenders',
+      );
+    });
   });
 }
 

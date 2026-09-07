@@ -128,7 +128,7 @@ class _TrackEditSheetState extends ConsumerState<TrackEditSheet> {
               return Text(
                 'Modifica non disponibile: questa sessione è stata importata '
                 'prima che l\'app conservasse la registrazione completa.',
-                style: KiteText.note(color: colors.textTertiary),
+                style: KiteText.note(color: colors.textMuted),
               );
             }
             final int total = raw.durationMs;
@@ -154,7 +154,7 @@ class _TrackEditSheetState extends ConsumerState<TrackEditSheet> {
                 Text(
                   'Taglia il tragitto in auto o l\'attesa in spiaggia: metriche '
                   'e salti vengono ricalcolati solo sull\'intervallo scelto.',
-                  style: KiteText.note(color: colors.textTertiary),
+                  style: KiteText.note(color: colors.textMuted),
                 ),
                 const SizedBox(height: KiteSpacing.s4),
                 SizedBox(
@@ -165,7 +165,7 @@ class _TrackEditSheetState extends ConsumerState<TrackEditSheet> {
                       fromMs: range.start.round(),
                       toMs: range.end.round(),
                       inColor: colors.measure,
-                      outColor: colors.textTertiary,
+                      outColor: colors.textMuted,
                     ),
                   ),
                 ),
@@ -184,12 +184,14 @@ class _TrackEditSheetState extends ConsumerState<TrackEditSheet> {
                   // (ui-spec §1.3 one signal): la finestra selezionata usa
                   // `measure`, lo stesso colore con cui l'anteprima disegna
                   // la traccia dentro la finestra. La parte fuori finestra usa
-                  // `textTertiary` — come la traccia scartata nell'anteprima —
+                  // `textMuted` — come la traccia scartata nell'anteprima —
                   // e non `bgRaised`, che è esattamente lo sfondo della sheet
                   // in entrambi i temi: la barra inattiva sarebbe invisibile e
-                  // l'utente non vedrebbe quanto sta tagliando.
+                  // l'utente non vedrebbe quanto sta tagliando. `textMuted` e
+                  // non `textTertiary` per la regola N274 (questa è una sheet
+                  // su `bgRaised`), coerente con il resto del file.
                   activeColor: colors.measure,
-                  inactiveColor: colors.textTertiary,
+                  inactiveColor: colors.textMuted,
                   onChanged: (RangeValues v) {
                     if (v.end - v.start < 10000) return; // minimo 10 s
                     setState(() => _range = v);

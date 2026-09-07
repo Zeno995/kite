@@ -688,9 +688,10 @@ class _SportBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        border: Border.all(
-          color: isWing ? colors.measure : colors.hairlineStrong,
-        ),
+        // Badge di sola lettura (nessun gesture sopra): il bordo è decorativo,
+        // quindi `hairline` — `hairlineStrong` è riservato ai confini dei
+        // controlli interattivi (WCAG 1.4.11).
+        border: Border.all(color: isWing ? colors.measure : colors.hairline),
         borderRadius: BorderRadius.circular(KiteRadii.r1),
       ),
       child: Text(

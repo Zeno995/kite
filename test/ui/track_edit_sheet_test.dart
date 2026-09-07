@@ -97,7 +97,10 @@ void main() {
     // `bgRaised` è lo sfondo della sheet: la parte fuori finestra sarebbe
     // invisibile, cioè nessuna affordance su quanto si sta tagliando.
     expect(slider.inactiveColor, isNot(KiteColors.dark.bgRaised));
-    expect(slider.inactiveColor, KiteColors.dark.textTertiary);
+    // `textMuted` e non `textTertiary`: regola N274 (E6.2 fix round 2) —
+    // dentro una sheet `bgRaised` il tier è `textMuted`, qui anche per la
+    // barra inattiva, coerente con la traccia scartata dell'anteprima.
+    expect(slider.inactiveColor, KiteColors.dark.textMuted);
   });
 
   testWidgets('sessione pubblicata: spiegazione corretta e nessun crop scritto', (tester) async {

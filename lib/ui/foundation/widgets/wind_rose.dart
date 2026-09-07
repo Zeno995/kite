@@ -38,7 +38,9 @@ class WindRose extends StatelessWidget {
         painter: _WindRosePainter(
           // Mockup's real per-screen instances (Home 2.1, Spot 7.1) use
           // rgba(255,255,255,.12) for the outer ring — `hairline` (.14) is
-          // the closest token, not `hairlineStrong` (.24).
+          // the closest decorative token. Not `hairlineStrong`, which since
+          // E6.2/N292 is a WCAG 1.4.11 value (`.42`/`.45`) reserved for
+          // interactive-control boundaries — this ring is decorative.
           outerRing: colors.hairline,
           innerRing: colors.hairlineSubtle,
           needle: needleColor ?? colors.measure,

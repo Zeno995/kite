@@ -37,7 +37,7 @@ Future<String?> showChoiceSheet(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            MonoLabel(title, color: colors.textTertiary),
+            MonoLabel(title, color: colors.textMuted),
             const SizedBox(height: KiteSpacing.s3),
             for (final ChoiceOption option in options)
               Semantics(
@@ -64,7 +64,7 @@ Future<String?> showChoiceSheet(
                                 Text(
                                   option.caption!,
                                   style: KiteText.note(
-                                    color: colors.textTertiary,
+                                    color: colors.textMuted,
                                   ),
                                 ),
                             ],

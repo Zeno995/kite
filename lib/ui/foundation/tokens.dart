@@ -112,9 +112,10 @@ class KiteColors {
   /// §1.1/§1.2/§1.3.
   final Color coach;
 
-  /// Default hairline border (cards, list rows). Dark `rgba(255,255,255,.14)`
-  /// / light `rgba(0,0,0,.12)` — within the documented dark `.1–.24` / light
-  /// `.1–.14` ranges (§1.2).
+  /// Default hairline border (cards, list rows, read-only badges). Dark
+  /// `rgba(255,255,255,.14)` / light `rgba(0,0,0,.12)` — the top of the
+  /// decorative range documented in §1.2 after E6.2 (dark `.08–.14`, light
+  /// `.10–.12`).
   ///
   /// Alpha-tier flattening convention: the mockups use several *different*
   /// hairline alphas that don't line up 1:1 with these tokens (e.g. chips'

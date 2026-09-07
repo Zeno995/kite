@@ -32,7 +32,7 @@ REAL vs MOCK calls in §3 are **not** stated in the mockups — they are inferre
 
 Two additional greys recur constantly across screens but are **not** in the design system's official swatch list — I derive names for them:
 - `text.muted` `#8FA1A9` — subtitle/description copy on dark cards (onboarding body copy, wind gust/dir strings, tile sub-values). Sits between `text.secondary` and `text.tertiary`.
-- `text.faint` `#5C6E75` — the dimmest tier: chart axis labels, "note"/tolerance footnote text, timestamps under buttons. **Flag:** measured contrast of `#5C6E75` on `#0B0F12` ≈ 3.6:1, under the header's own "CONTRAST ≥4.5:1 BODY" rule. Neither `text.tertiary` nor this `text.faint` tier has a documented ratio (only `text.primary` 15.2:1 and `text.secondary` 8.4:1 are). Recommend verifying with a contrast checker before shipping; if it fails, promote fine print to `text.tertiary` `#6E8188`.
+- `text.faint` `#5C6E75` — the dimmest tier: chart axis labels, "note"/tolerance footnote text, timestamps under buttons. **Flag:** measured contrast of `#5C6E75` on `#0B0F12` ≈ 3.6:1, under the header's own "CONTRAST ≥4.5:1 BODY" rule. Neither `text.tertiary` nor this `text.faint` tier has a documented ratio (only `text.primary` 15.2:1 and `text.secondary` 8.4:1 are). Verified in E6.2: it does fail, so fine print is promoted to `text.tertiary` — re-tuned to `#7A8D94` (§1.1), not the mockup's `#6E8188`, which measured under 4.5:1 itself. On `bg.raised` (bottom sheets) even `#7A8D94` stays at 4.25:1: there the tier is `text.muted` (`#8FA1A9` dark, `#516269` light — 5.5:1 and 4.8:1 on `bg.raised`; see the contrast rule in §1.3).
 
 Other dark-mode-only hexes seen only in the iPhone screens file (not in the design-system swatches):
 - `#07090B` — screen background used **only** on the Jump Replay screen (3.2) for a full-bleed "immersive" black, darker than `bg.ink`. Not a documented token; treat as `bg.immersive` reserved for full-bleed media/replay screens.
@@ -67,6 +67,8 @@ Elevation in light mode: `box-shadow: 0 1px 2px rgba(0,0,0,.08)` on cards (dark 
 - **One signal**: amber (`signal`) is reserved for jumps, personal bests, and the single primary action on a screen. If two elements are amber on one screen, one of them is wrong.
 - **Sport colour**: cyan (`measure`) = wing/foil telemetry. Amber = airborne/jump data. Kite and wing sessions share the same screen layouts; only which metrics populate changes.
 - **Premium**: violet (`coach`) marks Coach/premium surfaces exclusively. Never used to lock a core (free) metric.
+- **Contrast tiers by surface** (E6.2, A94/N273/N274): body and caption text is ≥4.5:1 on the surface it actually sits on. `text.tertiary` clears that bar on `bg.ink` and `bg.surface` only — on `bg.raised` (bottom sheets, `AlertDialog`, snackbars) it measures 4.25:1 in dark — under the bar — and only 4.69:1 in light, so **every text and glyph inside a `bg.raised` sheet uses `text.muted` or brighter**, never `text.tertiary`. Enforced by `test/ui/tokens_test.dart` ("regola N274"), which fails if a `*_sheet.dart` re-introduces `textTertiary`.
+- **Control boundaries** (N292): the visible boundary of an interactive control (outline button, text field, chip, toggle, segmented control) uses `hairline.strong` — ≥3:1 composed on `bg.ink`, WCAG 1.4.11. Decorative borders (cards, list rows, read-only badges, chart rings, segment dividers) stay on `hairline`/`hairline.subtle`.
 
 ### 1.4 Typography
 
@@ -149,14 +151,14 @@ Rule: **value → delta → label**, label always mono 8.5–9px.
 
 **Buttons** — min height 48 (rule), `r-1` radius:
 - Primary: `background:#FFC24B`, text `#0B0F12`, `Plex Mono 600 11–12px +.14em` uppercase. One per screen.
-- Secondary/outline: `1px solid rgba(255,255,255,.24)` border, `text.primary` text, transparent bg.
+- Secondary/outline: `1px solid` `hairline.strong` border, `text.primary` text, transparent bg. The mockup draws `rgba(255,255,255,.24)`; E6.2 (N292) re-tuned that boundary to `rgba(255,255,255,.42)` dark / `rgba(0,0,0,.45)` light so it clears WCAG 1.4.11 (≥3:1) — the code is the source of truth, `.24` is the pre-fix visual value.
 - Coach/premium: `1px solid rgba(181,123,255,.55)` border + `rgba(181,123,255,.1)` fill, violet text, often prefixed `✦`.
 - Disabled: `background:#1D2A31`, text `#5C6E75`.
 - Sport toggle pair (KITE/WING): two equal-width segments, inactive = outline, active = filled `text.primary`/`bg.ink` (light-on-dark chip, not amber — sport selection isn't a "signal" moment).
 
 **Chips & filters** — `r-1`, `8px 11px` padding, `Plex Mono 600/500 9.5px +.1em` uppercase. Active = filled `text.primary` bg / `bg.ink` text. Inactive = `1px solid rgba(255,255,255,.18)` outline, `text.secondary` text.
 
-**Segmented control** — 48px tall, `1px solid rgba(255,255,255,.16)` outer border, `r-1`, equal-width segments divided by hairlines, active segment filled `bg.raised` + 600 weight, inactive 500 weight `text.secondary`. Used for WEEK/MONTH/SEASON, MONTH/SEASON/ALL TIME, TODAY/TUE/WED.
+**Segmented control** — 48px tall, `1px solid` `hairline.strong` outer border (the mockup's `rgba(255,255,255,.16)` is the pre-E6.2 value; the outer edge is the control's only boundary, so it follows the §1.3 control-boundary rule), `r-1`, equal-width segments divided by hairlines, active segment filled `bg.raised` + 600 weight, inactive 500 weight `text.secondary`. Used for WEEK/MONTH/SEASON, MONTH/SEASON/ALL TIME, TODAY/TUE/WED.
 
 **Tab bar** — 5 items fixed: HOME (kite icon), STATS (bar-chart icon), FEED (community icon), COACH (spark icon), YOU (profile icon). Active item: icon + label both in `signal` amber; the rest `text.tertiary`. Icon 21×21, label `Plex Mono 500 8px +.08em`.
 
@@ -219,7 +221,7 @@ Data classification legend: **REAL** = backed by existing local DB/domain code t
 - **Layout**: back chevron + `SESSION 214` label → title (spot name) + date/time-range/duration caption → sport badge (WING, cyan outline) + device caption (`WATCH ULTRA`) → full-bleed map w/ track path, jump markers, distance/jump-count badge, scale, SPEED/FOIL toggle chips → `BEST JUMP · #3 · 17:04` row with inline `NEW PB +0.60 M` tag → hero jump card (height, arc sparkline, airtime, landing grade, ▶ REPLAY / ALL 3 JUMPS split footer) → 2×2 metric tile grid (foil time+%, top speed+delta, pump/min, gybes landed+progress) → conditions row (wind/gust/dir/air-temp mono quad + gear text) → tolerance note footer.
 - **Sample values**: `2 AUG · 15:10–17:31 · 2H21`; hero jump `8.42` M `±0.2`, `2.94` airtime, grade `A`; tiles `42:10 FOIL TIME · 71%`, `27.4 TOP SPEED KT ▲1.2`, `38 PUMP/MIN`, `86% 12/14 GYBES LANDED`; conditions `22 KT WIND · 27 KT GUST · SSE DIR · 28° AIR`; gear `6.0 DUOTONE / 1120 ARMSTRONG`.
 - **Data class**: REAL — matches `Sessions`, `Jump`, `SessionMetrics`, `SessionGear`/`GearItems` in the current schema. AMBIGUOUS: wind/gust/dir/air-temp values shown as session metadata — the Watch has no wind sensor, so this is presumably a forecast-API snapshot captured at record time, not a Watch measurement. Recommend clarifying provenance in-app (a second, separate tolerance/provenance note distinguishing "measured by Watch" vs "logged from forecast at start time") since the existing tolerance footnote only covers height/airtime/speed.
-- Has a **light-mode twin** (see the dedicated section at the end) — identical layout, tokens swapped per §1.2; PB tag colour becomes `#B87500`, replay button flips to filled `#B87500`/white text, cards get `#FFFFFF` bg + light elevation shadow.
+- Has a **light-mode twin** (see the dedicated section at the end) — identical layout, tokens swapped per §1.2; PB tag colour becomes `signal` light `#8A5800` (the mockup's `#B87500` measured 3.4–3.8:1 — see §1.2), replay button flips to filled `#8A5800` with white `on-signal` text, cards get `#FFFFFF` bg + light elevation shadow.
 
 ### 3.2 Jump replay ("scrubbable, full-bleed")
 - **Purpose**: the hero moment — immersive single-jump playback.
@@ -289,7 +291,7 @@ Data classification legend: **REAL** = backed by existing local DB/domain code t
 
 ### Sunlight / light-mode twin
 - **What exists**: **only one** screen is rendered in light mode — a full re-skin of **3.1 Session Detail** (labeled "SUNLIGHT MODE — SAME LAYOUT, MAPPED TOKENS"). This is a deliberate proof-of-concept, not full coverage: the task brief's framing of "light twins" (plural, "at the end") slightly overstates what's actually drawn — there is exactly one twin, not one per screen.
-- **Differences from dark 3.1**: background `#F2F5F4`, cards `#FFFFFF` with `0 1px 2px rgba(0,0,0,.06–.08)` shadow (vs hairline-only in dark), map plate `#E7EDEE`, PB/amber tokens become `#B87500`, cyan becomes `#0E7C88`, green becomes `#0F7A46`, all `text.*` tokens per §1.2, hairlines flip to `rgba(0,0,0,…)`, status-bar glyphs flip to `#0B0F12`, Dynamic Island pill becomes `#111` (not pure black). Data content, layout, and copy are pixel-identical to the dark version otherwise.
+- **Differences from dark 3.1**: background `#F2F5F4`, cards `#FFFFFF` with `0 1px 2px rgba(0,0,0,.06–.08)` shadow (vs hairline-only in dark), map plate `#E7EDEE`, PB/amber tokens become `signal` light `#8A5800` (mockup `#B87500`, re-tuned in E6.2 for ≥4.5:1), cyan becomes `#0E7C88`, green becomes `#0F7A46`, all `text.*` tokens per §1.2, hairlines flip to `rgba(0,0,0,…)`, status-bar glyphs flip to `#0B0F12`, Dynamic Island pill becomes `#111` (not pure black). Data content, layout, and copy are pixel-identical to the dark version otherwise.
 - **Recommended resolution for coverage gap**: apply the same token-substitution pattern (documented in full in §1.2) to every screen — the design system explicitly states "each [component] has a light-mode twin using the mapped tokens" (§05 intro), so light mode is a mechanical palette swap, not a redesign, and this one worked example is sufficient to generalize from.
 
 ---

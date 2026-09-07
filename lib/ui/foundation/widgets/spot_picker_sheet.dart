@@ -102,12 +102,13 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               decoration: BoxDecoration(
-                border: Border.all(color: colors.hairline),
+                // Campo di ricerca: confine di controllo (WCAG 1.4.11, ≥3:1).
+                border: Border.all(color: colors.hairlineStrong),
                 borderRadius: BorderRadius.circular(KiteRadii.r2),
               ),
               child: Row(
                 children: [
-                  KiteIcon.search(color: colors.textTertiary, size: 18),
+                  KiteIcon.search(color: colors.textMuted, size: 18),
                   const SizedBox(width: KiteSpacing.s3),
                   Expanded(
                     child: TextField(
@@ -126,7 +127,7 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
                         hintStyle: TextStyle(
                           fontFamily: 'Archivo',
                           fontSize: 13.5,
-                          color: colors.textTertiary,
+                          color: colors.textMuted,
                         ),
                       ),
                     ),
@@ -136,7 +137,7 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
             ),
             const SizedBox(height: KiteSpacing.s4),
             if (status.isNotEmpty) ...[
-              Text(status, style: KiteText.note(color: colors.textTertiary)),
+              Text(status, style: KiteText.note(color: colors.textMuted)),
               // Un errore non lascia l'utente in un vicolo cieco: la family è
               // keyed sulla query, quindi invalidare quella istanza rifà solo
               // la richiesta fallita, senza toccare il testo digitato.
@@ -150,7 +151,7 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
                 ),
               ],
             ] else ...[
-              MonoLabel('Results', color: colors.textTertiary),
+              MonoLabel('Results', color: colors.textMuted),
               const SizedBox(height: KiteSpacing.s2),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 320),
@@ -169,7 +170,7 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
                             child: Row(
                               children: [
                                 KiteIcon.spot(
-                                  color: colors.textTertiary,
+                                  color: colors.textMuted,
                                   size: 18,
                                 ),
                                 const SizedBox(width: 12),
@@ -188,7 +189,7 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
                                       Text(
                                         spot.cityRegion.toUpperCase(),
                                         style: KiteText.note(
-                                          color: colors.textTertiary,
+                                          color: colors.textMuted,
                                         ),
                                       ),
                                     ],

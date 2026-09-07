@@ -59,13 +59,13 @@ class MiniProfileSheet extends ConsumerWidget {
           ),
           error: (Object error, StackTrace stack) => Text(
             'Profilo non disponibile.',
-            style: KiteText.note(color: colors.textTertiary),
+            style: KiteText.note(color: colors.textMuted),
           ),
           data: (MiniProfileData? data) {
             if (data == null) {
               return Text(
                 'Profilo non disponibile.',
-                style: KiteText.note(color: colors.textTertiary),
+                style: KiteText.note(color: colors.textMuted),
               );
             }
             return _MiniProfileBody(colors: colors, userId: userId, data: data);
@@ -204,7 +204,7 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
                   child: SizedBox(
                     width: 48,
                     height: 48,
-                    child: Center(child: KiteIcon.more(color: colors.textTertiary, size: 18)),
+                    child: Center(child: KiteIcon.more(color: colors.textMuted, size: 18)),
                   ),
                 ),
               ),

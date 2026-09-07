@@ -158,7 +158,7 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
             onPressed: () => Navigator.of(d).pop(false),
             child: Text(
               'Cancel',
-              style: KiteText.body(color: colors.textTertiary),
+              style: KiteText.body(color: colors.textMuted),
             ),
           ),
           TextButton(
@@ -291,12 +291,13 @@ class _Field extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        MonoLabel(label, color: colors.textTertiary),
+        MonoLabel(label, color: colors.textMuted),
         const SizedBox(height: 6),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
-            border: Border.all(color: colors.hairline),
+            // Campo di testo: confine di controllo (WCAG 1.4.11, ≥3:1).
+            border: Border.all(color: colors.hairlineStrong),
             borderRadius: BorderRadius.circular(KiteRadii.r2),
           ),
           child: TextField(
@@ -315,7 +316,7 @@ class _Field extends StatelessWidget {
               hintStyle: TextStyle(
                 fontFamily: 'Archivo',
                 fontSize: 13.5,
-                color: colors.textTertiary,
+                color: colors.textMuted,
               ),
             ),
           ),

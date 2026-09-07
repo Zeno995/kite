@@ -118,7 +118,12 @@ class KiteSegmentedControl extends StatelessWidget {
     return Container(
       height: 48,
       decoration: BoxDecoration(
-        border: Border.all(color: colors.hairline),
+        // Confine del controllo (WCAG 1.4.11, ≥3:1): il bordo esterno è
+        // l'unico segno che delimita il segmented control, quindi
+        // [KiteColors.hairlineStrong]. I divisori *interni* fra i segmenti
+        // restano [KiteColors.hairline]: sono decorativi, il segmento attivo
+        // è già identificato dal riempimento `bgRaised` + peso 600.
+        border: Border.all(color: colors.hairlineStrong),
         borderRadius: BorderRadius.circular(KiteRadii.r1),
       ),
       clipBehavior: Clip.antiAlias,
