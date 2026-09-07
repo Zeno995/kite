@@ -201,10 +201,11 @@ ok "watch app presente"
 # che legge UIBackgroundModes — WKBackgroundModes non lo soddisfa. Senza la
 # chiave l'app abortisce (SIGABRT, eccezione ObjC non catturabile da Swift) al
 # primo Start, sul device e solo lì: build, firma e installazione passano tutte.
-/usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$WATCH_APP/Info.plist" 2>/dev/null | grep -q 'location' \
-  || die "UIBackgroundModes:location assente dall'Info.plist del watch: al tap su Start l'app crasha
-   (assert CoreLocation: \"Application must support the location background mode\")."
-ok "UIBackgroundModes:location presente"
+# La stessa guardia controlla che WKBackgroundModes non contenga valori non
+# documentati (N118), che la validazione di App Store Connect può rifiutare.
+"$(dirname "$0")/../tool/check_watch_plist.sh" "$WATCH_APP/Info.plist" \
+  || die "Info.plist del watch non conforme (vedi sopra)"
+ok "background modes del watch verificati"
 
 host_v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")
 watch_v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$WATCH_APP/Info.plist")

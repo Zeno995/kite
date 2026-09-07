@@ -62,7 +62,25 @@ Fonte: final whole-branch review del 2026-08-03 (branch feat/fase1a-core).
 - Poison payload: errore Dart deterministico non tipizzato → nack → ritrasmissione infinita su ogni reachability change. Aggiungere logging tentativi in fase 2.
 - Race read-modify-write sull'ack merge cumulativo in AppDelegate (auto-sanante: il watch ritenta). Accettata; serializzare se dà fastidio nei log.
 - Recovery workout HealthKit dopo crash mid-session (recoverActiveWorkoutSession) assente: la sessione parziale viene spedita ma la registrazione non riprende e resta un HKWorkoutSession orfano in Salute.
-- Deviazione conscia dalla spec §4.1: trasferimento monolitico (un file) invece di "riassunto subito, raw in background". Rivalutare se i tempi di sync su sessioni lunghe risultassero fastidiosi.
+- **Decisione 2026-09-05 (N62) — trasferimento monolitico, non "riassunto subito + raw in background".**
+  La spec §4.1 prevede il riassunto immediato; oggi `TransferOutbox.enqueue`
+  scrive un solo `<sessionId>.json` con l'intero `WatchPayload` e
+  `TransferManager` lo manda con `transferFile`. Resta così per la 1.0: la
+  voce non è nel MoSCoW Must, e il costo (schema di ingest a due fasi, riga
+  Drift `partial` da promuovere, un secondo canale da ackare) è alto su
+  un'app che deve entrare in review. **Riapertura automatica** se il field
+  test (E13) misura, su una sessione ≥ 2 h con iPhone in tasca, un tempo fra
+  lo stop al polso e la comparsa in History > 5 min con i due device
+  raggiungibili. Il numero va annotato in E13 accanto a questa riga.
+- **Decisione 2026-09-05 (N57) — Action Button Ultra "marca evento" rinviato.**
+  Spec §4.1 lo prevede su Ultra; il piano 1b lo rimanda esplicitamente a dopo
+  il primo field test (`plans/2026-08-03-fase1b-watch-app.md:930`) e non è né
+  Must né fase 3 approvata. Implementarlo significa un App Intent watchOS 10,
+  un nuovo caso `StoreEvent.marker(tMs)`, `schemaVersion 2` con fallback Dart
+  e un marker sulla traccia in Session Detail: un incremento di superficie che
+  non serve alla pubblicazione. **Riapertura** quando il founder, dopo il
+  field test, conferma di volere i marker manuali; in quel caso il lavoro è un
+  epic a sé (watch + payload + replay), non una riga.
 - Swift 6 strict concurrency: TransferOutbox andrà marcato Sendable (coda seriale interna lo giustifica).
 - Field test: esercitare deliberatamente stop con iPhone irraggiungibile, reboot watch mid-session, force-quit app iPhone prima dell'apertura.
 
