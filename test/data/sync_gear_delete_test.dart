@@ -7,16 +7,46 @@
 /// continuavano a mostrarlo in community.
 library;
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/sync/outbox_dao.dart';
 import 'package:kite/data/sync/sync_api.dart';
+import 'package:kite/data/sync/sync_scheduler.dart';
 import 'package:kite/data/sync/sync_service.dart';
 import 'package:kite/metrics/metrics_engine.dart';
 
 import '../fixtures/fake_sync_api.dart';
+import '../fixtures/pump.dart';
 import '../fixtures/synth.dart';
+
+/// Timer manuale: registra durata e callback, il test lo fa scattare (stessa
+/// forma di `sync_scheduler_test.dart`).
+class _ManualTimer implements Timer {
+  _ManualTimer(this.duration, this.callback);
+
+  final Duration duration;
+  final void Function() callback;
+  bool _active = true;
+
+  void fire() {
+    if (_active) {
+      _active = false;
+      callback();
+    }
+  }
+
+  @override
+  void cancel() => _active = false;
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => 0;
+}
 
 void main() {
   late KiteDb db;
@@ -268,6 +298,160 @@ void main() {
       await sync.drainOnce();
       expect(api.deletedGearIds, ['g1']);
       expect(await OutboxDao(db).refIdsOfKind(kKindDeleteGear), isEmpty);
+    },
+  );
+
+  test(
+    "l'INTERO ciclo enqueue → drain → remove dentro la finestra della fetch "
+    'non fa rientrare il gear',
+    () async {
+      // Review E4.4 round 3, osservazione 2. È il residuo che i due snapshot
+      // dell'outbox non coprono: quando il pull prende il primo snapshot
+      // l'entry non esiste ancora, quando prende il secondo è già stata
+      // rimossa dal drain — eppure la lista, catturata dal server *prima*
+      // della DELETE, contiene ancora il gear. Senza il terzo termine
+      // dell'unione (`_gearDeletedDuringPull`) `upsertPulledGear` lo
+      // reinserisce e la cancellazione si annulla da sola.
+      final FakeSyncApi api = FakeSyncApi()
+        ..ownGear.add(
+          const RemoteGear(
+            id: 'g1',
+            userId: 'me',
+            kind: 'wing',
+            name: 'Duotone Slick',
+            sizeLabel: '5.0',
+          ),
+        );
+      await insertGear('g1');
+      final SyncService sync = service(api);
+
+      // Niente delete accodata prima del pull: nasce e muore tutta qui
+      // dentro, mentre la lista è già stata catturata.
+      api.onFetchOwnGear = () async {
+        await sync.deleteGear('g1');
+        await sync.drainOnce();
+        expect(api.deletedGearIds, ['g1']);
+        expect(await OutboxDao(db).refIdsOfKind(kKindDeleteGear), isEmpty);
+      };
+
+      await sync.pullOwnSessions();
+
+      expect(await db.select(db.gearItems).get(), isEmpty);
+    },
+  );
+
+  test(
+    'un gear cancellato in un pull precedente non resta filtrato per sempre',
+    () async {
+      // Contro-prova del test sopra: `_gearDeletedDuringPull` deve valere
+      // solo per il pull in cui la DELETE è passata. Se restasse popolato,
+      // un gear ricreato con lo stesso id (o rimesso sul server da un altro
+      // dispositivo) non tornerebbe mai più nel quiver.
+      final FakeSyncApi api = FakeSyncApi();
+      await insertGear('g1');
+      final SyncService sync = service(api);
+
+      api.onFetchOwnGear = () async {
+        await sync.deleteGear('g1');
+        await sync.drainOnce();
+      };
+      await sync.pullOwnSessions();
+      expect(await db.select(db.gearItems).get(), isEmpty);
+
+      // Secondo pull, nessuna delete in gioco: il server ha di nuovo g1.
+      api.onFetchOwnGear = null;
+      api.ownGear.add(
+        const RemoteGear(
+          id: 'g1',
+          userId: 'me',
+          kind: 'wing',
+          name: 'Duotone Slick',
+          sizeLabel: '5.0',
+        ),
+      );
+      await sync.pullOwnSessions();
+
+      expect(
+        (await db.select(db.gearItems).get()).map((GearRow g) => g.id),
+        ['g1'],
+      );
+    },
+  );
+
+  test(
+    'una delete_gear parcheggiata arma un solo timer a 24h: un tick al '
+    'giorno, nessuno spin',
+    () async {
+      // Review E4.4 round 3, osservazione 3: il costo dichiarato del
+      // parcheggio è che l'outbox non è mai vuoto, quindi `nextDueAt` non
+      // torna mai null e lo `SyncScheduler` resta armato. Qui il costo è
+      // misurato invece che asserito a parole.
+      final FakeSyncApi api = FakeSyncApi()
+        ..ownGear.add(
+          const RemoteGear(
+            id: 'g1',
+            userId: 'me',
+            kind: 'wing',
+            name: 'Duotone Slick',
+            sizeLabel: '5.0',
+          ),
+        );
+      await insertGear('g1');
+      DateTime clock = DateTime.utc(2026, 9, 7, 12);
+      final SyncService sync = SyncService(
+        db: db,
+        api: api,
+        autoDrain: false,
+        currentUserId: () => 'me',
+        now: () => clock,
+      );
+      final List<_ManualTimer> timers = [];
+      final SyncScheduler scheduler = SyncScheduler(
+        sync,
+        now: () => clock,
+        createTimer: (Duration d, void Function() cb) {
+          final _ManualTimer t = _ManualTimer(d, cb);
+          timers.add(t);
+          return t;
+        },
+      );
+      addTearDown(scheduler.cancel);
+
+      await sync.deleteGear('g1');
+      api.failNextCall(
+        'deleteGear',
+        const SyncPermanentException('42501', 'RLS'),
+      );
+      await scheduler.kick();
+
+      // Un solo timer, e non a delay zero: esattamente il parcheggio.
+      expect(timers, hasLength(1));
+      expect(timers.single.duration, kGearDeleteParkDelay);
+
+      // Il tick non entra in loop: un drain, un tentativo, un nuovo timer.
+      clock = clock.add(kGearDeleteParkDelay);
+      api.failNextCall(
+        'deleteGear',
+        const SyncPermanentException('42501', 'RLS'),
+      );
+      timers.single.fire();
+      await waitUntil(
+        () async => timers.length == 2,
+        reason: 'il tick non ha riarmato',
+      );
+      expect(timers, hasLength(2));
+      expect(timers[1].duration, kGearDeleteParkDelay);
+      expect(api.deletedGearIds, isEmpty);
+
+      // Quando finalmente passa, la coda si svuota e nessun timer resta.
+      clock = clock.add(kGearDeleteParkDelay);
+      timers[1].fire();
+      await waitUntil(
+        () async => api.deletedGearIds.isNotEmpty,
+        reason: 'il secondo tick non ha ridrenato',
+      );
+      expect(await OutboxDao(db).refIdsOfKind(kKindDeleteGear), isEmpty);
+      expect(timers.where((_ManualTimer t) => t.isActive), isEmpty);
     },
   );
 }

@@ -42,11 +42,43 @@ const String _kKindUpdateSessionMeta = 'update_session_meta';
 @visibleForTesting
 const String kKindDeleteGear = 'delete_gear';
 
+// ---------------------------------------------------------------------------
+// Attese e limiti del worker (review E4.4 round 3, osservazione 5). Stanno
+// tutte qui invece che inline nei rami che le usano: erano tre valori sparsi
+// (un'ora per il mismatch di proprietario dentro `_processEntry`, il tetto del
+// backoff dentro `_scheduleRetry`, il parcheggio della delete_gear accanto a
+// `_deadLetter`) e leggerli insieme è l'unico modo di vedere se sono coerenti.
+// ---------------------------------------------------------------------------
+
 /// Oltre questo numero di fallimenti transitori l'entry va in dead-letter
 /// (A44): otto tentativi con questo backoff coprono un quarto d'ora di rete
 /// assente, ben oltre un buco di copertura; se dopo di quelli non è ancora
 /// passata, non è un problema di rete e la UI deve poterlo dire.
 const int kMaxSyncAttempts = 8;
+
+/// Tetto del backoff esponenziale fra due tentativi (`5 · 2^n` secondi con
+/// ±20% di jitter): oltre i cinque minuti il ritardo percepito supererebbe il
+/// tempo che l'utente resta in app senza che questo aggiunga tolleranza utile.
+const Duration kSyncMaxBackoff = Duration(seconds: 300);
+
+/// Attesa di un'entry accodata da un altro account (N142). Non è un
+/// fallimento: si sblocca da sola al ritorno di quell'utente
+/// (`resumeAfterAuth` → `markDueNow`), quindi il timer è solo la rete di
+/// sicurezza per il caso in cui quel sign-in non arrivi mai.
+const Duration kSyncOwnerMismatchDelay = Duration(hours: 1);
+
+/// Attesa di un `delete_gear` che ha esaurito i tentativi o ha preso un
+/// errore permanente: non muore, resta in coda e riprova una volta al giorno
+/// (vedi [SyncService._deadLetter]). È lunga di proposito — le condizioni che
+/// possono renderla permanente sono deriva di schema o di permessi, che si
+/// risolvono in ore o giorni, non in minuti.
+///
+/// Costo dichiarato: finché una di queste entry è parcheggiata l'outbox non è
+/// mai vuoto, quindi `OutboxDao.nextDueAt` non torna mai `null` e il
+/// `SyncScheduler` resta armato su un timer di 24 h mentre l'app è in
+/// foreground. Un tick al giorno, non uno spin: `_armNext` esce subito su
+/// `draining`/`authPaused` e il timer viene ricreato solo dopo un drain.
+const Duration kGearDeleteParkDelay = Duration(hours: 24);
 
 /// Quante compressioni ha eseguito *questo* isolate. L'isolate effimero di
 /// `Isolate.run` riceve una copia propria delle variabili di libreria, così
@@ -116,6 +148,26 @@ class SyncService {
   /// (`initialSession` seguito da `tokenRefreshed`).
   bool _pulling = false;
 
+  /// Gear la cui DELETE remota è andata a buon fine **mentre un
+  /// [pullOwnSessions] era in corso** (review E4.4 round 3, osservazione 2).
+  ///
+  /// Gli snapshot dell'outbox presi prima e dopo `fetchOwnGear` chiudono i
+  /// casi in cui l'intento di cancellazione esiste prima o dopo la fetch, ma
+  /// non quello in cui l'intero ciclo enqueue → drain → remove sta *dentro*
+  /// la finestra della fetch: lì nessuno dei due snapshot vede il refId, e la
+  /// lista — catturata dal server prima della DELETE — fa rientrare il gear.
+  /// Questo set è il terzo termine dell'unione: registra la cancellazione
+  /// nell'istante in cui il server la conferma, cioè esattamente quando la
+  /// lista in volo diventa stale.
+  ///
+  /// Vive solo per la durata di un pull (svuotato all'inizio e nel `finally`),
+  /// quindi non cresce e non sopravvive al processo. Regge perché drain e pull
+  /// girano sulla stessa istanza di [SyncService]: una cancellazione fatta da
+  /// un altro dispositivo resta il caso che solo un confronto per
+  /// `updated_at`/tombstone lato server potrebbe coprire — ma quella non è
+  /// mai nella lista, perché la riga remota è già sparita.
+  final Set<String> _gearDeletedDuringPull = <String>{};
+
   /// Invocata alla fine di ogni [drainOnce] (anche senza entry): il
   /// `SyncScheduler` la usa per riarmare il timer sul prossimo retry (N144).
   void Function()? onDrainFinished;
@@ -174,6 +226,7 @@ class SyncService {
     final String? userId = _currentUserId();
     if (userId == null || _authPaused || _pulling) return 0;
     _pulling = true;
+    _gearDeletedDuringPull.clear();
     var inserted = 0;
     try {
       // Il catalogo gear è una risorsa *secondaria* del ripristino: se la
@@ -199,9 +252,17 @@ class SyncService {
         // L'unione copre entrambe: basta che l'intento di cancellazione sia
         // esistito in un qualsiasi istante della fetch perché il gear non
         // rientri. Il costo è una SELECT in più sull'outbox per pull.
+        //
+        // Terzo termine, [_gearDeletedDuringPull] (round 3, osservazione 2):
+        // il ciclo enqueue → drain → remove interamente *dentro* la finestra
+        // della fetch non è in nessuno dei due snapshot — l'entry non esiste
+        // ancora quando prendo il primo e non esiste più quando prendo il
+        // secondo — ma la DELETE remota è passata, quindi la lista in volo è
+        // stale e senza questo terzo insieme il gear rientrerebbe.
         final Set<String> pendingDeletes = await _outboxDao.refIdsOfKind(kKindDeleteGear);
         final List<RemoteGear> remoteGear = await api.fetchOwnGear();
         pendingDeletes.addAll(await _outboxDao.refIdsOfKind(kKindDeleteGear));
+        pendingDeletes.addAll(_gearDeletedDuringPull);
         await db.sessionDao.upsertPulledGear([
           for (final RemoteGear g in remoteGear)
             if (!pendingDeletes.contains(g.id)) g,
@@ -242,6 +303,7 @@ class SyncService {
       KiteLog.w('sync', 'pullOwnSessions fallito', error: e, stackTrace: st);
     } finally {
       _pulling = false;
+      _gearDeletedDuringPull.clear();
     }
     return inserted;
   }
@@ -681,7 +743,7 @@ class SyncService {
       await _outboxDao.recordFailedAttempt(
         id: entry.id,
         attempts: entry.attempts,
-        nextRetryAt: _now().add(const Duration(hours: 1)),
+        nextRetryAt: _now().add(kSyncOwnerMismatchDelay),
         lastError: e.toString(),
       );
     } on SyncPermanentException catch (e) {
@@ -704,7 +766,10 @@ class SyncService {
       return;
     }
     final int exponent = attempts > 20 ? 20 : attempts;
-    final int baseSeconds = math.min(300, (1 << exponent) * 5);
+    final int baseSeconds = math.min(
+      kSyncMaxBackoff.inSeconds,
+      (1 << exponent) * 5,
+    );
     // ±20% jitter.
     final double jitter = 1 + (_random.nextDouble() * 0.4 - 0.2);
     final Duration delay = Duration(
@@ -717,11 +782,6 @@ class SyncService {
       lastError: error.toString(),
     );
   }
-
-  /// Attesa di un `delete_gear` che ha esaurito i tentativi o ha preso un
-  /// errore permanente: non muore, resta in coda e riprova una volta al
-  /// giorno (vedi [_deadLetter]).
-  static const Duration kGearDeleteParkDelay = Duration(hours: 24);
 
   /// Rimuove l'entry e marca la riga `failed` con l'errore leggibile (A44):
   /// la sessione smette di consumare tentativi e la UI (E1.6) può offrire
@@ -748,9 +808,12 @@ class SyncService {
   /// parcheggio dedicato e non arriva qui.
   ///
   /// Resta vero che non esiste ancora una superficie utente per "la
-  /// cancellazione non è passata": è la stessa lacuna delle sessioni `failed`
-  /// prima di E1.6. La differenza è che ora lo stato non è perso — l'intento
-  /// resta in coda, il gear resta fuori dal quiver, e il log è `KiteLog.e`.
+  /// cancellazione non è passata": lo stato non è perso — l'intento resta in
+  /// coda, il gear resta fuori dal quiver, il log è `KiteLog.e` — ma l'utente
+  /// non lo vede. È la stessa lacuna delle sessioni `failed`, che E1.6 ha
+  /// reso visibili solo dentro il Session Detail. Debito a piano come **E4.18**
+  /// (review E4.4 round 3, osservazione 4), dopo E4.7 che porta il secondo
+  /// kind con lo stesso problema.
   Future<void> _deadLetter(
     SyncOutboxData entry,
     Object error, {
@@ -954,6 +1017,11 @@ class SyncService {
       throw SyncOwnerMismatchException(owner);
     }
     await api.deleteGear(entry.refId);
+    // Da qui in poi la riga remota non c'è più: una `fetchOwnGear` partita
+    // prima di questo istante sta portando indietro una lista stale. Se un
+    // pull è in corso glielo dico, altrimenti il gear rientrerebbe nel quiver
+    // (round 3, osservazione 2 — vedi [_gearDeletedDuringPull]).
+    if (_pulling) _gearDeletedDuringPull.add(entry.refId);
   }
 
   /// Blob condizioni della riga, o `null` se assente **o illeggibile**: un

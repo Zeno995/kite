@@ -2,7 +2,7 @@
 
 Chiudere i buchi funzionali "Must" della spec (§3, §8) che oggi sono affordance finte o assenti: logout, impostazioni profilo modificabili, quiver/diario, editing e rimozione di sessioni pubblicate, cancellazione e crop delle sessioni locali, liste bloccati/follower e ricerca rider, filtri reali di feed e leaderboard, permessi onboarding onesti, export GPX/JSON.
 
-**Ordine e dipendenze**: E4.1 → E4.2 → E4.3 → E4.4 → E4.5 → E4.6 → E4.7 → E4.8 → E4.9 → E4.10 → E4.11 → E4.12 → E4.13 → E4.14 → E4.15 → E4.16 → E4.17 (ognuno riusa firme introdotte dal precedente; E4.9 ed E4.16 sono indipendenti e possono anticipare; E4.17 è il debito aperto da E4.2 e va **dopo** E4.13, terzo chiamante della sheet). Va eseguito dopo E0 (working tree committato, `flutter test` verde) e dopo E1 per i task E4.5/E4.12: E1 introduce il percorso di scrittura di `spot_id` (senza di esso il filtro SPOT del feed resta corretto ma vuoto per le sessioni pubblicate senza spot) e deve riusare `SessionDao.updateMeta`/`saveSessionMeta` di E4.5 invece di introdurre un secondo percorso per notes/feeling. Nessuna migration Supabase nuova: `sessions_delete_own`, `tracks_own for all`, `blocked_own for all`, `follows_select`, `profiles_select` esistono già. E7 (l10n) sostituirà le stringhe hardcoded introdotte qui; E9 aggiunge "Elimina account" accanto a "Esci"; E5 tocca le righe `Watch app` e versione footer che qui restano invariate.
+**Ordine e dipendenze**: E4.1 → E4.2 → E4.3 → E4.4 → E4.5 → E4.6 → E4.7 → E4.8 → E4.9 → E4.10 → E4.11 → E4.12 → E4.13 → E4.14 → E4.15 → E4.16 → E4.17 → E4.18 (ognuno riusa firme introdotte dal precedente; E4.9 ed E4.16 sono indipendenti e possono anticipare; E4.17 è il debito aperto da E4.2 e va **dopo** E4.13, terzo chiamante della sheet; E4.18 è il debito aperto da E4.4 e va **dopo** E4.7, secondo kind di outbox con lo stesso problema). Va eseguito dopo E0 (working tree committato, `flutter test` verde) e dopo E1 per i task E4.5/E4.12: E1 introduce il percorso di scrittura di `spot_id` (senza di esso il filtro SPOT del feed resta corretto ma vuoto per le sessioni pubblicate senza spot) e deve riusare `SessionDao.updateMeta`/`saveSessionMeta` di E4.5 invece di introdurre un secondo percorso per notes/feeling. Nessuna migration Supabase nuova: `sessions_delete_own`, `tracks_own for all`, `blocked_own for all`, `follows_select`, `profiles_select` esistono già. E7 (l10n) sostituirà le stringhe hardcoded introdotte qui; E9 aggiunge "Elimina account" accanto a "Esci"; E5 tocca le righe `Watch app` e versione footer che qui restano invariate.
 
 **Difetti coperti**
 
@@ -23,6 +23,7 @@ Chiudere i buchi funzionali "Must" della spec (§3, §8) che oggi sono affordanc
 - E4.15 — N53 (nessuna ricerca rider, contatori follower/following non apribili)
 - E4.16 — A70 (step 4 onboarding promette permessi che l'app iPhone non chiede), N242 (toggle Apple Health decorativo e copy "Everything works without it" falsa)
 - E4.17 — nessun difetto d'audit: debito di duplicazione lasciato aperto da E4.2 (ricerca spot in due UI)
+- E4.18 — nessun difetto d'audit: debito lasciato aperto da E4.4 (una scrittura di sync che non passa non ha una superficie utente)
 
 ---
 
@@ -5109,3 +5110,20 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 **Vincolo.** Nessun cambiamento visibile all'onboarding: stesse stringhe, stesso layout a card selezionabili, stesso comportamento del bottone primario ("Continue without one" / "Set as home spot"). È un refactor, non un redesign — se per unificare servisse cambiare la UI dell'onboarding, il task si chiude decidendo di **non** unificare i widget e documentandolo qui.
 
 **Dipendenze.** Dopo E4.13 (la Leaderboard diventa il terzo chiamante di `showSpotPickerSheet`: unificare prima significherebbe rifarlo dopo).
+
+---
+
+### Task E4.18: Debito — una superficie utente per "questa scrittura non è ancora passata al server"
+
+**Chiude:** debito aperto da E4.4 (review round 2 e 3, osservazione ricorrente) — nessun difetto d'audit numerato.
+
+**Perché esiste.** E4.4 ha reso durevole la cancellazione di un gear: la riga locale sparisce subito e una entry `delete_gear` in outbox porta via quella remota. Quando la DELETE remota non passa (permessi, deriva di schema) l'entry non va più in dead-letter, viene *parcheggiata* e ritentata una volta al giorno (`kGearDeleteParkDelay`, `sync_service.dart`). Lo stato quindi non è più **perso** — l'intento resta in coda, il gear resta fuori dal quiver e il fallimento è a log (`KiteLog.e`) — ma l'utente non lo **vede**: nessuna schermata dice "la cancellazione non è ancora arrivata al server". È la stessa lacuna delle sessioni `syncStatus == 'failed'`, che E1.6 ha reso visibili solo dentro il Session Detail: chi non riapre quella sessione non sa che è ferma. Serve un posto unico che risponda a "c'è qualcosa che non è ancora passato?".
+
+**Files (indicativi, da confermare in fase di brief):**
+- Create: una vista dello stato di sync (riga in Profilo → Settings, o sheet "Sync") che legge l'outbox e le sessioni `failed`
+- Modify: `lib/data/sync/sync_service.dart` (esporre uno stream/lettura dello stato della coda: quante entry, di che kind, con che `lastError`), `lib/data/sync/outbox_dao.dart`
+- Test: widget test sulla nuova superficie (coda vuota → nessun rumore; una `delete_gear` parcheggiata → riga leggibile con il motivo e "Riprova adesso"), test DAO sulla lettura aggregata
+
+**Vincoli.** Data honesty: mai un conteggio inventato, coda vuota = niente riga (non "0 in attesa" mascherato da successo). Nessuna migration. "Riprova adesso" deve passare da `markDueNow` + `drainOnce`, non da un secondo percorso di scrittura. Un errore permanente resta leggibile in chiaro, non "Errore generico".
+
+**Dipendenze.** Dopo E4.7 (introduce `delete_session_remote`, cioè un secondo kind con lo stesso problema: la superficie va disegnata su tutti i kind, non sul solo `delete_gear`). E7 tradurrà le stringhe.

@@ -191,8 +191,8 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 ### E4 — Funzionalità Must mancanti (MVP)  ·  [`E4-mvp-gaps.md`](2026-09-04-kite-release-readiness/E4-mvp-gaps.md)
 
 - [x] E4.1 — Logout dal profilo (`signOutAction` + sheet account) (chiude: A18) · 4852e9b
-- [ ] E4.2 — Impostazioni identità modificabili (sport, livello, home spot, privacy default) + CTA home spot in Home (chiude: A17, A75, N84)
-- [ ] E4.3 — Righe settings oneste + unità di misura reali (chiude: A73)
+- [x] E4.2 — Impostazioni identità modificabili (sport, livello, home spot, privacy default) + CTA home spot in Home (chiude: A17, A75, N84) · 6a3b3c9
+- [x] E4.3 — Righe settings oneste + unità di misura reali (chiude: A73) · 41b3991
 - [ ] E4.4 — Quiver — editor gear (crea/modifica/elimina) dietro `+` e `+ ADD GEAR` (chiude: A64)
 - [ ] E4.5 — Diario sessione — note, feeling, gear collegato (`SessionDao.updateMeta`, `saveSessionMeta`) (chiude: A16)
 - [ ] E4.6 — Visibilità modificabile dopo la pubblicazione + dedup outbox (chiude: A20)
@@ -207,6 +207,7 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 - [ ] E4.15 — Ricerca rider + liste follower/following (chiude: N53)
 - [ ] E4.16 — Onboarding step 4 onesto — permessi richiesti dal Watch, niente toggle decorativi (chiude: A70, N242)
 - [ ] E4.17 — Debito (da E4.2): onboarding step 3 e `SpotPickerSheet` con una sola UI di ricerca spot (dopo E4.13)
+- [ ] E4.18 — Debito (da E4.4): superficie utente per una scrittura di sync che non passa — `delete_gear` parcheggiata e sessioni `failed` fuori dal Session Detail (chiude: nessun difetto numerato)
 
 ### E5 — Dati finti fuori dalle schermate reali  ·  [`E5-data-honesty.md`](2026-09-04-kite-release-readiness/E5-data-honesty.md)
 
