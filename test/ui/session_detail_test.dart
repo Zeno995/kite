@@ -20,6 +20,7 @@ import 'package:kite/metrics/metrics_engine.dart';
 import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/metrics/upwind.dart';
 import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/foundation/widgets/kite_buttons.dart';
 import 'package:kite/ui/foundation/widgets/kite_chips.dart';
 import 'package:kite/ui/screens/session/session_detail_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -740,6 +741,42 @@ void main() {
 
     expect((await db.sessionDao.sessionById('dev-seed-wing-pb'))!.syncStatus, 'local');
     expect(find.text('PUBBLICA SESSIONE'), findsOneWidget);
+    await _settle(tester);
+  });
+
+  testWidgets('con la pubblicazione in coda la rimozione è disabilitata', (tester) async {
+    // Review E4.7 round 1, rilievo 4: con `queued` il publish può essere
+    // fermo sulla rete e al ritorno riscrive `syncStatus: 'synced'` sopra il
+    // `local`/`private` appena scritto da `unpublishSession` — riga
+    // "Pubblicata" a schermo, copia remota cancellata dalla delete che drena
+    // regolarmente.
+    await seedDevDataIfEmpty(db);
+    await (db.update(db.sessions)..where((t) => t.id.equals('dev-seed-wing-pb'))).write(
+      SessionsCompanion(syncStatus: const Value('queued'), publishedAt: Value(DateTime.now())),
+    );
+    final FakeSyncApi fake = FakeSyncApi();
+    final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          kiteDbProvider.overrideWithValue(db),
+          preferencesProvider.overrideWithValue(await _prefs()),
+          syncServiceProvider.overrideWithValue(service),
+        ],
+        child: MaterialApp(theme: kiteDarkTheme, home: const SessionDetailScreen(sessionId: 'dev-seed-wing-pb')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final Finder button = find.byKey(const ValueKey('publish-unpublish-button'));
+    await tester.ensureVisible(button);
+    expect(tester.widget<KiteOutlineButton>(button).onPressed, isNull);
+
+    // E un tap non apre nulla: la sessione resta come sta.
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('Rimuovi'), findsNothing);
+    expect((await db.sessionDao.sessionById('dev-seed-wing-pb'))!.syncStatus, 'queued');
     await _settle(tester);
   });
 }

@@ -426,10 +426,10 @@ void main() {
 
       // Un solo timer, e non a delay zero: esattamente il parcheggio.
       expect(timers, hasLength(1));
-      expect(timers.single.duration, kGearDeleteParkDelay);
+      expect(timers.single.duration, kRemoteDeleteParkDelay);
 
       // Il tick non entra in loop: un drain, un tentativo, un nuovo timer.
-      clock = clock.add(kGearDeleteParkDelay);
+      clock = clock.add(kRemoteDeleteParkDelay);
       api.failNextCall(
         'deleteGear',
         const SyncPermanentException('42501', 'RLS'),
@@ -440,11 +440,11 @@ void main() {
         reason: 'il tick non ha riarmato',
       );
       expect(timers, hasLength(2));
-      expect(timers[1].duration, kGearDeleteParkDelay);
+      expect(timers[1].duration, kRemoteDeleteParkDelay);
       expect(api.deletedGearIds, isEmpty);
 
       // Quando finalmente passa, la coda si svuota e nessun timer resta.
-      clock = clock.add(kGearDeleteParkDelay);
+      clock = clock.add(kRemoteDeleteParkDelay);
       timers[1].fire();
       await waitUntil(
         () async => api.deletedGearIds.isNotEmpty,

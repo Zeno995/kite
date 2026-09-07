@@ -2075,11 +2075,23 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
                 onDiscard: _discard,
               ),
               const SizedBox(height: 12),
+              // Disabilitato finché la pubblicazione è in coda (review E4.7
+              // round 1, rilievo 4): con `queued` il publish può essere fermo
+              // sulla rete e, al ritorno, riscrive `syncStatus: 'synced'`
+              // sopra il `local`/`private` appena scritto da
+              // `unpublishSession` — la riga resterebbe "Pubblicata" a
+              // schermo con la copia remota ormai cancellata. Non è un vicolo
+              // cieco: `queued` è uno stato di passaggio e la rimozione torna
+              // disponibile appena il drain lo risolve in `synced`; se invece
+              // finisce `failed`, `_SyncStatusRow` offre già RIPROVA e
+              // RIPORTA A LOCALE.
               KiteOutlineButton(
                 key: const ValueKey('publish-unpublish-button'),
                 colors: colors,
                 label: _submitting ? 'Rimozione…' : 'Rimuovi dalla community',
-                onPressed: _submitting ? null : _unpublish,
+                onPressed: _submitting || widget.syncStatus == 'queued'
+                    ? null
+                    : _unpublish,
               ),
             ],
           ),

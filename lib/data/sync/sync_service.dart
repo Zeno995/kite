@@ -87,9 +87,10 @@ const Duration kSyncMaxBackoff = Duration(seconds: 300);
 /// sicurezza per il caso in cui quel sign-in non arrivi mai.
 const Duration kSyncOwnerMismatchDelay = Duration(hours: 1);
 
-/// Attesa di un `delete_gear` che ha esaurito i tentativi o ha preso un
-/// errore permanente: non muore, resta in coda e riprova una volta al giorno
-/// (vedi [SyncService._deadLetter]). È lunga di proposito — le condizioni che
+/// Attesa di una cancellazione remota (`delete_gear`,
+/// `delete_session_remote`) che ha esaurito i tentativi o ha preso un errore
+/// permanente: non muore, resta in coda e riprova una volta al giorno (vedi
+/// [SyncService._deadLetter]). È lunga di proposito — le condizioni che
 /// possono renderla permanente sono deriva di schema o di permessi, che si
 /// risolvono in ore o giorni, non in minuti.
 ///
@@ -98,7 +99,7 @@ const Duration kSyncOwnerMismatchDelay = Duration(hours: 1);
 /// `SyncScheduler` resta armato su un timer di 24 h mentre l'app è in
 /// foreground. Un tick al giorno, non uno spin: `_armNext` esce subito su
 /// `draining`/`authPaused` e il timer viene ricreato solo dopo un drain.
-const Duration kGearDeleteParkDelay = Duration(hours: 24);
+const Duration kRemoteDeleteParkDelay = Duration(hours: 24);
 
 /// Quante compressioni ha eseguito *questo* isolate. L'isolate effimero di
 /// `Isolate.run` riceve una copia propria delle variabili di libreria, così
@@ -505,6 +506,27 @@ class SyncService {
         ),
       );
 
+      // Una `delete_session_remote` ancora in coda per questa sessione —
+      // un unpublish la cui delete ha preso un errore transitorio ed è in
+      // backoff — porterebbe via, alla scadenza del backoff, proprio la
+      // copia che stiamo ripubblicando (review round 1, rilievo 1: FIFO non
+      // basta, `dueEntries` salta le entry in backoff e il drain prosegue
+      // con le successive). L'intento di rimozione è superato da questa
+      // ripubblicazione: via dalla coda. La guardia di [_deleteRemote] è la
+      // seconda rete, per le entry accodate prima di questo fix.
+      final bool cancelledDelete =
+          await _outboxDao.pendingFor(
+            kind: _kKindDeleteSessionRemote,
+            refId: id,
+          ) !=
+          null;
+      if (cancelledDelete) {
+        await _outboxDao.removeByRef(
+          kind: _kKindDeleteSessionRemote,
+          refId: id,
+        );
+      }
+
       // No separate `pendingFor` de-dup check needed anymore — the
       // transaction above already guarantees only the winning call ever
       // observes `syncStatus` outside `queued`/`synced`, so this branch of
@@ -515,9 +537,43 @@ class SyncService {
         now: now,
         userId: userId,
       );
+      if (cancelledDelete) {
+        await _enqueueMetaResync(id: id, now: now, userId: userId);
+      }
       didEnqueue = true;
     });
     if (didEnqueue) _kick();
+  }
+
+  /// Riallinea i metadati della copia remota sopravvissuta a un unpublish
+  /// annullato da una ripubblicazione.
+  ///
+  /// Serve perché `publish_session` è insert-or-ignore (`on conflict (id) do
+  /// nothing`, `20260905120000_publish_session_rpc.sql`): se la delete non è
+  /// passata, la riga sul server è ancora quella di prima e la
+  /// ripubblicazione non la tocca. Senza questo push la visibilità scelta
+  /// nella ripubblicazione resterebbe solo locale — l'app direbbe "solo
+  /// follower" mentre la community continua a vedere la sessione pubblica.
+  /// `update_session_meta` è la via di riparazione già usata per spot e
+  /// condizioni (vedi [_pushMeta]), con LWW su `client_updated_at`: se invece
+  /// la delete era già passata, l'insert fresco porta i valori giusti e
+  /// questo push diventa un reinvio identico, innocuo.
+  Future<void> _enqueueMetaResync({
+    required String id,
+    required DateTime now,
+    String? userId,
+  }) async {
+    final SyncOutboxData? pending = await _outboxDao.pendingFor(
+      kind: _kKindUpdateSessionMeta,
+      refId: id,
+    );
+    if (pending != null) return; // `_pushMeta` manda comunque lo stato corrente.
+    await _outboxDao.enqueue(
+      kind: _kKindUpdateSessionMeta,
+      refId: id,
+      now: now,
+      userId: userId,
+    );
   }
 
   /// Dead-letter → coda: azzera l'errore, rimette `queued`, riaccoda una
@@ -575,12 +631,28 @@ class SyncService {
   /// Rimuove la sessione dalla community: la riga locale torna
   /// `local`/`private`/mai pubblicata (metriche, traccia e diario intatti),
   /// le entry pendenti per quell'id vengono scartate e si accoda la delete
-  /// remota. Ripubblicare dopo è legittimo: FIFO garantisce delete → publish.
+  /// remota.
+  ///
+  /// Ripubblicare dopo è legittimo, ma **non** perché "FIFO garantisce
+  /// delete → publish" (review round 1, rilievo 1: era falso appena la
+  /// delete falliva una volta — `OutboxDao.dueEntries` salta le entry in
+  /// backoff e [drainOnce] prosegue con le successive, così la delete poteva
+  /// arrivare *dopo* il publish e cancellare la copia appena pubblicata).
+  /// L'ordine è irrilevante: [publishSession] toglie dalla coda la delete
+  /// ancora pendente e [_deleteRemote] si rifiuta comunque di cancellare una
+  /// sessione tornata pubblicata.
+  ///
+  /// Il proprietario della delete è catturato qui (N142, rilievo 3):
+  /// `publishedByUserId` è chi ha pubblicato, ed è l'unico account per cui la
+  /// DELETE non è un no-op di RLS e per cui il path Storage
+  /// `<uid>/<id>.json.gz` è quello giusto. Con un altro account loggato al
+  /// drain l'entry viene parcheggiata, non consumata.
   Future<void> unpublishSession(String id) async {
     var didEnqueue = false;
     await db.transaction(() async {
       final SessionRow? row = await db.sessionDao.sessionById(id);
       if (row == null || (row.publishedAt == null && row.syncStatus == 'local')) return;
+      final String? owner = row.publishedByUserId ?? _currentUserId();
       final DateTime now = _now();
       await (db.update(db.sessions)..where((t) => t.id.equals(id))).write(
         SessionsCompanion(
@@ -591,7 +663,12 @@ class SyncService {
         ),
       );
       await _outboxDao.removeFor(refId: id);
-      await _outboxDao.enqueue(kind: _kKindDeleteSessionRemote, refId: id, now: now);
+      await _outboxDao.enqueue(
+        kind: _kKindDeleteSessionRemote,
+        refId: id,
+        now: now,
+        userId: owner,
+      );
       didEnqueue = true;
     });
     if (didEnqueue) _kick();
@@ -891,33 +968,38 @@ class SyncService {
   /// la sessione smette di consumare tentativi e la UI (E1.6) può offrire
   /// "riprova" o "annulla" invece di lasciarla per sempre a "In coda…".
   ///
-  /// Eccezione: `delete_gear` non va mai in dead-letter (review E4.4 round 2,
-  /// rilievo 2). Rimuovere l'entry qui toglieva anche il filtro del pull, e
-  /// il gear rientrava nel quiver da solo, senza che niente lo dicesse
-  /// all'utente — una cancellazione che si annulla in silenzio, cioè
-  /// esattamente il difetto che il round 1 aveva chiuso. Non c'è nemmeno una
-  /// riga locale da marcare `failed` come per le sessioni: [deleteGear] l'ha
-  /// già cancellata.
+  /// Eccezione: le **cancellazioni remote** (`delete_gear`,
+  /// `delete_session_remote`) non vanno mai in dead-letter (review E4.4
+  /// round 2, rilievo 2 per il gear; review E4.7 round 1, rilievo 2 per la
+  /// sessione). Rimuovere l'entry qui butta via l'intento, non solo la
+  /// notifica: per il gear toglieva anche il filtro del pull e l'attrezzo
+  /// rientrava nel quiver da solo; per la sessione la copia remota resta in
+  /// feed/leaderboard/profilo mentre la riga locale è già `local`/`private`,
+  /// e l'utente non può nemmeno riprovare ([unpublishSession] esce subito su
+  /// una riga già `local` e mai pubblicata). In nessuno dei due casi c'è una
+  /// riga locale da marcare `failed` come per le pubblicazioni.
   ///
   /// L'entry viene quindi *parcheggiata* invece che rimossa: `attempts` non
   /// avanza (come per il mismatch di proprietario) e `nextRetryAt` va a
-  /// [kGearDeleteParkDelay], così il tentativo si ripete al massimo una volta
-  /// al giorno finché non passa. È sicuro perché `api.deleteGear` è una DELETE
-  /// per id, idempotente e senza payload: nessun vincolo di schema può
-  /// renderla definitivamente impossibile. I codici "permanenti" che può
+  /// [kRemoteDeleteParkDelay], così il tentativo si ripete al massimo una
+  /// volta al giorno finché non passa. È sicuro perché entrambe sono DELETE
+  /// per id, idempotenti e senza payload: nessun vincolo di schema può
+  /// renderle definitivamente impossibili. I codici "permanenti" che possono
   /// davvero incontrare sono deriva di schema/permessi (`42501`, `42703`,
   /// `PGRST204`) — condizioni che un aggiornamento server o un nuovo login
   /// risolvono, per cui riprovare più tardi è la risposta giusta e
   /// abbandonare è quella sbagliata. Il mismatch di proprietario ha già il suo
-  /// parcheggio dedicato e non arriva qui.
+  /// parcheggio dedicato e non arriva qui, e una `delete_session_remote`
+  /// superata da una ripubblicazione viene scartata da [_deleteRemote], non
+  /// parcheggiata all'infinito.
   ///
   /// Resta vero che non esiste ancora una superficie utente per "la
   /// cancellazione non è passata": lo stato non è perso — l'intento resta in
-  /// coda, il gear resta fuori dal quiver, il log è `KiteLog.e` — ma l'utente
-  /// non lo vede. È la stessa lacuna delle sessioni `failed`, che E1.6 ha
-  /// reso visibili solo dentro il Session Detail. Debito a piano come **E4.18**
-  /// (review E4.4 round 3, osservazione 4), dopo E4.7 che porta il secondo
-  /// kind con lo stesso problema.
+  /// coda, il gear resta fuori dal quiver, la sessione resta privata in
+  /// locale, il log è `KiteLog.e` — ma l'utente non lo vede. È la stessa
+  /// lacuna delle sessioni `failed`, che E1.6 ha reso visibili solo dentro il
+  /// Session Detail. Debito a piano come **E4.18** (review E4.4 round 3,
+  /// osservazione 4), ora con due kind da coprire.
   Future<void> _deadLetter(
     SyncOutboxData entry,
     Object error, {
@@ -926,16 +1008,20 @@ class SyncService {
     final String reason = attempts == null
         ? error.toString()
         : 'Tentativi esauriti ($attempts): $error';
-    if (entry.kind == kKindDeleteGear) {
+    if (entry.kind == kKindDeleteGear ||
+        entry.kind == _kKindDeleteSessionRemote) {
+      final String consequence = entry.kind == kKindDeleteGear
+          ? 'il gear resta fuori dal quiver'
+          : 'la sessione resta privata in locale ma pubblicata sul server';
       KiteLog.e(
         'sync',
-        'delete_gear:${entry.refId} non passa — $reason; riprovo fra '
-        '${kGearDeleteParkDelay.inHours}h, il gear resta fuori dal quiver',
+        '${entry.kind}:${entry.refId} non passa — $reason; riprovo fra '
+        '${kRemoteDeleteParkDelay.inHours}h, $consequence',
       );
       await _outboxDao.recordFailedAttempt(
         id: entry.id,
         attempts: entry.attempts,
-        nextRetryAt: _now().add(kGearDeleteParkDelay),
+        nextRetryAt: _now().add(kRemoteDeleteParkDelay),
         lastError: reason,
       );
       return;
@@ -1190,12 +1276,53 @@ class SyncService {
   }
 
   /// `delete_session_remote`: toglie la copia remota della sessione (riga
-  /// `sessions` + oggetto della traccia). Non legge la riga locale: E4.8 la
-  /// cancella prima che il drain giri.
+  /// `sessions` + oggetto della traccia).
+  ///
+  /// Due guardie prima di una cancellazione irreversibile:
+  ///
+  /// 1. **La sessione è di nuovo pubblicata** (review round 1, rilievo 1).
+  ///    Unpublish → la delete prende un errore transitorio e va in backoff →
+  ///    l'utente ripubblica → alla scadenza del backoff questa entry
+  ///    cancellerebbe la copia appena pubblicata, lasciando la riga locale
+  ///    `synced`/`publishedAt` valorizzato: schermata "Pubblicata" per una
+  ///    sessione assente dalla community. [publishSession] toglie già l'entry
+  ///    dalla coda; qui la riconosciamo anche se ci è arrivata lo stesso (una
+  ///    entry accodata prima di questo fix, o un'altra strada futura).
+  ///    Riga locale assente = E4.8 l'ha cancellata prima del drain: la delete
+  ///    remota resta l'intento giusto e parte.
+  /// 2. **Proprietario** (N142, rilievo 3), come [_pushGearDelete]: la DELETE
+  ///    passa dalla RLS e il path Storage è `<uid>/<id>.json.gz`, quindi con
+  ///    un altro account loggato sarebbe un no-op su una riga altrui e un
+  ///    `remove` su un path che non è suo, con l'entry consumata come
+  ///    riuscita e la sessione del proprietario pubblicata per sempre.
+  ///    `entry.userId` null = entry accodata prima del fix: si ricade
+  ///    sull'utente loggato, come faceva prima.
   Future<void> _deleteRemote(SyncOutboxData entry) async {
+    final SessionMeta? row = await db.sessionDao.metaById(entry.refId);
+    if (row != null && (row.publishedAt != null || row.syncStatus != 'local')) {
+      KiteLog.w(
+        'sync',
+        'delete_session_remote:${entry.refId} annullata: la sessione è di '
+        'nuovo pubblicata (${row.syncStatus})',
+      );
+      // La copia remota non è mai stata cancellata, quindi la
+      // ripubblicazione (insert-or-ignore) non ha aggiornato niente: i
+      // metadati del server vanno riallineati a quelli locali.
+      await _enqueueMetaResync(
+        id: entry.refId,
+        now: _now(),
+        userId: row.publishedByUserId ?? entry.userId,
+      );
+      _kick();
+      return;
+    }
     final String? userId = _currentUserId();
     if (userId == null) throw const SyncAuthException('Non autenticato.');
-    await api.deleteSession(sessionId: entry.refId, userId: userId);
+    final String? owner = entry.userId;
+    if (owner != null && owner != userId) {
+      throw SyncOwnerMismatchException(owner);
+    }
+    await api.deleteSession(sessionId: entry.refId, userId: owner ?? userId);
   }
 
   /// Blob condizioni della riga, o `null` se assente **o illeggibile**: un

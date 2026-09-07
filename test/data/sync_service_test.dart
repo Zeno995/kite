@@ -554,7 +554,14 @@ void main() {
       expect(await OutboxDao(db).dueEntries(DateTime.now().add(const Duration(days: 1))), isEmpty);
     });
 
-    test('re-publishing after unpublish orders delete before publish (FIFO)', () async {
+    test('re-publishing after unpublish cancels the pending delete', () async {
+      // Il brief chiedeva "delete prima del publish, ci pensa il FIFO". La
+      // review round 1 (rilievo 1) ha mostrato che il FIFO non garantisce
+      // niente: basta che la delete fallisca una volta e finisca in backoff
+      // perché `dueEntries` la salti e il publish la superi. La proprietà
+      // giusta non è l'ordine, è lo stato finale — la sessione resta
+      // pubblicata con la nuova visibilità — e si ottiene togliendo dalla
+      // coda una delete ormai superata invece di sperare nell'ordine.
       final String id = await seedSession();
       final FakeSyncApi fake = FakeSyncApi();
       final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
@@ -564,8 +571,141 @@ void main() {
       await service.unpublishSession(id);
       await service.publishSession(id, 'followers');
       await service.drainOnce();
-      expect(fake.callLog.first, 'deleteSession:$id');
+      expect(fake.deletedSessions, isEmpty);
       expect(fake.sessions[id]!.visibility, 'followers');
+      expect(fake.uploadedTracks.containsKey('user-1/$id.json.gz'), isTrue);
+      expect(await OutboxDao(db).dueEntries(DateTime.now().add(const Duration(days: 1))), isEmpty);
+    });
+
+    test('una delete in backoff non porta via la copia ripubblicata', () async {
+      // Review round 1, rilievo 1, la sequenza reale: unpublish → la delete
+      // prende un errore transitorio → l'utente ripubblica → alla scadenza
+      // del backoff la delete cancellava riga e traccia appena pubblicate,
+      // lasciando a schermo una sessione "Pubblicata" che nella community
+      // non c'era più.
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      DateTime clock = DateTime.utc(2026, 9, 7, 12);
+      final SyncService service = SyncService(
+        db: db,
+        api: fake,
+        currentUserId: () => 'user-1',
+        autoDrain: false,
+        now: () => clock,
+      );
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+
+      await service.unpublishSession(id);
+      fake.failNextCall('deleteSession', const SocketException('offline'));
+      await service.drainOnce();
+      expect(fake.deletedSessions, isEmpty, reason: 'la delete deve essere andata in backoff');
+      expect(fake.sessions.containsKey(id), isTrue);
+
+      await service.publishSession(id, 'followers');
+      await service.drainOnce();
+      expect(fake.sessions[id]!.visibility, 'followers');
+
+      clock = clock.add(const Duration(days: 1)); // backoff scaduto
+      await service.drainOnce();
+
+      expect(fake.deletedSessions, isEmpty);
+      expect(fake.sessions.containsKey(id), isTrue);
+      expect(fake.uploadedTracks.containsKey('user-1/$id.json.gz'), isTrue);
+      expect((await db.sessionDao.sessionById(id))!.syncStatus, 'synced');
+    });
+
+    test('una delete_session_remote su una sessione tornata pubblicata viene scartata al drain', () async {
+      // La seconda rete di `_deleteRemote`: un'entry che è in coda comunque
+      // — accodata da una versione precedente dell'app, quindi senza
+      // `userId` — non deve cancellare una sessione di nuovo pubblicata.
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+
+      final OutboxDao outbox = OutboxDao(db);
+      await outbox.enqueue(kind: 'delete_session_remote', refId: id, now: DateTime.now());
+      await service.drainOnce();
+
+      expect(fake.deletedSessions, isEmpty);
+      expect(fake.sessions.containsKey(id), isTrue);
+      expect(await outbox.dueEntries(DateTime.now().add(const Duration(days: 1))), isEmpty);
+    });
+
+    test('una delete che non passa resta parcheggiata in coda invece di sparire', () async {
+      // Review round 1, rilievo 2: nel ramo generico di `_deadLetter`
+      // l'entry veniva rimossa e nessuna riga marcata (`failed` è solo per
+      // `publish_session`), quindi l'intento di rimozione spariva: copia
+      // remota pubblicata, riga locale privata, e nemmeno un modo di
+      // riprovare (`unpublishSession` esce subito su una riga già `local`).
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      DateTime clock = DateTime.utc(2026, 9, 7, 12);
+      final SyncService service = SyncService(
+        db: db,
+        api: fake,
+        currentUserId: () => 'user-1',
+        autoDrain: false,
+        now: () => clock,
+      );
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+      await service.unpublishSession(id);
+
+      fake.failNextCall('deleteSession', const SyncPermanentException('42501', 'RLS'));
+      await service.drainOnce();
+
+      final OutboxDao outbox = OutboxDao(db);
+      final List<SyncOutboxData> parked = await outbox.dueEntries(clock.add(const Duration(days: 2)));
+      expect(parked.map((e) => e.kind), ['delete_session_remote']);
+      expect(parked.single.attempts, 0, reason: 'il parcheggio non consuma tentativi');
+      expect(await outbox.dueEntries(clock.add(const Duration(hours: 1))), isEmpty,
+          reason: 'parcheggiata a 24h, non riesigibile subito');
+
+      clock = clock.add(kRemoteDeleteParkDelay);
+      await service.drainOnce();
+      expect(fake.deletedSessions, [id]);
+      expect(await outbox.dueEntries(clock), isEmpty);
+    });
+
+    test('la delete parte solo con l\'account che ha pubblicato', () async {
+      // Review round 1, rilievo 3: l'entry non portava `userId`, così con un
+      // altro account loggato al drain la DELETE era un no-op di RLS e la
+      // `storage.remove` puntava a un path non suo — entry consumata come
+      // riuscita, sessione del proprietario pubblicata per sempre.
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      DateTime clock = DateTime.utc(2026, 9, 7, 12);
+      String user = 'user-1';
+      final SyncService service = SyncService(
+        db: db,
+        api: fake,
+        currentUserId: () => user,
+        autoDrain: false,
+        now: () => clock,
+      );
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+      await service.unpublishSession(id);
+
+      user = 'user-2'; // logout/login sullo stesso telefono
+      await service.drainOnce();
+
+      expect(fake.deletedSessions, isEmpty);
+      expect(fake.sessions.containsKey(id), isTrue);
+      expect(fake.uploadedTracks.containsKey('user-1/$id.json.gz'), isTrue);
+      final List<SyncOutboxData> parked =
+          await OutboxDao(db).dueEntries(clock.add(const Duration(days: 1)));
+      expect(parked.single.kind, 'delete_session_remote');
+      expect(parked.single.userId, 'user-1', reason: 'il proprietario è catturato all\'accodamento');
+
+      user = 'user-1'; // il proprietario torna
+      await service.drainOnce();
+      expect(fake.deletedSessions, [id]);
+      expect(fake.sessions.containsKey(id), isFalse);
+      expect(fake.uploadedTracks.containsKey('user-1/$id.json.gz'), isFalse);
     });
   });
 
