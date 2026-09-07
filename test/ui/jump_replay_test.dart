@@ -134,6 +134,18 @@ void main() {
     await _settle(tester);
   });
 
+  testWidgets('caption describes the arc as stylised, not a sensor reconstruction (N178)', (tester) async {
+    _useTallSurface(tester);
+    await seedDevDataIfEmpty(db);
+    await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', 0));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('reconstructed'), findsNothing);
+    expect(find.textContaining('Stylised arc from measured height and airtime'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
   testWidgets(
     'shows the previous-best strikethrough + "NEW PB" label only when this '
     'jump is the all-time PB',

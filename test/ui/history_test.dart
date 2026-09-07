@@ -15,6 +15,7 @@ import 'package:kite/metrics/foil_metrics.dart';
 import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/tokens.dart';
+import 'package:kite/ui/foundation/widgets/spark_arc.dart';
 import 'package:kite/ui/screens/history/history_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -206,6 +207,21 @@ void main() {
 
     final Text heightText = tester.widget<Text>(find.text('8.42'));
     expect(heightText.style?.color, KiteColors.dark.signal);
+
+    await _settle(tester);
+  });
+
+  testWidgets('row sparkline apex scales with the jump height vs PB (N180)', (tester) async {
+    await seedFixtures();
+    await tester.pumpWidget(await _appWith(db));
+    await tester.pumpAndSettle();
+
+    SparkArc arcIn(String rowId) => tester.widget<SparkArc>(
+      find.descendant(of: find.byKey(ValueKey('history-row-$rowId')), matching: find.byType(SparkArc)),
+    );
+    expect(arcIn('pb-session').apexScale, 1.0);
+    expect(arcIn('second-wing-session').apexScale, closeTo(5.5 / 8.42, 1e-9));
+    expect(arcIn('no-jump-session').apexScale, 0.0);
 
     await _settle(tester);
   });

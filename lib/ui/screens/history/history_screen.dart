@@ -285,6 +285,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                             group.sessions[i].id,
                                           ),
                                         ),
+                                        pbHeightM: profile.bestHeightM,
                                         // push, not go — keeps History on the
                                         // stack so back from Session Detail
                                         // returns here instead of replacing
@@ -318,6 +319,13 @@ double? _bestHeight(SessionListItem s) {
   final List<Jump> jumps = s.metrics.jumps;
   if (jumps.isEmpty) return null;
   return jumps.map((j) => j.heightM).reduce((a, b) => a > b ? a : b);
+}
+
+/// Altezza dell'apice del glifo relativa al PB (0..1); 0 senza salti o
+/// senza PB, così il glifo porta un dato reale o nessuno (N180).
+double _apexScale(double? bestHeightM, double? pbHeightM) {
+  if (bestHeightM == null || pbHeightM == null || pbHeightM <= 0) return 0;
+  return (bestHeightM / pbHeightM).clamp(0.0, 1.0);
 }
 
 String _durationLabel(int durationS) {
@@ -822,12 +830,14 @@ class _SessionRow extends ConsumerWidget {
     required this.colors,
     required this.session,
     required this.isPB,
+    required this.pbHeightM,
     required this.onTap,
   });
 
   final KiteColors colors;
   final SessionListItem session;
   final bool isPB;
+  final double? pbHeightM;
   final VoidCallback onTap;
 
   @override
@@ -903,6 +913,7 @@ class _SessionRow extends ConsumerWidget {
                     progress: hasJumps ? 1.0 : 0.0,
                     showApexDot: hasJumps,
                     strokeWidth: 1.4,
+                    apexScale: _apexScale(bestHeight, pbHeightM),
                   ),
                 ),
                 const SizedBox(width: 13),

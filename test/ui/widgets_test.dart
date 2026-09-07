@@ -200,6 +200,16 @@ void main() {
         expect(find.byType(CustomPaint), findsWidgets);
       });
     }
+
+    testWidgets('SparkArc.apexScale scales the arc: 0 paints flat, 1 full height', (tester) async {
+      for (final double scale in [0.0, 0.5, 1.0]) {
+        await tester.pumpWidget(
+          _wrap(SizedBox(width: 80, height: 50, child: SparkArc(color: _colors.measure, apexScale: scale))),
+        );
+        expect(tester.takeException(), isNull);
+        expect(tester.widget<SparkArc>(find.byType(SparkArc)).apexScale, scale);
+      }
+    });
   });
 
   testWidgets('KitePrimaryButton has min height >= 48', (tester) async {

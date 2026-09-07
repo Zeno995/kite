@@ -244,6 +244,7 @@ class _SessionDetailBody extends ConsumerWidget {
             jumps: jumps,
             distanceM: detail.metrics.speed.distanceM,
             units: units,
+            sport: detail.sport,
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(
@@ -712,6 +713,7 @@ class _MapPlate extends StatefulWidget {
     required this.jumps,
     required this.distanceM,
     required this.units,
+    required this.sport,
   });
 
   final KiteColors colors;
@@ -719,6 +721,7 @@ class _MapPlate extends StatefulWidget {
   final List<Jump> jumps;
   final double distanceM;
   final UnitFormat units;
+  final Sport sport;
 
   @override
   State<_MapPlate> createState() => _MapPlateState();
@@ -792,13 +795,18 @@ class _MapPlateState extends State<_MapPlate> {
                     active: _mode == _MapMode.speed,
                     onTap: () => setState(() => _mode = _MapMode.speed),
                   ),
-                  const SizedBox(width: 6),
-                  _ToggleChip(
-                    colors: colors,
-                    label: 'FOIL',
-                    active: _mode == _MapMode.foil,
-                    onTap: () => setState(() => _mode = _MapMode.foil),
-                  ),
+                  // Foil esiste solo per il wing (`metrics_engine.dart`,
+                  // `foil: payload.summary.sport == Sport.wing ? ... : null`):
+                  // per il kite il toggle non avrebbe un dato dietro (N87).
+                  if (widget.sport == Sport.wing) ...[
+                    const SizedBox(width: 6),
+                    _ToggleChip(
+                      colors: colors,
+                      label: 'FOIL',
+                      active: _mode == _MapMode.foil,
+                      onTap: () => setState(() => _mode = _MapMode.foil),
+                    ),
+                  ],
                 ],
               ),
             ),

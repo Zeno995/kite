@@ -39,12 +39,13 @@ const String kToleranceNoteInline =
 
 /// Nota sotto l'arco di altitudine del jump replay. L'arco è una parabola
 /// stilizzata costruita dai valori del salto (altezza e airtime), non una
-/// traiettoria ricostruita, e l'area ombreggiata è decorazione: chiamarla
-/// "banda di tolleranza" con un numero di metri attribuiva alla figura una
-/// precisione che non ha (N221).
+/// traiettoria ricostruita da sensori, e l'area ombreggiata è decorazione:
+/// chiamarla "ricostruita da GPS + fusione accelerometro" o allegarle una
+/// banda di tolleranza in metri attribuiva alla figura una provenienza e
+/// una precisione che non ha (N178/N221).
 const String kJumpArcNote =
-    'Arc drawn from the height and airtime measured by the watch, not a '
-    'reconstructed trajectory. Tolerance not yet measured.';
+    'Stylised arc from measured height and airtime — not a sensor trace. '
+    'Tolerance not yet measured.';
 
 class ToleranceNote extends StatelessWidget {
   /// Dashed-border box variant — `1px dashed rgba(255,255,255,.16–.18)`

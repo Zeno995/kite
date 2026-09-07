@@ -205,6 +205,17 @@ void main() {
     },
   );
 
+  testWidgets('kite session: no FOIL map toggle, SPEED only (N87)', (tester) async {
+    await seedDevDataIfEmpty(db);
+    await tester.pumpWidget(_appWith(db, 'dev-seed-kite-1', prefs: await _prefs()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('SPEED'), findsOneWidget);
+    expect(find.text('FOIL'), findsNothing);
+
+    await _settle(tester);
+  });
+
   testWidgets(
     'renders the gear caption for a session with linked gear',
     (tester) async {

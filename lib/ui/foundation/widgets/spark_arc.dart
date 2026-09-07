@@ -18,6 +18,7 @@ class SparkArc extends StatelessWidget {
     this.showApexDot = true,
     this.showToleranceBand = false,
     this.strokeWidth = 1.6,
+    this.apexScale = 1.0,
   });
 
   /// Arc stroke colour — typically `colors.signal` (height/PB arcs) or
@@ -38,6 +39,11 @@ class SparkArc extends StatelessWidget {
   final bool showToleranceBand;
   final double strokeWidth;
 
+  /// 0..1 — quanto in alto sale l'apice rispetto al box: 1 = arco pieno
+  /// (default storico), 0 = piatto. History lo lega a `altezza / PB` così
+  /// due salti diversi non disegnano lo stesso glifo (N180).
+  final double apexScale;
+
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
@@ -49,6 +55,7 @@ class SparkArc extends StatelessWidget {
         showApexDot: showApexDot,
         showToleranceBand: showToleranceBand,
         strokeWidth: strokeWidth,
+        apexScale: apexScale.clamp(0, 1).toDouble(),
       ),
     );
   }
@@ -63,6 +70,7 @@ class _SparkArcPainter extends CustomPainter {
     required this.showApexDot,
     required this.showToleranceBand,
     required this.strokeWidth,
+    required this.apexScale,
   });
 
   final Color color;
@@ -72,6 +80,7 @@ class _SparkArcPainter extends CustomPainter {
   final bool showApexDot;
   final bool showToleranceBand;
   final double strokeWidth;
+  final double apexScale;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -84,7 +93,12 @@ class _SparkArcPainter extends CustomPainter {
     // Apex pulled up towards the top of the box — a stylised quadratic
     // "jump arc", not a physically-accurate trajectory (matches the
     // mockup's own sparklines, e.g. `M3,47 Q39,-4 75,47`).
-    final Offset control = Offset(size.width / 2, -size.height * 0.12);
+    // Control point: a scala 1 vale l'originale `-size.height * 0.12`, a
+    // scala 0 coincide con la baseline (arco piatto).
+    final Offset control = Offset(
+      size.width / 2,
+      baselineY - apexScale * (baselineY + size.height * 0.12),
+    );
 
     if (showBaseline) {
       canvas.drawLine(
@@ -153,5 +167,6 @@ class _SparkArcPainter extends CustomPainter {
       baselineColor != oldDelegate.baselineColor ||
       showApexDot != oldDelegate.showApexDot ||
       showToleranceBand != oldDelegate.showToleranceBand ||
-      strokeWidth != oldDelegate.strokeWidth;
+      strokeWidth != oldDelegate.strokeWidth ||
+      apexScale != oldDelegate.apexScale;
 }
