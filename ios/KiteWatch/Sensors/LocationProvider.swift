@@ -41,8 +41,7 @@ final class LocationProvider: NSObject, LocationProviding, CLLocationManagerDele
     lastSample = nil
     // N152: una sessione precedente può aver lasciato il profilo in eco.
     mode = .full
-    manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
-    manager.distanceFilter = kCLDistanceFilterNone
+    apply(GpsProfile.of(.full))
     // Legale su watchOS solo con una sessione HKWorkoutSession attiva (già
     // avviata da WorkoutController prima di qui, cfr. AppModel.beginSession):
     // senza questo flag il GPS si ferma non appena il display si spegne
@@ -55,16 +54,29 @@ final class LocationProvider: NSObject, LocationProviding, CLLocationManagerDele
     manager.stopUpdatingLocation()
   }
 
-  /// N152: da fermo BestForNavigation non serve (è il profilo GPS più
-  /// costoso) e un `distanceFilter` di 10 m evita di svegliare il chip a ogni
-  /// oscillazione del fix a riva.
+  /// N152: da fermo `BestForNavigation` non serve — è il profilo GPS più
+  /// costoso — e abbassare l'accuratezza richiesta è tutto il risparmio che
+  /// si può prendere qui senza mentire.
+  ///
+  /// La consegna dei fix NON si dirada (`distanceFilterM` = 0 in entrambe le
+  /// modalità, cfr. `GpsProfile`): la prima stesura metteva 10 m in eco, e da
+  /// fermo i fix sparivano — icona GPS "perso" ~30 s dopo, auto-stop
+  /// annunciato come "nessun GPS" invece che "fermo da 5 minuti", distanza
+  /// live integrata su buchi di minuti. Il profilo vive in `KiteWatchCore`
+  /// proprio perché quell'invariante sia scritta una volta sola e testata
+  /// (fix round 1, rilievi 2 e 3).
   func setSamplingMode(_ mode: SamplingMode) {
     guard mode != self.mode else { return }
     self.mode = mode
-    manager.desiredAccuracy = mode == .full ? kCLLocationAccuracyBestForNavigation
-                                            : kCLLocationAccuracyBest
-    manager.distanceFilter = mode == .full ? kCLDistanceFilterNone : 10
-    locationLog.info("profilo GPS → \(mode == .full ? "BestForNavigation" : "Best/10m", privacy: .public)")
+    apply(GpsProfile.of(mode))
+    locationLog.info("profilo GPS → \(mode == .full ? "BestForNavigation" : "Best", privacy: .public)")
+  }
+
+  private func apply(_ profile: GpsProfile) {
+    manager.desiredAccuracy = profile.bestForNavigation ? kCLLocationAccuracyBestForNavigation
+                                                        : kCLLocationAccuracyBest
+    manager.distanceFilter = profile.distanceFilterM > 0 ? profile.distanceFilterM
+                                                         : kCLDistanceFilterNone
   }
 
   func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {

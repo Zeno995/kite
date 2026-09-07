@@ -73,6 +73,83 @@ void main() {
     expect(SessionMetrics.fromJson(r.metrics.toJson()).jumpsWithoutHeight, 2);
   });
 
+  test('senza barometro il conteggio non mostra i candidati che il motore '
+      'scarta (fix round 1, rilievo 1)', () {
+    // Rider fermo a riva per due minuti: il GPS dice 0-0,5 m/s per tutta la
+    // sessione. I tre candidati qui sotto sono esattamente quelli che
+    // `refineJumps` butta via — polso scosso allo stacco (velocità sotto
+    // `kJumpMinTakeoffSpeedMs`), watch caduto (airtime oltre il massimo),
+    // sussulto (airtime sotto il minimo) — e nessuno dei tre può comparire
+    // nel "N jumps · height not measured": sarebbe un numero che la
+    // pipeline stessa non crede.
+    final SynthSession idle = buildStationaryJitterSession(seconds: 120);
+    const List<Jump> candidates = <Jump>[
+      Jump(tTakeoffMs: 30000, airtimeMs: 800, heightM: 0, landingPeakG: 2.5),
+      Jump(
+          tTakeoffMs: 60000,
+          airtimeMs: kJumpMaxAirtimeMs + 1,
+          heightM: 0,
+          landingPeakG: 2.5),
+      Jump(
+          tTakeoffMs: 90000,
+          airtimeMs: kJumpMinAirtimeMs - 1,
+          heightM: 0,
+          landingPeakG: 2.5),
+    ];
+    final WatchPayload noBaro = WatchPayload(
+      summary: SessionSummary(
+        id: 'no-baro-idle',
+        sport: Sport.kite,
+        startedAt: idle.payload.summary.startedAt,
+        durationS: idle.payload.summary.durationS,
+        baroAvailable: false,
+      ),
+      track: idle.payload.track,
+      imu: idle.payload.imu,
+      jumpsOnDevice: candidates,
+    );
+
+    final r = analyzeSession(noBaro);
+    expect(r.metrics.jumps, isEmpty);
+    expect(r.metrics.jumpsWithoutHeight, 0,
+        reason: 'stesso gate di refineJumps, non il solo airtime minimo');
+    // Controprova: con il barometro gli stessi tre candidati non producono
+    // nessun salto, quindi il conteggio senza barometro deve valere 0 per
+    // costruzione, non per caso.
+    final WatchPayload withBaro = WatchPayload(
+      summary: idle.payload.summary,
+      track: idle.payload.track,
+      imu: idle.payload.imu,
+      jumpsOnDevice: candidates,
+    );
+    expect(analyzeSession(withBaro).metrics.jumps, isEmpty);
+  });
+
+  test('senza barometro le issue misurate dall\'IMU restano (fix round 1, '
+      'rilievo 4)', () {
+    final SynthSession s = buildKiteSession(jumpCount: 1, hardLanding: true);
+    final WatchPayload noBaro = WatchPayload(
+      summary: SessionSummary(
+        id: s.payload.summary.id,
+        sport: s.payload.summary.sport,
+        startedAt: s.payload.summary.startedAt,
+        durationS: s.payload.summary.durationS,
+        baroAvailable: false,
+      ),
+      track: s.payload.track,
+      imu: s.payload.imu,
+      jumpsOnDevice: s.payload.jumpsOnDevice,
+    );
+
+    final r = analyzeSession(noBaro);
+    expect(r.metrics.jumps, isEmpty);
+    expect(r.metrics.jumpsWithoutHeight, 1);
+    expect(r.metrics.issues.where((RidingIssue i) => i.kind == IssueKind.hardLanding),
+        hasLength(1),
+        reason: "landingPeakG lo misura l'IMU: senza altimetro l'atterraggio "
+            'duro resta un dato misurato, non va perso in silenzio');
+  });
+
   test('sessione wing: foil popolato, zero salti', () {
     final s = buildWingSession();
     final r = analyzeSession(s.payload);

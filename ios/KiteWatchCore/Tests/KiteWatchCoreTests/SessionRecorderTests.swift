@@ -368,9 +368,14 @@ final class SessionRecorderTests: XCTestCase {
     let events: [StoreEvent] = [
       .started(draft),
       .track(TrackPoint(tMs: 0, lat: 43, lon: 10, speedMs: 5)),
+      .track(TrackPoint(tMs: 5_000, lat: 43.0005, lon: 10.0005, speedMs: 6)),
       .track(TrackPoint(tMs: 10_000, lat: 43.001, lon: 10.001, speedMs: 6)),
     ]
-    // 6 m/s * 10 s = 60 m già percorsi prima del crash (stessa formula del live).
+    // 6 m/s * 5 s + 6 m/s * 5 s = 60 m già percorsi prima del crash (stessa
+    // formula del live). I fix persistiti distano `distanceMaxGapMs`: sopra
+    // quel buco nemmeno il replay integra (fix round 1, rilievo 2), ed è la
+    // stessa regola dei due percorsi — qui c'era un solo salto da 10 s, che
+    // era comodità del fixture, non la cadenza reale della traccia.
     let resumedAt = fixedDate.addingTimeInterval(20)
     let recorder = makeRecorder(location, motion, workout, storeURL: tempFile(), now: { resumedAt })
     var lives: [LiveSnapshot] = []
@@ -689,5 +694,38 @@ final class SessionRecorderTests: XCTestCase {
     recorder3.tick(nowTMs: SessionRecorder.baroVerdictAfterMs)
     XCTAssertEqual(baroStates3, [false])
     XCTAssertFalse(try recorder3.stop().summary.baroAvailable)
+  }
+
+  // MARK: (19) fix round 1, rilievo 2 — la distanza live non integra i buchi lunghi
+
+  func testDistanceIgnoresGapsTooLongToBeIntegrated() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
+    var lives: [LiveSnapshot] = []
+    recorder.onLive = { lives.append($0) }
+
+    try recorder.start(sport: .kite)
+    location.emit(LocationSample(tMs: 0, lat: 43, lon: 10, speedMs: 9, accuracyM: 5))
+    location.emit(LocationSample(tMs: 1000, lat: 43, lon: 10, speedMs: 9, accuracyM: 5))
+    XCTAssertEqual(lives.last?.distanceM ?? -1, 9.0, accuracy: 0.001)
+
+    // Un minuto senza un solo fix (pausa a riva col GPS agganciato, dropout in
+    // acqua, provider che non consegna): quel buco non dice quanto il rider ha
+    // percorso, e 9 m/s × 60 s = 540 m sarebbero chilometri inventati sul
+    // quadrante nell'arco di una sessione.
+    location.emit(LocationSample(tMs: 61_000, lat: 43, lon: 10, speedMs: 9, accuracyM: 5))
+    XCTAssertEqual(lives.last?.distanceM ?? -1, 9.0, accuracy: 0.001,
+                   "la distanza resta ferma sul buco: dato mancante, non dato falso")
+
+    // Ripresa la consegna, si riprende a integrare dal primo fix utile: un
+    // buco entro il tetto (qui esattamente `distanceMaxGapMs`) è normale
+    // jitter di consegna e vale come misura.
+    location.emit(LocationSample(tMs: 61_000 + WatchThresholds.distanceMaxGapMs,
+                                 lat: 43, lon: 10, speedMs: 9, accuracyM: 5))
+    XCTAssertEqual(lives.last?.distanceM ?? -1,
+                   9.0 + 9.0 * Double(WatchThresholds.distanceMaxGapMs) / 1000.0,
+                   accuracy: 0.001)
+    _ = try recorder.stop()
   }
 }

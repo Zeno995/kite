@@ -475,12 +475,21 @@ public final class SessionRecorder {
   /// coordinate rumorose; sufficiente per il feedback live di onLive (non
   /// persistito nel payload). Condivisa fra il percorso live e il replay dei
   /// fix recuperati in `resume`, così i due non possono divergere.
+  ///
+  /// Il buco fra due fix è integrato solo fino a `distanceMaxGapMs`: oltre,
+  /// la velocità dell'ultimo fix non dice più nulla su quanto il rider ha
+  /// percorso nel mezzo. Il caso non è teorico — un dropout in acqua, la
+  /// consegna che si dirada, una ripresa post-crash — e senza tetto un
+  /// minuto di silenzio a 9 m/s scriveva 540 m mai percorsi sul quadrante
+  /// (fix round 1, rilievo 2). La distanza che resta ferma è un dato
+  /// mancante, non un dato falso: il quadrante mostra già `GpsQuality`
+  /// `.weak`/`.lost` per lo stesso buco.
   private func accumulateDistance(tMs: Int, speedMs: Double) {
-    if let prev = lastLocationTMs {
-      let dtS = Double(tMs - prev) / 1000.0
-      if dtS > 0 { distanceM += speedMs * dtS }
-    }
-    lastLocationTMs = tMs
+    defer { lastLocationTMs = tMs }
+    guard let prev = lastLocationTMs else { return }
+    let gapMs = tMs - prev
+    guard gapMs > 0, gapMs <= WatchThresholds.distanceMaxGapMs else { return }
+    distanceM += speedMs * Double(gapMs) / 1000.0
   }
 
   private func updateLastTMs(_ tMs: Int) {

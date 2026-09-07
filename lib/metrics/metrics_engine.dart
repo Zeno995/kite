@@ -11,7 +11,6 @@ import 'foil_metrics.dart';
 import 'imu_index.dart';
 import 'jump_refiner.dart';
 import 'maneuver_detector.dart';
-import 'thresholds.dart';
 import 'track_analysis.dart';
 import 'upwind.dart';
 import 'wind.dart';
@@ -41,21 +40,29 @@ import 'wind.dart';
   // significherebbe scrivere PB e medie a 0.00 m; scartarle e dichiararne il
   // numero è l'unica lettura onesta dei dati raccolti. Il gate è di sessione
   // perché il barometro c'è o non c'è per l'intera registrazione.
+  //
+  // I candidati passano SEMPRE per `refineJumps`, anche senza barometro: il
+  // gate di airtime `[kJumpMinAirtimeMs, kJumpMaxAirtimeMs]`, il sanity check
+  // di velocità GPS allo stacco (`kJumpMinTakeoffSpeedMs`) e il
+  // `landingPeakG` raffinato sulle finestre IMU non dipendono dalla quota.
+  // Senza altimetro cambia solo la destinazione (fix round 1, rilievi 1 e 4):
+  // fuori da [SessionMetrics.jumps] — l'altezza non è misurata e un 0.00 in
+  // PB, medie e classifiche sarebbe inventato — ma dentro il conteggio
+  // dichiarato in UI e dentro [detectIssues], che ricava `hardLanding` da
+  // `landingPeakG`, misurato dall'IMU. Contare qui i candidati con un gate
+  // più permissivo di quello di `refineJumps` avrebbe mostrato un N più alto
+  // dei salti che il motore stesso considera veri (polso scosso a riva,
+  // watch caduto): un numero che la pipeline non crede è un numero inventato
+  // quanto un'altezza a 0.
   final bool heightsMeasured = payload.summary.baroAvailable;
-  final jumps = heightsMeasured
-      ? refineJumps(
-          onDevice: payload.jumpsOnDevice,
-          imu: payload.imu,
-          track: track,
-          imuIndex: imuIndex)
-      : const <Jump>[];
-  // Stesso gate di airtime che `refineJumps` applica ai candidati: il
-  // conteggio mostrato è quello dei salti che sarebbero stati salti.
-  final int jumpsWithoutHeight = heightsMeasured
-      ? 0
-      : payload.jumpsOnDevice
-          .where((Jump j) => j.airtimeMs >= kJumpMinAirtimeMs)
-          .length;
+  final List<Jump> refinedJumps = refineJumps(
+    onDevice: payload.jumpsOnDevice,
+    imu: payload.imu,
+    track: track,
+    imuIndex: imuIndex,
+  );
+  final List<Jump> jumps = heightsMeasured ? refinedJumps : const <Jump>[];
+  final int jumpsWithoutHeight = heightsMeasured ? 0 : refinedJumps.length;
   final List<Maneuver> maneuvers =
       detectManeuvers(track, wind: wind, analysis: analysis);
   // Una sola passata di bolina per sessione: la stessa statistica alimenta
@@ -82,7 +89,12 @@ import 'wind.dart';
         : null,
     issues: detectIssues(
       sport: payload.summary.sport,
-      jumps: jumps,
+      // `refinedJumps`, non `jumps`: `hardLanding` si ricava da
+      // `landingPeakG`, che l'IMU misura anche senza barometro. Passare la
+      // lista vuota avrebbe fatto sparire in silenzio issue realmente
+      // misurate — e con esse il segnale al coach — per l'assenza di un
+      // sensore che non c'entra (fix round 1, rilievo 4).
+      jumps: refinedJumps,
       maneuvers: maneuvers,
       track: track,
       imu: payload.imu,

@@ -49,6 +49,15 @@ public enum WatchThresholds {
   public static let gpsLostAfterMs = 30_000
   /// Intervallo minimo fra due feedback aptici di salto (ms).
   public static let jumpHapticMinIntervalMs = 1_000
+  /// Buco fra due fix consecutivi oltre cui la distanza percorsa nel mezzo
+  /// NON è deducibile dalla velocità (ms). Stesso valore di
+  /// `gpsFixStaleAfterMs` e per la stessa ragione: se un fix è troppo vecchio
+  /// perché la UI ne mostri la velocità, è troppo vecchio anche per
+  /// integrarla su tutto il buco. Oltre la soglia la distanza resta ferma —
+  /// sotto-stimare è una perdita di dato, sovra-stimare è un dato inventato
+  /// (fix round 1, rilievo 2: con un buco di 60 s a 9 m/s si aggiungevano
+  /// 540 m mai percorsi).
+  public static let distanceMaxGapMs = gpsFixStaleAfterMs
   /// Fermo continuo (sotto `idleSpeedMs`) oltre cui si scende a cadenza eco
   /// (ms). Spec §4.1 "autonomia 5h+: campionamento adattivo", §12 "requisito,
   /// non ottimizzazione". Un minuto: più lungo di qualsiasi pausa di manovra,
