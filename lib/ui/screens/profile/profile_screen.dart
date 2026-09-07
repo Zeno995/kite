@@ -654,10 +654,23 @@ class _RealIdentitySection extends ConsumerWidget {
     final AsyncValue<Profile?> profileAsync = ref.watch(myProfileProvider);
     final AsyncValue<ProfileCounts> countsAsync = ref.watch(profileCountsProvider(userId));
 
+    final Profile? profile = profileAsync.valueOrNull;
+    final ProfileCounts? counts = countsAsync.valueOrNull;
+    // N301 — `isLoading` resta vero anche durante un refresh che conserva il
+    // valore precedente: solo l'assenza di dati è davvero "sto caricando",
+    // altrimenti ogni invalidazione farebbe lampeggiare "—" al posto dello
+    // username già noto.
+    final bool profileLoading = profile == null && profileAsync.isLoading;
+    // N301 — a caricamento finito, senza errore, `null` significa "profilo
+    // non recuperato": il trigger `handle_new_user` garantisce che una riga
+    // esista sempre per un utente reale, quindi non è un profilo vuoto da
+    // riempire e non deve invitare a scegliere uno username.
+    final bool unavailable = !profileLoading && profile == null;
+
     // N310 — data honesty: un errore di rete non diventa "Scegli uno
     // username" né "0 follower". Riga d'errore con RIPROVA che rifà davvero
     // entrambe le fetch.
-    if (profileAsync.hasError || countsAsync.hasError) {
+    if (profileAsync.hasError || countsAsync.hasError || unavailable) {
       return Container(
         key: const ValueKey('profile-identity-error'),
         constraints: const BoxConstraints(minHeight: 48),
@@ -696,9 +709,11 @@ class _RealIdentitySection extends ConsumerWidget {
       );
     }
 
-    final Profile? profile = profileAsync.valueOrNull;
-    final ProfileCounts? counts = countsAsync.valueOrNull;
-    final String usernameLabel = profile?.username != null ? '@${profile!.username}' : 'Scegli uno username';
+    // N301: durante il caricamento la riga non finge di essere un profilo
+    // senza username — e non apre un foglio "Modifica" su campi mai caricati.
+    final String usernameLabel = profileLoading
+        ? '—'
+        : (profile?.username != null ? '@${profile!.username}' : 'Scegli uno username');
     // Durante il caricamento i contatori sono `—`, mai 0 (data honesty).
     final String followersLabel = '${counts == null ? '—' : counts.followers} follower';
     final String followingLabel = '${counts == null ? '—' : counts.following} following';
@@ -710,21 +725,25 @@ class _RealIdentitySection extends ConsumerWidget {
     );
 
     return Semantics(
-      button: true,
-      label: 'Modifica profilo',
+      button: !profileLoading,
+      // Durante il caricamento la riga non è un bottone: annunciarla ancora
+      // come "Modifica profilo" prometterebbe un'azione che non c'è.
+      label: profileLoading ? 'Profilo in caricamento' : 'Modifica profilo',
       child: InkWell(
         key: const ValueKey('profile-identity-row'),
         borderRadius: BorderRadius.circular(KiteRadii.r2),
-        onTap: () => showModalBottomSheet<void>(
-          context: context,
-          backgroundColor: colors.bgRaised,
-          isScrollControlled: true,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(KiteRadii.r3)),
-          ),
-          builder: (BuildContext sheetContext) =>
-              _EditProfileSheet(userId: userId, profile: profile),
-        ),
+        onTap: profileLoading
+            ? null
+            : () => showModalBottomSheet<void>(
+                context: context,
+                backgroundColor: colors.bgRaised,
+                isScrollControlled: true,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(KiteRadii.r3)),
+                ),
+                builder: (BuildContext sheetContext) =>
+                    _EditProfileSheet(userId: userId, profile: profile),
+              ),
         child: Container(
           constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -786,7 +805,7 @@ class _RealIdentitySection extends ConsumerWidget {
                 ),
               ),
               Text(
-                'Modifica ›',
+                profileLoading ? '—' : 'Modifica ›',
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,
@@ -872,6 +891,12 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
   bool _pickingAvatar = false;
   String? _error;
 
+  /// `widget.profile` è la fotografia del momento in cui il foglio si è
+  /// aperto: dopo un upload avatar riuscito è già vecchia (A71).
+  /// `myProfileProvider` viene invalidato da ogni azione di mutazione,
+  /// quindi è la sola fonte aggiornata.
+  Profile? get _liveProfile => ref.read(myProfileProvider).valueOrNull ?? widget.profile;
+
   @override
   void dispose() {
     _displayNameController.dispose();
@@ -883,7 +908,15 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
     if (_pickingAvatar) return;
     setState(() => _pickingAvatar = true);
     try {
-      final XFile? file = await ImagePicker().pickImage(source: ImageSource.gallery);
+      final XFile? file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        // A72: il ridimensionamento avviene già lato piattaforma, così i byte
+        // che arrivano a `compressAvatarBytes` non sono mai un bitmap da
+        // decine di megapixel.
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
       if (file == null) return;
       final Uint8List bytes = await file.readAsBytes();
       await uploadAvatarAction(ref, bytes);
@@ -910,12 +943,13 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
       _error = null;
     });
     try {
+      final Profile? current = _liveProfile;
       final String displayName = _displayNameController.text.trim();
       final String username = _usernameController.text.trim();
-      if (displayName.isNotEmpty && displayName != (widget.profile?.displayName ?? '')) {
+      if (displayName.isNotEmpty && displayName != (current?.displayName ?? '')) {
         await setDisplayNameAction(ref, displayName);
       }
-      if (username.isNotEmpty && username != (widget.profile?.username ?? '')) {
+      if (username.isNotEmpty && username != (current?.username ?? '')) {
         await claimUsernameAction(ref, username);
       }
       if (mounted) Navigator.of(context).pop();
@@ -934,6 +968,10 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = context.kiteColors;
+    // A71: `watch`, non `widget.profile` — dopo `uploadAvatarAction` il
+    // provider è invalidato e il cerchio deve mostrare la nuova immagine
+    // senza chiudere e riaprire il foglio.
+    final Profile? profile = ref.watch(myProfileProvider).valueOrNull ?? widget.profile;
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
@@ -958,8 +996,8 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                     opacity: _pickingAvatar ? 0.5 : 1,
                     child: KiteAvatar(
                       colors: colors,
-                      avatarUrl: widget.profile?.avatarUrl,
-                      name: widget.profile?.displayLabel ?? 'Rider',
+                      avatarUrl: profile?.avatarUrl,
+                      name: profile?.displayLabel ?? 'Rider',
                       size: 72,
                     ),
                   ),
@@ -996,31 +1034,41 @@ class _EditField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        MonoLabel(label, color: colors.textMuted),
-        const SizedBox(height: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            // Control boundary (fix round 1, N292 review): a text field
-            // border is exactly the case [hairlineStrong]'s docstring
-            // names ("campi"), not a decorative divider.
-            border: Border.all(color: colors.hairlineStrong),
-            borderRadius: BorderRadius.circular(KiteRadii.r2),
-          ),
-          child: TextField(
-            controller: controller,
-            style: TextStyle(fontFamily: 'Archivo', fontSize: 13.5, color: colors.textPrimary),
-            decoration: const InputDecoration(
-              isDense: true,
-              contentPadding: EdgeInsets.symmetric(vertical: 13),
-              border: InputBorder.none,
+    // N285: la MonoLabel sopra il campo è solo visiva — VoiceOver annunciava
+    // "campo di testo" senza sapere quale. `MergeSemantics` + `Semantics`
+    // fondono etichetta e campo in un unico nodo ("Nome, campo di testo,
+    // <valore>"); la label visiva viene esclusa per non farsi leggere due
+    // volte (e in maiuscolo).
+    return MergeSemantics(
+      child: Semantics(
+        label: label,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ExcludeSemantics(child: MonoLabel(label, color: colors.textMuted)),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                // Control boundary (fix round 1, N292 review): a text field
+                // border is exactly the case [hairlineStrong]'s docstring
+                // names ("campi"), not a decorative divider.
+                border: Border.all(color: colors.hairlineStrong),
+                borderRadius: BorderRadius.circular(KiteRadii.r2),
+              ),
+              child: TextField(
+                controller: controller,
+                style: TextStyle(fontFamily: 'Archivo', fontSize: 13.5, color: colors.textPrimary),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(vertical: 13),
+                  border: InputBorder.none,
+                ),
+              ),
             ),
-          ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

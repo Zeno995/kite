@@ -655,6 +655,51 @@ void main() {
       expect(api.maxConcurrent, 2);
     });
   });
+
+  group('ProfileRepository.uploadAvatar — compressione fuori dalla UI (A72)', () {
+    test('la compressione passa dal seam iniettabile e riceve i byte grezzi', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      final List<int> seen = [];
+      final ProfileRepository repo = ProfileRepository(
+        api,
+        now: () => DateTime.utc(2026, 8, 4),
+        compressAvatar: (Uint8List bytes) async {
+          seen.add(bytes.lengthInBytes);
+          return Uint8List.fromList(const [1, 2, 3]);
+        },
+      );
+
+      await repo.uploadAvatar(userId: 'u1', bytes: _noisyJpeg());
+
+      expect(seen, hasLength(1));
+      expect(seen.single, greaterThan(1000));
+      // Sull'API arrivano i byte compressi, non i grezzi.
+      expect(api.callLog, contains('uploadAvatarBytes:u1:3'));
+    });
+
+    test('rifiuta un sorgente oltre kMaxAvatarSourceBytes senza decodificarlo', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      var compressed = false;
+      final ProfileRepository repo = ProfileRepository(
+        api,
+        compressAvatar: (Uint8List bytes) async {
+          compressed = true;
+          return bytes;
+        },
+      );
+
+      await expectLater(
+        () => repo.uploadAvatar(
+          userId: 'u1',
+          bytes: Uint8List(kMaxAvatarSourceBytes + 1),
+        ),
+        throwsA(isA<ProfileValidationException>()),
+      );
+      expect(compressed, isFalse);
+      expect(api.callLog, isEmpty);
+    });
+  });
+
 }
 
 /// Ogni lettura fallisce — usata per verificare che i provider non

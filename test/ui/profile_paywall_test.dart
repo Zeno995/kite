@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -84,8 +85,19 @@ class _FakeProfileApi implements ProfileApi {
   /// `test/data/profile_repository_test.dart:15`'s `FakeProfileApi.follows`.
   final Set<(String, String)> follows = {};
 
+  /// N301: blocca fetch e conteggi finche' il test non apre il cancello --
+  /// serve a osservare lo stato di caricamento, prima indistinguibile da
+  /// "profilo vuoto".
+  Completer<void>? gate;
+
+  Future<void> _awaitGate() async {
+    final Completer<void>? g = gate;
+    if (g != null) await g.future;
+  }
+
   @override
   Future<Map<String, dynamic>?> fetchProfile(String userId) async {
+    await _awaitGate();
     final Map<String, dynamic>? row = profiles[userId];
     return row == null ? null : Map<String, dynamic>.of(row);
   }
@@ -117,10 +129,16 @@ class _FakeProfileApi implements ProfileApi {
       'https://storage.test/$userId/avatar.jpg';
 
   @override
-  Future<int> countFollowers(String userId) async => follows.where((pair) => pair.$2 == userId).length;
+  Future<int> countFollowers(String userId) async {
+    await _awaitGate();
+    return follows.where((pair) => pair.$2 == userId).length;
+  }
 
   @override
-  Future<int> countFollowing(String userId) async => follows.where((pair) => pair.$1 == userId).length;
+  Future<int> countFollowing(String userId) async {
+    await _awaitGate();
+    return follows.where((pair) => pair.$1 == userId).length;
+  }
 
   @override
   Future<bool> isFollowing({required String followerId, required String followeeId}) async =>
@@ -1010,6 +1028,112 @@ void main() {
     ];
 
     testWidgets(
+      'N301: durante il caricamento mostra "—", mai "Scegli uno username", e '
+      'la riga non apre il foglio',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final _FakeProfileApi api = _FakeProfileApi()
+          ..profiles['u1'] = {'id': 'u1', 'username': 'riderone', 'display_name': 'Rider One'}
+          ..gate = Completer<void>();
+        addTearDown(() {
+          if (!api.gate!.isCompleted) api.gate!.complete();
+        });
+
+        await tester.pumpWidget(
+          _profileApp(prefs, db, extraOverrides: realProfileOverrides('u1', api)),
+        );
+        await tester.pump();
+
+        expect(find.text('Scegli uno username'), findsNothing);
+        // I contatori sono due Text distinti (N53: ognuno apre la sua lista).
+        expect(find.text('— follower'), findsOneWidget);
+        expect(find.text('— following'), findsOneWidget);
+        expect(find.text('0 follower'), findsNothing);
+
+        // Nessun foglio: non c'è ancora niente da modificare.
+        await tester.tap(find.byKey(const ValueKey('profile-identity-row')));
+        await tester.pumpAndSettle();
+        expect(find.text('Modifica profilo'), findsNothing);
+
+        api.gate!.complete();
+        await tester.pumpAndSettle();
+        expect(find.text('@riderone'), findsOneWidget);
+        expect(find.text('0 follower'), findsOneWidget);
+        expect(find.text('0 following'), findsOneWidget);
+
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
+      'A71: dopo un upload riuscito l\'avatar cambia anche dentro il foglio, '
+      'senza chiuderlo',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final _FakeProfileApi api = _FakeProfileApi()..profiles['u1'] = {'id': 'u1'};
+
+        await tester.pumpWidget(
+          _profileApp(prefs, db, extraOverrides: realProfileOverrides('u1', api)),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('profile-identity-row')));
+        await tester.pumpAndSettle();
+        expect(find.text('Modifica profilo'), findsOneWidget);
+        expect(find.byType(Image), findsNothing);
+
+        // Esito di un upload riuscito: `uploadAvatarAction` scrive la riga e
+        // invalida `myProfileProvider`.
+        api.profiles['u1']!['avatar_url'] = 'https://storage.test/avatars/u1/avatar.jpg?v=1';
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byType(ProfileScreen)),
+        );
+        container.invalidate(myProfileProvider);
+        await tester.pumpAndSettle();
+
+        // Riga sottostante + foglio aperto: due avatar, entrambi aggiornati.
+        final List<Image> avatars = tester.widgetList<Image>(find.byType(Image)).toList();
+        expect(avatars, hasLength(2));
+        for (final Image avatar in avatars) {
+          // `KiteAvatar` incarta la `NetworkImage` in una `ResizeImage`.
+          final ResizeImage resized = avatar.image as ResizeImage;
+          expect((resized.imageProvider as NetworkImage).url, endsWith('avatar.jpg?v=1'));
+        }
+
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
+      'N285: i due campi del foglio sono annunciati come "Nome" e "Username"',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final _FakeProfileApi api = _FakeProfileApi()..profiles['u1'] = {'id': 'u1'};
+        final SemanticsHandle handle = tester.ensureSemantics();
+
+        await tester.pumpWidget(
+          _profileApp(prefs, db, extraOverrides: realProfileOverrides('u1', api)),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('profile-identity-row')));
+        await tester.pumpAndSettle();
+
+        final SemanticsNode nome = tester.getSemantics(find.byType(TextField).at(0));
+        expect(nome.label, 'Nome');
+        expect(nome.getSemanticsData().flagsCollection.isTextField, isTrue);
+
+        final SemanticsNode username = tester.getSemantics(find.byType(TextField).at(1));
+        expect(username.label, 'Username');
+
+        handle.dispose();
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
       'identity section: una fetch fallita mostra "Profilo non disponibile" + RIPROVA, mai 0 follower (N310)',
       (tester) async {
         _useTallSurface(tester);
@@ -1027,6 +1151,9 @@ void main() {
         // Data honesty: mai contatori inventati né "Scegli uno username" su errore.
         expect(find.textContaining('0 follower'), findsNothing);
         expect(find.text('Scegli uno username'), findsNothing);
+        // N301: al posto della riga c'è il blocco d'errore, quindi non c'è
+        // modo di aprire il foglio "Modifica" su campi mai caricati.
+        expect(find.byKey(const ValueKey('profile-identity-row')), findsNothing);
 
         // Il retry rifà davvero entrambe le fetch.
         api.failing = false;

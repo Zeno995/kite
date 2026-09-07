@@ -14,6 +14,7 @@
 library;
 
 import 'dart:async';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -393,6 +394,24 @@ Uint8List compressAvatarBytes(
   return last;
 }
 
+/// Tetto sui byte grezzi accettati dal picker (A72). Oltre questo non si
+/// prova nemmeno a decodificare: `img.decodeImage` allocherebbe il bitmap
+/// decompresso (una foto da 48 MP ~ 190 MB) prima di scoprire che è troppo
+/// grande, e su un telefono con poca RAM l'OS termina l'app.
+const int kMaxAvatarSourceBytes = 10 * 1024 * 1024;
+
+/// Seam di compressione — iniettabile perché [compressAvatarInIsolate] gira
+/// su un isolate vero, cosa che `testWidgets` (zona a tempo finto) non può
+/// attendere: i widget test passano una funzione sincrona.
+typedef AvatarCompressor = Future<Uint8List> Function(Uint8List bytes);
+
+/// [compressAvatarBytes] fuori dall'isolate UI (A72) — decodifica, resize e
+/// fino a 8 `encodeJpg` sono centinaia di ms su un'immagine grande, e
+/// bloccavano l'interfaccia con il solo feedback di un'opacità a 0.5.
+/// Funzione pura, quindi trasferibile senza catturare stato.
+Future<Uint8List> compressAvatarInIsolate(Uint8List bytes) =>
+    Isolate.run(() => compressAvatarBytes(bytes));
+
 /// `'kite'`/`'wing'`/`'both'` (`KitePreferences.sport`'s own stored values)
 /// → `profiles.sports` (a `text[]`, T3 core migration — the two shapes
 /// aren't the same, so this conversion lives here rather than duplicated at
@@ -418,10 +437,16 @@ List<String> sportsArrayFromPref(String? prefSport) {
 final RegExp kUsernameFormatRe = RegExp(r'^[a-z0-9_]{3,20}$');
 
 class ProfileRepository {
-  ProfileRepository(this._api, {DateTime Function()? now}) : _now = now ?? DateTime.now;
+  ProfileRepository(
+    this._api, {
+    DateTime Function()? now,
+    AvatarCompressor? compressAvatar,
+  }) : _now = now ?? DateTime.now,
+       _compressAvatar = compressAvatar ?? compressAvatarInIsolate;
 
   final ProfileApi _api;
   final DateTime Function() _now;
+  final AvatarCompressor _compressAvatar;
 
   /// Contract's `myProfile()` — deliberately takes [userId] explicitly
   /// (same "pure, stateless, args passed in" convention every other
@@ -464,13 +489,21 @@ class ProfileRepository {
   }
 
   /// Compresses [bytes] (raw picker output — any size/format `image` can
-  /// decode) to the free-tier budget, uploads it, then writes
+  /// decode) to the free-tier budget *on a background isolate*
+  /// ([compressAvatarInIsolate]), refusing anything over
+  /// [kMaxAvatarSourceBytes] before it is ever decoded (A72), uploads it,
+  /// then writes
   /// `avatar_url` with a `?v=<now>` cache-busting query (contract:
   /// "`avatar_url` aggiornata con cache-busting") so a client that already
   /// cached the previous image at the same path picks up the new one.
   /// Returns the final busted URL.
   Future<String> uploadAvatar({required String userId, required Uint8List bytes}) async {
-    final Uint8List compressed = compressAvatarBytes(bytes);
+    if (bytes.lengthInBytes > kMaxAvatarSourceBytes) {
+      throw const ProfileValidationException(
+        'Immagine troppo grande — scegline una più piccola.',
+      );
+    }
+    final Uint8List compressed = await _compressAvatar(bytes);
     final String publicUrl = await _api.uploadAvatarBytes(userId: userId, bytes: compressed);
     final String bustedUrl = '$publicUrl?v=${_now().millisecondsSinceEpoch}';
     await _api.updateProfile(userId, {'avatar_url': bustedUrl});
@@ -648,7 +681,14 @@ final profileCountsProvider = FutureProvider.autoDispose.family<ProfileCounts, S
 ) async {
   final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
   if (repo == null) return const ProfileCounts(followers: 0, following: 0);
-  return repo.counts(userId);
+  try {
+    return await repo.counts(userId);
+  } catch (e, st) {
+    // L'errore resta un errore: "0 follower" è un dato, e l'utente non
+    // avrebbe modo di distinguerlo da una fetch fallita (N301/N310).
+    KiteLog.w('profile', 'counts follower falliti per $userId', error: e, stackTrace: st);
+    rethrow;
+  }
 });
 
 /// Bundle the mini-profile sheet needs in one round trip of provider reads —
