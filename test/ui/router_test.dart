@@ -123,6 +123,7 @@ void main() {
     'pushing Session Detail from History leaves History underneath — '
     'canPop is true (a `go` there would replace the stack instead)',
     (tester) async {
+      SharedPreferences.setMockInitialValues({});
       await seedDevDataIfEmpty(db);
 
       // A minimal, isolated router carrying just the two routes this test
@@ -150,7 +151,14 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [kiteDbProvider.overrideWithValue(db)],
+          overrides: [
+            kiteDbProvider.overrideWithValue(db),
+            // E4.2: la sezione Condividi del dettaglio legge la privacy di
+            // default dalle prefs.
+            preferencesProvider.overrideWithValue(
+              KitePreferences(await SharedPreferences.getInstance()),
+            ),
+          ],
           child: MaterialApp.router(routerConfig: router),
         ),
       );

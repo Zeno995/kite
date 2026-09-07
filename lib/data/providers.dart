@@ -44,6 +44,7 @@ class KitePreferences {
   static const String _kPermHealth = 'pref_perm_health';
   static const String _kPermLocation = 'pref_perm_location';
   static const String _kOnboardingOwner = 'pref_onboarding_owner_uid';
+  static const String _kDefaultVisibility = 'pref_default_visibility';
 
   /// Gate iniziale del router: `false` finché l'onboarding (S1) non chiama
   /// [setOnboardingDone].
@@ -73,6 +74,15 @@ class KitePreferences {
   /// Id dello spot scelto in onboarding 1.3 come spot di casa.
   String? get homeSpot => _prefs.getString(_kHomeSpot);
   Future<void> setHomeSpot(String value) => _prefs.setString(_kHomeSpot, value);
+
+  /// Visibilità proposta al primo publish di una sessione:
+  /// `'private'` (default, allineato a `Sessions.visibility` in db.dart),
+  /// `'followers'` o `'public'`. Solo un default del selettore — non cambia
+  /// mai da sola la visibilità di una sessione già pubblicata.
+  String get defaultVisibility =>
+      _prefs.getString(_kDefaultVisibility) ?? 'private';
+  Future<void> setDefaultVisibility(String value) =>
+      _prefs.setString(_kDefaultVisibility, value);
 
   /// `'metric'` (default) o `'imperial'` — Profile → Settings → Units.
   String get units => _prefs.getString(_kUnits) ?? 'metric';

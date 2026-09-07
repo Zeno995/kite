@@ -7,7 +7,8 @@
 /// pairing status are all REAL (local) — `profileStatsProvider`
 /// (`data/session_providers.dart`) for the PB grid, `preferencesProvider`
 /// (`data/providers.dart`) for the identity caption + Units/Lingua row
-/// values. The violet "Kite Pro" subscription card is MOCK
+/// values; il nome dello spot di casa nella caption e nella riga `Home spot`
+/// arriva da `spotInfoRealProvider` (E4.2 — prima era un lookup nel mock). The violet "Kite Pro" subscription card is MOCK
 /// (`subscriptionStatusProvider`, `data/mock/mock_providers.dart`) — no
 /// billing system exists, it just links into S11's other screen, the
 /// Paywall.
@@ -63,20 +64,28 @@ import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../../../core/kite_log.dart';
 import '../../../data/community/profile_repository.dart';
-import '../../../data/mock/mock_data.dart';
+import '../../../data/community/spot_repository.dart';
+// E4.2: di questo file resta solo il *tipo* della card abbonamento mock —
+// il lookup nomi spot su `mockSpotsById` è sparito (ora è
+// `homeSpotNameProvider`, dati reali). `show` esplicito così `SpotInfo`
+// arriva dal dominio, non dal re-export di mock_data.
+import '../../../data/mock/mock_data.dart' show SubscriptionStatus;
 import '../../../data/mock/mock_providers.dart';
 import '../../../data/providers.dart';
 import '../../../data/remote/auth_actions.dart';
 import '../../../data/remote/supabase_providers.dart';
 import '../../../data/session_providers.dart';
+import '../../../domain/community_models.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
+import '../../foundation/widgets/choice_sheet.dart';
 import '../../foundation/widgets/kite_avatar.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
 
@@ -112,15 +121,35 @@ String _sportLabel(String? sport) {
   }
 }
 
-/// `KitePreferences.homeSpot` stores a mock spot id (onboarding step 3
-/// writes `SpotInfo.id`) — resolved to a display name via
-/// `mock_data.dart`'s `mockSpotsById` lookup, same directory Home/Leaderboard
-/// already read. Falls back to Lo Stagnone (onboarding's own pre-selected
-/// default) when unset, or the raw id if it doesn't match any known spot.
-String _homeSpotName(String? homeSpotId) {
-  if (homeSpotId == null) return mockSpotLoStagnone.name;
-  return mockSpotsById[homeSpotId]?.name ?? homeSpotId;
-}
+/// Le tre scelte d'identità che l'onboarding raccoglie una volta sola e che
+/// da E4.2 restano modificabili dalle righe settings (A17), più la privacy
+/// di default (A75). I `value` sono i literal già scritti in
+/// `KitePreferences`.
+const List<ChoiceOption> kSportOptions = [
+  ChoiceOption('wing', 'Wingfoil'),
+  ChoiceOption('kite', 'Kitesurf'),
+  ChoiceOption('both', 'Both', caption: 'Pick per session on the Watch'),
+];
+const List<ChoiceOption> kLevelOptions = [
+  ChoiceOption('learning', 'Learning'),
+  ChoiceOption('intermediate', 'Intermediate'),
+  ChoiceOption('advanced', 'Advanced'),
+];
+
+/// Stessi valori wire di `_kVisibilityValues` in session_detail_screen.dart.
+const List<ChoiceOption> kVisibilityOptions = [
+  ChoiceOption('private', 'Privata', caption: 'Solo tu'),
+  ChoiceOption('followers', 'Follower', caption: 'Chi ti segue'),
+  ChoiceOption('public', 'Pubblica', caption: 'Tutti, anche senza account'),
+];
+
+/// Nome del home spot reale (uuid valido + fetch riuscito) o `null` — mai un
+/// id grezzo né un default plausibile al posto di un dato che non c'è.
+final homeSpotNameProvider = Provider<String?>((ref) {
+  final String? id = ref.watch(homeSpotIdProvider);
+  if (id == null) return null;
+  return ref.watch(spotInfoRealProvider(id)).valueOrNull?.name;
+});
 
 /// `KitePreferences.units` is `'metric'` (default) or `'imperial'` — real
 /// preference, no mock involved.
@@ -164,11 +193,33 @@ void _showToleranceSheet(BuildContext context, KiteColors colors) {
   ));
 }
 
-final class ProfileScreen extends ConsumerWidget {
+final class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  /// Ancora dell'intestazione `SETTINGS`: l'ingranaggio accanto all'avatar
+  /// non apre una schermata a parte (ogni impostazione ha già la sua riga
+  /// qui sotto), ci scorre — N84: prima non faceva nulla.
+  final GlobalKey _settingsKey = GlobalKey();
+
+  void _scrollToSettings() {
+    final BuildContext? ctx = _settingsKey.currentContext;
+    if (ctx == null) return;
+    unawaited(
+      Scrollable.ensureVisible(
+        ctx,
+        duration: KiteDurations.tick,
+        curve: kiteCurve,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final KiteColors colors = context.kiteColors;
     final KitePreferences prefs = ref.watch(preferencesProvider);
     final ProfileStats stats = ref.watch(profileStatsProvider);
@@ -190,7 +241,11 @@ final class ProfileScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _IdentityHeader(colors: colors, prefs: prefs),
+              _IdentityHeader(
+                colors: colors,
+                prefs: prefs,
+                onSettingsTap: _scrollToSettings,
+              ),
               const SizedBox(height: KiteSpacing.s4),
               _AccountRow(
                 colors: colors,
@@ -210,9 +265,13 @@ final class ProfileScreen extends ConsumerWidget {
               const SizedBox(height: 26),
               _PbGrid(colors: colors, stats: stats),
               const SizedBox(height: 26),
-              MonoLabel('Settings', color: colors.textTertiary),
+              MonoLabel(
+                'Settings',
+                key: _settingsKey,
+                color: colors.textTertiary,
+              ),
               const SizedBox(height: KiteSpacing.s3),
-              _SettingsCard(colors: colors, prefs: prefs),
+              _SettingsCard(colors: colors),
               const SizedBox(height: KiteSpacing.s4),
               _SubscriptionCard(colors: colors, subscription: subscription),
               const SizedBox(height: KiteSpacing.s4),
@@ -230,19 +289,28 @@ final class ProfileScreen extends ConsumerWidget {
 
 // ── Identity header ─────────────────────────────────────────────────────
 
-class _IdentityHeader extends StatelessWidget {
-  const _IdentityHeader({required this.colors, required this.prefs});
+class _IdentityHeader extends ConsumerWidget {
+  const _IdentityHeader({
+    required this.colors,
+    required this.prefs,
+    required this.onSettingsTap,
+  });
 
   final KiteColors colors;
   final KitePreferences prefs;
+  final VoidCallback onSettingsTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final String initial = _riderName[0].toUpperCase();
+    // Nessun nome inventato: senza uno spot di casa reale (uuid valido e
+    // riga letta) la caption lo dichiara, invece di ripiegare sul default
+    // dell'onboarding (A17).
+    final String? spotName = ref.watch(homeSpotNameProvider);
     final String caption =
         '${_sportLabel(prefs.sport)} · '
         '${(prefs.level ?? 'intermediate').toUpperCase()} · '
-        '${_homeSpotName(prefs.homeSpot).toUpperCase()}';
+        '${(spotName ?? 'No home spot').toUpperCase()}';
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -296,21 +364,36 @@ class _IdentityHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
-        // Decorative only — the mockup draws this cog next to the avatar,
-        // but every real setting it could plausibly open already has its
-        // own row in the SETTINGS list below; same "visual, no separate
-        // route" convention as `leaderboard_screen.dart`'s "CHANGE ›" spot
-        // selector. `KiteIcon.gear`'s path is a verbatim transcription of
-        // this exact mockup icon (circle + crosshair ticks).
-        Container(
-          width: 34,
-          height: 34,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            border: Border.all(color: colors.hairlineStrong),
+        // E4.2 (N84): non più decorativo — scorre alla lista SETTINGS, che
+        // resta il posto dove vive ogni impostazione (nessuna schermata
+        // separata da aprire). Il riquadro resta 34pt come nel mockup, il
+        // bersaglio tappabile è il consueto 48pt. `KiteIcon.gear`'s path is a
+        // verbatim transcription of this exact mockup icon (circle +
+        // crosshair ticks).
+        Semantics(
+          button: true,
+          label: 'Settings',
+          child: InkWell(
+            key: const ValueKey('profile-settings-icon'),
             borderRadius: BorderRadius.circular(4),
+            onTap: onSettingsTap,
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Center(
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: colors.hairlineStrong),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: KiteIcon.gear(color: colors.textSecondary, size: 17),
+                ),
+              ),
+            ),
           ),
-          child: KiteIcon.gear(color: colors.textSecondary, size: 17),
         ),
       ],
     );
@@ -918,15 +1001,93 @@ class _PbCell extends StatelessWidget {
 
 // ── Settings list (REAL rows + 1 additive Gear/Quiver link) ────────────
 
-class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({required this.colors, required this.prefs});
+class _SettingsCard extends ConsumerWidget {
+  const _SettingsCard({required this.colors});
 
   final KiteColors colors;
-  final KitePreferences prefs;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final KitePreferences prefs = ref.watch(preferencesProvider);
+    final String? homeSpotName = ref.watch(homeSpotNameProvider);
+
+    Future<void> pick({
+      required String title,
+      required List<ChoiceOption> options,
+      required String? selected,
+      required Future<void> Function(String) save,
+    }) async {
+      final String? value = await showChoiceSheet(
+        context,
+        title: title,
+        options: options,
+        selected: selected,
+      );
+      if (value == null || value == selected) return;
+      await save(value);
+      // `KitePreferences` legge live ma è un Provider costante: invalidarlo
+      // fa ricostruire chi lo osserva (caption, homeSpotIdProvider,
+      // leaderboardSportProvider) senza riavviare l'app.
+      ref.invalidate(preferencesProvider);
+    }
+
     final List<Widget> rows = [
+      _SettingsRow(
+        key: const ValueKey('profile-sport-row'),
+        colors: colors,
+        label: 'Sport',
+        trailingText: _sportLabel(prefs.sport),
+        onTap: () => unawaited(
+          pick(
+            title: 'Sport',
+            options: kSportOptions,
+            selected: prefs.sport ?? 'wing',
+            save: prefs.setSport,
+          ),
+        ),
+      ),
+      _SettingsRow(
+        key: const ValueKey('profile-level-row'),
+        colors: colors,
+        label: 'Level',
+        trailingText: (prefs.level ?? 'intermediate').toUpperCase(),
+        onTap: () => unawaited(
+          pick(
+            title: 'Level',
+            options: kLevelOptions,
+            selected: prefs.level ?? 'intermediate',
+            save: prefs.setLevel,
+          ),
+        ),
+      ),
+      _SettingsRow(
+        key: const ValueKey('profile-homespot-row'),
+        colors: colors,
+        label: 'Home spot',
+        subtitle: 'Pinned on Home, default scope for the leaderboard',
+        trailingText: (homeSpotName ?? 'NOT SET').toUpperCase(),
+        onTap: () async {
+          final SpotInfo? spot = await showSpotPickerSheet(context, ref);
+          if (spot == null) return;
+          await prefs.setHomeSpot(spot.id);
+          ref.invalidate(preferencesProvider);
+        },
+      ),
+      _SettingsRow(
+        key: const ValueKey('profile-privacy-row'),
+        colors: colors,
+        label: 'Session privacy',
+        subtitle: 'Proposed when you publish a session',
+        trailingText: prefs.defaultVisibility.toUpperCase(),
+        onTap: () => unawaited(
+          pick(
+            title: 'Session privacy',
+            options: kVisibilityOptions,
+            selected: prefs.defaultVisibility,
+            save: prefs.setDefaultVisibility,
+          ),
+        ),
+      ),
       _SettingsRow(
         colors: colors,
         label: 'Units',
@@ -941,12 +1102,6 @@ class _SettingsCard extends StatelessWidget {
         colors: colors,
         label: 'Appearance',
         trailingText: 'AUTO · SUN BOOST',
-      ),
-      _SettingsRow(
-        colors: colors,
-        label: 'Session privacy',
-        subtitle: 'Who sees your tracks by default',
-        trailingText: 'FOLLOWERS',
       ),
       _SettingsRow(
         colors: colors,

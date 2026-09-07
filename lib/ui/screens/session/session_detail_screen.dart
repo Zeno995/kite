@@ -24,6 +24,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../data/db.dart';
+import '../../../data/providers.dart';
 import '../../../data/remote/supabase_providers.dart';
 import '../../../data/session_providers.dart';
 import '../../../data/sync/sync_service.dart';
@@ -1605,7 +1606,12 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
   @override
   void initState() {
     super.initState();
-    _segmentIndex = _indexForVisibility(widget.visibility);
+    // Mai pubblicata: parte dalla privacy di default scelta in Profilo
+    // (A75). Già pubblicata: mostra la visibilità reale della riga.
+    final String initial = widget.syncStatus == 'local'
+        ? ref.read(preferencesProvider).defaultVisibility
+        : widget.visibility;
+    _segmentIndex = _indexForVisibility(initial);
   }
 
   int _indexForVisibility(String visibility) {

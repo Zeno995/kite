@@ -156,6 +156,11 @@ void main() {
       // (MonoLabel uppercases the header copy).
       expect(find.text('LAST SESSION'), findsOneWidget);
 
+      // Senza home spot la fascia collassa, ma resta UNA affordance per
+      // impostarlo (A17): un outline button, mai la tile '+' finta.
+      expect(find.byKey(const ValueKey('home-set-spot-cta')), findsOneWidget);
+      expect(find.text('SET YOUR HOME SPOT'), findsOneWidget);
+
       await _settle(tester);
     });
 

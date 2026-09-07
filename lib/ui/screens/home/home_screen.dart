@@ -28,6 +28,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../data/community/spot_repository.dart';
 import '../../../data/community/weather_providers.dart';
+import '../../../data/providers.dart';
 import '../../../data/session_providers.dart';
 import '../../../domain/community_models.dart';
 import '../../../domain/jump.dart';
@@ -38,10 +39,12 @@ import '../../foundation/format.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/forecast_bars.dart';
+import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/wind_rose.dart';
 import '../../shell/router.dart';
 
@@ -167,6 +170,22 @@ final class HomeScreen extends ConsumerWidget {
                   ],
                   const SizedBox(height: KiteSpacing.s3),
                   _SecondarySpotsRow(colors: colors),
+                ] else ...[
+                  // Nessun placeholder al posto della fascia (vedi sopra), ma
+                  // una via per impostarlo davvero: finora lo spot di casa si
+                  // sceglieva solo in onboarding (A17).
+                  const SizedBox(height: KiteSpacing.s5),
+                  KiteOutlineButton(
+                    key: const ValueKey('home-set-spot-cta'),
+                    colors: colors,
+                    label: 'Set your home spot',
+                    onPressed: () async {
+                      final SpotInfo? spot = await showSpotPickerSheet(context, ref);
+                      if (spot == null) return;
+                      await ref.read(preferencesProvider).setHomeSpot(spot.id);
+                      ref.invalidate(preferencesProvider);
+                    },
+                  ),
                 ],
                 const SizedBox(height: KiteSpacing.s6),
                 _SectionHeader(

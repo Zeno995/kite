@@ -18,7 +18,9 @@ import 'package:kite/metrics/metrics_engine.dart';
 import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/metrics/upwind.dart';
 import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/foundation/widgets/kite_chips.dart';
 import 'package:kite/ui/screens/session/session_detail_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fixtures/synth.dart';
 
@@ -28,14 +30,24 @@ import '../fixtures/synth.dart';
 /// overriding. No go_router ancestor: none of these tests tap a nav
 /// element (back/replay/all-jumps), and `context.go`/`context.pop` only run
 /// inside `onTap` closures, never during build.
-Widget _appWith(KiteDb db, String sessionId) {
+Widget _appWith(KiteDb db, String sessionId, {KitePreferences? prefs}) {
   return ProviderScope(
-    overrides: [kiteDbProvider.overrideWithValue(db)],
+    overrides: [
+      kiteDbProvider.overrideWithValue(db),
+      if (prefs != null) preferencesProvider.overrideWithValue(prefs),
+    ],
     child: MaterialApp(
       theme: kiteDarkTheme,
       home: SessionDetailScreen(sessionId: sessionId),
     ),
   );
+}
+
+/// La sezione Condividi legge la privacy di default da `preferencesProvider`
+/// (E4.2): senza override il provider lancia, quindi ogni test ne passa uno.
+Future<KitePreferences> _prefs([Map<String, Object> values = const {}]) async {
+  SharedPreferences.setMockInitialValues(values);
+  return KitePreferences(await SharedPreferences.getInstance());
 }
 
 /// `SessionDetailScreen` holds a live `sessionsStreamProvider` subscription
@@ -79,7 +91,7 @@ void main() {
     'renders the hero jump height + airtime + grade badge (dev-seed-wing-pb)',
     (tester) async {
       await seedDevDataIfEmpty(db);
-      await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb'));
+      await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', prefs: await _prefs()));
       await tester.pumpAndSettle();
 
       // ui-spec §3 3.1 sample: hero jump `2.94` airtime, grade `A` (1.8g
@@ -99,7 +111,7 @@ void main() {
     tester,
   ) async {
     await seedDevDataIfEmpty(db);
-    await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb'));
+    await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', prefs: await _prefs()));
     await tester.pumpAndSettle();
 
     // 8.96 M is the max across all 4 seeded sessions (others land 7.94,
@@ -118,7 +130,7 @@ void main() {
       // is the real all-time max, so this session must not claim a PB.
       // (6.06 renders twice: the hero height *and* the kite-only "avg
       // height" metric tile, since this session has a single jump.)
-      await tester.pumpWidget(_appWith(db, 'dev-seed-kite-1'));
+      await tester.pumpWidget(_appWith(db, 'dev-seed-kite-1', prefs: await _prefs()));
       await tester.pumpAndSettle();
 
       expect(find.text('6.06'), findsWidgets);
@@ -132,7 +144,7 @@ void main() {
     tester,
   ) async {
     await seedDevDataIfEmpty(db);
-    await tester.pumpWidget(_appWith(db, 'dev-seed-no-jump'));
+    await tester.pumpWidget(_appWith(db, 'dev-seed-no-jump', prefs: await _prefs()));
     await tester.pumpAndSettle();
 
     expect(find.text('No jumps this session'), findsOneWidget);
@@ -147,7 +159,7 @@ void main() {
     'renders conditions as "—" placeholders, never a fabricated wind value',
     (tester) async {
       await seedDevDataIfEmpty(db);
-      await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb'));
+      await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', prefs: await _prefs()));
       await tester.pumpAndSettle();
 
       // ui-spec §3 3.1's own sample shows `22 KT WIND · 27 KT GUST · SSE
@@ -165,7 +177,7 @@ void main() {
     'renders the track map plate (painter smoke test) with a real track',
     (tester) async {
       await seedDevDataIfEmpty(db);
-      await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb'));
+      await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', prefs: await _prefs()));
       await tester.pumpAndSettle();
 
       // dev-seed-wing-pb's track is a real generated GPS walk (see
@@ -197,7 +209,7 @@ void main() {
       // list). `_gearCaption` upper-cases both fields:
       // `'${sizeLabel.toUpperCase()} ${name.toUpperCase()}'`.
       await seedDevDataIfEmpty(db);
-      await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb'));
+      await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', prefs: await _prefs()));
       await tester.pumpAndSettle();
 
       expect(find.text('6.0 DUOTONE SLICK 6.0'), findsOneWidget);
@@ -235,7 +247,7 @@ void main() {
       spotName: 'Empty Spot',
     );
 
-    await tester.pumpWidget(_appWith(db, 'no-track-session'));
+    await tester.pumpWidget(_appWith(db, 'no-track-session', prefs: await _prefs()));
     await tester.pumpAndSettle();
 
     expect(find.text('No GPS track'), findsOneWidget);
@@ -272,7 +284,7 @@ void main() {
       spotName: 'No Baro Spot',
     );
 
-    await tester.pumpWidget(_appWith(db, 'no-baro-session'));
+    await tester.pumpWidget(_appWith(db, 'no-baro-session', prefs: await _prefs()));
     await tester.pumpAndSettle();
 
     expect(find.text('4 jumps · height not measured'), findsOneWidget);
@@ -323,7 +335,7 @@ void main() {
         spotName: 'First Ever Spot',
       );
 
-      await tester.pumpWidget(_appWith(db, 'first-ever-pb-session'));
+      await tester.pumpWidget(_appWith(db, 'first-ever-pb-session', prefs: await _prefs()));
       await tester.pumpAndSettle();
 
       // `MonoLabel` uppercases at render time, so the mixed-case `pbLabel`
@@ -355,7 +367,7 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(_appWith(db, sessionId));
+    await tester.pumpWidget(_appWith(db, sessionId, prefs: await _prefs()));
     await tester.pumpAndSettle();
 
     expect(find.text('18'), findsWidgets);
@@ -371,7 +383,7 @@ void main() {
     const String sessionId = 'no-conditions-session';
     await _insertBareSession(db, sessionId);
 
-    await tester.pumpWidget(_appWith(db, sessionId));
+    await tester.pumpWidget(_appWith(db, sessionId, prefs: await _prefs()));
     await tester.pumpAndSettle();
 
     expect(find.text('—'), findsWidgets);
@@ -405,7 +417,7 @@ void main() {
       cleanedTrack: const [],
     );
 
-    await tester.pumpWidget(_appWith(db, 'wing-no-imu'));
+    await tester.pumpWidget(_appWith(db, 'wing-no-imu', prefs: await _prefs()));
     await tester.pumpAndSettle();
 
     // `MonoLabel` maiuscola le didascalie a render time (cfr. gli altri
@@ -430,7 +442,7 @@ void main() {
       cleanedTrack: analyzed.cleanedTrack,
     );
 
-    await tester.pumpWidget(_appWith(db, s.payload.summary.id));
+    await tester.pumpWidget(_appWith(db, s.payload.summary.id, prefs: await _prefs()));
     await tester.pumpAndSettle();
 
     // `MonoLabel` maiuscola le didascalie a render time.
@@ -476,7 +488,7 @@ void main() {
           ),
         );
 
-    await tester.pumpWidget(_appWith(db, s.payload.summary.id));
+    await tester.pumpWidget(_appWith(db, s.payload.summary.id, prefs: await _prefs()));
     await tester.pumpAndSettle();
 
     expect(find.text('TURNS LANDED'), findsOneWidget);
@@ -520,7 +532,7 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(_appWith(db, s.payload.summary.id));
+    await tester.pumpWidget(_appWith(db, s.payload.summary.id, prefs: await _prefs()));
     await tester.pumpAndSettle();
 
     expect(find.text('SSW'), findsOneWidget);
@@ -569,7 +581,7 @@ void main() {
       cleanedTrack: const [],
     );
 
-    await tester.pumpWidget(_appWith(db, 'upwind-session'));
+    await tester.pumpWidget(_appWith(db, 'upwind-session', prefs: await _prefs()));
     await tester.pumpAndSettle();
 
     // `MonoLabel` maiuscola le didascalie a render time.
@@ -585,13 +597,25 @@ void main() {
     tester,
   ) async {
     await seedDevDataIfEmpty(db);
-    await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb'));
+    await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', prefs: await _prefs()));
     await tester.pumpAndSettle();
 
     expect(find.text('UPWIND VMG KT'), findsOneWidget);
     expect(find.text('UPWIND ANGLE °'), findsOneWidget);
     expect(find.text('—'), findsWidgets);
 
+    await _settle(tester);
+  });
+
+  testWidgets('never-published session pre-selects the default visibility pref', (tester) async {
+    await seedDevDataIfEmpty(db);
+    await tester.pumpWidget(
+      _appWith(db, 'dev-seed-wing-pb', prefs: await _prefs({'pref_default_visibility': 'followers'})),
+    );
+    await tester.pumpAndSettle();
+
+    final KiteSegmentedControl control = tester.widget(find.byType(KiteSegmentedControl));
+    expect(control.selectedIndex, 1); // private=0, followers=1, public=2
     await _settle(tester);
   });
 }

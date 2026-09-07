@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kite/data/community/profile_repository.dart';
+import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
@@ -24,6 +25,40 @@ import 'package:kite/ui/screens/profile/profile_screen.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+const String _kSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
+
+/// Fake [SpotApi] — no network, same fixture shape
+/// `test/ui/onboarding_test.dart`'s own `_FakeSpotApi` uses (this file's
+/// per-file-fixture convention). Only the home-spot picker tests inject it;
+/// everywhere else `spotRepositoryProvider` stays `null` (offline).
+class _FakeSpotApi implements SpotApi {
+  final List<Map<String, dynamic>> rows = [
+    {'id': _kSpotUuid, 'name': 'Lo Stagnone', 'lat': 37.87, 'lon': 12.45, 'country': 'IT'},
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async => [
+    for (final row in rows)
+      if ((row['name'] as String).toLowerCase().contains(query.toLowerCase())) row,
+  ];
+
+  @override
+  Future<Map<String, dynamic>?> fetchById(String id) async {
+    for (final row in rows) {
+      if (row['id'] == id) return row;
+    }
+    return null;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async => const [];
+}
 
 /// Fake [ProfileApi] — no network, same technique
 /// `test/data/profile_repository_test.dart`'s own `FakeProfileApi` uses;
@@ -312,8 +347,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // Identity caption — REAL, from `preferencesProvider`.
+        // `'lo-stagnone'` è un id legacy non-uuid: `validHomeSpotId` lo
+        // scarta, quindi nessun nome spot reale esiste e la caption lo dice
+        // invece di inventarne uno (A17).
         expect(
-          find.text('WING + KITE · ADVANCED · LO STAGNONE'),
+          find.text('WING + KITE · ADVANCED · NO HOME SPOT'),
           findsOneWidget,
         );
 
@@ -349,6 +387,109 @@ void main() {
         await _settle(tester);
       },
     );
+
+    testWidgets('Sport row opens a picker and persists the choice into prefs', (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({'pref_sport': 'wing'});
+      await tester.pumpWidget(_profileApp(prefs, db));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('profile-sport-row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kitesurf'));
+      await tester.pumpAndSettle();
+
+      expect(prefs.sport, 'kite');
+      expect(find.textContaining('KITE · INTERMEDIATE'), findsOneWidget);
+      await _settle(tester);
+    });
+
+    testWidgets('Level row opens a picker and persists the choice into prefs', (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(_profileApp(prefs, db));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('profile-level-row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Advanced'));
+      await tester.pumpAndSettle();
+
+      expect(prefs.level, 'advanced');
+      expect(find.text('ADVANCED ›'), findsOneWidget);
+      await _settle(tester);
+    });
+
+    testWidgets('Session privacy row shows the real default (PRIVATE) and persists a change', (
+      tester,
+    ) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(_profileApp(prefs, db));
+      await tester.pumpAndSettle();
+
+      expect(find.text('FOLLOWERS ›'), findsNothing);
+      expect(find.text('PRIVATE ›'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('profile-privacy-row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Follower'));
+      await tester.pumpAndSettle();
+
+      expect(prefs.defaultVisibility, 'followers');
+      expect(find.text('FOLLOWERS ›'), findsOneWidget);
+      await _settle(tester);
+    });
+
+    testWidgets('Home spot row: picking a search result persists the uuid and updates the caption', (
+      tester,
+    ) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(
+        _profileApp(
+          prefs,
+          db,
+          extraOverrides: [
+            spotRepositoryProvider.overrideWithValue(SpotRepository(_FakeSpotApi())),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('NO HOME SPOT'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('profile-homespot-row')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'stag');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lo Stagnone'));
+      await tester.pumpAndSettle();
+
+      expect(prefs.homeSpot, _kSpotUuid);
+      // Due superfici, non una: la caption dell'header e il valore della
+      // riga settings, entrambe risolte dal nome reale dello spot.
+      expect(find.text('WING · INTERMEDIATE · LO STAGNONE'), findsOneWidget);
+      expect(find.text('LO STAGNONE ›'), findsOneWidget);
+      await _settle(tester);
+    });
+
+    testWidgets('the cog next to the avatar scrolls to Settings (it is a real button now)', (
+      tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(_profileApp(prefs, db));
+      await tester.pumpAndSettle();
+
+      final Finder cog = find.byKey(const ValueKey('profile-settings-icon'));
+      expect(tester.getSemantics(cog).flagsCollection.isButton, isTrue);
+      await tester.tap(cog);
+      await tester.pumpAndSettle();
+      expect(find.text('Gear / Quiver'), findsOneWidget);
+      await _settle(tester);
+      handle.dispose();
+    });
 
     testWidgets(
       'Measurement & tolerance row opens the canonical tolerance sheet',

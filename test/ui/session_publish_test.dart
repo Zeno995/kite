@@ -12,6 +12,7 @@ import 'package:kite/data/sync/sync_service.dart';
 import 'package:kite/metrics/metrics_engine.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/session/session_detail_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../fixtures/fake_sync_api.dart';
@@ -35,9 +36,14 @@ class _FakeAuthClient implements AuthClient {
 
 User _user(String id) => User(id: id, appMetadata: const {}, userMetadata: const {}, aud: 'authenticated', createdAt: '2026-08-04T00:00:00.000Z');
 
-Widget _app(KiteDb db, SyncService sync, String sessionId) => ProviderScope(
+/// `preferencesProvider` fa parte dell'override minimo da E4.2: il selettore
+/// di visibilità di una sessione mai pubblicata parte dalla privacy di
+/// default scelta in Profilo (qui il default `'private'`, nessun valore
+/// salvato).
+Widget _app(KiteDb db, SyncService sync, String sessionId, KitePreferences prefs) => ProviderScope(
   overrides: [
     kiteDbProvider.overrideWithValue(db),
+    preferencesProvider.overrideWithValue(prefs),
     syncServiceProvider.overrideWithValue(sync),
     authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient(_user('me')))),
   ],
@@ -100,11 +106,12 @@ Future<void> _drainAndRemount(
   KiteDb db,
   SyncService sync,
   String sessionId,
+  KitePreferences prefs,
 ) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpAndSettle();
   await tester.runAsync(sync.drainOnce);
-  await tester.pumpWidget(_app(db, sync, sessionId));
+  await tester.pumpWidget(_app(db, sync, sessionId, prefs));
   await tester.pumpAndSettle();
 }
 
@@ -113,9 +120,12 @@ void main() {
   late FakeSyncApi api;
   late SyncService sync;
   late String sessionId;
+  late KitePreferences prefs;
 
   setUp(() async {
     db = KiteDb(NativeDatabase.memory());
+    SharedPreferences.setMockInitialValues({});
+    prefs = KitePreferences(await SharedPreferences.getInstance());
     final SynthSession s = buildKiteSession();
     final analyzed = analyzeSession(s.payload);
     await db.sessionDao.insertFullSession(summary: s.payload.summary, metrics: analyzed.metrics, cleanedTrack: analyzed.cleanedTrack, spotName: 'Talamone');
@@ -126,7 +136,7 @@ void main() {
   tearDown(() => db.close());
 
   testWidgets('Pubblica → In coda… → drain → Pubblicata (N3)', (tester) async {
-    await tester.pumpWidget(_app(db, sync, sessionId));
+    await tester.pumpWidget(_app(db, sync, sessionId, prefs));
     await tester.pumpAndSettle();
     await tester.ensureVisible(_label('Pubblica'));
     await tester.tap(_label('Pubblica'));
@@ -141,7 +151,7 @@ void main() {
     expect(queued.visibility, 'public');
     expect(queued.publishedByUserId, 'me');
 
-    await _drainAndRemount(tester, db, sync, sessionId);
+    await _drainAndRemount(tester, db, sync, sessionId, prefs);
     expect(_label('Pubblicata'), findsOneWidget);
     expect(api.sessions.keys, [sessionId]);
     await _settle(tester);
@@ -149,12 +159,12 @@ void main() {
 
   testWidgets('errore permanente → "Pubblicazione non riuscita" con motivo e RIPROVA', (tester) async {
     api.failNextCall('publishSession', const SyncPermanentException('23514', 'max_jump_m fuori range'));
-    await tester.pumpWidget(_app(db, sync, sessionId));
+    await tester.pumpWidget(_app(db, sync, sessionId, prefs));
     await tester.pumpAndSettle();
     await tester.ensureVisible(_label('Pubblica sessione'));
     await tester.tap(_label('Pubblica sessione'));
     await tester.pumpAndSettle();
-    await _drainAndRemount(tester, db, sync, sessionId);
+    await _drainAndRemount(tester, db, sync, sessionId, prefs);
 
     expect(_label('Pubblicazione non riuscita'), findsOneWidget);
     expect(find.textContaining('23514'), findsOneWidget);
@@ -164,19 +174,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(_label('In coda…'), findsOneWidget);
 
-    await _drainAndRemount(tester, db, sync, sessionId);
+    await _drainAndRemount(tester, db, sync, sessionId, prefs);
     expect(_label('Pubblicata'), findsOneWidget);
     await _settle(tester);
   });
 
   testWidgets('RIPORTA A LOCALE riespone il selettore di visibilità', (tester) async {
     api.failNextCall('publishSession', const SyncPermanentException('42501', 'rls'));
-    await tester.pumpWidget(_app(db, sync, sessionId));
+    await tester.pumpWidget(_app(db, sync, sessionId, prefs));
     await tester.pumpAndSettle();
     await tester.ensureVisible(_label('Pubblica sessione'));
     await tester.tap(_label('Pubblica sessione'));
     await tester.pumpAndSettle();
-    await _drainAndRemount(tester, db, sync, sessionId);
+    await _drainAndRemount(tester, db, sync, sessionId, prefs);
 
     await tester.ensureVisible(find.text('RIPORTA A LOCALE'));
     await tester.tap(find.text('RIPORTA A LOCALE'));
