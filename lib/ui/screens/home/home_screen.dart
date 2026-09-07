@@ -696,16 +696,21 @@ class _EmptyLastSessionCard extends StatelessWidget {
 
   final KiteColors colors;
 
-  /// C1: senza sessioni, il motivo conta più del fatto. Tre rami reali —
-  /// nessun Watch, watch app da installare, tutto pronto — e un quarto
-  /// (`unknown`) che non diagnostica nulla perché non sa nulla.
+  /// C1: senza sessioni, il motivo conta più del fatto. Quattro rami reali
+  /// — nessun Watch, device che non può abbinarne uno, watch app da
+  /// installare, tutto pronto — e un quinto (`unknown`) che non diagnostica
+  /// nulla perché non sa nulla.
   final WatchPairing pairing;
 
   String get _message {
     switch (pairing) {
       case WatchPairing.notPaired:
-      case WatchPairing.unsupported:
         return 'Kite records from your Apple Watch — pair one to start tracking';
+      // Il target Runner è "1,2": l'app gira anche su iPad, dove
+      // `WCSession.isSupported()` è false e nessun Watch è abbinabile.
+      // Dire "pair one" lì sarebbe un'istruzione inattuabile.
+      case WatchPairing.unsupported:
+        return 'Kite records from an Apple Watch — this device can\'t pair with one';
       case WatchPairing.appNotInstalled:
         return 'Install Kite on your wrist: Watch app on your iPhone → Kite → Install';
       case WatchPairing.ready:

@@ -381,5 +381,47 @@ void main() {
 
       await _settle(tester);
     });
+
+    testWidgets('sessione WCSession non ancora attivata: nessuna diagnosi, copy neutro', (
+      tester,
+    ) async {
+      // Finestra di avvio reale: `installWatchStatusChannel` gira subito dopo
+      // `activate()`, che è asincrona. `isPaired: false` qui non significa
+      // "nessun Watch": significa "non ancora saputo".
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(appWithPairing(db, prefs, const WatchStatus(
+        supported: true,
+        isPaired: false,
+        isWatchAppInstalled: false,
+        activationState: 'notActivated',
+      )));
+      await tester.pumpAndSettle();
+
+      expect(find.text('No sessions yet — your first ride will land here'), findsOneWidget);
+      expect(find.textContaining('pair one to start tracking'), findsNothing);
+
+      await _settle(tester);
+    });
+
+    testWidgets('device che non può abbinare un Watch (iPad): nessuna istruzione inattuabile', (
+      tester,
+    ) async {
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(appWithPairing(db, prefs, const WatchStatus(
+        supported: false,
+        isPaired: false,
+        isWatchAppInstalled: false,
+        activationState: 'notActivated',
+      )));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text("Kite records from an Apple Watch — this device can't pair with one"),
+        findsOneWidget,
+      );
+      expect(find.textContaining('pair one to start tracking'), findsNothing);
+
+      await _settle(tester);
+    });
   });
 }

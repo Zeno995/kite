@@ -49,9 +49,19 @@ private let watchSyncLog = OSLog(subsystem: "com.enzocorsiero.kite", category: "
   /// appena il canale diventa disponibile.
   private var watchChannel: FlutterMethodChannel?
 
-  /// C1: canale app-level di sola lettura per lo stato `WCSession`. Creato
-  /// insieme a `watchChannel`, sullo stesso binary messenger.
+  /// C1: canale app-level per lo stato `WCSession`. Creato insieme a
+  /// `watchChannel`, sullo stesso binary messenger.
   private var watchStatusChannel: FlutterMethodChannel?
+
+  /// C1, stesso handshake di `dartReady` per `watchChannel` (N155): `true`
+  /// solo dopo che Dart ha chiamato `ready` su `kite/watch_status`, cioè
+  /// dopo il suo `setMethodCallHandler` E il primo `listen()` sullo stream.
+  /// Prima di quel momento un `invokeMethod` finirebbe nel buffer del canale
+  /// (capacità 1) e, all'arrivo, in un broadcast controller senza
+  /// ascoltatori: perso. In avvio i push sono almeno due — installazione del
+  /// canale e `activationDidCompleteWith` — quindi si perdeva anche il primo
+  /// stato attendibile. Letto/scritto solo sul main thread.
+  private var watchStatusDartReady = false
 
   /// N155: `true` solo dopo che Dart ha chiamato `ready` sul canale, cioè
   /// dopo `setMethodCallHandler` lato Dart. Prima di quel momento
@@ -349,10 +359,27 @@ extension AppDelegate {
       name: "kite/watch_status",
       binaryMessenger: engineBridge.applicationRegistrar.messenger())
     channel.setMethodCallHandler { [weak self] call, result in
-      guard call.method == "watchStatus" else { result(FlutterMethodNotImplemented); return }
-      result((self?.watchStatusSnapshot() ?? .unsupported).asDictionary)
+      switch call.method {
+      case "watchStatus":
+        result((self?.watchStatusSnapshot() ?? .unsupported).asDictionary)
+      case "ready":
+        result(nil)
+        self?.markWatchStatusDartReady()
+      default:
+        result(FlutterMethodNotImplemented)
+      }
     }
     watchStatusChannel = channel
+    // Nessun push qui: Dart non esiste ancora (`main()` non è partito). Lo
+    // stato corrente parte al `ready`, che è anche l'unico momento in cui
+    // qualcuno può riceverlo.
+  }
+
+  /// Handler del canale: già sul main thread. Il push immediato consegna a
+  /// Dart lo stato di ADESSO, quindi anche quello maturato nell'attesa
+  /// (attivazione completata prima del `ready`): nessuna finestra scoperta.
+  func markWatchStatusDartReady() {
+    watchStatusDartReady = true
     pushWatchStatus()
   }
 
@@ -368,11 +395,15 @@ extension AppDelegate {
   }
 
   /// I delegate WatchConnectivity arrivano su una coda di background: il
-  /// canale Flutter si tocca solo dal main thread.
+  /// canale Flutter si tocca solo dal main thread. Prima del `ready` di Dart
+  /// il push viene scartato qui invece che nel buffer del canale — il primo
+  /// stato non va perso comunque, perché `markWatchStatusDartReady()` pusha
+  /// lo snapshot corrente appena l'handshake arriva.
   func pushWatchStatus() {
     let snapshot = watchStatusSnapshot()
     DispatchQueue.main.async { [weak self] in
-      self?.watchStatusChannel?.invokeMethod("watchStatusChanged", arguments: snapshot.asDictionary)
+      guard let self, self.watchStatusDartReady, let channel = self.watchStatusChannel else { return }
+      channel.invokeMethod("watchStatusChanged", arguments: snapshot.asDictionary)
     }
   }
 }
