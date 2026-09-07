@@ -181,4 +181,93 @@ void main() {
     // La sessione resta: perde l'annotazione gear, non i suoi dati.
     expect(await db.select(db.sessions).get(), hasLength(1));
   });
+
+  test(
+    'un drain che completa DURANTE la fetch del pull non fa rientrare il gear',
+    () async {
+      // Review E4.4 round 2, rilievo 1. Con un solo snapshot dell'outbox
+      // preso *dopo* `fetchOwnGear` restava una finestra: se il drain
+      // cancella la riga remota e rimuove l'entry proprio mentre la fetch è
+      // in volo, `refIdsOfKind` torna vuoto e la lista in mano al pull è
+      // stale — contiene ancora il gear, che rientra nel quiver.
+      final FakeSyncApi api = FakeSyncApi()
+        ..ownGear.add(
+          const RemoteGear(
+            id: 'g1',
+            userId: 'me',
+            kind: 'wing',
+            name: 'Duotone Slick',
+            sizeLabel: '5.0',
+          ),
+        );
+      await insertGear('g1');
+      final SyncService sync = service(api);
+      await sync.deleteGear('g1');
+
+      // La lista è già stata catturata (contiene ancora g1); qui dentro il
+      // drain porta a termine la delete remota e svuota l'outbox.
+      api.onFetchOwnGear = () async {
+        await sync.drainOnce();
+        expect(api.deletedGearIds, ['g1']);
+        expect(await OutboxDao(db).refIdsOfKind(kKindDeleteGear), isEmpty);
+      };
+
+      await sync.pullOwnSessions();
+
+      expect(await db.select(db.gearItems).get(), isEmpty);
+    },
+  );
+
+  test(
+    'una delete_gear che fallisce in modo permanente non muore: resta in coda '
+    'e riparte più tardi',
+    () async {
+      // Review E4.4 round 2, rilievo 2. Con la dead-letter classica l'entry
+      // spariva dall'outbox: il pull smetteva di filtrare e il gear tornava
+      // nel quiver da solo, senza niente che lo dicesse all'utente.
+      final FakeSyncApi api = FakeSyncApi()
+        ..ownGear.add(
+          const RemoteGear(
+            id: 'g1',
+            userId: 'me',
+            kind: 'wing',
+            name: 'Duotone Slick',
+            sizeLabel: '5.0',
+          ),
+        );
+      await insertGear('g1');
+      DateTime now = DateTime.utc(2026, 9, 7, 12);
+      final SyncService sync = SyncService(
+        db: db,
+        api: api,
+        autoDrain: false,
+        currentUserId: () => 'me',
+        now: () => now,
+      );
+
+      await sync.deleteGear('g1');
+      api.failNextCall(
+        'deleteGear',
+        const SyncPermanentException('42501', 'RLS'),
+      );
+      await sync.drainOnce();
+
+      // Non è passata, ma l'entry è ancora lì: parcheggiata, non persa.
+      expect(api.deletedGearIds, isEmpty);
+      expect(await OutboxDao(db).refIdsOfKind(kKindDeleteGear), {'g1'});
+      // …quindi il pull continua a filtrare il gear: niente ricomparsa muta.
+      await sync.pullOwnSessions();
+      expect(await db.select(db.gearItems).get(), isEmpty);
+
+      // Un drain immediato non riprova: l'entry non è esigibile.
+      await sync.drainOnce();
+      expect(api.deletedGearIds, isEmpty);
+
+      // Passate 24h riparte, e questa volta passa.
+      now = now.add(const Duration(hours: 25));
+      await sync.drainOnce();
+      expect(api.deletedGearIds, ['g1']);
+      expect(await OutboxDao(db).refIdsOfKind(kKindDeleteGear), isEmpty);
+    },
+  );
 }

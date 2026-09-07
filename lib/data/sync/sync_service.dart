@@ -183,12 +183,25 @@ class SyncService {
       // storico senza attrezzatura collegata invece di nessuno storico.
       // Un 401 però non riguarda il gear ma tutta la sessione: quello risale.
       try {
-        final List<RemoteGear> remoteGear = await api.fetchOwnGear();
         // Un gear con una `delete_gear` ancora in coda è già stato tolto
         // dal quiver in locale: reinserirlo qui lo farebbe riapparire ogni
         // volta che il pull vince la corsa contro il drain (l'evento auth
         // lancia entrambi `unawaited`). Review E4.4, rilievo 1.
+        //
+        // Lo snapshot va preso **prima e dopo** la fetch, e usato in unione
+        // (review E4.4 round 2, rilievo 1). Un solo snapshot lascia una
+        // finestra stretta ma reale:
+        //  - solo dopo → il drain completa la delete e rimuove l'entry
+        //    mentre la fetch è in volo: `pendingDeletes` è vuoto ma la lista
+        //    scaricata è stale e contiene ancora il gear, che rientra;
+        //  - solo prima → una `deleteGear` accodata *durante* la fetch non
+        //    sarebbe filtrata, e la lista (legittimamente) contiene il gear.
+        // L'unione copre entrambe: basta che l'intento di cancellazione sia
+        // esistito in un qualsiasi istante della fetch perché il gear non
+        // rientri. Il costo è una SELECT in più sull'outbox per pull.
         final Set<String> pendingDeletes = await _outboxDao.refIdsOfKind(kKindDeleteGear);
+        final List<RemoteGear> remoteGear = await api.fetchOwnGear();
+        pendingDeletes.addAll(await _outboxDao.refIdsOfKind(kKindDeleteGear));
         await db.sessionDao.upsertPulledGear([
           for (final RemoteGear g in remoteGear)
             if (!pendingDeletes.contains(g.id)) g,
@@ -705,9 +718,39 @@ class SyncService {
     );
   }
 
+  /// Attesa di un `delete_gear` che ha esaurito i tentativi o ha preso un
+  /// errore permanente: non muore, resta in coda e riprova una volta al
+  /// giorno (vedi [_deadLetter]).
+  static const Duration kGearDeleteParkDelay = Duration(hours: 24);
+
   /// Rimuove l'entry e marca la riga `failed` con l'errore leggibile (A44):
   /// la sessione smette di consumare tentativi e la UI (E1.6) può offrire
   /// "riprova" o "annulla" invece di lasciarla per sempre a "In coda…".
+  ///
+  /// Eccezione: `delete_gear` non va mai in dead-letter (review E4.4 round 2,
+  /// rilievo 2). Rimuovere l'entry qui toglieva anche il filtro del pull, e
+  /// il gear rientrava nel quiver da solo, senza che niente lo dicesse
+  /// all'utente — una cancellazione che si annulla in silenzio, cioè
+  /// esattamente il difetto che il round 1 aveva chiuso. Non c'è nemmeno una
+  /// riga locale da marcare `failed` come per le sessioni: [deleteGear] l'ha
+  /// già cancellata.
+  ///
+  /// L'entry viene quindi *parcheggiata* invece che rimossa: `attempts` non
+  /// avanza (come per il mismatch di proprietario) e `nextRetryAt` va a
+  /// [kGearDeleteParkDelay], così il tentativo si ripete al massimo una volta
+  /// al giorno finché non passa. È sicuro perché `api.deleteGear` è una DELETE
+  /// per id, idempotente e senza payload: nessun vincolo di schema può
+  /// renderla definitivamente impossibile. I codici "permanenti" che può
+  /// davvero incontrare sono deriva di schema/permessi (`42501`, `42703`,
+  /// `PGRST204`) — condizioni che un aggiornamento server o un nuovo login
+  /// risolvono, per cui riprovare più tardi è la risposta giusta e
+  /// abbandonare è quella sbagliata. Il mismatch di proprietario ha già il suo
+  /// parcheggio dedicato e non arriva qui.
+  ///
+  /// Resta vero che non esiste ancora una superficie utente per "la
+  /// cancellazione non è passata": è la stessa lacuna delle sessioni `failed`
+  /// prima di E1.6. La differenza è che ora lo stato non è perso — l'intento
+  /// resta in coda, il gear resta fuori dal quiver, e il log è `KiteLog.e`.
   Future<void> _deadLetter(
     SyncOutboxData entry,
     Object error, {
@@ -716,6 +759,20 @@ class SyncService {
     final String reason = attempts == null
         ? error.toString()
         : 'Tentativi esauriti ($attempts): $error';
+    if (entry.kind == kKindDeleteGear) {
+      KiteLog.e(
+        'sync',
+        'delete_gear:${entry.refId} non passa — $reason; riprovo fra '
+        '${kGearDeleteParkDelay.inHours}h, il gear resta fuori dal quiver',
+      );
+      await _outboxDao.recordFailedAttempt(
+        id: entry.id,
+        attempts: entry.attempts,
+        nextRetryAt: _now().add(kGearDeleteParkDelay),
+        lastError: reason,
+      );
+      return;
+    }
     KiteLog.e('sync', 'dead-letter ${entry.kind}:${entry.refId} — $reason');
     await db.transaction(() async {
       await _outboxDao.remove(entry.id);

@@ -4,6 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
+import 'package:kite/data/remote/supabase_providers.dart';
+import 'package:kite/data/sync/outbox_dao.dart';
+import 'package:kite/data/sync/sync_api.dart';
+import 'package:kite/data/sync/sync_service.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
@@ -11,6 +15,8 @@ import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/gear/gear_screen.dart';
+
+import '../fixtures/fake_sync_api.dart';
 
 /// Same rationale as `test/ui/history_test.dart` — `GearScreen` reads
 /// `gearRollupProvider`/`profileStatsProvider`, both layered on Drift's
@@ -21,6 +27,22 @@ import 'package:kite/ui/screens/gear/gear_screen.dart';
 Widget _appWith(KiteDb db) {
   return ProviderScope(
     overrides: [kiteDbProvider.overrideWithValue(db)],
+    child: MaterialApp(theme: kiteDarkTheme, home: const GearScreen()),
+  );
+}
+
+/// Come [_appWith] ma con un [SyncService] vero montato su
+/// `syncServiceProvider`: è la configurazione reale dell'app a backend
+/// configurato, cioè il ramo che `GearEditSheet._delete` prende in
+/// produzione. Senza questo override il provider vale `null` e il test di
+/// cancellazione esercitava solo il ramo DAO offline-only (review E4.4
+/// round 2, rilievo 3).
+Widget _appWithSync(KiteDb db, SyncService sync) {
+  return ProviderScope(
+    overrides: [
+      kiteDbProvider.overrideWithValue(db),
+      syncServiceProvider.overrideWithValue(sync),
+    ],
     child: MaterialApp(theme: kiteDarkTheme, home: const GearScreen()),
   );
 }
@@ -366,6 +388,68 @@ void main() {
       )..where((t) => t.id.equals('g1'))).getSingle();
       expect(row.name, 'Severne Blade 4.7');
       expect(row.kind, 'windsurf');
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'con il backend configurato la Delete della sheet passa da SyncService: '
+    'locale via subito, riga remota al drain',
+    (tester) async {
+      // Review E4.4 round 2, rilievo 3: gli altri test di questo file non
+      // sovrascrivono `syncServiceProvider`, quindi il tap su Delete
+      // percorreva il ramo `sync == null` (DAO diretto, offline-only).
+      // L'integrazione sheet → SyncService.deleteGear → outbox → API era
+      // verificata solo leggendo il codice. Qui c'è un SyncService vero.
+      final FakeSyncApi api = FakeSyncApi()
+        ..ownGear.add(
+          const RemoteGear(
+            id: 'g1',
+            userId: 'me',
+            kind: 'wing',
+            name: 'Duotone Slick 4.5',
+            sizeLabel: '4.5',
+          ),
+        );
+      // `autoDrain: false`: il drain lo fa il test, così l'assert
+      // "locale sparito, remoto ancora lì" non corre contro un timer.
+      final SyncService sync = SyncService(
+        db: db,
+        api: api,
+        autoDrain: false,
+        currentUserId: () => 'me',
+      );
+      await _insertGear(
+        db,
+        id: 'g1',
+        kind: 'wing',
+        name: 'Duotone Slick 4.5',
+        sizeLabel: '4.5',
+      );
+
+      await tester.pumpWidget(_appWithSync(db, sync));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('gear-featured-card')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('gear-delete-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+
+      // La sheet si è chiusa e il quiver è vuoto: la UI non aspetta la rete.
+      expect(find.byKey(const ValueKey('gear-name-field')), findsNothing);
+      expect(await db.select(db.gearItems).get(), isEmpty);
+      expect(find.text('No gear yet — add your quiver'), findsOneWidget);
+
+      // La differenza col ramo DAO: la cancellazione remota è in coda.
+      expect(await OutboxDao(db).refIdsOfKind(kKindDeleteGear), {'g1'});
+      expect(api.deletedGearIds, isEmpty);
+
+      await sync.drainOnce();
+      expect(api.deletedGearIds, ['g1']);
+      expect(await OutboxDao(db).refIdsOfKind(kKindDeleteGear), isEmpty);
 
       await _settle(tester);
     },

@@ -65,10 +65,19 @@ class FakeSyncApi implements SyncApi {
     return after.take(limit).toList();
   }
 
+  /// Chiamata da [fetchOwnGear] **dopo** che la lista è stata catturata e
+  /// prima che venga restituita, così un test può far succedere qualcosa
+  /// (tipicamente un `drainOnce()`) mentre la fetch è "in volo" e la lista
+  /// già in mano al chiamante è quindi stale — la finestra del rilievo 1
+  /// del round 2 di E4.4.
+  Future<void> Function()? onFetchOwnGear;
+
   @override
   Future<List<RemoteGear>> fetchOwnGear() async {
     _maybeThrow('fetchOwnGear');
-    return List.of(ownGear);
+    final List<RemoteGear> snapshot = List.of(ownGear);
+    await onFetchOwnGear?.call();
+    return snapshot;
   }
 
   /// Id passati a [deleteGear], in ordine.
