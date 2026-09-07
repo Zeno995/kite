@@ -36,17 +36,17 @@ import 'package:go_router/go_router.dart';
 import '../../../core/kite_log.dart';
 import '../../../data/session_providers.dart';
 import '../../../domain/jump.dart';
-import '../../../domain/track_point.dart';
-import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/grade_badge.dart';
+import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
 import 'jump_grade.dart';
+import 'jump_stats.dart';
 
 final class JumpReplayScreen extends ConsumerStatefulWidget {
   const JumpReplayScreen({
@@ -97,8 +97,25 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
   /// the elapsed-time label once the entrance reveal has finished. Defaults
   /// to fully-drawn (1.0), continuous with where the entrance timeline
   /// leaves the arc (fully traced at 900ms, held through 1400ms).
-  double _scrubProgress = 1.0;
-  int _rateIndex = 0;
+  ///
+  /// `ValueNotifier` e non `setState`: i tick devono ridisegnare solo
+  /// numerale, arco e riga di trasporto, non l'intera schermata (N255).
+  final ValueNotifier<double> _scrub = ValueNotifier<double>(1.0);
+  final ValueNotifier<bool> _playing = ValueNotifier<bool>(false);
+  final ValueNotifier<int> _rate = ValueNotifier<int>(0);
+
+  /// Le tre sole isole che un tick può toccare: il palco (numerale + arco),
+  /// la riga di trasporto, e la riga stats (solo l'entrance).
+  late final Listenable _stage = Listenable.merge([_entrance, _pbSweep, _scrub]);
+  late final Listenable _transport = Listenable.merge([_scrub, _playing, _rate]);
+
+  /// N289 — `MediaQuery.disableAnimationsOf` / `accessibleNavigationOf`,
+  /// letti in [didChangeDependencies] (in `initState` il context non ha
+  /// ancora un MediaQuery).
+  bool _reduceMotion = false;
+  bool _suppressHaptics = false;
+  bool _entranceStarted = false;
+
   bool _hapticFiredThisPlay = false;
 
   @override
@@ -107,7 +124,7 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
     _entrance = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
-    )..addListener(_onTick);
+    );
     _waterLine = CurvedAnimation(
       parent: _entrance,
       curve: const Interval(0, 120 / 1400, curve: kiteCurve),
@@ -125,12 +142,11 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
       curve: const Interval(1100 / 1400, 1.0, curve: kiteCurve),
     );
     _entrance.addStatusListener(_maybeStartPbSweep);
-    unawaited(_entrance.forward());
 
     _pbSweep = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 800),
-    )..addListener(_onTick);
+    );
     _pbSweepLine = CurvedAnimation(
       parent: _pbSweep,
       curve: const Interval(0, 200 / 800, curve: kiteCurve),
@@ -145,8 +161,23 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
     );
   }
 
-  void _onTick() {
-    if (mounted) setState(() {});
+  /// N289 — Reduce Motion / VoiceOver: l'entrance non si *riproduce*, il suo
+  /// valore finale è già lì al primo frame. Qui e non in `initState` perché
+  /// il context non ha ancora un MediaQuery a quel punto.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _suppressHaptics = _reduceMotion || MediaQuery.accessibleNavigationOf(context);
+    if (_entranceStarted) return;
+    _entranceStarted = true;
+    if (_reduceMotion) {
+      // Impostare `value` porta il controller in stato `completed`, quindi
+      // tutti i getter sotto passano già dal ramo "settled".
+      _entrance.value = 1.0;
+    } else {
+      unawaited(_entrance.forward());
+    }
   }
 
   /// Starts the New-PB sweep the first time [_entrance] finishes, provided
@@ -157,8 +188,21 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
   void _maybeStartPbSweep(AnimationStatus status) {
     if (status == AnimationStatus.completed && !_pbSweepStarted && _isPbCache) {
       _pbSweepStarted = true;
-      unawaited(_pbSweep.forward());
+      _startPbSweep();
     }
+  }
+
+  /// Sempre fuori dal frame corrente (mai un `value =`/`forward()` durante la
+  /// build) e sempre nel rispetto di Reduce Motion (N289).
+  void _startPbSweep() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_reduceMotion) {
+        _pbSweep.value = 1.0;
+      } else {
+        unawaited(_pbSweep.forward());
+      }
+    });
   }
 
   @override
@@ -166,6 +210,9 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
     _entrance.dispose();
     _pbSweep.dispose();
     _playback?.dispose();
+    _scrub.dispose();
+    _playing.dispose();
+    _rate.dispose();
     super.dispose();
   }
 
@@ -177,24 +224,39 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
   /// settled (the entrance's own arc-reveal value is already 1.0 by then, so
   /// there is no discontinuity at the handoff).
   double get _revealProgress =>
-      _entrance.isCompleted ? _scrubProgress : _arcReveal.value;
+      _entrance.isCompleted ? _scrub.value : _arcReveal.value;
 
   double get _bandOpacity => _entrance.isCompleted ? 1.0 : _bandFade.value;
 
   double get _gradeOpacity => _entrance.isCompleted ? 1.0 : _gradeFade.value;
 
-  void _stopPlayback() => _playback?.stop();
+  /// A104: scrub e play devono prendere immediatamente il comando dell'arco.
+  /// Prima, nei primi 1400ms, `_revealProgress` restava sul ramo entrance:
+  /// la manopola andava a 0 ma l'arco continuava la traccia automatica e poi
+  /// saltava indietro alla fine dell'entrance.
+  void _finishEntrance() {
+    if (!_entrance.isCompleted) {
+      _entrance.stop();
+      _entrance.value = 1.0;
+    }
+  }
+
+  void _stopPlayback() {
+    _playback?.stop();
+    _playing.value = false;
+  }
 
   void _setScrub(double value) {
+    _finishEntrance();
     _stopPlayback();
     final double clamped = value.clamp(0.0, 1.0);
     // ui-spec §1.7: "haptic tick at apex" — also during manual scrub/step,
     // not just automated playback, whenever the scrub crosses the apex
     // point (either direction).
-    if (_crossesApex(_scrubProgress, clamped)) {
+    if (_crossesApex(_scrub.value, clamped)) {
       _fireApexHaptic();
     }
-    setState(() => _scrubProgress = clamped);
+    _scrub.value = clamped;
   }
 
   bool _crossesApex(double from, double to) {
@@ -203,16 +265,24 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
     return (from < apex && to >= apex) || (from > apex && to <= apex);
   }
 
-  void _step(double delta) => _setScrub(_scrubProgress + delta);
+  void _step(double delta) => _setScrub(_scrub.value + delta);
 
-  void _togglePlay(int airtimeMs) {
-    // Play at the rate CURRENTLY displayed (captured before advancing the
-    // index) — the invariant is "the rate used == the rate shown at tap
-    // time". The label then advances to the next rate for the *following*
-    // tap, cycling 0.25× → 0.5× → 1× → 0.25× …
-    final double rate = _playRates[_rateIndex];
-    final int nextRateIndex = (_rateIndex + 1) % _playRates.length;
-    final double startFrom = _scrubProgress >= 0.999 ? 0.0 : _scrubProgress;
+  /// A105: play ↔ pausa. Il rate non si cicla più a ogni tap — è un
+  /// controllo separato ([_rate]) e la label del bottone dice cosa fa il
+  /// prossimo tocco, non quale velocità verrà usata dopo.
+  void _togglePlayPause(int airtimeMs) {
+    _finishEntrance();
+    final AnimationController? current = _playback;
+    if (current != null && current.isAnimating) {
+      _stopPlayback();
+      return;
+    }
+    _startPlayback(airtimeMs);
+  }
+
+  void _startPlayback(int airtimeMs) {
+    final double rate = _playRates[_rate.value];
+    final double startFrom = _scrub.value >= 0.999 ? 0.0 : _scrub.value;
     final int remainingMs = (airtimeMs * (1 - startFrom) / rate).round();
 
     _playback?.dispose();
@@ -227,32 +297,28 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
         _hapticFiredThisPlay = true;
         _fireApexHaptic();
       }
-      if (mounted) setState(() => _scrubProgress = t.clamp(0.0, 1.0));
+      _scrub.value = t.clamp(0.0, 1.0);
+    });
+    controller.addStatusListener((AnimationStatus status) {
+      if (status == AnimationStatus.completed) _playing.value = false;
     });
     _playback = controller;
-    setState(() {
-      _rateIndex = nextRateIndex;
-      _scrubProgress = startFrom;
-    });
+    _scrub.value = startFrom;
+    _playing.value = true;
     unawaited(controller.forward());
   }
 
   /// ui-spec §1.7: "haptic tick at apex". Un canale piattaforma assente o
   /// mock (widget test) non deve mai fermare il replay: l'errore va nel log,
-  /// il playback continua.
+  /// il playback continua. N289: con Reduce Motion / VoiceOver attivi niente
+  /// tick aptico.
   void _fireApexHaptic() {
+    if (_suppressHaptics) return;
     unawaited(
       HapticFeedback.lightImpact().catchError((Object e, StackTrace st) {
         KiteLog.w('replay', 'haptic apex non disponibile', error: e, stackTrace: st);
       }),
     );
-  }
-
-  String get _rateLabel {
-    final double rate = _playRates[_rateIndex];
-    if (rate == 0.25) return '▶ 0.25× SLOW';
-    if (rate == 0.5) return '▶ 0.5×';
-    return '▶ 1×';
   }
 
   void _close(BuildContext context) {
@@ -287,23 +353,57 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
           error: (error, stack) => _StatusMessage(
             colors: colors,
             message: 'Could not load this jump.',
+            onClose: () => _close(context),
           ),
           data: (SessionDetail? detail) {
             if (detail == null) {
               return _StatusMessage(
                 colors: colors,
                 message: 'Session not found.',
+                onClose: () => _close(context),
               );
             }
             final List<Jump> jumps = detail.metrics.jumps;
             if (widget.jumpIndex < 0 || widget.jumpIndex >= jumps.length) {
-              return _StatusMessage(colors: colors, message: 'Jump not found.');
+              return _StatusMessage(
+                colors: colors,
+                message: 'Jump not found.',
+                onClose: () => _close(context),
+              );
             }
             return _buildBody(context, colors, detail, jumps, allSessions);
           },
         ),
       ),
     );
+  }
+
+  /// Chiavi del memo: se non cambiano né l'archivio né il salto, le stats
+  /// derivate non si ricalcolano (N255).
+  List<SessionListItem>? _statsSessions;
+  Jump? _statsJump;
+  double? _previousBest;
+  double? _popSpeedKt;
+
+  void _ensureDerivedStats(
+    SessionDetail detail,
+    Jump jump,
+    List<SessionListItem> allSessions,
+  ) {
+    if (identical(_statsSessions, allSessions) && identical(_statsJump, jump)) {
+      return;
+    }
+    _statsSessions = allSessions;
+    _statsJump = jump;
+    // Honest "previous best" — the best height across every OTHER jump in
+    // every local session (not merely other sessions: a session with
+    // multiple jumps must still compare against its own other jumps).
+    _previousBest = previousBestExcludingJump(
+      allSessions,
+      widget.sessionId,
+      jump,
+    );
+    _popSpeedKt = popSpeedKtAt(detail.track, jump.tTakeoffMs);
   }
 
   Widget _buildBody(
@@ -317,24 +417,18 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
     final double airtimeS = jump.airtimeMs / 1000;
     final JumpGrade grade = gradeForLandingG(jump.landingPeakG);
     final bool isGradeC = grade == JumpGrade.c;
+    // N280: le label dell'arco passano da `TextPainter`, che ignora il
+    // textScaler dell'albero — il fattore arriva da qui.
+    final double textScale = MediaQuery.textScalerOf(context).scale(1);
 
-    // Honest "previous best" — the best height across every OTHER jump in
-    // every local session (not merely other sessions: a session with
-    // multiple jumps must still compare against its own other jumps).
-    final double? previousBest = _previousBestExcludingThisJump(
-      allSessions,
-      widget.sessionId,
-      jump,
-    );
+    _ensureDerivedStats(detail, jump, allSessions);
+    final double? previousBest = _previousBest;
     // `previousBest == null` means there is no other jump anywhere to
     // compare against — this jump is trivially the (first-ever) all-time
     // PB, same "no prior best" edge Session Detail's `pbLabel` already
     // treats as a genuine PB (session_detail_screen.dart's
     // `_previousBestExcluding` == null case).
     final bool isPb = previousBest == null || jump.heightM > previousBest;
-    final double? popSpeedKt = _popSpeedKt(detail, jump);
-
-    final double numeralT = _entrance.isCompleted ? 1.0 : _arcReveal.value;
 
     // Cache for the status-listener path (see `_maybeStartPbSweep`), and
     // cover the reverse ordering here: if the entrance already finished
@@ -343,9 +437,7 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
     _isPbCache = isPb;
     if (isPb && _entrance.isCompleted && !_pbSweepStarted) {
       _pbSweepStarted = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_pbSweep.forward());
-      });
+      _startPbSweep();
     }
 
     return Column(
@@ -367,32 +459,44 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 30, 20, 0),
-                  child: Stack(
-                    clipBehavior: Clip.hardEdge,
-                    children: [
-                      _NumeralBlock(
-                        colors: colors,
-                        heightM: jump.heightM,
-                        revealValueT: numeralT,
-                        previousBest: previousBest,
-                        isPb: isPb,
-                        pbStrikeOpacity: _pbFadeStrike.value,
-                        pbLabelOpacity: _pbLabelType.value,
-                      ),
-                      // New-PB sweep — a single amber hairline sweeping
-                      // left→right across the numeral block, 0–200ms of the
-                      // (separate, post-entrance) PB sweep timeline.
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: CustomPaint(
-                            painter: _PbSweepPainter(
-                              progress: _pbSweepLine.value,
-                              color: colors.signal,
+                  child: ListenableBuilder(
+                    listenable: _stage,
+                    builder: (BuildContext context, Widget? _) {
+                      // N279: niente più `Stack(clipBehavior: Clip.hardEdge)`
+                      // attorno al numerale (clippava le cifre esterne senza
+                      // alcun errore visibile); il clip serve solo alla
+                      // sweep PB, che ora è l'unica cosa dentro un ClipRect.
+                      return Stack(
+                        children: [
+                          _NumeralBlock(
+                            colors: colors,
+                            heightM: jump.heightM,
+                            revealValueT: _entrance.isCompleted
+                                ? 1.0
+                                : _arcReveal.value,
+                            previousBest: previousBest,
+                            isPb: isPb,
+                            pbStrikeOpacity: _pbFadeStrike.value,
+                            pbLabelOpacity: _pbLabelType.value,
+                          ),
+                          // New-PB sweep — a single amber hairline sweeping
+                          // left→right across the numeral block, 0–200ms of
+                          // the (separate, post-entrance) PB sweep timeline.
+                          Positioned.fill(
+                            child: ClipRect(
+                              child: IgnorePointer(
+                                child: CustomPaint(
+                                  painter: _PbSweepPainter(
+                                    progress: _pbSweepLine.value,
+                                    color: colors.signal,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                    ],
+                        ],
+                      );
+                    },
                   ),
                 ),
                 Padding(
@@ -408,32 +512,36 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
                     child: SizedBox(
                       height: 230,
                       width: double.infinity,
-                      child: CustomPaint(
-                        painter: _AltitudeArcPainter(
-                          heightM: jump.heightM,
-                          airtimeS: airtimeS,
-                          waterLineProgress: _waterLineProgress,
-                          revealProgress: _revealProgress,
-                          bandOpacity: _bandOpacity,
-                          spikeOpacity: isGradeC ? _gradeOpacity : 0,
-                          isGradeC: isGradeC,
-                          signal: colors.signal,
-                          measure: colors.measure,
-                          ok: colors.ok,
-                          alert: colors.alert,
-                          textMuted: colors.textMuted,
-                          // Decorative divider (water baseline), not an
-                          // interactive control's border — [hairline], not
-                          // [hairlineStrong] (fix round 1, N292 review:
-                          // hairlineStrong's docstring reserves it for
-                          // control boundaries; this is the chart grid).
-                          gridStrong: colors.hairline,
-                          gridSoft: colors.hairlineSubtle,
-                          chartBg: colors.bgInk,
-                          // N280: le label passano da `TextPainter`, che
-                          // ignora il textScaler dell'albero — il fattore
-                          // arriva da qui.
-                          textScale: MediaQuery.textScalerOf(context).scale(1),
+                      child: RepaintBoundary(
+                        child: ListenableBuilder(
+                          listenable: _stage,
+                          builder: (BuildContext context, Widget? _) =>
+                              CustomPaint(
+                                painter: _AltitudeArcPainter(
+                                  heightM: jump.heightM,
+                                  airtimeS: airtimeS,
+                                  waterLineProgress: _waterLineProgress,
+                                  revealProgress: _revealProgress,
+                                  bandOpacity: _bandOpacity,
+                                  spikeOpacity: isGradeC ? _gradeOpacity : 0,
+                                  isGradeC: isGradeC,
+                                  signal: colors.signal,
+                                  measure: colors.measure,
+                                  ok: colors.ok,
+                                  alert: colors.alert,
+                                  textMuted: colors.textMuted,
+                                  // Decorative divider (water baseline), not
+                                  // an interactive control's border —
+                                  // [hairline], not [hairlineStrong] (fix
+                                  // round 1, N292 review: hairlineStrong's
+                                  // docstring reserves it for control
+                                  // boundaries; this is the chart grid).
+                                  gridStrong: colors.hairline,
+                                  gridSoft: colors.hairlineSubtle,
+                                  chartBg: colors.bgInk,
+                                  textScale: textScale,
+                                ),
+                              ),
                         ),
                       ),
                     ),
@@ -441,26 +549,35 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-                  child: _ScrubAndTransport(
-                    colors: colors,
-                    progress: _scrubProgress,
-                    airtimeS: airtimeS,
-                    rateLabel: _rateLabel,
-                    onScrub: _setScrub,
-                    onStepBack: () => _step(-_stepFraction),
-                    onStepForward: () => _step(_stepFraction),
-                    onPlay: () => _togglePlay(jump.airtimeMs),
+                  child: ListenableBuilder(
+                    listenable: _transport,
+                    builder: (BuildContext context, Widget? _) =>
+                        _ScrubAndTransport(
+                          colors: colors,
+                          progress: _scrub.value,
+                          airtimeS: airtimeS,
+                          isPlaying: _playing.value,
+                          rateIndex: _rate.value,
+                          onScrub: _setScrub,
+                          onStepBack: () => _step(-_stepFraction),
+                          onStepForward: () => _step(_stepFraction),
+                          onPlayPause: () => _togglePlayPause(jump.airtimeMs),
+                          onRateChanged: (int i) => _rate.value = i,
+                        ),
                   ),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-                  child: _MiniStatsRow(
-                    colors: colors,
-                    airtimeS: airtimeS,
-                    popSpeedKt: popSpeedKt,
-                    landingPeakG: jump.landingPeakG,
-                    grade: grade,
-                    gradeOpacity: _gradeOpacity,
+                  child: ListenableBuilder(
+                    listenable: _entrance,
+                    builder: (BuildContext context, Widget? _) => _MiniStatsRow(
+                      colors: colors,
+                      airtimeS: airtimeS,
+                      popSpeedKt: _popSpeedKt,
+                      landingPeakG: jump.landingPeakG,
+                      grade: grade,
+                      gradeOpacity: _gradeOpacity,
+                    ),
                   ),
                 ),
                 Padding(
@@ -479,58 +596,54 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
   }
 }
 
-// ── Pure helpers ────────────────────────────────────────────────────────
-
-/// Best height across every *other* jump, in every local session — including
-/// this jump's own session (a session with several jumps must still compare
-/// against its own siblings, not just other sessions). Identifies "this
-/// jump" by (sessionId, tTakeoffMs) since [Jump] carries no id of its own.
-/// `null` if no other jump has ever been recorded.
-double? _previousBestExcludingThisJump(
-  List<SessionListItem> allSessions,
-  String sessionId,
-  Jump thisJump,
-) {
-  double? best;
-  for (final SessionListItem s in allSessions) {
-    for (final Jump j in s.metrics.jumps) {
-      if (s.id == sessionId && j.tTakeoffMs == thisJump.tTakeoffMs) continue;
-      if (best == null || j.heightM > best) best = j.heightM;
-    }
-  }
-  return best;
-}
-
-/// Pop speed (kt) at takeoff — the recorded track point nearest
-/// [Jump.tTakeoffMs], converted from m/s. `null` when the session has no GPS
-/// track at all, so the caller omits the tile entirely rather than showing a
-/// fabricated value.
-double? _popSpeedKt(SessionDetail detail, Jump jump) {
-  if (detail.track.isEmpty) return null;
-  final TrackPoint nearest = detail.track.reduce(
-    (a, b) => (a.tMs - jump.tTakeoffMs).abs() <= (b.tMs - jump.tTakeoffMs).abs()
-        ? a
-        : b,
-  );
-  return nearest.speedMs * kMsToKt;
-}
-
 // ── Status message ─────────────────────────────────────────────────────
 
+/// N70: loading a parte, ogni stato di questa schermata a schermo intero
+/// deve avere una via d'uscita — senza il Close l'unico modo di lasciare un
+/// "Jump not found." era il gesto di sistema.
 class _StatusMessage extends StatelessWidget {
-  const _StatusMessage({required this.colors, required this.message});
+  const _StatusMessage({
+    required this.colors,
+    required this.message,
+    required this.onClose,
+  });
 
   final KiteColors colors;
   final String message;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Text(
-        message,
-        textAlign: TextAlign.center,
-        style: KiteText.note(color: colors.textTertiary),
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+          child: Row(
+            children: [
+              _ChromeButton(
+                key: const Key('jumpReplayCloseButton'),
+                colors: colors,
+                semanticLabel: 'Close',
+                onTap: onClose,
+                child: KiteIcon.close(color: colors.textSecondary, size: 15),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(KiteSpacing.s5),
+              child: Text(
+                message,
+                textAlign: TextAlign.center,
+                style: KiteText.note(color: colors.textTertiary),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -555,6 +668,7 @@ class _TopBar extends StatelessWidget {
     return Row(
       children: [
         _ChromeButton(
+          key: const Key('jumpReplayCloseButton'),
           colors: colors,
           semanticLabel: 'Close',
           onTap: onClose,
@@ -577,9 +691,12 @@ class _TopBar extends StatelessWidget {
         _ChromeButton(
           colors: colors,
           semanticLabel: 'Share',
-          // Visual only for now — task brief: "share icon (visual only for
-          // now)".
-          onTap: () {},
+          // A106: non esiste ancora nessun export del replay (share_plus non
+          // è in pubspec e le metriche pubblicate non includono la traccia).
+          // Un handler vuoto sotto un `Semantics(button: true)` abilitato è
+          // un'affordance che mente: qui il bottone resta visibile ma
+          // disabilitato finché l'export non è reale (fase 3 premium).
+          onTap: null,
           child: KiteIcon.share(color: colors.textSecondary, size: 15),
         ),
       ],
@@ -589,6 +706,7 @@ class _TopBar extends StatelessWidget {
 
 class _ChromeButton extends StatelessWidget {
   const _ChromeButton({
+    super.key,
     required this.colors,
     required this.semanticLabel,
     required this.onTap,
@@ -597,32 +715,44 @@ class _ChromeButton extends StatelessWidget {
 
   final KiteColors colors;
   final String semanticLabel;
-  final VoidCallback onTap;
+
+  /// `null` = disabilitato: nessuna azione semantica, opacità ridotta.
+  final VoidCallback? onTap;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
+    final bool enabled = onTap != null;
     return Semantics(
       button: true,
+      enabled: enabled,
       label: semanticLabel,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(
-          // Tap target ≥48 (ui-spec global rule) even though the visual
-          // chip below is the mock's smaller 30×30 box.
-          width: 48,
-          height: 48,
-          child: Center(
-            child: Container(
-              width: 30,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                border: Border.all(color: colors.hairlineStrong),
-                borderRadius: BorderRadius.circular(4),
+      // `excludeSemantics` toglie di mezzo il glifo decorativo del child;
+      // l'azione di tap va quindi dichiarata qui, non solo sul
+      // GestureDetector (che resta l'handler dei tocchi reali).
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Opacity(
+        opacity: enabled ? 1.0 : 0.35,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: SizedBox(
+            // Tap target ≥48 (ui-spec global rule) even though the visual
+            // chip below is the mock's smaller 30×30 box.
+            width: 48,
+            height: 48,
+            child: Center(
+              child: Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  border: Border.all(color: colors.hairlineStrong),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: child,
               ),
-              child: child,
             ),
           ),
         ),
@@ -670,17 +800,27 @@ class _NumeralBlock extends StatelessWidget {
 
     return Column(
       children: [
-        Text(
-          displayed.toStringAsFixed(2),
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontFamily: 'IBMPlexMono',
-            fontWeight: FontWeight.w600,
-            fontSize: 90,
-            height: 0.82,
-            letterSpacing: -0.055 * 90,
-            color: colors.signal,
-            fontFeatures: const [FontFeature.tabularFigures()],
+        // N279: 90px × Dynamic Type non ci stanno in 335 logici — senza
+        // FittedBox il numerale andava a capo e veniva clippato in silenzio.
+        SizedBox(
+          width: double.infinity,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.center,
+            child: Text(
+              displayed.toStringAsFixed(2),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w600,
+                fontSize: 90,
+                height: 0.82,
+                letterSpacing: -0.055 * 90,
+                color: colors.signal,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
           ),
         ),
         const SizedBox(height: 12),
@@ -786,7 +926,7 @@ class _PbSweepPainter extends CustomPainter {
 /// Bezier so partial reveal (scrub/entrance) is a cheap De Casteljau split
 /// rather than per-frame path-metric sampling.
 class _AltitudeArcPainter extends CustomPainter {
-  const _AltitudeArcPainter({
+  _AltitudeArcPainter({
     required this.heightM,
     required this.airtimeS,
     required this.waterLineProgress,
@@ -863,14 +1003,22 @@ class _AltitudeArcPainter extends CustomPainter {
       '${axisMaxM.toStringAsFixed(0)} M',
       Offset(14, topY - 11),
       textMuted,
+      cacheable: true,
     );
     _paintLabel(
       canvas,
       '${(axisMaxM / 2).toStringAsFixed(0)} M',
       Offset(14, midY - 11),
       textMuted,
+      cacheable: true,
     );
-    _paintLabel(canvas, '0', Offset(14, baselineY - 11), textMuted);
+    _paintLabel(
+      canvas,
+      '0',
+      Offset(14, baselineY - 11),
+      textMuted,
+      cacheable: true,
+    );
 
     // Water baseline — ui-spec §1.7 "0–120ms: water line draws left→right".
     // Length gated by [waterLineProgress] instead of always painted at full
@@ -1017,25 +1165,36 @@ class _AltitudeArcPainter extends CustomPainter {
     }
   }
 
+  /// Solo le etichette d'asse hanno colore costante ([textMuted]) e testo
+  /// stabile fra un frame e l'altro: POP/LAND/APEX hanno alpha animato e
+  /// rifarebbero il layout comunque, quindi restano fuori dalla cache.
+  final Map<String, TextPainter> _axisLabelCache = <String, TextPainter>{};
+
   void _paintLabel(
     Canvas canvas,
     String text,
     Offset at,
     Color color, {
     bool center = false,
+    bool cacheable = false,
   }) {
-    final TextPainter tp = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: TextStyle(
-          fontFamily: 'IBMPlexMono',
-          fontSize: 9 * textScale,
-          letterSpacing: 1,
-          color: color,
+    final String key = '$text|${color.toARGB32()}|$textScale';
+    TextPainter? tp = cacheable ? _axisLabelCache[key] : null;
+    if (tp == null) {
+      tp = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            fontFamily: 'IBMPlexMono',
+            fontSize: 9 * textScale,
+            letterSpacing: 1,
+            color: color,
+          ),
         ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+        textDirection: TextDirection.ltr,
+      )..layout();
+      if (cacheable) _axisLabelCache[key] = tp;
+    }
     tp.paint(canvas, center ? Offset(at.dx - tp.width / 2, at.dy) : at);
   }
 
@@ -1058,21 +1217,25 @@ class _ScrubAndTransport extends StatelessWidget {
     required this.colors,
     required this.progress,
     required this.airtimeS,
-    required this.rateLabel,
+    required this.isPlaying,
+    required this.rateIndex,
     required this.onScrub,
     required this.onStepBack,
     required this.onStepForward,
-    required this.onPlay,
+    required this.onPlayPause,
+    required this.onRateChanged,
   });
 
   final KiteColors colors;
   final double progress;
   final double airtimeS;
-  final String rateLabel;
+  final bool isPlaying;
+  final int rateIndex;
   final ValueChanged<double> onScrub;
   final VoidCallback onStepBack;
   final VoidCallback onStepForward;
-  final VoidCallback onPlay;
+  final VoidCallback onPlayPause;
+  final ValueChanged<int> onRateChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1083,7 +1246,12 @@ class _ScrubAndTransport extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _ScrubTrack(colors: colors, progress: p, onScrub: onScrub),
+        _ScrubTrack(
+          colors: colors,
+          progress: p,
+          airtimeS: airtimeS,
+          onScrub: onScrub,
+        ),
         const SizedBox(height: 12),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1103,7 +1271,17 @@ class _ScrubAndTransport extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
+        // A105: la velocità si sceglie e resta visibile, non si cicla a ogni
+        // tap sul play mostrando quella successiva.
+        KiteSegmentedControl(
+          key: const Key('jumpReplayRateControl'),
+          colors: colors,
+          labels: const ['0.25×', '0.5×', '1×'],
+          selectedIndex: rateIndex,
+          onChanged: onRateChanged,
+        ),
+        const SizedBox(height: 14),
         Row(
           children: [
             _TransportButton(
@@ -1116,18 +1294,22 @@ class _ScrubAndTransport extends StatelessWidget {
             Expanded(
               child: Semantics(
                 button: true,
-                label: 'Play',
+                // A105: la label dice cosa fa il prossimo tocco.
+                label: isPlaying ? 'Pause' : 'Play',
+                onTap: onPlayPause,
+                excludeSemantics: true,
                 child: Material(
                   color: colors.signal,
                   borderRadius: BorderRadius.circular(KiteRadii.r1),
                   child: InkWell(
+                    key: const Key('jumpReplayPlayButton'),
                     borderRadius: BorderRadius.circular(KiteRadii.r1),
-                    onTap: onPlay,
+                    onTap: onPlayPause,
                     child: SizedBox(
                       height: 54,
                       child: Center(
                         child: Text(
-                          rateLabel,
+                          isPlaying ? '❚❚ PAUSA' : '▶ PLAY',
                           style: TextStyle(
                             fontFamily: 'IBMPlexMono',
                             fontWeight: FontWeight.w600,
@@ -1210,12 +1392,20 @@ class _ScrubTrack extends StatelessWidget {
   const _ScrubTrack({
     required this.colors,
     required this.progress,
+    required this.airtimeS,
     required this.onScrub,
   });
 
   final KiteColors colors;
   final double progress;
+  final double airtimeS;
   final ValueChanged<double> onScrub;
+
+  /// Stesso passo dei bottoni ◂◂/▸▸ (1/30 dell'airtime).
+  static const double _step = 1 / 30;
+
+  String _valueLabel(double p) =>
+      '${(airtimeS * p).toStringAsFixed(2)} s di ${airtimeS.toStringAsFixed(2)} s';
 
   @override
   Widget build(BuildContext context) {
@@ -1229,10 +1419,19 @@ class _ScrubTrack extends StatelessWidget {
         }
 
         final double left = math.max(0.0, width - 19) * progress;
+        final double up = (progress + _step).clamp(0.0, 1.0);
+        final double down = (progress - _step).clamp(0.0, 1.0);
 
+        // N283: senza `value`/`increase`/`decrease` VoiceOver annunciava uno
+        // slider muto e non regolabile.
         return Semantics(
           label: 'Scrub jump replay',
           slider: true,
+          value: _valueLabel(progress),
+          increasedValue: _valueLabel(up),
+          decreasedValue: _valueLabel(down),
+          onIncrease: () => onScrub(up),
+          onDecrease: () => onScrub(down),
           child: GestureDetector(
             key: const Key('jumpReplayScrubTrack'),
             behavior: HitTestBehavior.opaque,
