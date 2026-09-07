@@ -177,6 +177,48 @@ class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
     }
   }
 
+  /// A57 — quante pagine server consecutive interamente nascoste dal filtro
+  /// blocchi [_fetchVisiblePage] tira avanti da sola prima di arrendersi.
+  /// Un tetto serve: un feed fatto solo di autori bloccati altrimenti
+  /// scorrerebbe l'intera tabella in un colpo.
+  static const int _kMaxBlockedPagesSkipped = 5;
+
+  /// Una pagina con **almeno un post visibile**, o l'ultima pagina raggiunta
+  /// entro [_kMaxBlockedPagesSkipped] salti.
+  ///
+  /// A57: il filtro blocchi è locale (`FeedRepository.fetchFeed` scarta le
+  /// righe dopo che il server le ha consegnate), quindi una pagina può
+  /// tornare vuota pur avendone altre dietro. Chiamare `fetchFeed` una volta
+  /// sola faceva dire "il feed è vuoto" con 20 post visibili a una pagina di
+  /// distanza — e l'unico modo di raggiungerli, "Carica altri", non veniva
+  /// nemmeno disegnato. Un `hasMore` a `true` su una pagina vuota resta
+  /// comunque onesto: lo schermo mostra il bottone, non l'empty state.
+  Future<FeedPage> _fetchVisiblePage(
+    FeedRepository repo, {
+    required Set<String> blocked,
+    required String? currentUserId,
+    FeedCursor? before,
+  }) async {
+    Future<FeedPage> fetch(FeedCursor? cursor) => repo.fetchFeed(
+      before: cursor,
+      limit: _kFeedPageSize,
+      blockedUserIds: blocked,
+      currentUserId: currentUserId,
+      spotId: _spotId,
+      authorIds: _authorIds,
+    );
+
+    FeedPage page = await fetch(before);
+    var skipped = 0;
+    // `hasMore` vero implica una pagina server non vuota, quindi un
+    // `nextCursor` non nullo: il ciclo avanza sempre.
+    while (page.posts.isEmpty && page.hasMore && skipped < _kMaxBlockedPagesSkipped) {
+      skipped++;
+      page = await fetch(page.nextCursor);
+    }
+    return page;
+  }
+
   /// Re-entrancy guard for [loadMore] — `state` itself stays `AsyncData`
   /// throughout an in-flight `loadMore` (it only ever becomes `AsyncLoading`
   /// on the very first [build] or on [refresh]), so `state.isLoading` can't
@@ -215,13 +257,7 @@ class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
     // [feedPostsProvider]; un cambio di utente rifà comunque questo build, e
     // la `read` qui sotto rilegge la lista aggiornata.
     final Set<String> blocked = await ref.read(blockedUserIdsProvider.future);
-    final FeedPage page = await repo.fetchFeed(
-      limit: _kFeedPageSize,
-      blockedUserIds: blocked,
-      currentUserId: userId,
-      spotId: _spotId,
-      authorIds: _authorIds,
-    );
+    final FeedPage page = await _fetchVisiblePage(repo, blocked: blocked, currentUserId: userId);
     _cursor = page.nextCursor;
     return FeedPostsState(posts: page.posts, hasMore: page.hasMore);
   }
@@ -259,13 +295,7 @@ class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
         return null;
       }
       final Set<String> blocked = await ref.read(blockedUserIdsProvider.future);
-      final FeedPage page = await repo.fetchFeed(
-        limit: _kFeedPageSize,
-        blockedUserIds: blocked,
-        currentUserId: userId,
-        spotId: _spotId,
-        authorIds: _authorIds,
-      );
+      final FeedPage page = await _fetchVisiblePage(repo, blocked: blocked, currentUserId: userId);
       if (generation != _generation) return null;
       // Il cursore si sposta solo a refresh riuscito.
       _cursor = page.nextCursor;
@@ -298,13 +328,11 @@ class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
       final User? user = await ref.read(authUserProvider.future);
       final String? userId = user?.id;
       final Set<String> blocked = await ref.read(blockedUserIdsProvider.future);
-      final FeedPage page = await repo.fetchFeed(
-        before: _cursor,
-        limit: _kFeedPageSize,
-        blockedUserIds: blocked,
+      final FeedPage page = await _fetchVisiblePage(
+        repo,
+        blocked: blocked,
         currentUserId: userId,
-        spotId: _spotId,
-        authorIds: _authorIds,
+        before: _cursor,
       );
       // Un refresh (o un rebuild) concluso nel frattempo ha già riscritto lo
       // stato e il cursore: questa pagina è di un'altra epoca, si scarta.
@@ -323,12 +351,13 @@ class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
     }
   }
 
-  /// Allinea i contatori di **una** card senza rifare alcuna richiesta e senza
-  /// perdere le pagine caricate: `ref.invalidate(feedPostsProvider)` le
-  /// butterebbe via. No-op se il post non è (più) in lista (audit 34).
-  void patchPost(String sessionId, {int sendItDelta = 0, int commentDelta = 0}) {
+  /// Allinea i contatori — e, dopo un SEND IT, [FeedPost.reacted] (A98) — di
+  /// **una** card senza rifare alcuna richiesta e senza perdere le pagine
+  /// caricate: `ref.invalidate(feedPostsProvider)` le butterebbe via. No-op
+  /// se il post non è (più) in lista (audit 34).
+  void patchPost(String sessionId, {int sendItDelta = 0, int commentDelta = 0, bool? reacted}) {
     final FeedPostsState? current = state.valueOrNull;
-    if (current == null || (sendItDelta == 0 && commentDelta == 0)) return;
+    if (current == null || (sendItDelta == 0 && commentDelta == 0 && reacted == null)) return;
     var found = false;
     final List<FeedPost> posts = [
       for (final FeedPost p in current.posts)
@@ -340,6 +369,7 @@ class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
             return p.copyWith(
               sendItCount: (p.sendItCount + sendItDelta).clamp(0, 1 << 30),
               commentCount: (p.commentCount + commentDelta).clamp(0, 1 << 30),
+              reacted: reacted,
             );
           }(),
         ],
@@ -402,6 +432,9 @@ class PostDetailNotifier extends AutoDisposeFamilyAsyncNotifier<PostDetail?, Str
         post: current.post.copyWith(
           sendItCount: (current.post.sendItCount + sendItDelta).clamp(0, 1 << 30),
           commentCount: (current.post.commentCount + commentDelta).clamp(0, 1 << 30),
+          // Anche sul post incapsulato, non solo su [PostDetail.reacted]: da
+          // A98 [FeedPost.reacted] esiste e le due copie devono coincidere.
+          reacted: reacted,
         ),
         reacted: reacted,
       ),
@@ -498,8 +531,13 @@ Future<void> toggleReaction(
   if (repo == null || userId == null) return;
   await repo.toggleReaction(sessionId: sessionId, userId: userId, currentlyReacted: currentlyReacted);
   final int delta = currentlyReacted ? -1 : 1;
-  container.read(feedPostProvider(sessionId).notifier).patch(sendItDelta: delta, reacted: !currentlyReacted);
-  container.read(feedPostsProvider.notifier).patchPost(sessionId, sendItDelta: delta);
+  // `exists`: dal feed il post detail non è aperto, e leggerne il notifier lo
+  // creerebbe da zero — cioè una lettura completa della riga con i suoi 5
+  // embed, per poi buttarla via (`autoDispose`). Si allinea solo se c'è già.
+  if (container.exists(feedPostProvider(sessionId))) {
+    container.read(feedPostProvider(sessionId).notifier).patch(sendItDelta: delta, reacted: !currentlyReacted);
+  }
+  container.read(feedPostsProvider.notifier).patchPost(sessionId, sendItDelta: delta, reacted: !currentlyReacted);
 }
 
 /// Pubblica un commento su [sessionId], poi allinea i due contatori in loco e

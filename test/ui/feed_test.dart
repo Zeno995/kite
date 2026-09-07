@@ -253,6 +253,22 @@ class _MiniProfileHarness extends ConsumerWidget {
   }
 }
 
+/// Porta "CARICA ALTRI" nel viewport. Con la lista lazy (N256) il bottone non
+/// è costruito finché non ci si avvicina, quindi `ensureVisible` — che
+/// pretende un widget già nell'albero — non basta più.
+Future<void> _scrollToLoadMore(WidgetTester tester) async {
+  // `scrollUntilVisible` si ferma appena il widget **esiste** (basta la cache
+  // extent), che può ancora essere fuori dal viewport: senza `ensureVisible`
+  // il tap successivo mancherebbe il bersaglio.
+  await tester.scrollUntilVisible(
+    find.text('CARICA ALTRI'),
+    300,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.ensureVisible(find.text('CARICA ALTRI'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   final DateTime fixedNow = DateTime.utc(2026, 8, 4, 12);
 
@@ -444,7 +460,7 @@ void main() {
             startedAt: fixedNow.subtract(const Duration(hours: 2)),
           ),
         );
-        await tester.fling(find.byType(SingleChildScrollView), const Offset(0, 300), 1000);
+        await tester.fling(find.byType(CustomScrollView), const Offset(0, 300), 1000);
         await tester.pumpAndSettle();
 
         expect(find.text('Lea Rossi'), findsOneWidget);
@@ -478,7 +494,7 @@ void main() {
       expect(find.text('Marco Fadda'), findsNothing);
 
       api.failFetchBlockedAlways = Exception('network down');
-      await tester.fling(find.byType(SingleChildScrollView), const Offset(0, 300), 1000);
+      await tester.fling(find.byType(CustomScrollView), const Offset(0, 300), 1000);
       await tester.pumpAndSettle();
 
       expect(find.text('Lea Rossi'), findsOneWidget, reason: 'il refresh riesce lo stesso');
@@ -499,7 +515,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Non è stato possibile caricare il feed.'), findsOneWidget);
 
-      await tester.fling(find.byType(SingleChildScrollView), const Offset(0, 300), 1000);
+      await tester.fling(find.byType(CustomScrollView), const Offset(0, 300), 1000);
       await tester.pumpAndSettle();
 
       expect(find.text('Marco Fadda'), findsOneWidget);
@@ -516,7 +532,7 @@ void main() {
       expect(find.text('Marco Fadda'), findsOneWidget);
 
       api.failNextFetchFeedPage = Exception('network down');
-      await tester.fling(find.byType(SingleChildScrollView), const Offset(0, 300), 1000);
+      await tester.fling(find.byType(CustomScrollView), const Offset(0, 300), 1000);
       await tester.pumpAndSettle();
 
       expect(find.text('Marco Fadda'), findsOneWidget, reason: 'i post caricati non spariscono');
@@ -524,11 +540,18 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('loadMore fallito: CARICA ALTRI resta e avvisa', (tester) async {
+    testWidgets('A59: loadMore fallito → SnackBar dedicata, CARICA ALTRI resta, prima pagina intatta', (
+      tester,
+    ) async {
       final FakeFeedApi api = FakeFeedApi();
       for (int i = 0; i < 25; i++) {
         api.sessions.add(
-          fakeFeedRow(id: 'p$i', userId: 'marco-id', startedAt: fixedNow.subtract(Duration(minutes: i + 1))),
+          fakeFeedRow(
+            id: 'p$i',
+            userId: 'marco-id',
+            authorName: 'Rider $i',
+            startedAt: fixedNow.subtract(Duration(minutes: i + 1)),
+          ),
         );
       }
 
@@ -536,13 +559,22 @@ void main() {
       await tester.pumpAndSettle();
 
       api.failNextFetchFeedPage = Exception('network down');
-      await tester.ensureVisible(find.text('CARICA ALTRI'));
+      await _scrollToLoadMore(tester);
       await tester.tap(find.text('CARICA ALTRI'));
       await tester.pumpAndSettle();
 
       expect(find.text('CARICA ALTRI'), findsOneWidget);
-      expect(find.text('Aggiornamento non riuscito. Riprova.'), findsOneWidget);
+      // Copia dedicata: un "carica altri" fallito non è un refresh fallito.
+      expect(find.text('Impossibile caricare altri post. Riprova.'), findsOneWidget);
       expect(tester.takeException(), isNull);
+
+      // La prima pagina resta a schermo.
+      await tester.scrollUntilVisible(
+        find.text('Rider 0'),
+        -300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Rider 0'), findsOneWidget);
     });
   });
 
@@ -749,21 +781,25 @@ void main() {
       await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
       await tester.pumpAndSettle();
 
-      // First page is `FeedRepository.pageSize` (20) posts.
+      // First page is `FeedRepository.pageSize` (20) posts. La lista è lazy
+      // (N256): la card 19 e il bottone si costruiscono solo scrollando.
       expect(find.text('Rider 0'), findsOneWidget);
+      await _scrollToLoadMore(tester);
       expect(find.text('Rider 19'), findsOneWidget);
       expect(find.text('Rider 20'), findsNothing);
       expect(find.text('CARICA ALTRI'), findsOneWidget);
 
-      // 20 stacked cards push the button below the test viewport's default
-      // 800×600 — scroll it into view before tapping (`ensureVisible` finds
-      // the ancestor `Scrollable`, same technique any long-list widget test
-      // in this codebase would need).
-      await tester.ensureVisible(find.text('CARICA ALTRI'));
       await tester.tap(find.text('CARICA ALTRI'));
       await tester.pumpAndSettle();
 
+      // La pagina 2 si attacca dove stava il bottone; l'ultima card si
+      // raggiunge scrollando ancora (lista lazy: Rider 20 esce dall'albero).
       expect(find.text('Rider 20'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Rider 24'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Rider 24'), findsOneWidget);
       // Only 25 total sessions — no more pages left.
       expect(find.text('CARICA ALTRI'), findsNothing);
@@ -866,6 +902,104 @@ void main() {
       expect(find.textContaining('Imposta uno spot di casa'), findsOneWidget);
       expect(find.text('Marco Fadda'), findsOneWidget); // resta su ALL
     });
+
+    testWidgets(
+      'A57: prima pagina interamente bloccata + hasMore → si salta alla pagina '
+      'visibile, niente "feed vuoto"',
+      (tester) async {
+        final FakeFeedApi api = FakeFeedApi()..blockedByMe.add('bad');
+        for (int i = 0; i < 21; i++) {
+          api.sessions.add(
+            fakeFeedRow(
+              id: 'bad-$i',
+              userId: 'bad',
+              authorName: 'Bad Rider',
+              startedAt: fixedNow.subtract(Duration(hours: i)),
+            ),
+          );
+        }
+        api.sessions.add(
+          fakeFeedRow(
+            id: 'good-1',
+            userId: 'good',
+            authorName: 'Good Rider',
+            startedAt: fixedNow.subtract(const Duration(days: 2)),
+          ),
+        );
+
+        await tester.pumpWidget(
+          _wrap(const FeedScreen(), overrides: [...repoOverride(api), ..._signedInOverrides('me')]),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Il feed è vuoto — segui altri rider o pubblica una sessione'),
+          findsNothing,
+        );
+        expect(find.text('Good Rider'), findsOneWidget);
+        expect(find.text('Bad Rider'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'A98: il glifo send-it deriva da reacted e la cella è tappabile; niente ⤴',
+      (tester) async {
+        final FakeFeedApi api = FakeFeedApi()
+          ..sessions.add(fakeFeedRow(id: 'p1', userId: 'u1', authorName: 'Rider 1', startedAt: fixedNow))
+          ..sessions.add(
+            fakeFeedRow(
+              id: 'p2',
+              userId: 'u2',
+              authorName: 'Rider 2',
+              startedAt: fixedNow.subtract(const Duration(hours: 1)),
+            ),
+          )
+          ..reactions['p1'] = {'me'};
+
+        await tester.pumpWidget(
+          _wrap(const FeedScreen(), overrides: [...repoOverride(api), ..._signedInOverrides('me')]),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('▲ 1'), findsOneWidget); // p1: già reagito
+        expect(find.text('△ 0'), findsOneWidget); // p2: non ancora
+        expect(find.text('⤴'), findsNothing);
+
+        await tester.tap(find.text('△ 0'));
+        await tester.pumpAndSettle();
+
+        expect(api.reactions['p2'], contains('me'));
+        expect(find.text('▲ 1'), findsNWidgets(2));
+        // Il tap sulla cella NON ha aperto il post detail (niente router qui:
+        // una `context.push` avrebbe lanciato).
+        expect(tester.takeException(), isNull);
+        expect(find.byType(FeedScreen), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'N256: la lista è lazy — con 20 post la card 20 non è costruita finché non si scrolla',
+      (tester) async {
+        final FakeFeedApi api = FakeFeedApi();
+        for (int i = 0; i < 20; i++) {
+          api.sessions.add(
+            fakeFeedRow(
+              id: 'session-$i',
+              userId: 'u$i',
+              authorName: 'Rider $i',
+              startedAt: fixedNow.subtract(Duration(hours: i)),
+            ),
+          );
+        }
+
+        await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(SliverList), findsOneWidget);
+        expect(find.text('Rider 0'), findsOneWidget);
+        expect(find.text('Rider 19'), findsNothing);
+      },
+    );
   });
 
   group('PostDetailScreen (ui-spec §3 5.2) — offline/not-found', () {

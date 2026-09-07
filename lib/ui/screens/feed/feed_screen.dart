@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/kite_log.dart';
 import '../../../data/community/feed_providers.dart';
 import '../../../data/community/spot_repository.dart' show homeSpotIdProvider;
 import '../../../data/remote/supabase_providers.dart';
@@ -51,9 +52,16 @@ const String _kOfflineText =
 
 const String _kLoadErrorText = 'Non è stato possibile caricare il feed.';
 
-/// Copia unica per un refresh/loadMore fallito — l'errore si racconta con una
+/// Copia di un pull-to-refresh fallito — l'errore si racconta con una
 /// SnackBar, mai svuotando la lista già a schermo (audit 35).
 const String _kRefreshErrorText = 'Aggiornamento non riuscito. Riprova.';
+
+/// A59 — copia dedicata al "Carica altri" fallito: dice che è la *pagina
+/// successiva* a non essere arrivata, non che il feed a schermo sia vecchio.
+const String _kLoadMoreErrorText = 'Impossibile caricare altri post. Riprova.';
+
+/// A98 — un SEND IT dalla card che non passa.
+const String _kReactionErrorText = 'Non è stato possibile aggiornare la reazione. Riprova.';
 
 /// Copia mostrata quando si tocca SPOT senza uno spot di casa impostato — il
 /// filtro resta su ALL invece di applicarsi silenziosamente a nulla (A60).
@@ -75,6 +83,17 @@ final class FeedScreen extends ConsumerStatefulWidget {
 
 class _FeedScreenState extends ConsumerState<FeedScreen> {
   bool _loadingMoreTap = false;
+
+  /// Catturato una volta sola, come in `post_detail_screen.dart`: sopravvive
+  /// allo smontaggio dello schermo, quindi le `patch` di [toggleReaction] che
+  /// atterrano dopo un `await` non lanciano (audit 33, N297).
+  late final ProviderContainer _container;
+
+  @override
+  void initState() {
+    super.initState();
+    _container = ProviderScope.containerOf(context, listen: false);
+  }
 
   /// Tap su una chip ALL/SPOT/FOLLOWING. SPOT senza uno spot di casa e
   /// FOLLOWING da sloggati non passano in silenzio — il primo mostra una
@@ -109,9 +128,23 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     setState(() => _loadingMoreTap = true);
     try {
       final Object? error = await ref.read(feedPostsProvider.notifier).loadMore();
-      if (error != null && mounted) _showToast(_kRefreshErrorText);
+      if (error != null && mounted) _showToast(_kLoadMoreErrorText);
     } finally {
       if (mounted) setState(() => _loadingMoreTap = false);
+    }
+  }
+
+  /// A98 — SEND IT dalla action bar della card, senza passare dal post
+  /// detail. Stesso contratto del bottone in 5.2: `ensureSignedIn` prima,
+  /// errore raccontato con una SnackBar, mai inghiottito.
+  Future<void> _handleSendIt(FeedPost post) async {
+    final bool signedIn = await ensureSignedIn(context, ref);
+    if (!signedIn || !mounted) return;
+    try {
+      await toggleReaction(_container, post.id, currentlyReacted: post.reacted);
+    } catch (e, st) {
+      KiteLog.w('reaction', 'toggle reazione fallito su ${post.id}', error: e, stackTrace: st);
+      if (mounted) _showToast(_kReactionErrorText);
     }
   }
 
@@ -139,145 +172,182 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     final AsyncValue<FeedPostsState> feedAsync = ref.watch(feedPostsProvider);
     final FeedFilter filter = ref.watch(feedFilterProvider);
 
+    final Widget header = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // `Wrap`, non `Row`: con l'icona di ricerca in più titolo e chip non
+        // ci stanno sempre su una riga sola (schermi stretti, testo
+        // ingrandito) — lì i filtri vanno a capo invece di traboccare.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: KiteSpacing.s2,
+          children: [
+            // Ricerca rider (N53): il feed era l'unico posto da cui si
+            // incrociavano altri rider, ma solo quelli già seguiti. Dietro
+            // `ensureSignedIn` come ogni altra superficie community che porta
+            // a una mutazione (il Follow vive nella mini-sheet che le righe
+            // aprono).
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Feed', style: KiteText.titleLg(color: colors.textPrimary)),
+                const SizedBox(width: 8),
+                Semantics(
+                  button: true,
+                  label: 'Cerca rider',
+                  child: InkWell(
+                    key: const ValueKey('feed-search-button'),
+                    onTap: () async {
+                      if (await ensureSignedIn(context, ref) && context.mounted) {
+                        unawaited(context.push(KiteRoutes.riderSearch));
+                      }
+                    },
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Center(child: KiteIcon.search(color: colors.textSecondary, size: 18)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            KiteFilterRow(
+              colors: colors,
+              labels: [for (final f in _kFilters) f.$2],
+              selectedIndex: _kFilters.indexWhere((f) => f.$1 == filter),
+              onChanged: _selectFilter,
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        // Entry point into `/leaderboard` — otherwise a dead route (nothing
+        // else in the app navigates there). Right-aligned under the filter
+        // chips, matching the mockup's own Feed↔Leaderboards association;
+        // `text.secondary`, not amber — this is chrome navigation, not the
+        // screen's one signal moment.
+        Align(
+          alignment: Alignment.centerRight,
+          child: _LeaderboardLink(
+            colors: colors,
+            onTap: () => context.push(KiteRoutes.leaderboard),
+          ),
+        ),
+        const SizedBox(height: 18),
+      ],
+    );
+
     return Scaffold(
       backgroundColor: colors.bgInk,
       body: SafeArea(
         child: RefreshIndicator(
           color: colors.signal,
           onRefresh: _handleRefresh,
-          child: SingleChildScrollView(
+          // N256: slivers, non `SingleChildScrollView` + `Column` — con la
+          // seconda ogni card di ogni pagina caricata veniva costruita e
+          // misurata a ogni frame, anche fuori dallo schermo. Qui solo le
+          // card nel viewport (più la cache) esistono, a qualunque numero di
+          // pagine.
+          child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(
-              KiteSpacing.s5,
-              KiteSpacing.s3,
-              KiteSpacing.s5,
-              KiteSpacing.s8,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // `Wrap`, non `Row`: con l'icona di ricerca in più titolo e
-                // chip non ci stanno sempre su una riga sola (schermi
-                // stretti, testo ingrandito) — lì i filtri vanno a capo
-                // invece di traboccare.
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  runSpacing: KiteSpacing.s2,
-                  children: [
-                    // Ricerca rider (N53): il feed era l'unico posto da cui
-                    // si incrociavano altri rider, ma solo quelli già
-                    // seguiti. Dietro `ensureSignedIn` come ogni altra
-                    // superficie community che porta a una mutazione
-                    // (il Follow vive nella mini-sheet che le righe aprono).
-                    Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text('Feed', style: KiteText.titleLg(color: colors.textPrimary)),
-                      const SizedBox(width: 8),
-                      Semantics(
-                        button: true,
-                        label: 'Cerca rider',
-                        child: InkWell(
-                          key: const ValueKey('feed-search-button'),
-                          onTap: () async {
-                            if (await ensureSignedIn(context, ref) && context.mounted) {
-                              unawaited(context.push(KiteRoutes.riderSearch));
-                            }
-                          },
-                          child: SizedBox(
-                            width: 48,
-                            height: 48,
-                            child: Center(child: KiteIcon.search(color: colors.textSecondary, size: 18)),
-                          ),
-                        ),
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(KiteSpacing.s5, KiteSpacing.s3, KiteSpacing.s5, 0),
+                sliver: SliverToBoxAdapter(child: header),
+              ),
+              if (offline)
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: KiteSpacing.s5),
+                  sliver: SliverToBoxAdapter(child: _FeedMessage(colors: colors, text: _kOfflineText)),
+                )
+              else
+                ...feedAsync.when<List<Widget>>(
+                  // Con `copyWithPrevious` in `refresh()` questi due tengono i
+                  // post a schermo mentre la richiesta è in volo e anche se
+                  // fallisce: l'errore lo racconta la SnackBar, non uno
+                  // schermo svuotato (audit 35).
+                  skipLoadingOnRefresh: true,
+                  skipError: feedAsync.hasValue,
+                  loading: () => [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 40),
+                        child: Center(child: CircularProgressIndicator(color: colors.signal)),
                       ),
-                    ]),
-                    KiteFilterRow(
-                      colors: colors,
-                      labels: [for (final f in _kFilters) f.$2],
-                      selectedIndex: _kFilters.indexWhere((f) => f.$1 == filter),
-                      onChanged: _selectFilter,
                     ),
                   ],
-                ),
-                const SizedBox(height: 4),
-                // Entry point into `/leaderboard` — otherwise a dead route
-                // (nothing else in the app navigates there). Right-aligned
-                // under the filter chips, matching the mockup's own
-                // Feed↔Leaderboards association; `text.secondary`, not amber
-                // — this is chrome navigation, not the screen's one signal
-                // moment.
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: _LeaderboardLink(
-                    colors: colors,
-                    onTap: () => context.push(KiteRoutes.leaderboard),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                if (offline)
-                  _FeedMessage(colors: colors, text: _kOfflineText)
-                else
-                  feedAsync.when(
-                    // Con `copyWithPrevious` in `refresh()` questi due tengono
-                    // i post a schermo mentre la richiesta è in volo e anche
-                    // se fallisce: l'errore lo racconta la SnackBar, non uno
-                    // schermo svuotato (audit 35).
-                    skipLoadingOnRefresh: true,
-                    skipError: feedAsync.hasValue,
-                    loading: () => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 40),
-                      child: Center(child: CircularProgressIndicator(color: colors.signal)),
+                  error: (Object error, StackTrace stack) => [
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: KiteSpacing.s5),
+                      sliver: SliverToBoxAdapter(
+                        child: _FeedMessage(colors: colors, text: _kLoadErrorText),
+                      ),
                     ),
-                    error: (Object error, StackTrace stack) =>
-                        _FeedMessage(colors: colors, text: _kLoadErrorText),
-                    data: (FeedPostsState state) {
-                      if (state.posts.isEmpty) {
-                        return _EmptyFeed(
-                          colors: colors,
-                          isSignedIn: isSignedIn,
-                          onSignIn: _handleSignIn,
-                          // go, non push: /history è la root di un altro
-                          // branch dello StatefulShellRoute — una push lo
-                          // impilerebbe DENTRO il branch Feed (A15).
-                          onGoToSessions: () => context.go(KiteRoutes.history),
-                        );
-                      }
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (int i = 0; i < state.posts.length; i++) ...[
-                            if (i > 0) const SizedBox(height: 12),
-                            _FeedCard(
-                              colors: colors,
-                              post: state.posts[i],
-                              // push, not go — preserves the Feed stack so
-                              // back from Post Detail returns here.
-                              onTap: () => context.push(KiteRoutes.post(state.posts[i].id)),
-                              onAvatarTap: () => showMiniProfileSheet(
-                                context,
-                                ref,
-                                userId: state.posts[i].authorId,
-                              ),
-                            ),
-                          ],
-                          if (state.hasMore) ...[
-                            const SizedBox(height: 14),
-                            KiteOutlineButton(
-                              colors: colors,
-                              label: _loadingMoreTap ? 'Caricamento…' : 'Carica altri',
-                              onPressed: _loadingMoreTap ? null : _handleLoadMore,
-                            ),
-                          ],
-                        ],
-                      );
-                    },
-                  ),
-              ],
-            ),
+                  ],
+                  data: (FeedPostsState state) => _postSlivers(colors, state, isSignedIn),
+                ),
+              const SliverPadding(padding: EdgeInsets.only(bottom: KiteSpacing.s8)),
+            ],
           ),
         ),
       ),
     );
+  }
+
+  List<Widget> _postSlivers(KiteColors colors, FeedPostsState state, bool isSignedIn) {
+    // A57: "il feed è vuoto" solo quando nemmeno il server ha altre pagine.
+    // Con `hasMore` a `true` e nessun post visibile la pagina è stata svuotata
+    // dal filtro blocchi: si mostra "Carica altri", non un empty state falso.
+    if (state.posts.isEmpty && !state.hasMore) {
+      return [
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: KiteSpacing.s5),
+          sliver: SliverToBoxAdapter(
+            child: _EmptyFeed(
+              colors: colors,
+              isSignedIn: isSignedIn,
+              onSignIn: _handleSignIn,
+              // go, non push: /history è la root di un altro branch dello
+              // StatefulShellRoute — una push lo impilerebbe DENTRO il branch
+              // Feed (A15).
+              onGoToSessions: () => context.go(KiteRoutes.history),
+            ),
+          ),
+        ),
+      ];
+    }
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: KiteSpacing.s5),
+        sliver: SliverList.separated(
+          itemCount: state.posts.length,
+          separatorBuilder: (BuildContext context, int i) => const SizedBox(height: 12),
+          itemBuilder: (BuildContext context, int i) {
+            final FeedPost post = state.posts[i];
+            return _FeedCard(
+              colors: colors,
+              post: post,
+              // push, not go — preserves the Feed stack so back from Post
+              // Detail returns here.
+              onTap: () => context.push(KiteRoutes.post(post.id)),
+              onAvatarTap: () => showMiniProfileSheet(context, ref, userId: post.authorId),
+              onSendIt: () => _handleSendIt(post),
+            );
+          },
+        ),
+      ),
+      if (state.hasMore)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(KiteSpacing.s5, 14, KiteSpacing.s5, 0),
+          sliver: SliverToBoxAdapter(
+            child: KiteOutlineButton(
+              colors: colors,
+              label: _loadingMoreTap ? 'Caricamento…' : 'Carica altri',
+              onPressed: _loadingMoreTap ? null : _handleLoadMore,
+            ),
+          ),
+        ),
+    ];
   }
 }
 
@@ -388,6 +458,7 @@ class _FeedCard extends StatelessWidget {
     required this.post,
     required this.onTap,
     required this.onAvatarTap,
+    required this.onSendIt,
   });
 
   final KiteColors colors;
@@ -399,6 +470,11 @@ class _FeedCard extends StatelessWidget {
   /// own "open post" tap) — `_CardHeader`'s avatar circle wraps its own
   /// `GestureDetector` so a tap there never also opens the post.
   final VoidCallback onAvatarTap;
+
+  /// A98 — tap sulla cella SEND IT della action bar. Come [onAvatarTap] è un
+  /// tap target a sé: la cella ha il proprio `GestureDetector` e vince
+  /// l'arena sul tap della card.
+  final VoidCallback onSendIt;
 
   @override
   Widget build(BuildContext context) {
@@ -436,7 +512,7 @@ class _FeedCard extends StatelessWidget {
                       ),
                     ),
                 ],
-                _ActionBar(colors: colors, post: post),
+                _ActionBar(colors: colors, post: post, onSendIt: onSendIt),
               ],
             ),
           ),
@@ -725,21 +801,27 @@ class _HeroRecordInline extends StatelessWidget {
   }
 }
 
-/// 3-way action bar (ui-spec §2 "Feed card": "Footer: 3-way action bar
-/// (send-it/hype count, comment count, share), hairline-divided"). Marco's
-/// glyph is the hollow `△` (not yet sent-it), Sofia's is the filled `▲`
-/// (community already piled on her record) — matching the mockup's literal
-/// glyph choice per card even though the colour stays uniform (see
-/// `_HeroRecordInline`'s doc comment for why).
+/// La action bar in fondo alla card (ui-spec §2 "Feed card": "Footer …
+/// hairline-divided").
+///
+/// A98 — prima era decorativa. Il glifo pieno/vuoto veniva da
+/// [FeedPost.isSpotRecord] (che sui dati reali è sempre `false`,
+/// quindi ogni post sembrava "non ancora reagito" anche a chi aveva appena
+/// reagito), nessuna cella era tappabile, e la terza cella mostrava `⤴` per
+/// una condivisione che non esiste. Ora il glifo dice davvero se ho reagito e
+/// la cella SEND IT è un tap target a sé; la condivisione è sparita finché
+/// non esisterà (fase 3), invece di fingere un'azione morta.
 class _ActionBar extends StatelessWidget {
-  const _ActionBar({required this.colors, required this.post});
+  const _ActionBar({required this.colors, required this.post, required this.onSendIt});
 
   final KiteColors colors;
   final FeedPost post;
+  final VoidCallback onSendIt;
 
   @override
   Widget build(BuildContext context) {
-    final String sendItGlyph = post.isSpotRecord ? '▲' : '△';
+    // Pieno = ho già reagito, vuoto = non ancora — mai da `isSpotRecord`.
+    final String sendItGlyph = post.reacted ? '▲' : '△';
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: colors.hairlineSubtle)),
@@ -750,14 +832,20 @@ class _ActionBar extends StatelessWidget {
             child: _ActionCell(
               colors: colors,
               text: '$sendItGlyph ${post.sendItCount}',
+              semanticLabel: post.reacted
+                  ? 'Send it, ${post.sendItCount}, già inviato'
+                  : 'Send it, ${post.sendItCount}',
+              onTap: onSendIt,
             ),
           ),
           _ActionDivider(colors: colors),
           Expanded(
-            child: _ActionCell(colors: colors, text: '◻ ${post.commentCount}'),
+            child: _ActionCell(
+              colors: colors,
+              text: '◻ ${post.commentCount}',
+              semanticLabel: '${post.commentCount} commenti',
+            ),
           ),
-          _ActionDivider(colors: colors),
-          Expanded(child: _ActionCell(colors: colors, text: '⤴')),
         ],
       ),
     );
@@ -771,20 +859,32 @@ class _ActionDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(width: 1, height: 44, color: colors.hairlineSubtle);
+    return Container(width: 1, height: 48, color: colors.hairlineSubtle);
   }
 }
 
 class _ActionCell extends StatelessWidget {
-  const _ActionCell({required this.colors, required this.text});
+  const _ActionCell({
+    required this.colors,
+    required this.text,
+    required this.semanticLabel,
+    this.onTap,
+  });
 
   final KiteColors colors;
   final String text;
 
+  /// Il glifo letto per esteso: VoiceOver leggerebbe `△ 0` come "triangolo
+  /// bianco puntato in su, zero".
+  final String semanticLabel;
+
+  /// `null` = cella non interattiva (i commenti si aprono dal tap sulla card).
+  final VoidCallback? onTap;
+
   @override
   Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 44),
+    final Widget cell = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
       child: Center(
         child: Text(
           text,
@@ -797,6 +897,16 @@ class _ActionCell extends StatelessWidget {
           ),
         ),
       ),
+    );
+    return Semantics(
+      button: onTap != null,
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: onTap == null
+          ? cell
+          // Il `GestureDetector` figlio vince l'arena sul tap della card
+          // intera: un tap qui reagisce, non apre il post.
+          : GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: cell),
     );
   }
 }

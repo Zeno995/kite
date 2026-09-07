@@ -44,6 +44,7 @@ class FeedPost {
     this.ridingTimeLabel,
     this.captionIt,
     this.avatarUrl,
+    this.reacted = false,
   });
 
   final String id;
@@ -81,6 +82,14 @@ class FeedPost {
   final int sendItCount;
   final int commentCount;
 
+  /// A98 — il rider loggato ha già messo send-it su questo post. Popolato in
+  /// batch da `FeedRepository.fetchFeed` (una sola
+  /// `FeedApi.fetchReactedSessionIds` per pagina, mai N+1); `false` da
+  /// sloggati, dove nessuna reazione è attribuibile. È l'unica sorgente del
+  /// glifo pieno/vuoto nella action bar della card: prima lo si derivava da
+  /// [isSpotRecord], che con i dati reali è sempre `false`.
+  final bool reacted;
+
   /// `31:02` from [foilTimeS] — mm:ss, no screen re-implements this.
   String? get foilTimeLabel {
     final int? seconds = foilTimeS;
@@ -90,11 +99,11 @@ class FeedPost {
     return '$m:${s.toString().padLeft(2, '0')}';
   }
 
-  /// Copia con i soli contatori sociali cambiati — l'unica cosa che una
-  /// mutazione (SEND IT, nuovo commento) può muovere su un post già in lista.
-  /// Serve a `FeedPostsNotifier.patchPost` per allineare la card senza
-  /// buttare via le pagine caricate (audit 34).
-  FeedPost copyWith({int? sendItCount, int? commentCount}) => FeedPost(
+  /// Copia con i soli contatori sociali e [reacted] cambiati — l'unica cosa
+  /// che una mutazione (SEND IT, nuovo commento) può muovere su un post già
+  /// in lista. Serve a `FeedPostsNotifier.patchPost` per allineare la card
+  /// senza buttare via le pagine caricate (audit 34).
+  FeedPost copyWith({int? sendItCount, int? commentCount, bool? reacted}) => FeedPost(
     id: id,
     authorId: authorId,
     authorName: authorName,
@@ -113,6 +122,7 @@ class FeedPost {
     ridingTimeLabel: ridingTimeLabel,
     captionIt: captionIt,
     avatarUrl: avatarUrl,
+    reacted: reacted ?? this.reacted,
   );
 }
 

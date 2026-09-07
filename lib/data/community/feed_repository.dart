@@ -418,11 +418,23 @@ class FeedRepository {
     );
     final bool hasMore = rows.length > limit;
     final List<Map<String, dynamic>> pageRows = hasMore ? rows.sublist(0, limit) : rows;
+    final List<Map<String, dynamic>> visibleRows = [
+      for (final Map<String, dynamic> row in pageRows)
+        if (!blockedUserIds.contains(row['user_id'] as String) && !_isOwnNonPublic(row, currentUserId)) row,
+    ];
+    // A98: una sola query batched per pagina — il glifo send-it della card
+    // deve dire se *io* ho già reagito, e chiederlo riga per riga sarebbe
+    // N+1. Da sloggati (o a pagina vuota) non si chiede nulla.
+    final Set<String> reactedIds = currentUserId == null || visibleRows.isEmpty
+        ? const {}
+        : await _api.fetchReactedSessionIds(
+            userId: currentUserId,
+            sessionIds: [for (final Map<String, dynamic> row in visibleRows) row['id'] as String],
+          );
     final DateTime now = _now();
     final List<FeedPost> posts = [
-      for (final Map<String, dynamic> row in pageRows)
-        if (!blockedUserIds.contains(row['user_id'] as String) && !_isOwnNonPublic(row, currentUserId))
-          _parsePost(row, now),
+      for (final Map<String, dynamic> row in visibleRows)
+        _parsePost(row, now, reacted: reactedIds.contains(row['id'] as String)),
     ];
     final FeedCursor? nextCursor = pageRows.isEmpty
         ? before
@@ -460,7 +472,7 @@ class FeedRepository {
       );
       reacted = reactedIds.contains(sessionId);
     }
-    return PostDetail(post: _parsePost(row, _now()), reacted: reacted);
+    return PostDetail(post: _parsePost(row, _now(), reacted: reacted), reacted: reacted);
   }
 
   Future<CommentPage> fetchComments(String sessionId, {CommentCursor? before, int? limit}) async {
@@ -526,7 +538,7 @@ class FeedRepository {
 
   // ── Parsing ──────────────────────────────────────────────────────────
 
-  FeedPost _parsePost(Map<String, dynamic> row, DateTime now) {
+  FeedPost _parsePost(Map<String, dynamic> row, DateTime now, {bool reacted = false}) {
     final Map<String, dynamic>? profile = _asMap(row['profiles']);
     final Map<String, dynamic>? metrics = _extractToOne(row['session_metrics']);
     final Map<String, dynamic>? spot = _extractToOne(row['spots']);
@@ -558,6 +570,7 @@ class FeedRepository {
       captionIt: row['notes'] as String?,
       sendItCount: _extractCount(row['reactions']),
       commentCount: _extractCount(row['comments']),
+      reacted: reacted,
     );
   }
 

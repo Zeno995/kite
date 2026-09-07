@@ -446,6 +446,42 @@ void main() {
     });
   });
 
+  group('fetchFeed — reacted (A98)', () {
+    test('currentUserId popola FeedPost.reacted con una sola chiamata batched', () async {
+      api.sessions.addAll([_row(id: 'p1', userId: 'u1', startedAt: _t(2)), _row(id: 'p2', userId: 'u2', startedAt: _t(1))]);
+      api.reactions['p1'] = {'me'};
+
+      final FeedPage page = await repo.fetchFeed(currentUserId: 'me');
+
+      expect(page.posts.firstWhere((p) => p.id == 'p1').reacted, isTrue);
+      expect(page.posts.firstWhere((p) => p.id == 'p2').reacted, isFalse);
+      expect(
+        api.callLog.where((c) => c.startsWith('fetchReactedSessionIds')).length,
+        1,
+        reason: 'una sola query per pagina, mai N+1',
+      );
+    });
+
+    test('da sloggati reacted resta false e le reazioni non si leggono', () async {
+      api.sessions.add(_row(id: 'p1', userId: 'u1', startedAt: _t(1)));
+      api.reactions['p1'] = {'me'};
+
+      final FeedPage page = await repo.fetchFeed();
+
+      expect(page.posts.single.reacted, isFalse);
+      expect(api.callLog.where((c) => c.startsWith('fetchReactedSessionIds')), isEmpty);
+    });
+
+    test('pagina interamente nascosta dai blocchi: nessuna query reazioni', () async {
+      api.sessions.add(_row(id: 'p1', userId: 'bad', startedAt: _t(1)));
+
+      final FeedPage page = await repo.fetchFeed(currentUserId: 'me', blockedUserIds: {'bad'});
+
+      expect(page.posts, isEmpty);
+      expect(api.callLog.where((c) => c.startsWith('fetchReactedSessionIds')), isEmpty);
+    });
+  });
+
   group('fetchFeed — sessioni proprie non pubbliche', () {
     test('le proprie sessioni non pubbliche non entrano nel feed (C0)', () async {
       final FakeFeedApi api = FakeFeedApi()
