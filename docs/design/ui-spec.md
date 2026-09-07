@@ -203,9 +203,9 @@ Data classification legend: **REAL** = backed by existing local DB/domain code t
 - **Sample values**: Lo Stagnone · Marsala, IT · 4.2 KM · 840 RIDERS · 22 KT NOW (top, amber-highlighted as the pre-selected default); Punta San Teodoro 6.8 KM/310 riders/19 KT; Torre Sibiliana 11 KM/96 riders/8 KT (muted, low wind).
 - **Data class**: MIXED — choosing/storing a home spot is local, but the spot directory (12,400 spots), distances, rider counts and *live* KT values require a spots DB + live wind feed that doesn't exist yet.
 
-### 1.4 Permissions ("reason before ask")
-- **Purpose**: request Location/Notifications/HealthKit with plain-language justification before the system prompt.
-- **Layout**: step indicator full (4/4) → H1 "Three permissions, three reasons" → 3 permission cards (icon, title, toggle switch, justification body copy) — Location "always" (green/on, required), Notifications (green/on), Apple Health (off by default, explicitly optional) → green-tinted reliability note: *"Sessions record on-device and sync later. Airplane mode, dead phone, no signal — you don't lose a session."* → amber `START RIDING` CTA.
+### 1.4 Permissions ("say what actually happens, not what we wish we asked")
+- **Purpose**: tell the rider which system permissions will be requested — and by which device — instead of the iPhone app performing a permission request it doesn't make. Also the last onboarding step, so it carries the optional display-name field.
+- **Layout**: step indicator full (4/4) → H1 "Two permissions, asked on the Watch" → optional display-name text field → 2 info cards, icon + title + explanatory body copy, no toggle/switch on either — Location ("The Watch asks for it at your first session start...") and Apple Health ("Required: every session runs as a Health workout, which is what keeps GPS alive in the background...") — no Notifications card (no push infrastructure exists yet) → green-tinted reliability note: *"Sessions record on-device and sync later. Airplane mode, dead phone, no signal — you don't lose a session."* → amber `START RIDING` CTA.
 - **Data class**: REAL — informational: the two system prompts (CoreLocation when-in-use, HealthKit workout) are raised by the Watch app at the first session start; the iPhone app requests nothing itself and there are no notifications until wind alerts exist.
 
 ### 2.1 Home ("wind / last session / progression")
