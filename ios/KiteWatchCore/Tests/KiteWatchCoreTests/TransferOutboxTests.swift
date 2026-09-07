@@ -206,6 +206,48 @@ final class TransferOutboxTests: XCTestCase {
     XCTAssertEqual(outbox.state(for: "s1")?.failures, 1)
   }
 
+  // MARK: stato persistito: riletto se valido, mai fatale se corrotto
+
+  // Il caso sano: lo stato sopravvive alla riapertura dell'app.
+  func testStateSurvivesReopeningTheOutbox() throws {
+    let dir = tempDir()
+    let t0 = Date(timeIntervalSince1970: 1_785_580_200)
+    let first = TransferOutbox(directory: dir, sender: FakePayloadSender())
+    try first.enqueue(samplePayload(id: "s1"))
+    first.markFailed(sessionId: "s1", now: t0)
+
+    let sender = FakePayloadSender()
+    let reopened = TransferOutbox(directory: dir, sender: sender)
+    XCTAssertEqual(reopened.state(for: "s1")?.failures, 1,
+                   "il conteggio dei fallimenti deve sopravvivere al riavvio, o il backoff riparte da zero")
+
+    reopened.retryPending(now: t0.addingTimeInterval(10))
+    XCTAssertTrue(sender.sentSessionIds.isEmpty, "backoff ancora in corso dopo il riavvio")
+  }
+
+  // Il caso rotto: file di stato troncato/corrotto ⇒ si riparte da stato
+  // vuoto (il payload resta in coda e riparte subito), senza crash. La
+  // perdita è loggata da `loadStates`, non inghiottita in silenzio.
+  func testCorruptStateFileDoesNotLoseThePendingPayload() throws {
+    let dir = tempDir()
+    let t0 = Date(timeIntervalSince1970: 1_785_580_200)
+    let first = TransferOutbox(directory: dir, sender: FakePayloadSender())
+    try first.enqueue(samplePayload(id: "s1"))
+    first.markFailed(sessionId: "s1", now: t0)
+
+    let stateURL = dir.appendingPathComponent("transfer-state.state")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: stateURL.path))
+    try Data("{\"s1\":{\"failur".utf8).write(to: stateURL, options: .atomic)
+
+    let sender = FakePayloadSender()
+    let reopened = TransferOutbox(directory: dir, sender: sender)
+    XCTAssertNil(reopened.state(for: "s1"), "stato illeggibile ⇒ si riparte da vuoto, non da dati inventati")
+    XCTAssertEqual(reopened.pendingSessionIds, ["s1"], "il payload in coda non si perde mai con lo stato")
+
+    reopened.retryPending(now: t0.addingTimeInterval(1))
+    XCTAssertEqual(sender.sentSessionIds, ["s1"], "senza stato si ritenta subito, mai si abbandona la sessione")
+  }
+
   // Lo stato non deve mai essere scambiato per una sessione in coda
   func testStateFileIsNotMistakenForAPendingSession() throws {
     let dir = tempDir()

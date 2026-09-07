@@ -1,4 +1,9 @@
 import Foundation
+import os.log
+
+/// Log strutturato dell'outbox (convenzione epic: ogni catch logga con
+/// `Logger`/os.log, mai `NSLog`, mai un errore inghiottito in silenzio).
+private let outboxLog = Logger(subsystem: "com.enzocorsiero.kite.watch", category: "TransferOutbox")
 
 /// Invia il file payload al counterpart (iPhone). Il completion implicito
 /// (nessun callback qui: `transferFile` di WatchConnectivity è
@@ -160,16 +165,41 @@ public final class TransferOutbox {
       try encoder.encode(states).write(to: stateURL, options: .atomic)
     } catch {
       // Stato di sola ottimizzazione: perderlo significa al più una
-      // ritrasmissione in più, mai una sessione persa. Nessun throw.
-      NSLog("TransferOutbox: salvataggio stato fallito: \(error.localizedDescription)")
+      // ritrasmissione in più, mai una sessione persa. Nessun throw, ma la
+      // perdita resta diagnosticabile.
+      outboxLog.error(
+        "salvataggio stato transfer fallito (\(self.states.count, privacy: .public) sessioni): \(String(describing: error), privacy: .public)")
     }
   }
 
+  /// Ricarica lo stato di consegna dal disco. Ripartire da stato vuoto è
+  /// sempre sicuro (al più una ritrasmissione in più), ma NON è silenzioso:
+  /// perdere failures/deliveredAt/lastAttemptAt di ogni sessione in coda per
+  /// un file troncato o corrotto deve lasciare traccia diagnostica.
   private static func loadStates(from url: URL) -> [String: TransferState] {
-    guard let data = try? Data(contentsOf: url) else { return [:] }
+    let data: Data
+    do {
+      data = try Data(contentsOf: url)
+    } catch {
+      // File assente = prima esecuzione o outbox appena svuotata: condizione
+      // normale, non un errore. Qualunque altro fallimento di lettura sì.
+      if FileManager.default.fileExists(atPath: url.path) {
+        outboxLog.error(
+          "lettura stato transfer fallita, riparto da stato vuoto: \(String(describing: error), privacy: .public)")
+      } else {
+        outboxLog.debug("nessuno stato transfer da caricare (prima esecuzione)")
+      }
+      return [:]
+    }
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601
-    return (try? decoder.decode([String: TransferState].self, from: data)) ?? [:]
+    do {
+      return try decoder.decode([String: TransferState].self, from: data)
+    } catch {
+      outboxLog.error(
+        "stato transfer corrotto (\(data.count, privacy: .public) byte), riparto da stato vuoto: \(String(describing: error), privacy: .public)")
+      return [:]
+    }
   }
 
   private func notifyPending() {
