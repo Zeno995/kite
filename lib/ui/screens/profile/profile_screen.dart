@@ -670,9 +670,14 @@ class _RealIdentitySection extends ConsumerWidget {
     final ProfileCounts? counts = countsAsync.valueOrNull;
     final String usernameLabel = profile?.username != null ? '@${profile!.username}' : 'Scegli uno username';
     // Durante il caricamento i contatori sono `—`, mai 0 (data honesty).
-    final String countsLabel = counts == null
-        ? '— follower · — following'
-        : '${counts.followers} follower · ${counts.following} following';
+    final String followersLabel = '${counts == null ? '—' : counts.followers} follower';
+    final String followingLabel = '${counts == null ? '—' : counts.following} following';
+    final TextStyle countsStyle = TextStyle(
+      fontFamily: 'IBMPlexMono',
+      fontWeight: FontWeight.w400,
+      fontSize: 9.5,
+      color: colors.textTertiary,
+    );
 
     return Semantics(
       button: true,
@@ -722,14 +727,30 @@ class _RealIdentitySection extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 5),
-                    Text(
-                      countsLabel,
-                      style: TextStyle(
-                        fontFamily: 'IBMPlexMono',
-                        fontWeight: FontWeight.w400,
-                        fontSize: 9.5,
-                        color: colors.textTertiary,
-                      ),
+                    // N53: i due contatori non sono più numeri ciechi —
+                    // ognuno apre la sua lista. Restano dentro la riga
+                    // "Modifica profilo", quindi il tap va intercettato
+                    // qui invece di lasciarlo salire all'InkWell.
+                    // `Wrap`, non `Row`: la riga era un solo `Text` che
+                    // andava a capo su schermi stretti, e spezzarla in tre
+                    // pezzi non deve farla traboccare.
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        GestureDetector(
+                          key: const ValueKey('profile-followers-count'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => context.push(KiteRoutes.followList(userId, followers: true)),
+                          child: Text(followersLabel, style: countsStyle),
+                        ),
+                        Text(' · ', style: countsStyle),
+                        GestureDetector(
+                          key: const ValueKey('profile-following-count'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => context.push(KiteRoutes.followList(userId, followers: false)),
+                          child: Text(followingLabel, style: countsStyle),
+                        ),
+                      ],
                     ),
                   ],
                 ),

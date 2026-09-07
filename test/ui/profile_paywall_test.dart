@@ -149,6 +149,15 @@ class _FakeProfileApi implements ProfileApi {
 
   @override
   Future<List<Map<String, dynamic>>> fetchBlockedProfiles(String blockerId) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> searchProfiles(String query, {int limit = 20}) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFollowers(String userId) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFollowing(String userId) async => const [];
 }
 
 User _fakeUser(String id) => User(
@@ -927,7 +936,12 @@ void main() {
 
         expect(find.byKey(const ValueKey('profile-identity-row')), findsOneWidget);
         expect(find.text('Scegli uno username'), findsOneWidget);
-        expect(find.text('0 follower · 0 following'), findsOneWidget);
+        // N53: i due contatori sono ora tappabili separatamente (ognuno
+        // apre la sua lista), quindi sono due Text distinti.
+        expect(find.byKey(const ValueKey('profile-followers-count')), findsOneWidget);
+        expect(find.text('0 follower'), findsOneWidget);
+        expect(find.byKey(const ValueKey('profile-following-count')), findsOneWidget);
+        expect(find.text('0 following'), findsOneWidget);
 
         await _settle(tester);
       },

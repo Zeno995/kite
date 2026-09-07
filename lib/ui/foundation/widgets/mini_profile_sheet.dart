@@ -4,13 +4,17 @@
 /// and a "⋯" into [showReportOrBlockSheet] (report/block that profile).
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/kite_log.dart';
 import '../../../data/community/feed_providers.dart' show blockUserAndRefreshFeed, blockedUserIdsProvider;
 import '../../../data/community/profile_repository.dart';
 import '../../../data/remote/supabase_providers.dart';
+import '../../shell/router.dart';
 import '../icons.dart';
 import '../tokens.dart';
 import '../typography.dart';
@@ -139,6 +143,12 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
     );
   }
 
+  void _openFollowList(BuildContext context, {required bool followers}) {
+    final GoRouter router = GoRouter.of(context);
+    Navigator.of(context).pop();
+    unawaited(router.push(KiteRoutes.followList(widget.userId, followers: followers)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = widget.colors;
@@ -203,9 +213,23 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
         const SizedBox(height: KiteSpacing.s4),
         Row(
           children: [
-            _CountCell(colors: colors, value: widget.data.counts.followers, label: 'Follower'),
+            // N53: i contatori aprono la lista corrispondente. La sheet si
+            // chiude prima della push (resterebbe sopra la nuova rotta), e
+            // il router va risolto adesso: dopo il pop questo context è
+            // smontato.
+            _CountCell(
+              colors: colors,
+              value: widget.data.counts.followers,
+              label: 'Follower',
+              onTap: () => _openFollowList(context, followers: true),
+            ),
             const SizedBox(width: 24),
-            _CountCell(colors: colors, value: widget.data.counts.following, label: 'Following'),
+            _CountCell(
+              colors: colors,
+              value: widget.data.counts.following,
+              label: 'Following',
+              onTap: () => _openFollowList(context, followers: false),
+            ),
           ],
         ),
         if (!isSelf) ...[
@@ -251,30 +275,43 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
 }
 
 class _CountCell extends StatelessWidget {
-  const _CountCell({required this.colors, required this.value, required this.label});
+  const _CountCell({required this.colors, required this.value, required this.label, required this.onTap});
 
   final KiteColors colors;
   final int value;
   final String label;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          '$value',
-          style: TextStyle(
-            fontFamily: 'IBMPlexMono',
-            fontWeight: FontWeight.w600,
-            fontSize: 16,
-            color: colors.textPrimary,
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$value',
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w600,
+                  fontSize: 16,
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              MonoLabel(label, color: colors.textTertiary),
+            ],
           ),
         ),
-        const SizedBox(height: 4),
-        MonoLabel(label, color: colors.textTertiary),
-      ],
+      ),
     );
   }
 }

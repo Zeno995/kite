@@ -156,6 +156,15 @@ abstract interface class ProfileApi {
   /// (blocker/blocked) e PostgREST risponderebbe 300 PGRST201 (stesso caso
   /// di `_kFeedSelect` in feed_repository.dart).
   Future<List<Map<String, dynamic>>> fetchBlockedProfiles(String blockerId);
+
+  /// `profiles?or=(username.ilike.*q*,display_name.ilike.*q*)&limit=20`.
+  Future<List<Map<String, dynamic>>> searchProfiles(String query, {int limit = 20});
+
+  /// `follows?select=profiles!follows_follower_id_fkey(id,username,display_name,avatar_url)&followee_id=eq.<id>`
+  Future<List<Map<String, dynamic>>> fetchFollowers(String userId);
+
+  /// `follows?select=profiles!follows_followee_id_fkey(...)&follower_id=eq.<id>`
+  Future<List<Map<String, dynamic>>> fetchFollowing(String userId);
 }
 
 /// La RLS rifiuta un follow verso un utente bloccato (policy `follows_own`
@@ -290,6 +299,45 @@ class SupabaseProfileApi implements ProfileApi {
         .from('blocked_users')
         .select('blocked_id,profiles!blocked_users_blocked_id_fkey(id,username,display_name,avatar_url)')
         .eq('blocker_id', blockerId)
+        .order('created_at', ascending: false);
+  }
+
+  /// Le colonne che bastano a una riga di lista rider (`RiderRow`): nessun
+  /// `home_spot_id`/`level`/`sports`, che nessuna delle due liste mostra.
+  static const String _kEmbed = 'id,username,display_name,avatar_url';
+
+  @override
+  Future<List<Map<String, dynamic>>> searchProfiles(String query, {int limit = 20}) async {
+    // `,` e `*` sono i due metacaratteri del filtro `or=(...)` di PostgREST:
+    // lasciarli passare spezzerebbe la query (o la trasformerebbe in un
+    // match su tutto), quindi diventano spazi prima di entrarci.
+    final String q = query.replaceAll(',', ' ').replaceAll('*', ' ');
+    return _client
+        .from('profiles')
+        .select(_kProfileSelect)
+        .or('username.ilike.*$q*,display_name.ilike.*$q*')
+        .order('username')
+        .limit(limit);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFollowers(String userId) async {
+    // `follows` ha due FK verso `profiles` (follower/followee): il vincolo
+    // va nominato o PostgREST risponde 300 PGRST201, stesso caso di
+    // [fetchBlockedProfiles].
+    return _client
+        .from('follows')
+        .select('profiles!follows_follower_id_fkey($_kEmbed)')
+        .eq('followee_id', userId)
+        .order('created_at', ascending: false);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFollowing(String userId) async {
+    return _client
+        .from('follows')
+        .select('profiles!follows_followee_id_fkey($_kEmbed)')
+        .eq('follower_id', userId)
         .order('created_at', ascending: false);
   }
 }
@@ -487,6 +535,27 @@ class ProfileRepository {
         _parseProfile({'id': row['blocked_id'], ...((row['profiles'] as Map?)?.cast<String, dynamic>() ?? const {})}),
     ];
   }
+
+  /// Meno di 2 caratteri ⇒ `[]` senza round trip (una lettera restituirebbe
+  /// mezza community).
+  Future<List<Profile>> searchProfiles(String query) async {
+    final String trimmed = query.trim();
+    if (trimmed.length < 2) return const [];
+    final List<Map<String, dynamic>> rows = await _api.searchProfiles(trimmed);
+    return [for (final Map<String, dynamic> row in rows) _parseProfile(row)];
+  }
+
+  Future<List<Profile>> followers(String userId) async => _embedded(await _api.fetchFollowers(userId));
+
+  Future<List<Profile>> following(String userId) async => _embedded(await _api.fetchFollowing(userId));
+
+  /// Righe `follows` con il solo profilo incorporato: una riga il cui embed
+  /// manca (profilo cancellato fra la insert e la lettura) viene saltata
+  /// invece di diventare un rider senza id.
+  List<Profile> _embedded(List<Map<String, dynamic>> rows) => [
+    for (final Map<String, dynamic> row in rows)
+      if (row['profiles'] is Map) _parseProfile((row['profiles'] as Map).cast<String, dynamic>()),
+  ];
 
   /// Idempotent "push onboarding profile on first login" (contract: "update
   /// profiles con i campi da prefs SOLO se i campi remoti sono null — non
@@ -705,6 +774,28 @@ final blockedProfilesProvider = FutureProvider<List<Profile>>((ref) async {
   final String? me = ref.watch(authUserProvider).valueOrNull?.id;
   if (repo == null || me == null) return const [];
   return repo.blockedProfiles(me);
+});
+
+/// Ricerca rider per nome o username (N53). `[]` da offline: la schermata
+/// dice che serve una connessione, non "nessun rider trovato".
+final profileSearchProvider = FutureProvider.family<List<Profile>, String>((ref, query) async {
+  final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
+  if (repo == null) return const [];
+  return repo.searchProfiles(query);
+});
+
+/// Chi segue [userId] — la lista dietro il contatore "follower" (N53).
+final followersProvider = FutureProvider.family<List<Profile>, String>((ref, userId) async {
+  final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
+  if (repo == null) return const [];
+  return repo.followers(userId);
+});
+
+/// Chi [userId] segue — la lista dietro il contatore "following" (N53).
+final followingProvider = FutureProvider.family<List<Profile>, String>((ref, userId) async {
+  final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
+  if (repo == null) return const [];
+  return repo.following(userId);
 });
 
 Future<void> unblockAction(WidgetRef ref, String targetUserId) async {

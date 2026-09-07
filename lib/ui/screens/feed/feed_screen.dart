@@ -17,6 +17,8 @@
 /// maps to `FeedRepository.fetchFeed`'s `spotId`/`authorIds`.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -26,6 +28,7 @@ import '../../../data/community/spot_repository.dart' show homeSpotIdProvider;
 import '../../../data/remote/supabase_providers.dart';
 import '../../../domain/community_models.dart';
 import '../../../domain/sport.dart';
+import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/kite_avatar.dart';
@@ -153,10 +156,41 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                // `Wrap`, non `Row`: con l'icona di ricerca in più titolo e
+                // chip non ci stanno sempre su una riga sola (schermi
+                // stretti, testo ingrandito) — lì i filtri vanno a capo
+                // invece di traboccare.
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  runSpacing: KiteSpacing.s2,
                   children: [
-                    Text('Feed', style: KiteText.titleLg(color: colors.textPrimary)),
+                    // Ricerca rider (N53): il feed era l'unico posto da cui
+                    // si incrociavano altri rider, ma solo quelli già
+                    // seguiti. Dietro `ensureSignedIn` come ogni altra
+                    // superficie community che porta a una mutazione
+                    // (il Follow vive nella mini-sheet che le righe aprono).
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text('Feed', style: KiteText.titleLg(color: colors.textPrimary)),
+                      const SizedBox(width: 8),
+                      Semantics(
+                        button: true,
+                        label: 'Cerca rider',
+                        child: InkWell(
+                          key: const ValueKey('feed-search-button'),
+                          onTap: () async {
+                            if (await ensureSignedIn(context, ref) && context.mounted) {
+                              unawaited(context.push(KiteRoutes.riderSearch));
+                            }
+                          },
+                          child: SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Center(child: KiteIcon.search(color: colors.textSecondary, size: 18)),
+                          ),
+                        ),
+                      ),
+                    ]),
                     KiteFilterRow(
                       colors: colors,
                       labels: [for (final f in _kFilters) f.$2],

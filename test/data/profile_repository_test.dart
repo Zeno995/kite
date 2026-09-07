@@ -123,6 +123,30 @@ class FakeProfileApi implements ProfileApi {
       if (blocker == blockerId)
         {'blocked_id': blocked, 'profiles': profiles[blocked] ?? {'id': blocked}},
   ];
+
+  @override
+  Future<List<Map<String, dynamic>>> searchProfiles(String query, {int limit = 20}) async {
+    callLog.add('searchProfiles:$query');
+    final String q = query.toLowerCase();
+    return [
+      for (final Map<String, dynamic> p in profiles.values)
+        if (((p['username'] as String?) ?? '').toLowerCase().contains(q) ||
+            ((p['display_name'] as String?) ?? '').toLowerCase().contains(q))
+          Map<String, dynamic>.of(p),
+    ].take(limit).toList();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFollowers(String userId) async => [
+    for (final (String follower, String followee) in follows)
+      if (followee == userId) {'profiles': profiles[follower] ?? {'id': follower}},
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFollowing(String userId) async => [
+    for (final (String follower, String followee) in follows)
+      if (follower == userId) {'profiles': profiles[followee] ?? {'id': followee}},
+  ];
 }
 
 /// Fake che riproduce la sola cosa che conta di una RLS che rifiuta il
@@ -413,6 +437,22 @@ void main() {
       await repo.unblock(blockerId: 'me', blockedId: 'u2');
       expect(await repo.blockedProfiles('me'), isEmpty);
       expect(api.callLog, contains('unblock:me:u2'));
+    });
+  });
+
+  group('ProfileRepository.searchProfiles/followers/following', () {
+    test('search trims and requires 2+ chars; lists map embedded profiles', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      api.profiles['u1'] = {'id': 'u1', 'username': 'marco', 'display_name': 'Marco Fadda'};
+      api.profiles['u2'] = {'id': 'u2', 'username': 'sofia', 'display_name': 'Sofia Marino'};
+      api.follows.addAll({('u1', 'u2'), ('me', 'u2')});
+      final ProfileRepository repo = ProfileRepository(api);
+
+      expect(await repo.searchProfiles(' m '), isEmpty);
+      expect(api.callLog.where((c) => c.startsWith('searchProfiles')), isEmpty);
+      expect((await repo.searchProfiles('mar')).map((p) => p.id), ['u1', 'u2']); // "Marino" matcha
+      expect((await repo.followers('u2')).map((p) => p.id).toSet(), {'u1', 'me'});
+      expect((await repo.following('u1')).single.id, 'u2');
     });
   });
 

@@ -19,6 +19,7 @@ import '../screens/coach/coach_chat_screen.dart';
 import '../screens/coach/coach_screen.dart';
 import '../screens/feed/feed_screen.dart';
 import '../screens/feed/post_detail_screen.dart';
+import '../screens/feed/rider_search_screen.dart';
 import '../screens/gear/gear_screen.dart';
 import '../screens/history/history_screen.dart';
 import '../screens/home/home_screen.dart';
@@ -26,6 +27,7 @@ import '../screens/leaderboard/leaderboard_screen.dart';
 import '../screens/onboarding/onboarding_flow.dart';
 import '../screens/paywall/paywall_screen.dart';
 import '../screens/profile/blocked_users_screen.dart';
+import '../screens/profile/follow_list_screen.dart';
 import '../screens/profile/profile_screen.dart';
 import '../screens/session/jump_replay_screen.dart';
 import '../screens/session/session_detail_screen.dart';
@@ -64,6 +66,13 @@ abstract final class KiteRoutes {
 
   /// `id` — mock post id (`data/mock/mock_data.dart`'s `FeedPost.id`).
   static String post(String id) => '/post/$id';
+
+  /// Ricerca rider per nome/username (N53).
+  static const String riderSearch = '/riders/search';
+
+  /// Lista follower/following di [userId] (N53).
+  static String followList(String userId, {required bool followers}) =>
+      '/riders/$userId/${followers ? 'followers' : 'following'}';
 }
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -153,6 +162,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: KiteRoutes.blockedUsers,
         builder: (context, state) => const BlockedUsersScreen(),
+      ),
+      // `/riders/search` PRIMA di `/riders/:id/:kind`: altrimenti `search`
+      // finirebbe per essere letto come un id.
+      GoRoute(
+        path: KiteRoutes.riderSearch,
+        builder: (context, state) => const RiderSearchScreen(),
+      ),
+      GoRoute(
+        path: '/riders/:id/:kind',
+        builder: (context, state) => FollowListScreen(
+          userId: state.pathParameters['id']!,
+          followers: state.pathParameters['kind'] == 'followers',
+        ),
       ),
       GoRoute(
         path: KiteRoutes.leaderboard,

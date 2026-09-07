@@ -106,6 +106,15 @@ class _FakeProfileApi implements ProfileApi {
 
   @override
   Future<List<Map<String, dynamic>>> fetchBlockedProfiles(String blockerId) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> searchProfiles(String query, {int limit = 20}) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFollowers(String userId) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFollowing(String userId) async => const [];
 }
 
 /// [AuthClient] fixture pilotabile — the "SEND IT"/composer mutation tests
