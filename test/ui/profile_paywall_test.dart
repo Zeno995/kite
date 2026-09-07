@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
@@ -16,6 +17,7 @@ import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/speed_stats.dart';
+import 'package:kite/platform/watch_status.dart';
 import 'package:kite/ui/foundation/icons.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/tokens.dart';
@@ -423,6 +425,10 @@ void main() {
         expect(find.text('Appearance'), findsNothing);
         expect(find.text('GPX · JSON ›'), findsOneWidget);
         expect(find.text('Watch app'), findsOneWidget);
+        // Senza bridge nativo (test host) lo stato è sconosciuto: '—', mai
+        // "ULTRA 2" con pallino verde (A103).
+        expect(find.text('— ›'), findsWidgets);
+        expect(find.textContaining('ULTRA 2'), findsNothing);
         expect(find.text('Measurement & tolerance'), findsOneWidget);
         expect(find.text('Export my data'), findsOneWidget);
         expect(find.text('Gear / Quiver'), findsOneWidget);
@@ -439,6 +445,50 @@ void main() {
         await _settle(tester);
       },
     );
+
+    testWidgets('Watch app row reflects the real WCSession state (A103)', (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      Widget app(WatchStatus state) => _profileApp(
+        prefs,
+        db,
+        extraOverrides: [watchStatusSourceProvider.overrideWithValue(FakeWatchStatusSource(state))],
+      );
+
+      await tester.pumpWidget(
+        app(
+          const WatchStatus(
+            supported: true,
+            isPaired: true,
+            isWatchAppInstalled: true,
+            activationState: 'activated',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('PAIRED ›'), findsOneWidget);
+      await _settle(tester);
+
+      await tester.pumpWidget(
+        app(
+          const WatchStatus(
+            supported: true,
+            isPaired: true,
+            isWatchAppInstalled: false,
+            activationState: 'activated',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('APP NOT INSTALLED ›'), findsOneWidget);
+
+      await tester.tap(find.text('Watch app'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Watch app on your iPhone'), findsOneWidget);
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      await _settle(tester);
+    });
 
     testWidgets('identity caption resolves the real home spot name by uuid (A74)', (tester) async {
       final KitePreferences prefs = await _prefsWith({'pref_home_spot': _kSpotUuid});
@@ -633,7 +683,15 @@ void main() {
         expect(find.textContaining('NO HOME SPOT'), findsNothing);
         expect(find.text('NOT SET ›'), findsNothing);
         expect(find.text('WING · INTERMEDIATE · —'), findsOneWidget);
-        expect(find.text('— ›'), findsOneWidget);
+        // '— ›' compare anche sulla riga Watch app (nessun bridge nativo nel
+        // test host, A103): scoping sulla riga Home spot per key.
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('profile-homespot-row')),
+            matching: find.text('— ›'),
+          ),
+          findsOneWidget,
+        );
         // Due superfici, una nota ciascuna: caption dell'header e sottotitolo
         // della riga settings.
         expect(
@@ -665,7 +723,15 @@ void main() {
 
         expect(find.textContaining('NO HOME SPOT'), findsNothing);
         expect(find.text('WING · INTERMEDIATE · —'), findsOneWidget);
-        expect(find.text('— ›'), findsOneWidget);
+        // '— ›' compare anche sulla riga Watch app (nessun bridge nativo nel
+        // test host, A103): scoping sulla riga Home spot per key.
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('profile-homespot-row')),
+            matching: find.text('— ›'),
+          ),
+          findsOneWidget,
+        );
         expect(
           find.text('Spot di casa non caricato — controlla la connessione.'),
           findsNWidgets(2),

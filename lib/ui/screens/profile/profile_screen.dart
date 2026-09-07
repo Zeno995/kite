@@ -32,9 +32,11 @@
 /// additive row (`Gear / Quiver` → `context.push(KiteRoutes.gear)`),
 /// appended after the mockup's own 7 settings rows, closing that gap.
 ///
-/// **Watch app status**: the green dot + `ULTRA 2` value is static —
-/// documented per task rule ("static for now"), there is no real
-/// Watch-pairing state anywhere in `lib/` to read.
+/// **Watch app status (A103 — REAL)**: `watchStatusProvider` (E3.12,
+/// `platform/watch_status.dart`) reads `WCSession` via the
+/// `kite/watch_status` channel — `PAIRED`/`NOT PAIRED`/`APP NOT INSTALLED`,
+/// or `—` when the state is unsupported or not yet known. Never the old
+/// hardcoded `ULTRA 2` with a static green dot.
 ///
 /// **Account row (T8 — REAL)**: added between the identity header and the
 /// PB grid, not part of the mockup. Reads `authUserProvider`
@@ -79,6 +81,7 @@ import '../../../data/session_providers.dart';
 import '../../../domain/community_models.dart';
 import '../../../domain/units.dart';
 import '../../../export/session_export.dart';
+import '../../../platform/watch_status.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
@@ -1275,13 +1278,7 @@ class _SettingsCard extends ConsumerWidget {
       ),
       // 'Appearance' rimossa: il tema segue il sistema (main.dart
       // `ThemeMode.system`) e non esiste alcuna preferenza da mostrare.
-      _SettingsRow(
-        colors: colors,
-        label: 'Watch app',
-        trailingText: 'ULTRA 2',
-        trailingColor: colors.ok,
-        trailingDotColor: colors.ok,
-      ),
+      _WatchRow(colors: colors),
       _SettingsRow(
         colors: colors,
         label: 'Measurement & tolerance',
@@ -1535,6 +1532,71 @@ class _SettingsRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Stato reale del Watch (A103): mai "ULTRA 2" con pallino verde hardcoded.
+/// Il tap apre un foglio con le istruzioni per lo stato corrente.
+class _WatchRow extends ConsumerWidget {
+  const _WatchRow({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final WatchPairing pairing =
+        ref.watch(watchStatusProvider).valueOrNull?.pairing ?? WatchPairing.unknown;
+    final (String text, Color? color) = switch (pairing) {
+      WatchPairing.ready => ('PAIRED', colors.ok),
+      WatchPairing.notPaired => ('NOT PAIRED', colors.alert),
+      WatchPairing.appNotInstalled => ('APP NOT INSTALLED', colors.alert),
+      WatchPairing.unsupported || WatchPairing.unknown => ('—', null),
+    };
+    return _SettingsRow(
+      colors: colors,
+      label: 'Watch app',
+      trailingText: text,
+      trailingColor: color,
+      trailingDotColor: color,
+      onTap: () => _showWatchHelpSheet(context, colors, pairing),
+    );
+  }
+}
+
+String _watchHelpText(WatchPairing pairing) => switch (pairing) {
+  WatchPairing.ready =>
+    'Your Apple Watch is paired and the Kite watch app is installed. Sessions land here automatically after you stop a recording.',
+  WatchPairing.notPaired =>
+    'No Apple Watch is paired with this iPhone. Pair one in the Watch app on your iPhone, then install Kite from its App Store tab.',
+  WatchPairing.appNotInstalled =>
+    'The Kite watch app is not installed. Open the Watch app on your iPhone, scroll to Available Apps and install Kite.',
+  WatchPairing.unsupported =>
+    'This device cannot pair with an Apple Watch. Recording requires an Apple Watch.',
+  WatchPairing.unknown =>
+    'Watch status is not available yet. Reopen the app with your Apple Watch nearby.',
+};
+
+void _showWatchHelpSheet(BuildContext context, KiteColors colors, WatchPairing pairing) {
+  unawaited(showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: colors.bgRaised,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(KiteRadii.r3)),
+    ),
+    builder: (BuildContext sheetContext) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(KiteSpacing.s5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Watch app', style: KiteText.titleSm(color: colors.textPrimary)),
+            const SizedBox(height: KiteSpacing.s4),
+            Text(_watchHelpText(pairing), style: KiteText.note(color: colors.textSecondary)),
+          ],
+        ),
+      ),
+    ),
+  ));
 }
 
 // ── Subscription card (MOCK — links to Paywall) ─────────────────────────
