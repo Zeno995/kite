@@ -244,6 +244,45 @@ void main() {
     await _settle(tester);
   });
 
+  testWidgets('sessione senza altimetro: nessuna altezza, ma i salti sono dichiarati', (
+    tester,
+  ) async {
+    await db.sessionDao.insertFullSession(
+      summary: SessionSummary(
+        id: 'no-baro-session',
+        sport: Sport.kite,
+        startedAt: DateTime(2026, 2, 2, 15),
+        durationS: 1800,
+        baroAvailable: false,
+      ),
+      metrics: const SessionMetrics(
+        speed: SpeedStats(
+          maxSpeedMs: 11,
+          avgMovingSpeedMs: 8,
+          distanceM: 9000,
+          movingTimeS: 1200,
+        ),
+        jumps: [],
+        maneuvers: [],
+        foil: null,
+        issues: [],
+        jumpsWithoutHeight: 4,
+      ),
+      cleanedTrack: const [],
+      spotName: 'No Baro Spot',
+    );
+
+    await tester.pumpWidget(_appWith(db, 'no-baro-session'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('4 jumps · height not measured'), findsOneWidget);
+    expect(find.text('Enable Motion & Fitness on the watch to measure height'),
+        findsOneWidget);
+    expect(find.text('0.00'), findsNothing, reason: 'mai un\'altezza inventata');
+
+    await _settle(tester);
+  });
+
   testWidgets(
     'shows the plain "New PB" tag with no delta for a first-ever PB '
     '(nothing to compare against)',

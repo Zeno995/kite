@@ -13,12 +13,15 @@ public struct LocationSample: Equatable {
   }
 }
 
+/// `altM` è `nil` quando il barometro non è disponibile o non autorizzato
+/// ("Movimento e fitness" negato): l'altezza dei salti NON è misurabile e non
+/// va sostituita con uno 0 — cfr. `SessionSummary.baroAvailable` (N317).
 public struct MotionSample: Equatable {
   public let tMs: Int
   public let vertG: Double
-  public let altM: Double
+  public let altM: Double?
 
-  public init(tMs: Int, vertG: Double, altM: Double) {
+  public init(tMs: Int, vertG: Double, altM: Double?) {
     self.tMs = tMs; self.vertG = vertG; self.altM = altM
   }
 }
@@ -27,12 +30,16 @@ public protocol LocationProviding: AnyObject {
   var onSample: ((LocationSample) -> Void)? { get set }
   func start()
   func stop()
+  /// N152: cadenza/profilo di consumo del provider. Chiamata solo sui CAMBI.
+  func setSamplingMode(_ mode: SamplingMode)
 }
 
 public protocol MotionProviding: AnyObject {
   var onSample: ((MotionSample) -> Void)? { get set }
   func start()
   func stop()
+  /// N152: cadenza/profilo di consumo del provider. Chiamata solo sui CAMBI.
+  func setSamplingMode(_ mode: SamplingMode)
 }
 
 public protocol WorkoutControlling: AnyObject {
@@ -68,9 +75,26 @@ public final class SessionRecorder {
   /// Timer per restare testabile in modo deterministico, cfr. contratto §Task6.
   private static let flushIntervalMs = 5000
 
+  /// N317: quanto si aspetta, **dall'avvio dei provider**, prima di dichiarare
+  /// alla UI che il barometro non misura. I primi campioni motion di ogni
+  /// sessione sono legittimamente senza quota (`CMAltimeter` consegna a ~1 Hz
+  /// e la prima lettura arriva dopo l'avvio di `deviceMotion`): dichiarare
+  /// subito "niente altezze" lampeggerebbe a ogni avvio. Cinque secondi non
+  /// li supera nessun barometro funzionante.
+  static let baroVerdictAfterMs = 5000
+
   private var jumpDetector = JumpDetector()
   private var imuAggregator = ImuAggregator()
   private var idleDetector = IdleDetector()
+  private var sampling = SamplingPolicy()
+
+  /// N317: prova che il barometro ha davvero prodotto una lettura in questa
+  /// sessione. Falso ⇒ nessuna altezza di salto è misurata.
+  private var sawBaro = false
+  /// `onBaroState` è emessa una volta sola per sessione, in un verso o
+  /// nell'altro: la UI al polso non deve poter sfarfallare fra "≈ H 2.1 m" e
+  /// "H —" a ogni buco di consegna dell'altimetro.
+  private var baroStateAnnounced = false
 
   private var id = ""
   private var sport: Sport = .kite
@@ -115,6 +139,13 @@ public final class SessionRecorder {
   /// N36: la sessione sembra finita e dimenticata. Il recorder NON si ferma da
   /// solo — chiede: chi osserva apre la conferma al polso (`AppModel`).
   public var onIdle: ((IdleReason) -> Void)?
+  /// N152: cambio di cadenza già applicato ai provider, per diagnostica e UI.
+  public var onSamplingMode: ((SamplingMode) -> Void)?
+  /// N317: verdetto sul barometro, una volta sola per sessione. `true` alla
+  /// prima quota misurata, `false` dopo `baroVerdictAfterMs` senza nessuna:
+  /// la InSessionView smette di mostrare l'altezza dei salti invece di
+  /// mostrarne una a 0,0 m.
+  public var onBaroState: ((Bool) -> Void)?
 
   /// I sensori sono agganciati e in ascolto. Serve a non fermarli due volte
   /// (fallimento HealthKit seguito da `stop()`) e a ignorare un `onFailure`
@@ -179,8 +210,10 @@ public final class SessionRecorder {
         // 0 metri mentre il cronometro continua, e la InSessionView mostrerebbe
         // un numero che contraddice la sessione (0,2 km su una da 15 km).
         accumulateDistance(tMs: p.tMs, speedMs: p.speedMs)
+        if p.baroAltM != nil { sawBaro = true }
       case .imu(let w):
         imuWindows.append(w); updateLastTMs(w.tMs)
+        if w.baroAltM != nil { sawBaro = true }
       case .jump(let j):
         jumps.append(j); lastJump = j
       }
@@ -195,6 +228,12 @@ public final class SessionRecorder {
     lastFixAccuracyM = trackPoints.last?.accuracyM
     liveNowTMs = lastTMs
     lastLiveSecond = -1
+    // N317: la prova che il barometro misurava è negli eventi già persistiti,
+    // esattamente come la deduce `PayloadAssembler` sul percorso di recovery.
+    // Senza questa lettura una sessione ripresa e fermata prima della prima
+    // quota post-ripresa dichiarerebbe `baroAvailable = false` e farebbe
+    // buttare via le altezze dei salti pre-crash, che erano misurate.
+    if sawBaro { announceBaroStateIfNeeded(true) }
 
     // `lastAltM` NON viene ripristinato dai `baroAltM` recuperati di proposito:
     // `CMAltimeter` fornisce quota RELATIVA e rifonda la propria origine ad ogni
@@ -247,6 +286,9 @@ public final class SessionRecorder {
     liveNowTMs = 0
     lastLiveSecond = -1
     tMsOffset = 0
+    sawBaro = false
+    baroStateAnnounced = false
+    sampling.reset()
     jumpDetector = JumpDetector()
     imuAggregator = ImuAggregator()
     idleDetector = IdleDetector()
@@ -262,6 +304,11 @@ public final class SessionRecorder {
     }
     location.onSample = { [weak self] sample in self?.handle(sample) }
     motion.onSample = { [weak self] sample in self?.handle(sample) }
+    // N152: ogni sessione (nuova o ripresa) parte a pieno regime — `sampling`
+    // è appena stato resettato e i provider possono essere rimasti in eco da
+    // una sessione precedente.
+    location.setSamplingMode(.full)
+    motion.setSamplingMode(.full)
     location.start()
     motion.start()
     sensorsRunning = true
@@ -323,7 +370,7 @@ public final class SessionRecorder {
     // `durationS` di una sessione già interrotta da crash non è ritenuto
     // significativo).
     let summary = SessionSummary(id: id, sport: sport, startedAt: startedAt,
-                                  durationS: lastTMs / 1000)
+                                  durationS: lastTMs / 1000, baroAvailable: sawBaro)
     return WatchPayload(summary: summary, track: trackPoints,
                          imu: imuWindows, jumpsOnDevice: jumps)
   }
@@ -371,6 +418,15 @@ public final class SessionRecorder {
     updateLastTMs(tMs)
     emitLive(nowTMs: tMs)
 
+    // N152: il gate di velocità vive qui perché la velocità arriva solo dal
+    // GPS. `observe` risponde solo sui cambi, quindi i provider vengono
+    // riconfigurati due volte per pausa, non a ogni fix.
+    if let mode = sampling.observe(speedMs: sample.speedMs, tMs: tMs) {
+      location.setSamplingMode(mode)
+      motion.setSamplingMode(mode)
+      onSamplingMode?(mode)
+    }
+
     // Il detector vede `tMs` (timeline della sessione), non `sample.tMs`
     // (timeline dei provider, rifondata a 0 da ogni `resume`): `tick(nowTMs:)`
     // è alimentato da un clock esterno sulla timeline della sessione e le due
@@ -388,7 +444,13 @@ public final class SessionRecorder {
 
   private func handle(_ sample: MotionSample) {
     let tMs = sample.tMs + tMsOffset
-    lastAltM = sample.altM
+    // N317: senza lettura barometrica `lastAltM` resta com'era (nil all'inizio
+    // della sessione), non torna a 0: uno 0 sarebbe una quota misurata.
+    if let alt = sample.altM {
+      lastAltM = alt
+      sawBaro = true
+      announceBaroStateIfNeeded(true)
+    }
 
     if let jump = jumpDetector.add(vertG: sample.vertG, altM: sample.altM, tMs: tMs) {
       jumps.append(jump)
@@ -434,6 +496,14 @@ public final class SessionRecorder {
     guard second != lastLiveSecond else { return }
     lastLiveSecond = second
 
+    // Il conto parte da `tMsOffset`, l'istante di sessione in cui i provider
+    // sono stati avviati (0 per una sessione nuova): dopo un `resume` la
+    // sessione è già a centinaia di secondi, ma l'altimetro è appena
+    // ripartito e ha diritto agli stessi cinque secondi.
+    if !sawBaro, liveNowTMs - tMsOffset >= Self.baroVerdictAfterMs {
+      announceBaroStateIfNeeded(false)
+    }
+
     let ageMs = lastFixTMs.map { liveNowTMs - $0 }
     let fresh = (ageMs ?? Int.max) <= WatchThresholds.gpsFixStaleAfterMs
     onLive?(LiveSnapshot(
@@ -441,6 +511,12 @@ public final class SessionRecorder {
       speedMs: fresh ? lastFixSpeedMs : nil,
       distanceM: distanceM,
       gps: GpsQuality.evaluate(lastFixAgeMs: ageMs, accuracyM: lastFixAccuracyM)))
+  }
+
+  private func announceBaroStateIfNeeded(_ available: Bool) {
+    guard !baroStateAnnounced else { return }
+    baroStateAnnounced = true
+    onBaroState?(available)
   }
 
   private func maybeFlush(_ tMs: Int) {

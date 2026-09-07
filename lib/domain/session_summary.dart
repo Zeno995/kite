@@ -6,11 +6,18 @@ class SessionSummary {
   final DateTime startedAt;
   final int durationS;
 
+  /// N317: `false` se il watch non aveva il barometro (o il permesso
+  /// "Movimento e fitness" era negato) — nessuna altezza di salto misurata.
+  /// Default `true`: i payload scritti prima di questo campo venivano da
+  /// watch con barometro attivo.
+  final bool baroAvailable;
+
   const SessionSummary({
     required this.id,
     required this.sport,
     required this.startedAt,
     required this.durationS,
+    this.baroAvailable = true,
   });
 
   Map<String, dynamic> toJson() => {
@@ -18,6 +25,7 @@ class SessionSummary {
         'sport': sport.name,
         'startedAt': startedAt.toIso8601String(),
         'durationS': durationS,
+        'baroAvailable': baroAvailable,
       };
 
   factory SessionSummary.fromJson(Map<String, dynamic> j) => SessionSummary(
@@ -25,5 +33,6 @@ class SessionSummary {
         sport: Sport.fromName(j['sport'] as String),
         startedAt: DateTime.parse(j['startedAt'] as String),
         durationS: j['durationS'] as int,
+        baroAvailable: j['baroAvailable'] as bool? ?? true,
       );
 }

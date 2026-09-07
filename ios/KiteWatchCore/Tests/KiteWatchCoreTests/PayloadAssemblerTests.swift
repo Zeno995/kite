@@ -75,4 +75,29 @@ final class PayloadAssemblerTests: XCTestCase {
     XCTAssertEqual(payload?.jumpsOnDevice.count, 1)
     XCTAssertEqual(payload?.imu.count, 1)
   }
+
+  /// N317: nel percorso di recovery il flag `sawBaro` del recorder live non
+  /// esiste più (l'app è morta). Una sola quota fra gli eventi persistiti
+  /// dimostra che il barometro stava misurando; nessuna, e le altezze
+  /// ricostruite varrebbero tutte 0.
+  func testBaroAvailabilityIsDeducedFromThePersistedQuotas() {
+    let draft = SessionSummaryDraft(id: "rec", sport: .kite,
+                                    startedAt: "2026-08-01T10:30:00.000Z")
+    let withoutBaro: [StoreEvent] = [
+      .started(draft),
+      .track(TrackPoint(tMs: 0, lat: 43, lon: 10, speedMs: 8)),
+      .imu(ImuWindow(tMs: 0, vertPeakG: 1.1, vertRmsG: 0.2, baroAltM: nil)),
+    ]
+    XCTAssertEqual(PayloadAssembler.assemble(events: withoutBaro)?.summary.baroAvailable, false)
+
+    let withImuBaro = withoutBaro + [
+      .imu(ImuWindow(tMs: 1000, vertPeakG: 1.1, vertRmsG: 0.2, baroAltM: 3.5)),
+    ]
+    XCTAssertEqual(PayloadAssembler.assemble(events: withImuBaro)?.summary.baroAvailable, true)
+
+    let withTrackBaro = withoutBaro + [
+      .track(TrackPoint(tMs: 1000, lat: 43, lon: 10, speedMs: 8, baroAltM: 3.5)),
+    ]
+    XCTAssertEqual(PayloadAssembler.assemble(events: withTrackBaro)?.summary.baroAvailable, true)
+  }
 }

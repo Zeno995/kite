@@ -49,4 +49,9 @@ public enum WatchThresholds {
   public static let gpsLostAfterMs = 30_000
   /// Intervallo minimo fra due feedback aptici di salto (ms).
   public static let jumpHapticMinIntervalMs = 1_000
+  /// Fermo continuo (sotto `idleSpeedMs`) oltre cui si scende a cadenza eco
+  /// (ms). Spec §4.1 "autonomia 5h+: campionamento adattivo", §12 "requisito,
+  /// non ottimizzazione". Un minuto: più lungo di qualsiasi pausa di manovra,
+  /// molto più corto di un'attesa di vento a riva.
+  public static let ecoAfterIdleMs = 60_000
 }

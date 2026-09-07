@@ -41,10 +41,15 @@ void main() {
   });
 
   test('il valore di kImuSampleHz è quello imposto dal watch', () {
-    // ios/KiteWatch/Sensors/MotionProvider.swift: deviceMotionUpdateInterval = 0.02
+    // ios/KiteWatch/Sensors/MotionProvider.swift, `interval(for:)`: la cadenza
+    // dipende dalla modalità di campionamento (N152). Il copy parla di 50 Hz e
+    // resta vero dove conta: `eco` (0.1 s = 10 Hz) scatta solo dopo un minuto
+    // continuo sotto `idleSpeedMs`, cioè da fermo, dove nessun salto e nessuna
+    // metrica sono misurabili — e si torna a `full` al primo fix in movimento.
     final File provider = File('ios/KiteWatch/Sensors/MotionProvider.swift');
     expect(provider.existsSync(), isTrue);
-    expect(provider.readAsStringSync(), contains('deviceMotionUpdateInterval = 0.02'));
+    expect(provider.readAsStringSync(),
+        contains('mode == .full ? 0.02 : 0.1'));
     expect(kImuSampleHz, 50);
   });
 }

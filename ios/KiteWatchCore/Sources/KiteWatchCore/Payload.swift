@@ -60,10 +60,30 @@ public struct SessionSummary: Codable, Equatable {
   /// DateTime.parse/toIso8601String lato Dart.
   public let startedAt: String
   public let durationS: Int
+  /// N317: `false` quando il barometro non ha prodotto nessuna lettura
+  /// (CMAltimeter non disponibile o "Movimento e fitness" negato). Le altezze
+  /// dei salti di questa sessione NON sono misurate e non vanno mostrate.
+  /// Default `true` per non toccare i call site esistenti (test/fixture).
+  public let baroAvailable: Bool
 
-  public init(id: String, sport: Sport, startedAt: String, durationS: Int) {
+  public init(id: String, sport: Sport, startedAt: String, durationS: Int,
+              baroAvailable: Bool = true) {
     self.id = id; self.sport = sport
     self.startedAt = startedAt; self.durationS = durationS
+    self.baroAvailable = baroAvailable
+  }
+
+  /// Decodifica tollerante: un payload scritto prima che il campo esistesse
+  /// (o dal lato Dart, che lo omette allo stesso modo) viene da un watch con
+  /// il barometro attivo — è l'unico caso in cui quei payload nascevano.
+  /// Il `Decodable` sintetizzato fallirebbe invece l'intera sessione.
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    id = try c.decode(String.self, forKey: .id)
+    sport = try c.decode(Sport.self, forKey: .sport)
+    startedAt = try c.decode(String.self, forKey: .startedAt)
+    durationS = try c.decode(Int.self, forKey: .durationS)
+    baroAvailable = try c.decodeIfPresent(Bool.self, forKey: .baroAvailable) ?? true
   }
 }
 

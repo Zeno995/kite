@@ -54,6 +54,16 @@ void main() {
     expect(WatchPayload.fromJson(j).summary.sport, Sport.wing);
   });
 
+  test('baroAvailable: assente = true (payload watch pre-N317), false rispettato', () {
+    expect(WatchPayload.fromJson(_validJson()).summary.baroAvailable, isTrue);
+
+    final j = _validJson();
+    (j['summary'] as Map<String, dynamic>)['baroAvailable'] = false;
+    final p = WatchPayload.fromJson(j);
+    expect(p.summary.baroAvailable, isFalse);
+    expect(WatchPayload.fromJson(p.toJson()).summary.baroAvailable, isFalse);
+  });
+
   test('Jump round-trip', () {
     const jump = Jump(tTakeoffMs: 1, airtimeMs: 2, heightM: 3.0, landingPeakG: 4.0);
     expect(Jump.fromJson(jump.toJson()).toJson(), jump.toJson());

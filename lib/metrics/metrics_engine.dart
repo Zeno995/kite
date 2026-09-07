@@ -1,3 +1,4 @@
+import '../domain/jump.dart';
 import '../domain/maneuver.dart';
 import '../domain/session_metrics.dart';
 import '../domain/session_wind.dart';
@@ -10,6 +11,7 @@ import 'foil_metrics.dart';
 import 'imu_index.dart';
 import 'jump_refiner.dart';
 import 'maneuver_detector.dart';
+import 'thresholds.dart';
 import 'track_analysis.dart';
 import 'upwind.dart';
 import 'wind.dart';
@@ -35,11 +37,25 @@ import 'wind.dart';
     forecastFromDeg: forecastWindFromDeg,
     travelAxisDeg: analysis.travelAxisDeg,
   );
-  final jumps = refineJumps(
-      onDevice: payload.jumpsOnDevice,
-      imu: payload.imu,
-      track: track,
-      imuIndex: imuIndex);
+  // N317: senza barometro le altezze on-device valgono tutte 0. Tenerle
+  // significherebbe scrivere PB e medie a 0.00 m; scartarle e dichiararne il
+  // numero è l'unica lettura onesta dei dati raccolti. Il gate è di sessione
+  // perché il barometro c'è o non c'è per l'intera registrazione.
+  final bool heightsMeasured = payload.summary.baroAvailable;
+  final jumps = heightsMeasured
+      ? refineJumps(
+          onDevice: payload.jumpsOnDevice,
+          imu: payload.imu,
+          track: track,
+          imuIndex: imuIndex)
+      : const <Jump>[];
+  // Stesso gate di airtime che `refineJumps` applica ai candidati: il
+  // conteggio mostrato è quello dei salti che sarebbero stati salti.
+  final int jumpsWithoutHeight = heightsMeasured
+      ? 0
+      : payload.jumpsOnDevice
+          .where((Jump j) => j.airtimeMs >= kJumpMinAirtimeMs)
+          .length;
   final List<Maneuver> maneuvers =
       detectManeuvers(track, wind: wind, analysis: analysis);
   // Una sola passata di bolina per sessione: la stessa statistica alimenta
@@ -82,6 +98,7 @@ import 'wind.dart';
     // campione che l'app non mostra non deve poter finire nel coach, nelle
     // statistiche o nel feed (fix round 1).
     upwind: upwind != null && upwind.isReliable ? upwind : null,
+    jumpsWithoutHeight: jumpsWithoutHeight,
   );
   return (metrics: metrics, cleanedTrack: track);
 }
@@ -140,5 +157,8 @@ SessionMetrics relabelWithWind({
     wind: wind,
     // Stesso gate di `analyzeSession` e della UI: vedi `UpwindStats.isReliable`.
     upwind: upwind.isReliable ? upwind : null,
+    // Il vento non c'entra con il barometro: il conteggio si conserva, non si
+    // ricalcola (qui il payload non c'è più).
+    jumpsWithoutHeight: metrics.jumpsWithoutHeight,
   );
 }

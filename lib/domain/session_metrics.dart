@@ -36,7 +36,12 @@ class SessionMetrics {
   /// convenzione `asse+90°`, ed è esattamente l'etichetta che N222 dichiara
   /// non fondata.
   ///
-  /// v4: blocco `upwind` (VMG e angolo al vento persistiti, N223).
+  /// v4: blocco `upwind` (VMG e angolo al vento persistiti, N223), e più
+  /// tardi `jumpsWithoutHeight` (N317) — aggiunto **senza** bump: è additivo
+  /// e opzionale in lettura (assente = 0), quindi un blob che lo contiene
+  /// resta leggibile da qualunque build che sappia leggere v4 e viceversa.
+  /// Alzare la versione qui avrebbe reso illeggibile lo storico alle build
+  /// precedenti per un contatore che sanno già ignorare.
   static const int currentVersion = 4;
 
   final SpeedStats speed;
@@ -58,6 +63,12 @@ class SessionMetrics {
   /// che l'app non sia disposta a mostrare.
   final UpwindStats? upwind;
 
+  /// N317: salti rilevati dal watch ma senza altezza misurabile (altimetro
+  /// non disponibile). Non entrano in [jumps] — un 0.00 m in PB, medie e
+  /// classifiche sarebbe un dato inventato — ma il conteggio resta visibile
+  /// in Session Detail.
+  final int jumpsWithoutHeight;
+
   const SessionMetrics({
     required this.speed,
     required this.jumps,
@@ -66,6 +77,7 @@ class SessionMetrics {
     required this.issues,
     this.wind,
     this.upwind,
+    this.jumpsWithoutHeight = 0,
   });
 
   Map<String, dynamic> toJson() => {
@@ -76,6 +88,7 @@ class SessionMetrics {
         'issues': issues.map((i) => i.toJson()).toList(),
         'wind': wind?.toJson(),
         'upwind': upwind?.toJson(),
+        'jumpsWithoutHeight': jumpsWithoutHeight,
       };
 
   /// [version] è `Sessions.metricsVersion` (o `metrics.v` lato server). I
@@ -117,6 +130,7 @@ class SessionMetrics {
       upwind: j['upwind'] is Map
           ? UpwindStats.fromJson((j['upwind'] as Map).cast<String, dynamic>())
           : null,
+      jumpsWithoutHeight: j['jumpsWithoutHeight'] as int? ?? 0,
     );
   }
 

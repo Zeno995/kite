@@ -184,9 +184,12 @@ struct InSessionView: View {
   }
 
   /// "≈ H 2.4m · 0.8s": la tilde dice che è la stima on-device (solo baro),
-  /// non il valore raffinato che l'iPhone mostrerà dopo l'ack.
+  /// non il valore raffinato che l'iPhone mostrerà dopo l'ack. Senza
+  /// barometro l'altezza non è misurata e diventa "—" (N317): l'airtime, che
+  /// viene dall'IMU, resta.
   private func jumpText(_ jump: Jump) -> String {
     let airtimeS = Double(jump.airtimeMs) / 1000
+    guard model.baroAvailable else { return String(format: "H — · %.1fs", airtimeS) }
     return String(format: "≈ H %.1fm · %.1fs", jump.heightM, airtimeS)
   }
 }

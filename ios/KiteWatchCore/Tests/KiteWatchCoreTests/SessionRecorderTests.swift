@@ -7,8 +7,11 @@ final class FakeLocationProvider: LocationProviding {
   var onSample: ((LocationSample) -> Void)?
   private(set) var startCount = 0
   private(set) var stopCount = 0
+  private(set) var modes: [SamplingMode] = []
   func start() { startCount += 1 }
   func stop() { stopCount += 1 }
+  func setSamplingMode(_ mode: SamplingMode) { modes.append(mode) }
+  func resetModes() { modes.removeAll() }
   func emit(_ s: LocationSample) { onSample?(s) }
 }
 
@@ -16,8 +19,11 @@ final class FakeMotionProvider: MotionProviding {
   var onSample: ((MotionSample) -> Void)?
   private(set) var startCount = 0
   private(set) var stopCount = 0
+  private(set) var modes: [SamplingMode] = []
   func start() { startCount += 1 }
   func stop() { stopCount += 1 }
+  func setSamplingMode(_ mode: SamplingMode) { modes.append(mode) }
+  func resetModes() { modes.removeAll() }
   func emit(_ s: MotionSample) { onSample?(s) }
 }
 
@@ -546,5 +552,142 @@ final class SessionRecorderTests: XCTestCase {
     XCTAssertTrue(idles.isEmpty, "il silenzio si misura dall'ultimo fix, non dalla ripresa")
     recorder.tick(nowTMs: 3500 + WatchThresholds.gpsSilenceAfterMs)
     XCTAssertEqual(idles, [.noGps])
+  }
+
+  // MARK: (17) N152 — la cadenza dei provider segue la velocità
+
+  func testProvidersSwitchToEcoWhenStoppedAndBackToFullWhenMoving() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
+    var announced: [SamplingMode] = []
+    recorder.onSamplingMode = { announced.append($0) }
+
+    try recorder.start(sport: .kite)
+    // `start` arma il pieno regime su entrambi i provider: da qui in poi
+    // conta solo quello che decide la policy.
+    XCTAssertEqual(location.modes, [.full])
+    XCTAssertEqual(motion.modes, [.full])
+    location.resetModes(); motion.resetModes()
+
+    location.emit(LocationSample(tMs: 0, lat: 43, lon: 10, speedMs: 0.2, accuracyM: 5))
+    XCTAssertEqual(motion.modes, [], "un solo fix da fermo non basta: si aspetta il minuto pieno")
+    location.emit(LocationSample(tMs: WatchThresholds.ecoAfterIdleMs, lat: 43, lon: 10,
+                                 speedMs: 0.2, accuracyM: 5))
+    XCTAssertEqual(motion.modes, [.eco])
+    XCTAssertEqual(location.modes, [.eco])
+
+    location.emit(LocationSample(tMs: WatchThresholds.ecoAfterIdleMs + 1000, lat: 43, lon: 10,
+                                 speedMs: 9.0, accuracyM: 5))
+    XCTAssertEqual(motion.modes, [.eco, .full])
+    XCTAssertEqual(location.modes, [.eco, .full])
+    XCTAssertEqual(announced, [.eco, .full], "chi osserva vede solo i cambi, non ogni fix")
+  }
+
+  // MARK: (18) N317 — senza altimetro nessuna altezza, e il payload lo dichiara
+
+  func testMissingBarometerMarksSummaryAndNeverInventsHeights() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
+    var baroStates: [Bool] = []
+    recorder.onBaroState = { baroStates.append($0) }
+
+    try recorder.start(sport: .kite)
+    // stesso stream di feedJumpStream ma senza quota (altM nil = baro negato)
+    var t = 0
+    func step(_ v: Double) { motion.emit(MotionSample(tMs: t, vertG: v, altM: nil)); t += 20 }
+    for _ in 0..<100 { step(1.0) }
+    step(4.5)
+    for _ in 0..<40 { step(0.1) }
+    step(3.5)
+    for _ in 0..<50 { step(1.0) }
+    // Il verdetto negativo non è istantaneo: il barometro consegna a ~1 Hz e
+    // i primi campioni motion di ogni sessione sono legittimamente senza
+    // quota. Qui il clock 1 Hz di AppModel porta la sessione oltre la soglia.
+    recorder.tick(nowTMs: 6000)
+
+    let payload = try recorder.stop()
+    XCTAssertEqual(payload.jumpsOnDevice.count, 1, "il salto si rileva lo stesso: vertG basta")
+    XCTAssertEqual(payload.jumpsOnDevice.first?.heightM, 0)
+    XCTAssertFalse(payload.summary.baroAvailable)
+    XCTAssertNil(payload.imu.first?.baroAltM)
+    XCTAssertEqual(baroStates, [false],
+                   "la UI al polso lo sa entro pochi secondi, una volta sola")
+
+    // Con il baro presente il flag torna true (controprova sullo stesso stream).
+    let motion2 = FakeMotionProvider()
+    let recorder2 = makeRecorder(FakeLocationProvider(), motion2,
+                                 FakeWorkoutController(), storeURL: tempFile())
+    var baroStates2: [Bool] = []
+    recorder2.onBaroState = { baroStates2.append($0) }
+    try recorder2.start(sport: .kite)
+    motion2.emit(MotionSample(tMs: 0, vertG: 1.0, altM: 3.0))
+    XCTAssertTrue(try recorder2.stop().summary.baroAvailable)
+    XCTAssertEqual(baroStates2, [true])
+
+    // Nessun campione motion: nessuna prova di barometro, flag false.
+    let recorder3 = makeRecorder(FakeLocationProvider(), FakeMotionProvider(),
+                                 FakeWorkoutController(), storeURL: tempFile())
+    try recorder3.start(sport: .kite)
+    XCTAssertFalse(try recorder3.stop().summary.baroAvailable)
+  }
+
+  /// N317 dopo un crash: le quote sono negli eventi già persistiti. Senza
+  /// questa lettura una sessione ripresa e fermata prima della prima quota
+  /// post-ripresa dichiarerebbe `baroAvailable = false` e farebbe scartare a
+  /// valle altezze che erano state misurate davvero.
+  func testResumedSessionInheritsTheBarometerEvidenceFromTheRecoveredEvents() throws {
+    let draft = SessionSummaryDraft(id: "crash-baro", sport: .kite, startedAt: crashedStartedAt)
+    let withBaro: [StoreEvent] = [
+      .started(draft),
+      .track(TrackPoint(tMs: 0, lat: 43, lon: 10, speedMs: 8)),
+      .imu(ImuWindow(tMs: 0, vertPeakG: 1.1, vertRmsG: 0.2, baroAltM: 4.0)),
+    ]
+    let resumedAt = fixedDate.addingTimeInterval(30)
+    let recorder = makeRecorder(FakeLocationProvider(), FakeMotionProvider(),
+                                FakeWorkoutController(), storeURL: tempFile(),
+                                now: { resumedAt })
+    var baroStates: [Bool] = []
+    recorder.onBaroState = { baroStates.append($0) }
+    try recorder.resume(draft: draft, events: withBaro, recovered: "hk")
+    XCTAssertTrue(try recorder.stop().summary.baroAvailable)
+    XCTAssertEqual(baroStates, [true])
+
+    // Stessi eventi senza nessuna quota: il verdetto resta negativo.
+    let withoutBaro: [StoreEvent] = [
+      .started(draft),
+      .track(TrackPoint(tMs: 0, lat: 43, lon: 10, speedMs: 8)),
+      .imu(ImuWindow(tMs: 0, vertPeakG: 1.1, vertRmsG: 0.2, baroAltM: nil)),
+    ]
+    let motion2 = FakeMotionProvider()
+    let recorder2 = makeRecorder(FakeLocationProvider(), motion2,
+                                 FakeWorkoutController(), storeURL: tempFile(),
+                                 now: { resumedAt })
+    var baroStates2: [Bool] = []
+    recorder2.onBaroState = { baroStates2.append($0) }
+    try recorder2.resume(draft: draft, events: withoutBaro, recovered: "hk")
+    // Il verdetto negativo si conta dall'avvio dei provider, non dall'inizio
+    // della sessione: qui la sessione è già a 30 s ma l'altimetro è appena
+    // ripartito, e la sua prima lettura arriva un secondo dopo.
+    motion2.emit(MotionSample(tMs: 0, vertG: 1.0, altM: nil))
+    motion2.emit(MotionSample(tMs: 1000, vertG: 1.0, altM: 7.5))
+    XCTAssertEqual(baroStates2, [true], "nessun verdetto affrettato dopo una ripresa")
+    XCTAssertTrue(try recorder2.stop().summary.baroAvailable)
+
+    // Senza mai una lettura, invece, il verdetto arriva — cinque secondi dopo
+    // la ripresa, non subito.
+    let motion3 = FakeMotionProvider()
+    let recorder3 = makeRecorder(FakeLocationProvider(), motion3,
+                                 FakeWorkoutController(), storeURL: tempFile(),
+                                 now: { resumedAt })
+    var baroStates3: [Bool] = []
+    recorder3.onBaroState = { baroStates3.append($0) }
+    try recorder3.resume(draft: draft, events: withoutBaro, recovered: "hk")
+    recorder3.tick(nowTMs: SessionRecorder.baroVerdictAfterMs - 1000)
+    XCTAssertEqual(baroStates3, [])
+    recorder3.tick(nowTMs: SessionRecorder.baroVerdictAfterMs)
+    XCTAssertEqual(baroStates3, [false])
+    XCTAssertFalse(try recorder3.stop().summary.baroAvailable)
   }
 }

@@ -13,6 +13,7 @@ final class LocationProvider: NSObject, LocationProviding, CLLocationManagerDele
   private let manager = CLLocationManager()
   private var startDate: Date?
   private var lastSample: LocationSample?
+  private var mode: SamplingMode = .full
   private var authContinuation: CheckedContinuation<PermissionState, Never>?
   private let locationLog = Logger(subsystem: "com.enzocorsiero.kite.watch", category: "LocationProvider")
 
@@ -38,6 +39,10 @@ final class LocationProvider: NSObject, LocationProviding, CLLocationManagerDele
   func start() {
     startDate = Date()
     lastSample = nil
+    // N152: una sessione precedente può aver lasciato il profilo in eco.
+    mode = .full
+    manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
+    manager.distanceFilter = kCLDistanceFilterNone
     // Legale su watchOS solo con una sessione HKWorkoutSession attiva (già
     // avviata da WorkoutController prima di qui, cfr. AppModel.beginSession):
     // senza questo flag il GPS si ferma non appena il display si spegne
@@ -48,6 +53,18 @@ final class LocationProvider: NSObject, LocationProviding, CLLocationManagerDele
 
   func stop() {
     manager.stopUpdatingLocation()
+  }
+
+  /// N152: da fermo BestForNavigation non serve (è il profilo GPS più
+  /// costoso) e un `distanceFilter` di 10 m evita di svegliare il chip a ogni
+  /// oscillazione del fix a riva.
+  func setSamplingMode(_ mode: SamplingMode) {
+    guard mode != self.mode else { return }
+    self.mode = mode
+    manager.desiredAccuracy = mode == .full ? kCLLocationAccuracyBestForNavigation
+                                            : kCLLocationAccuracyBest
+    manager.distanceFilter = mode == .full ? kCLDistanceFilterNone : 10
+    locationLog.info("profilo GPS → \(mode == .full ? "BestForNavigation" : "Best/10m", privacy: .public)")
   }
 
   func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {

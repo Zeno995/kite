@@ -46,6 +46,30 @@ final class PayloadTests: XCTestCase {
     XCTAssertEqual(Iso8601Millis.format(date), "2026-08-01T10:30:00.000Z")
   }
 
+  /// N317: il flag di sessione viaggia nel JSON e un payload scritto prima
+  /// che il campo esistesse si legge come "barometro c'era" — è ciò che era
+  /// vero per ogni watch che li ha prodotti.
+  func testBaroAvailableIsEncodedAndDefaultsToTrueWhenTheKeyIsMissing() throws {
+    let data = try makePayload().jsonData()
+    let obj = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    XCTAssertEqual((obj["summary"] as! [String: Any])["baroAvailable"] as? Bool, true)
+
+    var legacy = obj
+    var summary = legacy["summary"] as! [String: Any]
+    summary.removeValue(forKey: "baroAvailable")
+    legacy["summary"] = summary
+    let legacyData = try JSONSerialization.data(withJSONObject: legacy)
+    let decoded = try JSONDecoder().decode(WatchPayload.self, from: legacyData)
+    XCTAssertTrue(decoded.summary.baroAvailable)
+
+    let denied = SessionSummary(id: "no-baro", sport: .kite,
+                                startedAt: "2026-08-01T10:30:00.000Z", durationS: 10,
+                                baroAvailable: false)
+    let back = try JSONDecoder().decode(SessionSummary.self,
+                                        from: try JSONEncoder().encode(denied))
+    XCTAssertFalse(back.baroAvailable)
+  }
+
   func testWingSportName() throws {
     let data = try JSONEncoder().encode(Sport.wing)
     XCTAssertEqual(String(data: data, encoding: .utf8), "\"wing\"")

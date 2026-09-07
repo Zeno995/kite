@@ -50,6 +50,29 @@ void main() {
     expect(r.cleanedTrack, isNotEmpty);
   });
 
+  test('senza barometro i salti non entrano nelle metriche ma vengono contati', () {
+    final s = buildKiteSession();               // 2 salti, baro presente
+    final noBaro = WatchPayload(
+      summary: SessionSummary(
+        id: s.payload.summary.id,
+        sport: s.payload.summary.sport,
+        startedAt: s.payload.summary.startedAt,
+        durationS: s.payload.summary.durationS,
+        baroAvailable: false,
+      ),
+      track: s.payload.track,
+      imu: s.payload.imu,
+      jumpsOnDevice: s.payload.jumpsOnDevice,
+    );
+
+    final r = analyzeSession(noBaro);
+    expect(r.metrics.jumps, isEmpty,
+        reason: 'nessuna altezza misurata: mai un 0.0 in PB/medie/classifiche');
+    expect(r.metrics.jumpsWithoutHeight, 2);
+    expect(r.metrics.speed.maxSpeedMs, closeTo(12, 0.5), reason: 'il resto resta intatto');
+    expect(SessionMetrics.fromJson(r.metrics.toJson()).jumpsWithoutHeight, 2);
+  });
+
   test('sessione wing: foil popolato, zero salti', () {
     final s = buildWingSession();
     final r = analyzeSession(s.payload);

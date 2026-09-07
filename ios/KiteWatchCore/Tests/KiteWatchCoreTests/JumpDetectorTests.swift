@@ -206,7 +206,8 @@ final class JumpDetectorTests: XCTestCase {
     XCTAssertEqual(d.rejectedOverMaxAirtimeCount, 1, "lo scarto è osservabile, non silenzioso")
   }
 
-  // MARK: quota assente (E3.9 renderà opzionale anche MotionSample.altM)
+  // MARK: quota assente (da E3.9 `MotionSample.altM` è opzionale: il
+  // barometro negato arriva fin qui come `nil`)
 
   func testJumpWithoutAltitudeKeepsAirtimeAndReportsZeroHeight() {
     var d = JumpDetector()

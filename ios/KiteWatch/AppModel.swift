@@ -53,6 +53,10 @@ public final class AppModel {
   /// presentazione, non di stato applicativo).
   public private(set) var live = LiveSnapshot(elapsedS: 0, speedMs: nil, distanceM: 0, gps: .searching)
   public private(set) var lastJump: Jump?
+  /// N317: il barometro di questa sessione misura davvero. Finché è `false`
+  /// la InSessionView mostra `H —` invece di un'altezza a 0,0 m. Parte `true`
+  /// (il caso normale) e il recorder ne dà il verdetto una volta sola.
+  public private(set) var baroAvailable = true
   /// N59: Water Lock attivato all'avvio di questa sessione (schermo bloccato,
   /// corona per uscire). watchOS non notifica l'uscita manuale dal Water Lock,
   /// quindi questo resta vero per tutta la sessione: dice "l'abbiamo acceso",
@@ -317,6 +321,10 @@ public final class AppModel {
         self.lastError = .workoutFailed(error.localizedDescription)
         self.stop()
       }
+    }
+    // N317: verdetto sul barometro, una volta sola per sessione.
+    recorder.onBaroState = { [weak self] available in
+      DispatchQueue.main.async { self?.baroAvailable = available }
     }
     // N36: il recorder non si ferma da solo, chiede. Qui nasce il countdown.
     recorder.onIdle = { [weak self] reason in

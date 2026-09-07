@@ -266,7 +266,10 @@ class _SessionDetailBody extends ConsumerWidget {
                     ),
                   ),
                 ] else
-                  _EmptyJumpsCard(colors: colors),
+                  _EmptyJumpsCard(
+                    colors: colors,
+                    jumpsWithoutHeight: detail.metrics.jumpsWithoutHeight,
+                  ),
                 const SizedBox(height: KiteSpacing.s4),
                 _MetricGrid(tiles: tiles),
                 const SizedBox(height: KiteSpacing.s2),
@@ -1227,21 +1230,43 @@ class _HeroJumpCard extends StatelessWidget {
 }
 
 class _EmptyJumpsCard extends StatelessWidget {
-  const _EmptyJumpsCard({required this.colors});
+  const _EmptyJumpsCard({required this.colors, this.jumpsWithoutHeight = 0});
 
   final KiteColors colors;
 
+  /// N317: salti realmente rilevati ma senza altezza misurabile. Diverso da
+  /// "nessun salto": va detto, con il motivo e senza inventare un numero.
+  final int jumpsWithoutHeight;
+
+  String get _jumpWord => jumpsWithoutHeight == 1 ? 'jump' : 'jumps';
+
   @override
   Widget build(BuildContext context) {
+    final bool measured = jumpsWithoutHeight == 0;
     return KiteCard(
       colors: colors,
       child: Center(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 22),
-          child: Text(
-            'No jumps this session',
-            textAlign: TextAlign.center,
-            style: KiteText.note(color: colors.textTertiary),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                measured
+                    ? 'No jumps this session'
+                    : '$jumpsWithoutHeight $_jumpWord · height not measured',
+                textAlign: TextAlign.center,
+                style: KiteText.note(color: colors.textTertiary),
+              ),
+              if (!measured) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Enable Motion & Fitness on the watch to measure height',
+                  textAlign: TextAlign.center,
+                  style: KiteText.note(color: colors.textTertiary),
+                ),
+              ],
+            ],
           ),
         ),
       ),

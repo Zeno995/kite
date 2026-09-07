@@ -59,8 +59,15 @@ public enum PayloadAssembler {
     }
 
     guard let draft else { return nil }
+    // N317 — percorso di recovery: il flag `sawBaro` del recorder live non è
+    // persistito, quindi si deduce dagli eventi. Una sola quota diversa da
+    // nil in una finestra imu (o in un track point) dimostra che il
+    // barometro stava misurando. Se non ce n'è nessuna, tutte le altezze
+    // ricostruite varrebbero comunque 0: dichiararlo è l'unica lettura onesta.
+    let baroSeen = imu.contains { $0.baroAltM != nil } || track.contains { $0.baroAltM != nil }
     let summary = SessionSummary(id: draft.id, sport: draft.sport,
-                                  startedAt: draft.startedAt, durationS: lastTMs / 1000)
+                                  startedAt: draft.startedAt, durationS: lastTMs / 1000,
+                                  baroAvailable: baroSeen)
     return WatchPayload(summary: summary, track: track, imu: imu, jumpsOnDevice: jumps)
   }
 }
