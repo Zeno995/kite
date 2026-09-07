@@ -181,12 +181,12 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 - [x] E3.6 — Scarta sessioni vuote/brevi, stop asincrono con stato "salvataggio" (chiude: N167, N231, N268) · 9e04047
 - [x] E3.7 — LiveSnapshot — timer indipendente dal GPS, stato GPS/water lock, haptic al salto, durata con ore (chiude: N157, N158, N59, N164) · 16b6b85
 - [x] E3.8 — Tap target 56 pt, sport ricordato, altezze etichettate come stima, stato di sync visibile (chiude: N163, N172, N236, N166) · 2c50d92
-- [ ] E3.9 — Campionamento adattivo sotto soglia di velocità e altimetro assente senza altezze inventate (chiude: N152, N317)
-- [ ] E3.10 — WatchInbox — quarantena dei payload irrecuperabili, ack serializzato, drain su scene e handshake `ready` (chiude: A32, A87, N4, N154, N155)
-- [ ] E3.11 — Backoff dei trasferimenti, esito del transfer loggato, target `KiteWatchTests` (chiude: N160, N161, N5)
-- [ ] E3.12 — Stato reale dell'Apple Watch — canale `kite/watch_status`, provider Dart, Home a tre rami (chiude: C1)
-- [ ] E3.13 — `WKBackgroundModes` ripulito e guardia sul plist; Action Button e "riassunto subito" come decisioni datate **[UTENTE]** (chiude: N118, N57, N62)
-- [ ] E3.14 — DistanceAccumulator — distanza del watch uguale a quella dell'iPhone, gap GPS scartati (chiude: N165)
+- [x] E3.9 — Campionamento adattivo sotto soglia di velocità e altimetro assente senza altezze inventate (chiude: N152, N317) · eb4e850
+- [x] E3.10 — WatchInbox — quarantena dei payload irrecuperabili, ack serializzato, drain su scene e handshake `ready` (chiude: A32, A87, N4, N154, N155) · d3ac755
+- [x] E3.11 — Backoff dei trasferimenti, esito del transfer loggato, target `KiteWatchTests` (chiude: N160, N161, N5) · e0a68ea
+- [x] E3.12 — Stato reale dell'Apple Watch — canale `kite/watch_status`, provider Dart, Home a tre rami (chiude: C1) · 5e4fdc4
+- [x] E3.13 — `WKBackgroundModes` ripulito e guardia sul plist; Action Button e "riassunto subito" come decisioni datate **[UTENTE]** (chiude: N118, N57, N62) · 1415124
+- [x] E3.14 — DistanceAccumulator — distanza del watch uguale a quella dell'iPhone, gap GPS scartati (chiude: N165) · 5eb6c60
 
 ### E4 — Funzionalità Must mancanti (MVP)  ·  [`E4-mvp-gaps.md`](2026-09-04-kite-release-readiness/E4-mvp-gaps.md)
 
