@@ -145,6 +145,8 @@ class MetricTile extends StatelessWidget {
             ),
         ],
       ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
     );
   }
 
@@ -165,14 +167,24 @@ class MetricTile extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.end,
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildValueWithUnit(),
-            const SizedBox(height: 5),
-            MonoLabel(label, color: colors.textTertiary),
-          ],
+        // Il tile è largo metà griglia: a 375pt (o con Dynamic Type) valore
+        // e label devono stringersi accanto alla delta chip invece di
+        // spingere la Row fuori dal riquadro.
+        Flexible(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildValueWithUnit(),
+              const SizedBox(height: 5),
+              MonoLabel(
+                label,
+                color: colors.textTertiary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
         ),
         if (deltaValue != null && deltaDirection != null)
           DeltaChip(
@@ -194,10 +206,12 @@ class MetricTile extends StatelessWidget {
           textBaseline: TextBaseline.alphabetic,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            _buildValueWithUnit(),
+            Flexible(child: _buildValueWithUnit()),
             if (fraction != null)
               Text(
                 fraction!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontSize: 9,

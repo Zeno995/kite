@@ -78,8 +78,13 @@ class KitePreferences {
   /// `'private'` (default, allineato a `Sessions.visibility` in db.dart),
   /// `'followers'` o `'public'`. Solo un default del selettore — non cambia
   /// mai da sola la visibilità di una sessione già pubblicata.
-  String get defaultVisibility =>
-      _prefs.getString(_kDefaultVisibility) ?? 'private';
+  String get defaultVisibility => chosenDefaultVisibility ?? 'private';
+
+  /// La stessa preferenza senza fallback: `null` finché l'utente non l'ha
+  /// scelta in Profilo. Serve al selettore di publish, che deve distinguere
+  /// una "Privata" scelta davvero da "nessuna scelta" (A23): nel secondo
+  /// caso parte dal default di prodotto, non da quello di colonna.
+  String? get chosenDefaultVisibility => _prefs.getString(_kDefaultVisibility);
   Future<void> setDefaultVisibility(String value) =>
       _prefs.setString(_kDefaultVisibility, value);
 

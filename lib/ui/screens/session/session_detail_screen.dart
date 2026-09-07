@@ -45,6 +45,7 @@ import '../../../metrics/upwind.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
+import '../../foundation/track_geometry.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
 import '../../foundation/widgets/delta_chip.dart';
@@ -739,6 +740,19 @@ class _MapPlate extends StatefulWidget {
 class _MapPlateState extends State<_MapPlate> {
   _MapMode _mode = _MapMode.speed;
 
+  /// Sottocampionamento ricalcolato solo quando cambia l'istanza della
+  /// traccia, mai a ogni build (e quindi mai a ogni frame di scroll).
+  List<TrackPoint>? _plottedSource;
+  List<TrackPoint> _plotted = const <TrackPoint>[];
+
+  List<TrackPoint> get _plottedTrack {
+    if (!identical(_plottedSource, widget.track)) {
+      _plottedSource = widget.track;
+      _plotted = subsampleTrack(widget.track);
+    }
+    return _plotted;
+  }
+
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = widget.colors;
@@ -760,23 +774,34 @@ class _MapPlateState extends State<_MapPlate> {
           ),
           if (hasTrack)
             Positioned.fill(
-              child: CustomPaint(
-                painter: _TrackPainter(
-                  track: widget.track,
-                  jumps: widget.jumps,
-                  mode: _mode,
-                  trackColor: colors.measure,
-                  offColor: colors.textTertiary,
-                  jumpColor: colors.signal,
-                  startColor: colors.textPrimary,
-                  // Decorative track-scale tick, not a control boundary —
-                  // [hairline] (fix round 1, N292 review: this line drew
-                  // 3.2x heavier in light theme with no test covering it).
-                  scaleColor: colors.hairline,
-                  scaleLabelColor: colors.textTertiary,
-                  // N280: la label della scala passa da `TextPainter`, che
-                  // ignora il textScaler dell'albero.
-                  textScale: MediaQuery.textScalerOf(context).scale(1),
+              // N254: senza questo confine `_RenderSingleChildViewport`
+              // marca l'intero sottoalbero come "needs paint" a ogni frame
+              // di scroll e il painter riesegue `paint()` per intero,
+              // qualunque cosa dica `shouldRepaint`.
+              child: RepaintBoundary(
+                key: const ValueKey('sessionTrackPlate'),
+                child: CustomPaint(
+                  isComplex: true,
+                  willChange: false,
+                  painter: _TrackPainter(
+                    // Sottocampionata: un plate da 170px non può mostrare
+                    // più di ~400 segmenti (N254).
+                    track: _plottedTrack,
+                    jumps: widget.jumps,
+                    mode: _mode,
+                    trackColor: colors.measure,
+                    offColor: colors.textTertiary,
+                    jumpColor: colors.signal,
+                    startColor: colors.textPrimary,
+                    // Decorative track-scale tick, not a control boundary —
+                    // [hairline] (fix round 1, N292 review: this line drew
+                    // 3.2x heavier in light theme with no test covering it).
+                    scaleColor: colors.hairline,
+                    scaleLabelColor: colors.textTertiary,
+                    // N280: la label della scala passa da `TextPainter`, che
+                    // ignora il textScaler dell'albero.
+                    textScale: MediaQuery.textScalerOf(context).scale(1),
+                  ),
                 ),
               ),
             )
@@ -944,7 +969,7 @@ class _GridPainter extends CustomPainter {
 /// per-point telemetry already in `track`, not a fabricated "on foil" flag
 /// the DB doesn't capture.
 class _TrackPainter extends CustomPainter {
-  const _TrackPainter({
+  _TrackPainter({
     required this.track,
     required this.jumps,
     required this.mode,
@@ -957,6 +982,7 @@ class _TrackPainter extends CustomPainter {
     required this.textScale,
   });
 
+  /// Già sottocampionata dal chiamante (`_MapPlateState._plottedTrack`).
   final List<TrackPoint> track;
   final List<Jump> jumps;
   final _MapMode mode;
@@ -972,6 +998,11 @@ class _TrackPainter extends CustomPainter {
 
   static const double _pad = 16;
   static const double _scaleBarPx = 50;
+
+  /// Memo dell'etichetta di scala: il layout di un `TextPainter` è la parte
+  /// cara e dipende solo dal testo (colore e scala sono già nella chiave).
+  String? _scaleKey;
+  TextPainter? _scalePainter;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -992,61 +1023,44 @@ class _TrackPainter extends CustomPainter {
         ? 1e-9
         : maxLon - minLon;
 
-    Offset project(TrackPoint p) {
-      final double nx = (p.lon - minLon) / lonSpan;
-      final double ny = (p.lat - minLat) / latSpan;
-      return Offset(
-        _pad + nx * (size.width - 2 * _pad),
-        _pad + (1 - ny) * (size.height - 2 * _pad),
-      );
-    }
+    // Una sola proiezione per paint, riusata da polilinea, salti e start.
+    final List<Offset> pts = <Offset>[
+      for (final TrackPoint p in track)
+        Offset(
+          _pad + ((p.lon - minLon) / lonSpan) * (size.width - 2 * _pad),
+          _pad + (1 - (p.lat - minLat) / latSpan) * (size.height - 2 * _pad),
+        ),
+    ];
 
     if (mode == _MapMode.speed) {
-      final Path path = Path();
-      for (var i = 0; i < track.length; i++) {
-        final Offset o = project(track[i]);
-        if (i == 0) {
-          path.moveTo(o.dx, o.dy);
-        } else {
-          path.lineTo(o.dx, o.dy);
-        }
+      final Path path = Path()..moveTo(pts.first.dx, pts.first.dy);
+      for (var i = 1; i < pts.length; i++) {
+        path.lineTo(pts[i].dx, pts[i].dy);
       }
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = trackColor
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      );
+      canvas.drawPath(path, _strokePaint(trackColor));
     } else {
-      for (var i = 1; i < track.length; i++) {
-        final Offset a = project(track[i - 1]);
-        final Offset b = project(track[i]);
-        final bool onFoil = track[i].speedMs >= kFoilMinSpeedMs;
-        canvas.drawLine(
-          a,
-          b,
-          Paint()
-            ..color = onFoil ? trackColor : offColor
-            ..strokeWidth = 2
-            ..strokeCap = StrokeCap.round,
-        );
+      // Due soli Path (on/off foil) invece di un `Paint` + `drawLine` per
+      // segmento (N254).
+      final Path onFoil = Path();
+      final Path offFoil = Path();
+      for (var i = 1; i < pts.length; i++) {
+        final Path target = track[i].speedMs >= kFoilMinSpeedMs
+            ? onFoil
+            : offFoil;
+        target
+          ..moveTo(pts[i - 1].dx, pts[i - 1].dy)
+          ..lineTo(pts[i].dx, pts[i].dy);
       }
+      canvas.drawPath(offFoil, _strokePaint(offColor));
+      canvas.drawPath(onFoil, _strokePaint(trackColor));
     }
 
     final Paint jumpPaint = Paint()..color = jumpColor;
     for (final Jump jump in jumps) {
-      final TrackPoint nearest = track.reduce(
-        (a, b) =>
-            (a.tMs - jump.tTakeoffMs).abs() <= (b.tMs - jump.tTakeoffMs).abs()
-            ? a
-            : b,
-      );
-      canvas.drawCircle(project(nearest), 4, jumpPaint);
+      final int i = nearestTrackIndex(track, jump.tTakeoffMs);
+      if (i >= 0) canvas.drawCircle(pts[i], 4, jumpPaint);
     }
-    canvas.drawCircle(project(track.first), 3.5, Paint()..color = startColor);
+    canvas.drawCircle(pts.first, 3.5, Paint()..color = startColor);
 
     // Scale bar — top-right, real geographic width of this track's own
     // bounding box (haversine across it at its vertical midpoint), the same
@@ -1056,8 +1070,7 @@ class _TrackPainter extends CustomPainter {
     final double widthM = haversineM(midLat, minLon, midLat, maxLon);
     final double contentWidthPx = size.width - 2 * _pad;
     if (widthM > 0 && contentWidthPx > 0) {
-      final double metersPerPixel = widthM / contentWidthPx;
-      final double meters = metersPerPixel * _scaleBarPx;
+      final double meters = (widthM / contentWidthPx) * _scaleBarPx;
       final String label = meters >= 1000
           ? '${(meters / 1000).toStringAsFixed(1)} KM'
           : '${meters.round()} M';
@@ -1070,19 +1083,36 @@ class _TrackPainter extends CustomPainter {
           ..color = scaleColor
           ..strokeWidth = 1,
       );
-      final TextPainter tp = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: TextStyle(
-            fontFamily: 'IBMPlexMono',
-            fontSize: 9 * textScale,
-            color: scaleLabelColor,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
+      final TextPainter tp = _scaleLabelPainter(label);
       tp.paint(canvas, Offset(right - tp.width, top + 4));
     }
+  }
+
+  Paint _strokePaint(Color color) => Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+
+  TextPainter _scaleLabelPainter(String label) {
+    final String key = '$label|${scaleLabelColor.toARGB32()}|$textScale';
+    final TextPainter? cached = _scalePainter;
+    if (cached != null && _scaleKey == key) return cached;
+    final TextPainter tp = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: TextStyle(
+          fontFamily: 'IBMPlexMono',
+          fontSize: 9 * textScale,
+          color: scaleLabelColor,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    _scaleKey = key;
+    _scalePainter = tp;
+    return tp;
   }
 
   @override
@@ -1117,8 +1147,25 @@ class _BestJumpRow extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        MonoLabel('Best jump · #$index · $hm', color: colors.textTertiary),
-        if (pbLabel != null) MonoLabel(pbLabel!, color: colors.signal),
+        Flexible(
+          child: MonoLabel(
+            'Best jump · #$index · $hm',
+            color: colors.textTertiary,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (pbLabel != null) ...[
+          const SizedBox(width: 8),
+          Flexible(
+            child: MonoLabel(
+              pbLabel!,
+              color: colors.signal,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1175,66 +1222,100 @@ class _HeroJumpCard extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        units.height(jump.heightM),
-                        style: _heroHeightStyle(colors.signal),
-                      ),
-                      const SizedBox(height: 7),
-                      MonoLabel('Height ${units.heightUnit.toLowerCase()}', color: colors.textMuted),
-                    ],
+                  Flexible(
+                    flex: 4,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // A77: un'altezza a due cifre (o il Dynamic Type)
+                        // faceva sforare il numerale da 56px fuori dalla
+                        // card. Ora si rimpicciolisce invece di tagliarsi.
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.bottomLeft,
+                          child: Text(
+                            units.height(jump.heightM),
+                            style: _heroHeightStyle(colors.signal),
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        MonoLabel(
+                          'Height ${units.heightUnit.toLowerCase()}',
+                          color: colors.textMuted,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(width: 14),
-                  SizedBox(
-                    width: 100,
-                    height: 56,
-                    child: SparkArc(color: colors.measure, showApexDot: true),
+                  Flexible(
+                    flex: 3,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 100),
+                      child: SizedBox(
+                        height: 56,
+                        child: SparkArc(color: colors.measure, showApexDot: true),
+                      ),
+                    ),
                   ),
-                  const Spacer(),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            (jump.airtimeMs / 1000).toStringAsFixed(2),
-                            style: TextStyle(
-                              fontFamily: 'IBMPlexMono',
-                              fontWeight: FontWeight.w600,
-                              fontSize: 20,
-                              color: colors.textPrimary,
+                  const SizedBox(width: 14),
+                  Flexible(
+                    flex: 3,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              (jump.airtimeMs / 1000).toStringAsFixed(2),
+                              style: TextStyle(
+                                fontFamily: 'IBMPlexMono',
+                                fontWeight: FontWeight.w600,
+                                fontSize: 20,
+                                color: colors.textPrimary,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 4),
-                          MonoLabel('Airtime s', color: colors.textTertiary),
-                        ],
-                      ),
-                      const SizedBox(height: 9),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            grade.name.toUpperCase(),
-                            style: TextStyle(
-                              fontFamily: 'IBMPlexMono',
-                              fontWeight: FontWeight.w600,
-                              fontSize: 20,
-                              color: gradeColor,
+                            const SizedBox(height: 4),
+                            MonoLabel(
+                              'Airtime s',
+                              color: colors.textTertiary,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                          ),
-                          const SizedBox(height: 4),
-                          MonoLabel('Landing', color: colors.textTertiary),
-                        ],
-                      ),
-                    ],
+                          ],
+                        ),
+                        const SizedBox(height: 9),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              grade.name.toUpperCase(),
+                              style: TextStyle(
+                                fontFamily: 'IBMPlexMono',
+                                fontWeight: FontWeight.w600,
+                                fontSize: 20,
+                                color: gradeColor,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            MonoLabel(
+                              'Landing',
+                              color: colors.textTertiary,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -1351,35 +1432,51 @@ void _showJumpsSheet(
   unawaited(showModalBottomSheet<void>(
     context: context,
     backgroundColor: colors.bgRaised,
+    // A21: senza questo il foglio è alto al massimo metà schermo e il
+    // contenuto oltre l'ottavo salto viene clippato in silenzio.
+    isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(KiteRadii.r3)),
     ),
     builder: (BuildContext sheetContext) {
       return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(KiteSpacing.s5),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              MonoLabel(
-                'All ${jumps.length} jumps',
-                color: colors.textMuted,
-              ),
-              const SizedBox(height: KiteSpacing.s4),
-              for (var i = 0; i < jumps.length; i++) ...[
-                if (i > 0) const SizedBox(height: KiteSpacing.s2),
-                _JumpRow(
-                  colors: colors,
-                  rank: i + 1,
-                  jump: jumps[i],
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    onSelect(i);
-                  },
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(KiteSpacing.s5),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                MonoLabel(
+                  'All ${jumps.length} jumps',
+                  color: colors.textMuted,
+                ),
+                const SizedBox(height: KiteSpacing.s4),
+                // `Flexible` + `ListView`: la lista prende lo spazio che
+                // resta e scrolla; le righe sono costruite pigramente, non
+                // tutte e N in anticipo.
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: jumps.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: KiteSpacing.s2),
+                    itemBuilder: (BuildContext context, int i) => _JumpRow(
+                      colors: colors,
+                      rank: i + 1,
+                      jump: jumps[i],
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        onSelect(i);
+                      },
+                    ),
+                  ),
                 ),
               ],
-            ],
+            ),
           ),
         ),
       );
@@ -1561,26 +1658,50 @@ class _ConditionsRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              _ConditionCell(colors: colors, label: 'Wind', value: c?.windKn.toString()),
-              const SizedBox(width: 18),
-              _ConditionCell(colors: colors, label: 'Gust', value: c?.gustKn.toString()),
-              const SizedBox(width: 18),
-              _ConditionCell(colors: colors, label: 'Dir', value: c?.dirLabel),
-              const SizedBox(width: 18),
-              _ConditionCell(colors: colors, label: 'Air', value: c?.tempC == null ? null : '${c!.tempC}°'),
-            ],
+          // A107: le quattro celle si stringono a loro volta — a 375pt con
+          // Dynamic Type la fila di quad non entra nella metà che le tocca.
+          Flexible(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: _ConditionCell(colors: colors, label: 'Wind', value: c?.windKn.toString()),
+                ),
+                const SizedBox(width: 18),
+                Flexible(
+                  child: _ConditionCell(colors: colors, label: 'Gust', value: c?.gustKn.toString()),
+                ),
+                const SizedBox(width: 18),
+                Flexible(
+                  child: _ConditionCell(colors: colors, label: 'Dir', value: c?.dirLabel),
+                ),
+                const SizedBox(width: 18),
+                Flexible(
+                  child: _ConditionCell(
+                    colors: colors,
+                    label: 'Air',
+                    value: c?.tempC == null ? null : '${c!.tempC}°',
+                  ),
+                ),
+              ],
+            ),
           ),
-          Text(
-            gearText,
-            textAlign: TextAlign.right,
-            style: TextStyle(
-              fontFamily: 'IBMPlexMono',
-              fontWeight: FontWeight.w400,
-              fontSize: 9,
-              height: 1.4,
-              color: colors.textMuted,
+          const SizedBox(width: 12),
+          // A107: il nome di un gear lungo spingeva la riga fuori dal
+          // riquadro. Ora si spezza su tre righe e poi ellissizza.
+          Flexible(
+            child: Text(
+              gearText,
+              textAlign: TextAlign.right,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w400,
+                fontSize: 9,
+                height: 1.4,
+                color: colors.textMuted,
+              ),
             ),
           ),
         ],
@@ -1605,6 +1726,8 @@ class _ConditionCell extends StatelessWidget {
       children: [
         Text(
           value ?? '—',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontFamily: 'IBMPlexMono',
             fontWeight: FontWeight.w600,
@@ -1616,6 +1739,8 @@ class _ConditionCell extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           label.toUpperCase(),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontFamily: 'IBMPlexMono',
             fontWeight: FontWeight.w400,
@@ -1635,6 +1760,22 @@ class _ConditionCell extends StatelessWidget {
 /// Italian labels below.
 const List<String> _kVisibilityValues = ['private', 'followers', 'public'];
 const List<String> _kVisibilityLabels = ['Privata', 'Follower', 'Pubblica'];
+
+/// A23: una sessione mai pubblicata ha `visibility: 'private'` solo per il
+/// default di colonna (`Sessions.visibility`), non per una scelta
+/// dell'utente. Preselezionare "Privata" faceva pubblicare sessioni che
+/// consumano banda e quota ma non compaiono né in feed né in classifica
+/// (RLS). Il default di prodotto è "Follower": condivide, resta ristretto.
+/// Vale solo quando in Profilo non è stata scelta una privacy di default
+/// (A75): una "Privata" scelta davvero resta rispettata.
+const int kPublishDefaultVisibilityIndex = 1;
+
+/// Didascalia sotto il selettore: dice cosa vede chi, per ciascuna opzione.
+const List<String> kVisibilityCaptions = [
+  'Privata: solo tu. Non compare nel feed né in classifica.',
+  'Follower: la vedono i rider che ti seguono.',
+  'Pubblica: la vedono tutti e conta per la classifica dello spot.',
+];
 
 /// Publish CTA + visibility picker + sync status row — Italian copy (T8/T9
 /// convention: community-facing UI is Italian even though the rest of this
@@ -1891,12 +2032,20 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
   @override
   void initState() {
     super.initState();
-    // Mai pubblicata: parte dalla privacy di default scelta in Profilo
-    // (A75). Già pubblicata: mostra la visibilità reale della riga.
-    final String initial = widget.syncStatus == 'local'
-        ? ref.read(preferencesProvider).defaultVisibility
-        : widget.visibility;
-    _segmentIndex = _indexForVisibility(initial);
+    // Già pubblicata: mostra la visibilità reale della riga. Mai
+    // pubblicata: la privacy di default scelta in Profilo (A75) e, se
+    // nessuna scelta è mai stata fatta, il default di prodotto (A23) —
+    // mai il `private` che la colonna si porta dietro da sola.
+    final bool neverPublished = widget.syncStatus == 'local';
+    if (!neverPublished) {
+      _segmentIndex = _indexForVisibility(widget.visibility);
+      return;
+    }
+    final String? chosen =
+        ref.read(preferencesProvider).chosenDefaultVisibility;
+    _segmentIndex = chosen == null
+        ? kPublishDefaultVisibilityIndex
+        : _indexForVisibility(chosen);
   }
 
   int _indexForVisibility(String visibility) {
@@ -1993,6 +2142,27 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
         widget.sessionId,
         _kVisibilityValues[_segmentIndex],
       );
+    } catch (e, st) {
+      // N89: la transazione Drift + enqueue outbox può fallire (DB
+      // bloccato/corrotto). Prima l'eccezione diventava un errore async non
+      // gestito e il bottone tornava com'era, come se nulla fosse.
+      KiteLog.w(
+        'session-detail',
+        'publishSession fallita',
+        error: e,
+        stackTrace: st,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Pubblicazione non riuscita. Riprova.',
+              style: KiteText.note(color: widget.colors.textPrimary),
+            ),
+            backgroundColor: widget.colors.bgRaised,
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -2103,6 +2273,11 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
           onChanged: neverPublished
               ? (int i) => setState(() => _segmentIndex = i)
               : _changeVisibility,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          kVisibilityCaptions[_segmentIndex],
+          style: KiteText.note(color: colors.textTertiary),
         ),
         const SizedBox(height: 12),
         if (neverPublished)

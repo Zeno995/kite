@@ -37,6 +37,7 @@ import '../../../metrics/foil_metrics.dart';
 import '../../../platform/watch_status.dart';
 import '../../foundation/format.dart';
 import '../../foundation/tokens.dart';
+import '../../foundation/track_geometry.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/forecast_bars.dart';
 import '../../foundation/widgets/kite_buttons.dart';
@@ -926,13 +927,23 @@ class _LastSessionCard extends ConsumerWidget {
                   child: Stack(
                     children: [
                       Positioned.fill(
-                        child: CustomPaint(
-                          painter: _SessionMapPainter(
-                            track: track,
-                            jumps: jumps,
-                            trackColor: colors.measure,
-                            jumpColor: colors.signal,
-                            gridColor: colors.hairlineSubtle,
+                        // N254: come il plate di Session detail — senza
+                        // questo confine il painter riesegue `paint()` a
+                        // ogni frame di scroll della Home.
+                        child: RepaintBoundary(
+                          key: const ValueKey('homeTrackPlate'),
+                          child: CustomPaint(
+                            isComplex: true,
+                            willChange: false,
+                            painter: _SessionMapPainter(
+                              // Plate da 88px: 200 punti sono già più dei
+                              // pixel di larghezza disponibili.
+                              track: subsampleTrack(track, maxPoints: 200),
+                              jumps: jumps,
+                              trackColor: colors.measure,
+                              jumpColor: colors.signal,
+                              gridColor: colors.hairlineSubtle,
+                            ),
                           ),
                         ),
                       ),
@@ -1183,12 +1194,10 @@ class _SessionMapPainter extends CustomPainter {
 
     final Paint jumpPaint = Paint()..color = jumpColor;
     for (final Jump jump in jumps) {
-      final TrackPoint nearest = track.reduce(
-        (a, b) => (a.tMs - jump.tTakeoffMs).abs() <= (b.tMs - jump.tTakeoffMs).abs()
-            ? a
-            : b,
-      );
-      canvas.drawCircle(project(nearest), 3.4, jumpPaint);
+      // Ricerca binaria invece del `reduce` lineare ripetuto per salto
+      // (N254): la traccia è ordinata per tempo per costruzione.
+      final int i = nearestTrackIndex(track, jump.tTakeoffMs);
+      if (i >= 0) canvas.drawCircle(project(track[i]), 3.4, jumpPaint);
     }
   }
 

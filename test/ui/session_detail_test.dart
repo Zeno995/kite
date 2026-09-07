@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,7 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
+import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
+import 'package:kite/data/sync/sync_api.dart';
 import 'package:kite/dev/dev_seed.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/session_conditions.dart';
@@ -26,9 +28,11 @@ import 'package:kite/ui/foundation/widgets/kite_chips.dart';
 import 'package:kite/ui/screens/session/session_detail_screen.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../fixtures/fake_sync_api.dart';
 import '../fixtures/synth.dart';
+import 'harness/phone.dart';
 
 /// Same rationale as `test/ui/home_test.dart` — `SessionDetailScreen` reads
 /// `sessionDetailProvider`/`sessionsStreamProvider`/`isAllTimePbProvider`,
@@ -81,6 +85,75 @@ Future<void> _insertBareSession(KiteDb db, String id) => db.sessionDao.insertFul
   ),
   cleanedTrack: const [],
 );
+
+/// Sessione con [count] salti, per il foglio "ALL N JUMPS" (A21) e per il
+/// numerale a due cifre della hero card (A77).
+Future<void> _insertManyJumpsSession(KiteDb db, {int count = 20, double firstHeightM = 12.40}) {
+  return db.sessionDao.insertFullSession(
+    summary: SessionSummary(
+      id: 'many-jumps',
+      sport: Sport.kite,
+      startedAt: DateTime(2026, 3, 1, 10),
+      durationS: 3600,
+    ),
+    metrics: SessionMetrics(
+      speed: const SpeedStats(maxSpeedMs: 0, avgMovingSpeedMs: 0, distanceM: 0, movingTimeS: 0),
+      jumps: [
+        for (int i = 0; i < count; i++)
+          Jump(
+            tTakeoffMs: 10000 + i * 60000,
+            airtimeMs: 2000 + i * 10,
+            // Il primo è il migliore: la hero card mostra 12.40.
+            heightM: firstHeightM - i * 0.1,
+            landingPeakG: 1.8,
+          ),
+      ],
+      maneuvers: const [],
+      foil: null,
+      issues: const [],
+    ),
+    cleanedTrack: const [],
+    spotName: 'Many Jumps Spot',
+  );
+}
+
+/// `AuthClient` già loggato — stessa tecnica di `test/ui/leaderboard_test.dart`.
+class _FakeAuthClient implements AuthClient {
+  _FakeAuthClient(this._user);
+
+  final User _user;
+
+  @override
+  User? get currentUser => _user;
+
+  @override
+  Stream<AuthState> get onAuthStateChange => Stream.value(
+    AuthState(AuthChangeEvent.signedIn, Session(accessToken: 't', tokenType: 'bearer', user: _user)),
+  );
+
+  @override
+  Future<AuthResponse> signInWithIdToken({required OAuthProvider provider, required String idToken, String? nonce}) =>
+      throw UnimplementedError('non esercitato qui');
+
+  @override
+  Future<void> signOut() async {}
+}
+
+User _fakeUser(String id) => User(
+  id: id,
+  appMetadata: const {},
+  userMetadata: const {},
+  aud: 'authenticated',
+  createdAt: '2026-08-04T00:00:00.000Z',
+);
+
+/// `SyncApi` mai chiamata: con `autoDrain: false` il drain non parte e
+/// `publishSession` fallisce prima, sul DB chiuso (N89).
+class _UnusedSyncApi implements SyncApi {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
+}
+
 
 void main() {
   late KiteDb db;
@@ -854,6 +927,177 @@ void main() {
       '—',
     );
     expect(find.text('WATCH ULTRA'), findsNothing);
+    await _settle(tester);
+  });
+
+  testWidgets('A21: il foglio "ALL 20 JUMPS" scrolla fino al ventesimo salto', (tester) async {
+    usePhoneSurface(tester);
+    await _insertManyJumpsSession(db);
+    await tester.pumpWidget(_appWith(db, 'many-jumps', prefs: await _prefs()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('ALL 20 JUMPS'));
+    await tester.pumpAndSettle();
+
+    expectNoOverflow(tester);
+    expect(find.text('#1'), findsOneWidget);
+    expect(find.text('#20'), findsNothing); // fuori dalla finestra, ma raggiungibile
+
+    final Finder sheetList = find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.byType(Scrollable),
+    );
+    expect(sheetList, findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('#20'), 120, scrollable: sheetList);
+    await tester.pumpAndSettle();
+    expect(find.text('#20'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets('A23: una sessione mai pubblicata non parte da "Privata" e spiega le opzioni', (
+    tester,
+  ) async {
+    usePhoneSurface(tester);
+    await seedDevDataIfEmpty(db);
+    await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', prefs: await _prefs()));
+    await tester.pumpAndSettle();
+
+    final Finder control = find.byKey(const ValueKey('publish-visibility-control'));
+    // `ensureVisible` e non `scrollUntilVisible`: la schermata ha più di uno
+    // Scrollable (la pagina e i chip gear del diario) e il contenuto è già
+    // costruito, dentro un SingleChildScrollView.
+    await tester.ensureVisible(control);
+    await tester.pumpAndSettle();
+
+    // 1 = Follower. Prima era 0 (Privata): una sessione mai pubblicata ha
+    // `visibility: 'private'` solo per default di colonna, non per scelta
+    // dell'utente.
+    expect(tester.widget<KiteSegmentedControl>(control).selectedIndex, 1);
+    expect(
+      find.text('Follower: la vedono i rider che ti seguono.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('PRIVATA'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Privata: solo tu. Non compare nel feed né in classifica.'),
+      findsOneWidget,
+    );
+
+    await _settle(tester);
+  });
+
+  testWidgets('N89: publishSession che lancia mostra la SnackBar, non un errore async muto', (
+    tester,
+  ) async {
+    usePhoneSurface(tester);
+    await seedDevDataIfEmpty(db);
+
+    // DB separato e già chiuso: la transazione di `publishSession` lancia,
+    // mentre lo schermo continua a leggere il DB vero. Il secondo `KiteDb` è
+    // deliberato (executor diverso, nessuna race): l'avviso di drift
+    // sporcherebbe soltanto l'output.
+    final bool warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    addTearDown(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned);
+    final KiteDb brokenDb = KiteDb(NativeDatabase.memory());
+    await brokenDb.close();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          kiteDbProvider.overrideWithValue(db),
+          preferencesProvider.overrideWithValue(await _prefs()),
+          authRepositoryProvider.overrideWithValue(
+            AuthRepository.withAuthClient(_FakeAuthClient(_fakeUser('me'))),
+          ),
+          syncServiceProvider.overrideWithValue(
+            SyncService(db: brokenDb, api: _UnusedSyncApi(), autoDrain: false),
+          ),
+        ],
+        child: MaterialApp(
+          theme: kiteDarkTheme,
+          home: const SessionDetailScreen(sessionId: 'dev-seed-wing-pb'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final Finder cta = find.text('PUBBLICA SESSIONE');
+    await tester.ensureVisible(cta);
+    await tester.pumpAndSettle();
+    await tester.tap(cta);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Pubblicazione non riuscita. Riprova.'), findsOneWidget);
+    // Il bottone è tornato utilizzabile, non bloccato su "Pubblicazione…".
+    expect(find.text('PUBBLICA SESSIONE'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets('A77: hero card con altezza a due cifre a 375pt e 1.3× — nessun overflow', (
+    tester,
+  ) async {
+    usePhoneSurface(tester, logical: kSmallPhoneLogicalSize, dpr: 2.0);
+    useTextScale(tester, 1.3);
+    await _insertManyJumpsSession(db);
+    await tester.pumpWidget(_appWith(db, 'many-jumps', prefs: await _prefs()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('12.40'), findsOneWidget);
+    expectNoOverflow(tester);
+
+    await _settle(tester);
+  });
+
+  testWidgets('A107: nome gear lungo a 375pt — la conditions row ellissizza, non sfora', (
+    tester,
+  ) async {
+    usePhoneSurface(tester, logical: kSmallPhoneLogicalSize, dpr: 2.0);
+    await _insertManyJumpsSession(db);
+    await db.into(db.gearItems).insert(
+      GearItemsCompanion.insert(
+        id: 'gear-long',
+        kind: 'foil',
+        name: 'Armstrong High Aspect 1125 Front Wing Performance',
+        sizeLabel: '1125',
+      ),
+    );
+    await db
+        .into(db.sessionGear)
+        .insert(SessionGearCompanion.insert(sessionId: 'many-jumps', gearId: 'gear-long'));
+
+    await tester.pumpWidget(_appWith(db, 'many-jumps', prefs: await _prefs()));
+    await tester.pumpAndSettle();
+
+    expectNoOverflow(tester);
+
+    await _settle(tester);
+  });
+
+  testWidgets('N254: il plate della mappa è isolato in un RepaintBoundary', (tester) async {
+    usePhoneSurface(tester);
+    await seedDevDataIfEmpty(db);
+    await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', prefs: await _prefs()));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('sessionTrackPlate')),
+      findsOneWidget,
+    );
+    expect(
+      find.ancestor(
+        of: find.byKey(const ValueKey('sessionTrackPlate')),
+        matching: find.byType(RepaintBoundary),
+      ),
+      findsWidgets,
+    );
+
     await _settle(tester);
   });
 }
