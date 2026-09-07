@@ -173,14 +173,14 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 
 ### E3 — Watch app: affidabilità della registrazione  ·  [`E3-watch.md`](2026-09-04-kite-release-readiness/E3-watch.md)
 
-- [ ] E3.1 — LocationSampleMapper — fix GPS scartati, batch completo, speed invalida derivata (chiude: A5, A30, N232)
-- [ ] E3.2 — WorkoutController — errore HealthKit propagato, recovery post-crash, builder catturato (chiude: A6, N151, N169)
-- [ ] E3.3 — Permessi Posizione/HealthKit prima di registrare, errori di avvio visibili (chiude: N55, N156, N307)
-- [ ] E3.4 — SessionRecovery nel package — sweep esclusiva dalla sessione viva, flush con rollback (chiude: A29, N230)
-- [ ] E3.5 — IdleDetector — auto-stop con conferma al polso, Stop manuale a due passi (chiude: N36, N168)
-- [ ] E3.6 — Scarta sessioni vuote/brevi, stop asincrono con stato "salvataggio" (chiude: N167, N231, N268)
-- [ ] E3.7 — LiveSnapshot — timer indipendente dal GPS, stato GPS/water lock, haptic al salto, durata con ore (chiude: N157, N158, N59, N164)
-- [ ] E3.8 — Tap target 56 pt, sport ricordato, altezze etichettate come stima, stato di sync visibile (chiude: N163, N172, N236, N166)
+- [x] E3.1 — LocationSampleMapper — fix GPS scartati, batch completo, speed invalida derivata (chiude: A5, A30, N232) · c129250
+- [x] E3.2 — WorkoutController — errore HealthKit propagato, recovery post-crash, builder catturato (chiude: A6, N151, N169) · ac33222
+- [x] E3.3 — Permessi Posizione/HealthKit prima di registrare, errori di avvio visibili (chiude: N55, N156, N307) · a44fb4f
+- [x] E3.4 — SessionRecovery nel package — sweep esclusiva dalla sessione viva, flush con rollback (chiude: A29, N230) · a61e199
+- [x] E3.5 — IdleDetector — auto-stop con conferma al polso, Stop manuale a due passi (chiude: N36, N168) · ce8d472
+- [x] E3.6 — Scarta sessioni vuote/brevi, stop asincrono con stato "salvataggio" (chiude: N167, N231, N268) · 9e04047
+- [x] E3.7 — LiveSnapshot — timer indipendente dal GPS, stato GPS/water lock, haptic al salto, durata con ore (chiude: N157, N158, N59, N164) · 16b6b85
+- [x] E3.8 — Tap target 56 pt, sport ricordato, altezze etichettate come stima, stato di sync visibile (chiude: N163, N172, N236, N166) · 2c50d92
 - [ ] E3.9 — Campionamento adattivo sotto soglia di velocità e altimetro assente senza altezze inventate (chiude: N152, N317)
 - [ ] E3.10 — WatchInbox — quarantena dei payload irrecuperabili, ack serializzato, drain su scene e handshake `ready` (chiude: A32, A87, N4, N154, N155)
 - [ ] E3.11 — Backoff dei trasferimenti, esito del transfer loggato, target `KiteWatchTests` (chiude: N160, N161, N5)
