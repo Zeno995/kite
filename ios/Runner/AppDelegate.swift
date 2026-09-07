@@ -49,6 +49,10 @@ private let watchSyncLog = OSLog(subsystem: "com.enzocorsiero.kite", category: "
   /// appena il canale diventa disponibile.
   private var watchChannel: FlutterMethodChannel?
 
+  /// C1: canale app-level di sola lettura per lo stato `WCSession`. Creato
+  /// insieme a `watchChannel`, sullo stesso binary messenger.
+  private var watchStatusChannel: FlutterMethodChannel?
+
   /// N155: `true` solo dopo che Dart ha chiamato `ready` sul canale, cioè
   /// dopo `setMethodCallHandler` lato Dart. Prima di quel momento
   /// `invokeMethod` finirebbe nel buffer del canale — capacità 1
@@ -100,6 +104,7 @@ private let watchSyncLog = OSLog(subsystem: "com.enzocorsiero.kite", category: "
       result(nil)
     }
     watchChannel = channel
+    installWatchStatusChannel(engineBridge)
   }
 
   // N154: nessun override di `applicationDidBecomeActive` — con
@@ -235,14 +240,27 @@ extension AppDelegate: WCSessionDelegate {
     _ session: WCSession,
     activationDidCompleteWith activationState: WCSessionActivationState,
     error: Error?
-  ) {}
+  ) {
+    if let error {
+      os_log("watch-sync: activation fallita: %{public}@",
+             log: watchSyncLog, type: .error, error.localizedDescription)
+    }
+    pushWatchStatus()
+  }
 
   // Required solo lato iOS (non su watchOS): l'utente può cambiare Watch
   // abbinato, quindi va gestita la disattivazione riattivando per il nuovo.
-  func sessionDidBecomeInactive(_ session: WCSession) {}
+  func sessionDidBecomeInactive(_ session: WCSession) { pushWatchStatus() }
 
   func sessionDidDeactivate(_ session: WCSession) {
     session.activate()
+    pushWatchStatus()
+  }
+
+  /// C1: l'utente abbina/disabbina un Watch, o installa la watch app dal
+  /// telefono, mentre l'app è aperta.
+  func sessionWatchStateDidChange(_ session: WCSession) {
+    pushWatchStatus()
   }
 
   func session(_ session: WCSession, didReceive file: WCSessionFile) {
@@ -315,6 +333,46 @@ extension AppDelegate: WCSessionDelegate {
         os_log("watch-sync: updateApplicationContext ack fallito per %{public}@, resta in coda per il prossimo tentativo: %{public}@",
                log: watchSyncLog, type: .error, sessionId, error.localizedDescription)
       }
+    }
+  }
+}
+
+// MARK: - Watch status (C1)
+
+extension AppDelegate {
+  /// Canale separato da `kite/watch_sync`: quello ha già un
+  /// `setMethodCallHandler` per lato (payload verso Dart, `ready` verso
+  /// Swift) e mescolarci lo stato renderebbe entrambi i handler dei
+  /// dispatcher su `call.method`.
+  func installWatchStatusChannel(_ engineBridge: FlutterImplicitEngineBridge) {
+    let channel = FlutterMethodChannel(
+      name: "kite/watch_status",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "watchStatus" else { result(FlutterMethodNotImplemented); return }
+      result((self?.watchStatusSnapshot() ?? .unsupported).asDictionary)
+    }
+    watchStatusChannel = channel
+    pushWatchStatus()
+  }
+
+  func watchStatusSnapshot() -> WatchStatusSnapshot {
+    guard let watchSession else { return .unsupported }
+    // `isPaired`/`isWatchAppInstalled` esistono solo lato iOS di
+    // WatchConnectivity (WCSession.h) — qui siamo nel target Runner.
+    return WatchStatusSnapshot(
+      supported: true,
+      isPaired: watchSession.isPaired,
+      isWatchAppInstalled: watchSession.isWatchAppInstalled,
+      activationState: WatchStatusSnapshot.name(of: watchSession.activationState))
+  }
+
+  /// I delegate WatchConnectivity arrivano su una coda di background: il
+  /// canale Flutter si tocca solo dal main thread.
+  func pushWatchStatus() {
+    let snapshot = watchStatusSnapshot()
+    DispatchQueue.main.async { [weak self] in
+      self?.watchStatusChannel?.invokeMethod("watchStatusChanged", arguments: snapshot.asDictionary)
     }
   }
 }

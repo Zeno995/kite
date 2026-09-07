@@ -33,6 +33,7 @@ import '../../../domain/community_models.dart';
 import '../../../domain/jump.dart';
 import '../../../domain/sport.dart';
 import '../../../domain/track_point.dart';
+import '../../../platform/watch_status.dart';
 import '../../foundation/format.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
@@ -102,6 +103,15 @@ final class HomeScreen extends ConsumerWidget {
     // `profile.bestHeightM`.
     final bool isPB =
         lastSession != null && ref.watch(isAllTimePbProvider(lastSession.id));
+
+    // C1 — stato reale del Watch: senza di esso l'empty state qui sotto non
+    // saprebbe distinguere "nessuna sessione ancora" da "non hai un Apple
+    // Watch" o "la watch app non è installata".
+    final WatchPairing pairing = ref.watch(watchStatusProvider).when<WatchPairing>(
+      data: (WatchStatus? s) => s?.pairing ?? WatchPairing.unknown,
+      loading: () => WatchPairing.unknown,
+      error: (_, _) => WatchPairing.unknown,
+    );
 
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -174,7 +184,7 @@ final class HomeScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: KiteSpacing.s3),
                 lastSession == null
-                    ? _EmptyLastSessionCard(colors: colors)
+                    ? _EmptyLastSessionCard(colors: colors, pairing: pairing)
                     : _LastSessionCard(
                         colors: colors,
                         session: lastSession,
@@ -682,9 +692,28 @@ class _TapLink extends StatelessWidget {
 // ── Last session (REAL) ─────────────────────────────────────────────────
 
 class _EmptyLastSessionCard extends StatelessWidget {
-  const _EmptyLastSessionCard({required this.colors});
+  const _EmptyLastSessionCard({required this.colors, required this.pairing});
 
   final KiteColors colors;
+
+  /// C1: senza sessioni, il motivo conta più del fatto. Tre rami reali —
+  /// nessun Watch, watch app da installare, tutto pronto — e un quarto
+  /// (`unknown`) che non diagnostica nulla perché non sa nulla.
+  final WatchPairing pairing;
+
+  String get _message {
+    switch (pairing) {
+      case WatchPairing.notPaired:
+      case WatchPairing.unsupported:
+        return 'Kite records from your Apple Watch — pair one to start tracking';
+      case WatchPairing.appNotInstalled:
+        return 'Install Kite on your wrist: Watch app on your iPhone → Kite → Install';
+      case WatchPairing.ready:
+        return 'Start a session from your wrist — it lands here when you stop';
+      case WatchPairing.unknown:
+        return 'No sessions yet — your first ride will land here';
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -694,7 +723,7 @@ class _EmptyLastSessionCard extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 22),
           child: Text(
-            'No sessions yet — your first ride will land here',
+            _message,
             textAlign: TextAlign.center,
             style: KiteText.note(color: colors.textTertiary),
           ),

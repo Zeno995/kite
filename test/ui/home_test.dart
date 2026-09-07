@@ -10,6 +10,7 @@ import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/session_providers.dart';
 import 'package:kite/dev/dev_seed.dart';
+import 'package:kite/platform/watch_status.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/home/home_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -331,4 +332,54 @@ void main() {
       await _settle(tester);
     },
   );
+
+  group('Empty state e stato Watch (C1)', () {
+    Widget appWithPairing(KiteDb db, KitePreferences prefs, WatchStatus? status) => _appWith(
+      db,
+      prefs,
+      extraOverrides: <Override>[
+        watchStatusSourceProvider.overrideWithValue(FakeWatchStatusSource(status)),
+      ],
+    );
+
+    testWidgets('nessun Watch abbinato: l\'empty state dice perché non arriva nulla', (
+      tester,
+    ) async {
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(appWithPairing(db, prefs, const WatchStatus(
+        supported: true, isPaired: false, isWatchAppInstalled: false, activationState: 'activated',
+      )));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Apple Watch'), findsOneWidget);
+      expect(find.text('No sessions yet — your first ride will land here'), findsNothing);
+
+      await _settle(tester);
+    });
+
+    testWidgets('Watch abbinato ma app non installata: istruzione, non silenzio', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(appWithPairing(db, prefs, const WatchStatus(
+        supported: true, isPaired: true, isWatchAppInstalled: false, activationState: 'activated',
+      )));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Watch app on your iPhone'), findsOneWidget);
+
+      await _settle(tester);
+    });
+
+    testWidgets('stato sconosciuto (nessun bridge nativo): copy neutro, nessuna diagnosi inventata', (
+      tester,
+    ) async {
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(appWithPairing(db, prefs, null));
+      await tester.pumpAndSettle();
+
+      expect(find.text('No sessions yet — your first ride will land here'), findsOneWidget);
+      expect(find.textContaining('Apple Watch'), findsNothing);
+
+      await _settle(tester);
+    });
+  });
 }
