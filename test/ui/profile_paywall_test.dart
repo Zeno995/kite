@@ -382,7 +382,7 @@ void main() {
         expect(find.text('ITALIANO'), findsOneWidget); // Lingua è inerte: niente chevron
         expect(find.text('ITALIANO ›'), findsNothing);
         expect(find.text('Appearance'), findsNothing);
-        expect(find.text('GPX · CSV'), findsNothing); // E4.11 la ri-attiva con GPX · JSON
+        expect(find.text('GPX · JSON ›'), findsOneWidget);
         expect(find.text('Watch app'), findsOneWidget);
         expect(find.text('Measurement & tolerance'), findsOneWidget);
         expect(find.text('Export my data'), findsOneWidget);

@@ -77,6 +77,7 @@ import '../../../data/remote/supabase_providers.dart';
 import '../../../data/session_providers.dart';
 import '../../../domain/community_models.dart';
 import '../../../domain/units.dart';
+import '../../../export/session_export.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
@@ -1189,10 +1190,25 @@ class _SettingsCard extends ConsumerWidget {
         subtitle: 'How we compute height and airtime',
         onTap: () => _showToleranceSheet(context, colors),
       ),
-      // 'Export my data' torna in E4.11 con un onTap reale (GPX · JSON).
       _SettingsRow(
+        key: const ValueKey('profile-export-row'),
         colors: colors,
         label: 'Export my data',
+        subtitle: 'Every session as GPX + JSON, plus your profile',
+        trailingText: 'GPX · JSON',
+        onTap: () async {
+          try {
+            await exportAllDataAction(ref);
+          } catch (e, st) {
+            debugPrintStack(stackTrace: st, label: 'exportAllDataAction: $e');
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text('Export failed. Try again.', style: KiteText.note(color: colors.textPrimary)),
+                backgroundColor: colors.bgRaised,
+              ));
+            }
+          }
+        },
       ),
       _SettingsRow(
         key: const ValueKey('profile-gear-row'),

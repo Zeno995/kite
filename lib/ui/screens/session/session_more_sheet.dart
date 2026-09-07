@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../data/session_delete_action.dart';
+import '../../../export/session_export.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/kite_context.dart';
@@ -35,7 +36,6 @@ Future<void> showSessionMoreSheet(
           children: [
             MonoLabel('Sessione', color: colors.textTertiary),
             const SizedBox(height: KiteSpacing.s3),
-            // E4.11: 'Esporta GPX' va qui.
             SessionSheetRow(
               rowKey: const ValueKey('session-edit-track-row'),
               colors: colors,
@@ -49,6 +49,25 @@ Future<void> showSessionMoreSheet(
                       Navigator.of(sheetContext).pop();
                       await showTrackEditSheet(context, ref, sessionId: sessionId);
                     },
+            ),
+            SessionSheetRow(
+              rowKey: const ValueKey('session-export-row'),
+              colors: colors,
+              label: 'Esporta GPX + JSON',
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                try {
+                  await exportSessionAction(ref, sessionId);
+                } catch (e, st) {
+                  debugPrintStack(stackTrace: st, label: 'exportSessionAction: $e');
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text('Export non riuscito. Riprova.', style: KiteText.note(color: colors.textPrimary)),
+                      backgroundColor: colors.bgRaised,
+                    ));
+                  }
+                }
+              },
             ),
             SessionSheetRow(
               rowKey: const ValueKey('session-delete-row'),
