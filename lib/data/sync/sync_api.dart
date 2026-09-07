@@ -83,6 +83,21 @@ abstract interface class SyncApi {
   /// va ripopolato prima di ricollegarlo alle sessioni scaricate.
   Future<List<RemoteGear>> fetchOwnGear();
 
+  /// Cancella la riga `gear` remota (review E4.4, rilievo 1). Senza questa
+  /// scrittura una cancellazione dal quiver era solo locale: il gear era
+  /// finito sul server al primo `publishSession` che lo linkava, e il
+  /// `fetchOwnGear` del pull successivo lo reinseriva in locale — la
+  /// cancellazione si annullava da sola al primo evento auth.
+  ///
+  /// RLS `gear_own` (`for all ... using (user_id = auth.uid())`, migration
+  /// `20260804113544_core.sql`): nessuna migration nuova serve, e la riga di
+  /// un altro utente non è raggiungibile. La FK
+  /// `session_gear.gear_id references gear(id) on delete cascade` porta via
+  /// anche i link, quindi le sessioni già pubblicate smettono davvero di
+  /// mostrare l'attrezzo. Idempotente: una riga già assente non è un errore
+  /// (delete su zero righe), quindi un retry è sempre sicuro.
+  Future<void> deleteGear(String gearId);
+
   /// Scarica dal bucket privato `tracks` l'oggetto a [trackRef] (il valore
   /// di `session_metrics.track_ref`, scritto da [uploadTrack] e finora mai
   /// riletto). Restituisce i byte gzip *non* scompattati: la decompressione

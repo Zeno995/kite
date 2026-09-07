@@ -329,4 +329,45 @@ void main() {
     expect(find.text('No gear yet — add your quiver'), findsOneWidget);
     await _settle(tester);
   });
+
+  testWidgets(
+    'a kind outside kGearKinds survives a save that only touched the name',
+    (tester) async {
+      // `GearItems.kind` è testo libero e `SessionDao.upsertPulledGear`
+      // scrive verbatim ciò che arriva dal server: un valore fuori dai
+      // quattro chip può esistere in locale. Review E4.4, rilievo 2: il
+      // vecchio `indexOf(...).clamp(0, …)` lo portava a `wing` e il Save lo
+      // persisteva — mutazione silenziosa di un dato dell'utente.
+      await _insertGear(
+        db,
+        id: 'g1',
+        kind: 'windsurf',
+        name: 'Severne Blade',
+        sizeLabel: '4.7',
+      );
+      await tester.pumpWidget(_appWith(db));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('gear-featured-card')));
+      await tester.pumpAndSettle();
+
+      // Il kind sconosciuto è un chip in più, già selezionato.
+      expect(find.text('WINDSURF'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('gear-name-field')),
+        'Severne Blade 4.7',
+      );
+      await tester.tap(find.byKey(const ValueKey('gear-save-button')));
+      await tester.pumpAndSettle();
+
+      final GearRow row = await (db.select(
+        db.gearItems,
+      )..where((t) => t.id.equals('g1'))).getSingle();
+      expect(row.name, 'Severne Blade 4.7');
+      expect(row.kind, 'windsurf');
+
+      await _settle(tester);
+    },
+  );
 }

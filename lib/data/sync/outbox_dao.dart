@@ -77,6 +77,18 @@ class OutboxDao extends DatabaseAccessor<KiteDb> with _$OutboxDaoMixin {
     return min!.isBefore(now) ? now : min;
   }
 
+  /// `refId` di ogni entry ancora in coda per questo `kind`, in attesa o in
+  /// backoff. Serve al pull (review E4.4, rilievo 1): un gear con una
+  /// cancellazione ancora da drenare non va reinserito in locale da
+  /// `upsertPulledGear`, altrimenti riappare nel quiver ogni volta che il
+  /// pull vince la corsa contro il drain (entrambi partiti `unawaited` dallo
+  /// stesso evento auth, `supabase_providers.dart`).
+  Future<Set<String>> refIdsOfKind(String kind) async {
+    final List<SyncOutboxData> rows =
+        await (select(syncOutbox)..where((t) => t.kind.equals(kind))).get();
+    return {for (final SyncOutboxData r in rows) r.refId};
+  }
+
   /// Ack-after-persist: removed only once every remote step for this entry
   /// has completed (mirrors fase 1b's watch-ingest ack contract).
   Future<void> remove(int id) => (delete(syncOutbox)..where((t) => t.id.equals(id))).go();

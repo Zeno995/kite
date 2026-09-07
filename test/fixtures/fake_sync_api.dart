@@ -71,6 +71,24 @@ class FakeSyncApi implements SyncApi {
     return List.of(ownGear);
   }
 
+  /// Id passati a [deleteGear], in ordine.
+  final List<String> deletedGearIds = [];
+
+  @override
+  Future<void> deleteGear(String gearId) async {
+    _maybeThrow('deleteGear');
+    deletedGearIds.add(gearId);
+    // Fedele al server: la riga sparisce da `gear` e la FK
+    // `on delete cascade` porta via anche i link `session_gear`, quindi le
+    // sessioni pubblicate smettono di mostrare l'attrezzo.
+    gear.remove(gearId);
+    ownGear.removeWhere((RemoteGear g) => g.id == gearId);
+    for (final List<String> links in sessionGearLinks.values) {
+      links.remove(gearId);
+    }
+    callLog.add('deleteGear:$gearId');
+  }
+
   @override
   Future<List<int>> downloadTrack(String trackRef) async {
     downloadedTrackRefs.add(trackRef);

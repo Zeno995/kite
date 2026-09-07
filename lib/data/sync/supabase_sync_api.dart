@@ -173,6 +173,14 @@ class SupabaseSyncApi implements SyncApi {
   });
 
   @override
+  Future<void> deleteGear(String gearId) => _guarded(() async {
+    // Nessun `.eq('user_id', …)`: la RLS `gear_own` è già il filtro di
+    // proprietà, e una riga altrui semplicemente non fa parte del set
+    // cancellabile (delete su zero righe, non un errore).
+    await _client.from('gear').delete().eq('id', gearId);
+  });
+
+  @override
   Future<List<int>> downloadTrack(String trackRef) => _guarded(() async {
     final Uint8List bytes = await _client.storage.from('tracks').download(trackRef);
     return bytes;

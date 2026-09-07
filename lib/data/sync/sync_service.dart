@@ -21,6 +21,7 @@ import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../core/kite_log.dart';
 import '../../domain/session_metrics.dart';
@@ -34,6 +35,12 @@ import 'sync_api.dart';
 
 const String _kKindPublishSession = 'publish_session';
 const String _kKindUpdateSessionMeta = 'update_session_meta';
+
+/// Cancellazione di un gear dal quiver, propagata al server (review E4.4,
+/// rilievo 1). Visibile ai test: il pull deve poter riconoscere le
+/// cancellazioni ancora in coda.
+@visibleForTesting
+const String kKindDeleteGear = 'delete_gear';
 
 /// Oltre questo numero di fallimenti transitori l'entry va in dead-letter
 /// (A44): otto tentativi con questo backoff coprono un quarto d'ora di rete
@@ -176,7 +183,16 @@ class SyncService {
       // storico senza attrezzatura collegata invece di nessuno storico.
       // Un 401 però non riguarda il gear ma tutta la sessione: quello risale.
       try {
-        await db.sessionDao.upsertPulledGear(await api.fetchOwnGear());
+        final List<RemoteGear> remoteGear = await api.fetchOwnGear();
+        // Un gear con una `delete_gear` ancora in coda è già stato tolto
+        // dal quiver in locale: reinserirlo qui lo farebbe riapparire ogni
+        // volta che il pull vince la corsa contro il drain (l'evento auth
+        // lancia entrambi `unawaited`). Review E4.4, rilievo 1.
+        final Set<String> pendingDeletes = await _outboxDao.refIdsOfKind(kKindDeleteGear);
+        await db.sessionDao.upsertPulledGear([
+          for (final RemoteGear g in remoteGear)
+            if (!pendingDeletes.contains(g.id)) g,
+        ]);
       } on SyncAuthException {
         rethrow;
       } catch (e, st) {
@@ -525,6 +541,41 @@ class SyncService {
     _kick();
   }
 
+  /// Cancellazione di un gear dal quiver: riga locale + link locali via
+  /// [GearDao.deleteGear], poi una entry `delete_gear` in outbox perché la
+  /// riga remota vada via davvero (review E4.4, rilievo 1).
+  ///
+  /// Senza la parte remota la cancellazione si annullava da sola: il gear
+  /// finisce su `public.gear` al primo [publishSession] che lo linka, e
+  /// [pullOwnSessions] chiama `upsertPulledGear(await api.fetchOwnGear())` a
+  /// ogni evento auth — bastava riaprire l'app per ritrovarselo nel quiver,
+  /// e intanto le sessioni pubblicate continuavano a mostrarlo in community
+  /// (la riga `gear` e il link `session_gear` remoti erano intatti).
+  ///
+  /// L'ordine è locale-prima, come ogni altra scrittura offline-first: la UI
+  /// vede sparire l'item subito, la rete segue. `removeByRef` prima
+  /// dell'enqueue evita due entry per lo stesso gear se l'utente ricrea e
+  /// ricancella lo stesso id.
+  ///
+  /// Da sloggati l'entry resta in coda (il drain la incontra, non trova un
+  /// utente e mette in pausa il worker fino al prossimo sign-in, esattamente
+  /// come per `publish_session`): è la sola forma che copre "cancello, poi
+  /// faccio login con l'account che l'aveva pubblicato".
+  Future<void> deleteGear(String gearId) async {
+    final String? userId = _currentUserId();
+    await db.transaction(() async {
+      await db.gearDao.deleteGear(gearId);
+      await _outboxDao.removeByRef(kind: kKindDeleteGear, refId: gearId);
+      await _outboxDao.enqueue(
+        kind: kKindDeleteGear,
+        refId: gearId,
+        now: _now(),
+        userId: userId,
+      );
+    });
+    _kick();
+  }
+
   /// If a drain is already running (however it was started — an explicit
   /// test/lifecycle call *or* a previous [_kick]), this enqueue must not be
   /// lost: [_draining] is checked *before* [autoDrain], so [_kickPending]
@@ -598,6 +649,8 @@ class SyncService {
           await _publish(entry);
         case _kKindUpdateSessionMeta:
           await _pushMeta(entry);
+        case kKindDeleteGear:
+          await _pushGearDelete(entry);
         default:
           // Unknown kind (shouldn't happen outside a bad migration/manual
           // DB edit) — drop it rather than retry forever.
@@ -821,6 +874,29 @@ class SyncService {
       conditions: _decodeConditions(row),
       clientUpdatedAt: row.clientUpdatedAt ?? _now(),
     );
+  }
+
+  /// `delete_gear`: toglie la riga `gear` remota. La riga locale e i suoi
+  /// link sono già spariti all'accodamento ([deleteGear]) — qui resta solo
+  /// la parte di rete, e la FK `on delete cascade` su `session_gear` fa
+  /// cadere anche i link remoti, così le sessioni pubblicate smettono di
+  /// mostrare l'attrezzo.
+  ///
+  /// Stessa disciplina di proprietario delle altre entry (N142): una
+  /// cancellazione accodata dall'account A non parte mentre è loggato B (la
+  /// RLS la renderebbe comunque un no-op, ma l'entry sarebbe consumata e la
+  /// riga di A resterebbe lì per sempre). `entry.userId` null = accodata da
+  /// sloggati: la prima sessione valida che arriva è quella giusta.
+  Future<void> _pushGearDelete(SyncOutboxData entry) async {
+    final String? userId = _currentUserId();
+    if (userId == null) {
+      throw const SyncAuthException('Non autenticato.');
+    }
+    final String? owner = entry.userId;
+    if (owner != null && owner != userId) {
+      throw SyncOwnerMismatchException(owner);
+    }
+    await api.deleteGear(entry.refId);
   }
 
   /// Blob condizioni della riga, o `null` se assente **o illeggibile**: un

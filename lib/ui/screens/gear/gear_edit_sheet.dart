@@ -12,6 +12,8 @@ import '../../../core/kite_log.dart';
 import '../../../data/db.dart';
 import '../../../data/gear_dao.dart';
 import '../../../data/providers.dart';
+import '../../../data/remote/supabase_providers.dart';
+import '../../../data/sync/sync_service.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/kite_buttons.dart';
@@ -51,11 +53,38 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
   late final TextEditingController _size = TextEditingController(
     text: widget.existing?.sizeLabel ?? '',
   );
-  late int _kindIndex = kGearKinds
-      .indexOf(widget.existing?.kind ?? 'wing')
-      .clamp(0, kGearKinds.length - 1);
+
+  /// I chip mostrati. Normalmente [kGearKinds]; se l'item in modifica ha un
+  /// `kind` fuori da quella lista (la colonna Drift è testo libero, e
+  /// `SessionDao.upsertPulledGear` scrive verbatim quello che arriva dal
+  /// server) il valore sconosciuto diventa un chip in più invece di sparire.
+  /// Review E4.4, rilievo 2: il vecchio `indexOf(...).clamp(0, …)` cadeva su
+  /// `wing` per qualsiasi kind ignoto, e il Save lo persisteva anche a un
+  /// utente che aveva toccato solo il nome — mutazione silenziosa di un dato
+  /// suo.
+  late final List<String> _kinds = _kindsFor(widget.existing?.kind);
+
+  /// Sempre >= 0: [_kinds] contiene per costruzione il kind dell'item.
+  late int _kindIndex = _kinds.indexOf(
+    widget.existing?.kind ?? kGearKinds.first,
+  );
+
   bool _busy = false;
   String? _error;
+
+  static List<String> _kindsFor(String? existingKind) {
+    if (existingKind == null || kGearKinds.contains(existingKind)) {
+      return kGearKinds;
+    }
+    return <String>[...kGearKinds, existingKind];
+  }
+
+  /// Etichetta del chip. Un `kind` vuoto (possibile solo su una riga locale
+  /// malformata: la colonna Drift non ha CHECK) si mostra come "—", il
+  /// segno di "dato assente" del design system, invece che come un chip
+  /// senza testo — e resta comunque selezionabile e riscritto verbatim.
+  static String _kindLabel(String kind) =>
+      kind.isEmpty ? '—' : kind.toUpperCase();
 
   @override
   void dispose() {
@@ -81,14 +110,14 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
       if (existing == null) {
         await dao.insertGear(
           id: const Uuid().v4(),
-          kind: kGearKinds[_kindIndex],
+          kind: _kinds[_kindIndex],
           name: name,
           sizeLabel: size,
         );
       } else {
         await dao.updateGear(
           id: existing.id,
-          kind: kGearKinds[_kindIndex],
+          kind: _kinds[_kindIndex],
           name: name,
           sizeLabel: size,
         );
@@ -115,7 +144,13 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
           style: KiteText.titleSm(color: colors.textPrimary),
         ),
         content: Text(
-          'Sessions keep their data; only the gear link is removed.',
+          // Onestà della copy (review E4.4, rilievo 1): la cancellazione non
+          // è più solo locale — la riga remota e i link `session_gear` se ne
+          // vanno con lei, quindi anche una sessione già pubblicata smette
+          // di mostrare l'attrezzo. Quello che resta intatto sono i dati
+          // della sessione (metriche, note, traccia).
+          'It leaves your quiver and every session that used it, published '
+          'ones included. Those sessions keep all their own data.',
           style: KiteText.body(color: colors.textSecondary),
         ),
         actions: [
@@ -135,7 +170,17 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
     );
     if (ok != true || !mounted) return;
     try {
-      await ref.read(kiteDbProvider).gearDao.deleteGear(existing.id);
+      // `syncServiceProvider` è `null` solo a backend non configurato
+      // (offline-only): lì la riga locale è l'unica copia esistente e il DAO
+      // basta. Altrimenti passa sempre da `SyncService.deleteGear`, che
+      // cancella in locale **e** accoda la cancellazione remota — senza,
+      // il primo pull dopo un evento auth rimetteva il gear nel quiver.
+      final SyncService? sync = ref.read(syncServiceProvider);
+      if (sync != null) {
+        await sync.deleteGear(existing.id);
+      } else {
+        await ref.read(kiteDbProvider).gearDao.deleteGear(existing.id);
+      }
       if (mounted) Navigator.of(context).pop();
     } catch (e, st) {
       KiteLog.w('gear', 'cancellazione gear fallita', error: e, stackTrace: st);
@@ -165,7 +210,7 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
             const SizedBox(height: KiteSpacing.s4),
             KiteFilterRow(
               colors: colors,
-              labels: [for (final String k in kGearKinds) k.toUpperCase()],
+              labels: [for (final String k in _kinds) _kindLabel(k)],
               selectedIndex: _kindIndex,
               onChanged: (int i) => setState(() => _kindIndex = i),
             ),

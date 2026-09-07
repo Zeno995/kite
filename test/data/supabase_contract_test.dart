@@ -315,5 +315,21 @@ void main() {
         });
       },
     );
+
+    test('deleteGear: DELETE su /rest/v1/gear filtrato per id (review E4.4)', () async {
+      // La proprietà la mette la RLS `gear_own`, non il client: qui si
+      // verifica solo che il filtro sia `id=eq.<gearId>` e che il verbo sia
+      // DELETE — se diventasse una select o perdesse il filtro, cancellerebbe
+      // tutto il quiver.
+      final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+      addTearDown(mock.dispose);
+
+      await SupabaseSyncApi(mock.client).deleteGear('g1');
+
+      final CapturedRequest req = mock.single;
+      expect(req.method, 'DELETE');
+      expect(req.url.path, '/rest/v1/gear');
+      expect(req.param('id'), 'eq.g1');
+    });
   });
 }
