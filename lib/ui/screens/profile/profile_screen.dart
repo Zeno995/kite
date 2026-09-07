@@ -42,7 +42,8 @@
 /// `"OSPITE" / "Accedi per pubblicare e seguire altri rider"` and opens
 /// `ensureSignedIn`'s login sheet on tap; a signed-in `User` shows their
 /// email (username/display-name completion is T12's job, `profiles.username`
-/// is `null` until then) with a static green dot, no tap action yet.
+/// is `null` until then) with a static green dot — tapping it opens the
+/// account sheet (E4.1 — logout, `signOutAction`).
 ///
 /// **Measurement & tolerance row**: the one settings row with real
 /// interaction — opens a bottom sheet (`showModalBottomSheet`, same
@@ -65,6 +66,7 @@ import '../../../data/community/profile_repository.dart';
 import '../../../data/mock/mock_data.dart';
 import '../../../data/mock/mock_providers.dart';
 import '../../../data/providers.dart';
+import '../../../data/remote/auth_actions.dart';
 import '../../../data/remote/supabase_providers.dart';
 import '../../../data/session_providers.dart';
 import '../../foundation/icons.dart';
@@ -84,9 +86,13 @@ import '../../shell/router.dart';
 const String _riderName = 'Rider';
 
 /// See the library doc comment's "App version placeholder" note.
+///
+/// E4.1: il footer non promette più una cancellazione account che non
+/// esiste (E9 la aggiunge davvero e ripristina la frase). Nessun iCloud: le
+/// sessioni stanno sul device e, se pubblicate, sul backend.
 const String _kFootnote =
-    'v0.1.0 (1) · Sessions stored on device and in your iCloud. Delete '
-    'your account any time, no email required.';
+    'v0.1.0 (1) · Sessions are stored on this device; published sessions '
+    'are also kept on our servers.';
 
 /// `KitePreferences.setSport` stores `'kite'` / `'wing'` / `'both'`
 /// (`data/providers.dart`'s doc comment on that setter) — `'both'` renders
@@ -190,6 +196,7 @@ final class ProfileScreen extends ConsumerWidget {
                 colors: colors,
                 user: authUser,
                 onSignInTap: () => ensureSignedIn(context, ref),
+                onSignOutTap: () => _showAccountSheet(context, ref, colors),
               ),
               // T12 — real account section (username/display/avatar,
               // follower/following counts). Only rendered signed-in +
@@ -317,11 +324,15 @@ class _IdentityHeader extends StatelessWidget {
 /// wrapper as [_SettingsCard]) rather than a bespoke widget — it *reads* like
 /// one more row in the settings list, it's just standalone up here because
 /// account state isn't a "setting".
+///
+/// E4.1: signed-in now opens the account sheet (`onSignOutTap`) instead of
+/// being inert — that sheet is where "Esci" (`signOutAction`) lives.
 class _AccountRow extends StatelessWidget {
   const _AccountRow({
     required this.colors,
     required this.user,
     required this.onSignInTap,
+    required this.onSignOutTap,
   });
 
   final KiteColors colors;
@@ -330,6 +341,7 @@ class _AccountRow extends StatelessWidget {
   /// treats them identically, no distinction surfaced here.
   final User? user;
   final VoidCallback onSignInTap;
+  final VoidCallback onSignOutTap;
 
   @override
   Widget build(BuildContext context) {
@@ -346,10 +358,104 @@ class _AccountRow extends StatelessWidget {
         // Exact guest copy per task spec — do not reword.
         label: signedIn ? (user!.email ?? 'Account Apple collegato') : 'OSPITE',
         subtitle: signedIn
-            ? 'Community collegata · profilo completo in arrivo'
+            ? 'Community collegata · tocca per uscire'
             : 'Accedi per pubblicare e seguire altri rider',
         trailingDotColor: signedIn ? colors.ok : null,
-        onTap: signedIn ? null : onSignInTap,
+        onTap: signedIn ? onSignOutTap : onSignInTap,
+      ),
+    );
+  }
+}
+
+/// Sheet account: spiega cosa succede alle sessioni in coda, poi "Esci".
+/// "Elimina account" arriva in E9 come seconda voce di questa stessa sheet.
+Future<void> _showAccountSheet(BuildContext context, WidgetRef ref, KiteColors colors) {
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: colors.bgRaised,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(KiteRadii.r3)),
+    ),
+    builder: (BuildContext sheetContext) => _AccountSheet(colors: colors),
+  );
+}
+
+class _AccountSheet extends ConsumerStatefulWidget {
+  const _AccountSheet({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  ConsumerState<_AccountSheet> createState() => _AccountSheetState();
+}
+
+class _AccountSheetState extends ConsumerState<_AccountSheet> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _signOut() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await signOutAction(ref);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e, st) {
+      KiteLog.w('account', 'signOutAction fallito', error: e, stackTrace: st);
+      if (mounted) setState(() => _error = 'Uscita non riuscita. Riprova.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final KiteColors colors = widget.colors;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(KiteSpacing.s5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Account', style: KiteText.titleSm(color: colors.textPrimary)),
+            const SizedBox(height: KiteSpacing.s3),
+            Text(
+              'Le sessioni registrate e quelle in coda di pubblicazione '
+              'resteranno sul telefono: verranno pubblicate con il prossimo '
+              'account che accede.',
+              style: KiteText.body(color: colors.textSecondary),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: KiteSpacing.s3),
+              Text(_error!, style: KiteText.note(color: colors.alert)),
+            ],
+            const SizedBox(height: KiteSpacing.s4),
+            Semantics(
+              button: true,
+              label: 'Esci',
+              child: InkWell(
+                key: const ValueKey('profile-signout-row'),
+                onTap: _busy ? null : _signOut,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _busy ? 'Uscita…' : 'Esci',
+                    style: TextStyle(
+                      fontFamily: 'Archivo',
+                      fontWeight: FontWeight.w500,
+                      fontSize: 13.5,
+                      color: colors.alert,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

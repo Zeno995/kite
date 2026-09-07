@@ -123,6 +123,8 @@ class _FakeAuthClient implements AuthClient {
 
   final User _user;
 
+  int signOutCalls = 0;
+
   @override
   User? get currentUser => _user;
 
@@ -142,7 +144,9 @@ class _FakeAuthClient implements AuthClient {
   }) => throw UnimplementedError('not exercised by these tests');
 
   @override
-  Future<void> signOut() async {}
+  Future<void> signOut() async {
+    signOutCalls++;
+  }
 }
 
 /// m/s → nodi — same conversion `profileStatsProvider` uses internally
@@ -471,6 +475,51 @@ void main() {
         await _settle(tester);
       },
     );
+
+    testWidgets('signed in: tapping the account row opens the account sheet and Esci signs out', (
+      tester,
+    ) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      final _FakeAuthClient auth = _FakeAuthClient(_fakeUser('user-1'));
+
+      await tester.pumpWidget(
+        _profileApp(
+          prefs,
+          db,
+          extraOverrides: [
+            authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(auth)),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Riga account cliccabile anche da loggati (era `onTap: null`).
+      await tester.tap(find.byKey(const ValueKey('profile-account-row')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('profile-signout-row')), findsOneWidget);
+      expect(find.textContaining('resteranno sul telefono'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('profile-signout-row')));
+      await tester.pumpAndSettle();
+      expect(auth.signOutCalls, 1);
+      // La sheet si chiude dopo il logout.
+      expect(find.byKey(const ValueKey('profile-signout-row')), findsNothing);
+
+      await _settle(tester);
+    });
+
+    testWidgets('footer no longer promises an account deletion that does not exist', (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(_profileApp(prefs, db));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Delete your account'), findsNothing);
+      expect(find.textContaining('iCloud'), findsNothing);
+
+      await _settle(tester);
+    });
 
     List<Override> realProfileOverrides(String userId, _FakeProfileApi api) => [
       authRepositoryProvider.overrideWithValue(
