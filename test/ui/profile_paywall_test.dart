@@ -37,14 +37,23 @@ class _FakeSpotApi implements SpotApi {
     {'id': _kSpotUuid, 'name': 'Lo Stagnone', 'lat': 37.87, 'lon': 12.45, 'country': 'IT'},
   ];
 
+  /// Fix round 1, Important 1/2: una ricerca (o una `fetchById`) che
+  /// *fallisce* non è una ricerca senza risultati, e la UI deve dirlo.
+  bool throwOnSearch = false;
+  bool throwOnFetchById = false;
+
   @override
-  Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async => [
-    for (final row in rows)
-      if ((row['name'] as String).toLowerCase().contains(query.toLowerCase())) row,
-  ];
+  Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async {
+    if (throwOnSearch) throw Exception('network down');
+    return [
+      for (final row in rows)
+        if ((row['name'] as String).toLowerCase().contains(query.toLowerCase())) row,
+    ];
+  }
 
   @override
   Future<Map<String, dynamic>?> fetchById(String id) async {
+    if (throwOnFetchById) throw Exception('network down');
     for (final row in rows) {
       if (row['id'] == id) return row;
     }
@@ -474,19 +483,142 @@ void main() {
       await _settle(tester);
     });
 
+    testWidgets(
+      'home spot impostato ma non risolvibile: "—" con nota, mai "non impostato"',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({
+          'pref_home_spot': _kSpotUuid,
+        });
+        // Nessun override di `spotRepositoryProvider`: offline. L'id c'è ed è
+        // valido, il nome no — due fatti diversi da "nessuno spot impostato".
+        await tester.pumpWidget(_profileApp(prefs, db));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('NO HOME SPOT'), findsNothing);
+        expect(find.text('NOT SET ›'), findsNothing);
+        expect(find.text('WING · INTERMEDIATE · —'), findsOneWidget);
+        expect(find.text('— ›'), findsOneWidget);
+        // Due superfici, una nota ciascuna: caption dell'header e sottotitolo
+        // della riga settings.
+        expect(
+          find.text('Spot di casa non caricato — controlla la connessione.'),
+          findsNWidgets(2),
+        );
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
+      'home spot con errore di rete su fetchById: stesso stato "non risolvibile"',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({
+          'pref_home_spot': _kSpotUuid,
+        });
+        final _FakeSpotApi api = _FakeSpotApi()..throwOnFetchById = true;
+        await tester.pumpWidget(
+          _profileApp(
+            prefs,
+            db,
+            extraOverrides: [
+              spotRepositoryProvider.overrideWithValue(SpotRepository(api)),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('NO HOME SPOT'), findsNothing);
+        expect(find.text('WING · INTERMEDIATE · —'), findsOneWidget);
+        expect(find.text('— ›'), findsOneWidget);
+        expect(
+          find.text('Spot di casa non caricato — controlla la connessione.'),
+          findsNWidgets(2),
+        );
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
+      'spot picker: una ricerca fallita lo dice (non "Nessuno spot trovato.") e offre Riprova',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final _FakeSpotApi api = _FakeSpotApi()..throwOnSearch = true;
+        await tester.pumpWidget(
+          _profileApp(
+            prefs,
+            db,
+            extraOverrides: [
+              spotRepositoryProvider.overrideWithValue(SpotRepository(api)),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('profile-homespot-row')));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'stag');
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Ricerca non riuscita. Riprova.'), findsOneWidget);
+        expect(find.text('Nessuno spot trovato.'), findsNothing);
+
+        // Il retry rifà davvero la richiesta: con la rete tornata, i
+        // risultati compaiono senza ridigitare la query.
+        api.throwOnSearch = false;
+        await tester.tap(find.byKey(const ValueKey('spot-picker-retry')));
+        await tester.pumpAndSettle();
+        expect(find.text('Ricerca non riuscita. Riprova.'), findsNothing);
+        expect(find.text('Lo Stagnone'), findsOneWidget);
+        await _settle(tester);
+      },
+    );
+
     testWidgets('the cog next to the avatar scrolls to Settings (it is a real button now)', (
       tester,
     ) async {
       final SemanticsHandle handle = tester.ensureSemantics();
+      // Superficie stretta e corta apposta (un iPhone reale, non gli 800x600
+      // di default): l'intestazione SETTINGS deve partire *sotto* il
+      // viewport, altrimenti "ci scorre" non è osservabile.
+      tester.view.physicalSize = const Size(402, 400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
       final KitePreferences prefs = await _prefsWith({});
       await tester.pumpWidget(_profileApp(prefs, db));
       await tester.pumpAndSettle();
+
+      // NON si asserisce `find.text('Gear / Quiver')`: quella riga è dentro
+      // lo stesso `SingleChildScrollView` ed esiste comunque, fuori viewport
+      // compresa — passerebbe anche con `onSettingsTap: () {}`.
+      final Finder scrollable = find.byType(Scrollable);
+      expect(scrollable, findsOneWidget);
+      final Rect viewport = tester.getRect(scrollable);
+      final ScrollableState scrollState = tester.state<ScrollableState>(
+        scrollable,
+      );
+      final Finder settingsLabel = find.text('SETTINGS');
+      expect(scrollState.position.pixels, 0);
+      expect(
+        tester.getRect(settingsLabel).top,
+        greaterThan(viewport.bottom),
+        reason: 'precondizione: SETTINGS parte fuori dal viewport',
+      );
 
       final Finder cog = find.byKey(const ValueKey('profile-settings-icon'));
       expect(tester.getSemantics(cog).flagsCollection.isButton, isTrue);
       await tester.tap(cog);
       await tester.pumpAndSettle();
-      expect(find.text('Gear / Quiver'), findsOneWidget);
+
+      expect(scrollState.position.pixels, greaterThan(0));
+      final Rect labelRect = tester.getRect(settingsLabel);
+      expect(labelRect.top, greaterThanOrEqualTo(viewport.top));
+      expect(labelRect.bottom, lessThanOrEqualTo(viewport.bottom));
       await _settle(tester);
       handle.dispose();
     });

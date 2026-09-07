@@ -143,12 +143,51 @@ const List<ChoiceOption> kVisibilityOptions = [
   ChoiceOption('public', 'Pubblica', caption: 'Tutti, anche senza account'),
 ];
 
-/// Nome del home spot reale (uuid valido + fetch riuscito) o `null` — mai un
-/// id grezzo né un default plausibile al posto di un dato che non c'è.
-final homeSpotNameProvider = Provider<String?>((ref) {
+/// Tre stati distinti, non due: "nessuno spot impostato" e "spot impostato
+/// ma non risolvibile" (offline, errore di rete, riga sparita) sono fatti
+/// diversi, e renderli entrambi come `NO HOME SPOT`/`NOT SET` è
+/// un'affermazione falsa su un dato che esiste. `loading` sta a sé perché
+/// altrimenti il primo frame direbbe la stessa falsità.
+enum HomeSpotStatus { notSet, loading, unresolved, resolved }
+
+class HomeSpotLabel {
+  const HomeSpotLabel(this.status, [this.name]);
+
+  final HomeSpotStatus status;
+
+  /// Valorizzato solo con [HomeSpotStatus.resolved].
+  final String? name;
+
+  /// Testo da mostrare dove prima stava il nome: mai un id grezzo, mai un
+  /// default plausibile; `—` quando lo spot c'è ma non si è potuto leggere.
+  String get display => switch (status) {
+    HomeSpotStatus.resolved => name!,
+    HomeSpotStatus.notSet => 'No home spot',
+    HomeSpotStatus.loading || HomeSpotStatus.unresolved => '—',
+  };
+
+  /// Solo quando l'errore è già accaduto: in `loading` non c'è ancora nulla
+  /// da dichiarare.
+  bool get showsError => status == HomeSpotStatus.unresolved;
+}
+
+/// Stessa nota di `home_screen.dart` (`_kSpotErrorNote`): un errore su
+/// `spotInfoRealProvider` non deve sparire in silenzio.
+const String _kHomeSpotErrorNote =
+    'Spot di casa non caricato — controlla la connessione.';
+
+final homeSpotLabelProvider = Provider<HomeSpotLabel>((ref) {
   final String? id = ref.watch(homeSpotIdProvider);
-  if (id == null) return null;
-  return ref.watch(spotInfoRealProvider(id)).valueOrNull?.name;
+  if (id == null) return const HomeSpotLabel(HomeSpotStatus.notSet);
+  // `spotInfoRealProvider` rende `null` sia offline
+  // (`spotRepositoryProvider == null`) sia se la riga non esiste più, e
+  // propaga gli errori di rete: tutti e tre restano "impostato ma non
+  // risolvibile", mai "non impostato".
+  final AsyncValue<SpotInfo?> spotAsync = ref.watch(spotInfoRealProvider(id));
+  final SpotInfo? info = spotAsync.valueOrNull;
+  if (info != null) return HomeSpotLabel(HomeSpotStatus.resolved, info.name);
+  if (spotAsync.isLoading) return const HomeSpotLabel(HomeSpotStatus.loading);
+  return const HomeSpotLabel(HomeSpotStatus.unresolved);
 });
 
 /// `KitePreferences.units` is `'metric'` (default) or `'imperial'` — real
@@ -306,11 +345,11 @@ class _IdentityHeader extends ConsumerWidget {
     // Nessun nome inventato: senza uno spot di casa reale (uuid valido e
     // riga letta) la caption lo dichiara, invece di ripiegare sul default
     // dell'onboarding (A17).
-    final String? spotName = ref.watch(homeSpotNameProvider);
+    final HomeSpotLabel homeSpot = ref.watch(homeSpotLabelProvider);
     final String caption =
         '${_sportLabel(prefs.sport)} · '
         '${(prefs.level ?? 'intermediate').toUpperCase()} · '
-        '${(spotName ?? 'No home spot').toUpperCase()}';
+        '${homeSpot.display.toUpperCase()}';
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -360,6 +399,16 @@ class _IdentityHeader extends ConsumerWidget {
                   color: colors.textTertiary,
                 ),
               ),
+              // La caption dice '—' quando lo spot di casa è impostato ma
+              // non si è potuto leggere: solo qui si dichiara che c'è stato
+              // un errore, come fa la Home con `_kSpotErrorNote`.
+              if (homeSpot.showsError) ...[
+                const SizedBox(height: 4),
+                Text(
+                  _kHomeSpotErrorNote,
+                  style: KiteText.note(color: colors.textTertiary),
+                ),
+              ],
             ],
           ),
         ),
@@ -1009,7 +1058,7 @@ class _SettingsCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final KitePreferences prefs = ref.watch(preferencesProvider);
-    final String? homeSpotName = ref.watch(homeSpotNameProvider);
+    final HomeSpotLabel homeSpot = ref.watch(homeSpotLabelProvider);
 
     Future<void> pick({
       required String title,
@@ -1064,8 +1113,15 @@ class _SettingsCard extends ConsumerWidget {
         key: const ValueKey('profile-homespot-row'),
         colors: colors,
         label: 'Home spot',
-        subtitle: 'Pinned on Home, default scope for the leaderboard',
-        trailingText: (homeSpotName ?? 'NOT SET').toUpperCase(),
+        // Impostato ma non risolvibile non è "non impostato": il valore
+        // diventa '—' e il sottotitolo dichiara l'errore, invece di
+        // affermare che non ne hai uno.
+        subtitle: homeSpot.showsError
+            ? _kHomeSpotErrorNote
+            : 'Pinned on Home, default scope for the leaderboard',
+        trailingText: homeSpot.status == HomeSpotStatus.notSet
+            ? 'NOT SET'
+            : homeSpot.display.toUpperCase(),
         onTap: () async {
           final SpotInfo? spot = await showSpotPickerSheet(context, ref);
           if (spot == null) return;

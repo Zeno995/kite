@@ -14,6 +14,7 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/kite_log.dart';
 import '../../domain/community_models.dart';
 import '../providers.dart';
 import '../remote/supabase_providers.dart';
@@ -288,7 +289,15 @@ final spotInfoRealProvider = FutureProvider.autoDispose.family<SpotInfo?, String
 final spotSearchProvider = FutureProvider.autoDispose.family<List<SpotInfo>, String>((ref, query) async {
   final SpotRepository? repo = ref.watch(spotRepositoryProvider);
   if (repo == null) return const [];
-  return repo.searchByName(query);
+  try {
+    return await repo.searchByName(query);
+  } catch (e, st) {
+    // L'errore continua a propagarsi (la UI lo distingue da "nessun
+    // risultato"): qui si aggiunge solo la traccia, che prima mancava del
+    // tutto — un fallimento di ricerca era invisibile fuori dallo schermo.
+    KiteLog.w('spot', 'ricerca spot fallita per "$query"', error: e, stackTrace: st);
+    rethrow;
+  }
 });
 
 // ── Spot groups (T12) — `spot_groups`/`group_members`. Joining a spot with

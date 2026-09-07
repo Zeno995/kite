@@ -2,7 +2,7 @@
 
 Chiudere i buchi funzionali "Must" della spec (§3, §8) che oggi sono affordance finte o assenti: logout, impostazioni profilo modificabili, quiver/diario, editing e rimozione di sessioni pubblicate, cancellazione e crop delle sessioni locali, liste bloccati/follower e ricerca rider, filtri reali di feed e leaderboard, permessi onboarding onesti, export GPX/JSON.
 
-**Ordine e dipendenze**: E4.1 → E4.2 → E4.3 → E4.4 → E4.5 → E4.6 → E4.7 → E4.8 → E4.9 → E4.10 → E4.11 → E4.12 → E4.13 → E4.14 → E4.15 → E4.16 (ognuno riusa firme introdotte dal precedente; E4.9 ed E4.16 sono indipendenti e possono anticipare). Va eseguito dopo E0 (working tree committato, `flutter test` verde) e dopo E1 per i task E4.5/E4.12: E1 introduce il percorso di scrittura di `spot_id` (senza di esso il filtro SPOT del feed resta corretto ma vuoto per le sessioni pubblicate senza spot) e deve riusare `SessionDao.updateMeta`/`saveSessionMeta` di E4.5 invece di introdurre un secondo percorso per notes/feeling. Nessuna migration Supabase nuova: `sessions_delete_own`, `tracks_own for all`, `blocked_own for all`, `follows_select`, `profiles_select` esistono già. E7 (l10n) sostituirà le stringhe hardcoded introdotte qui; E9 aggiunge "Elimina account" accanto a "Esci"; E5 tocca le righe `Watch app` e versione footer che qui restano invariate.
+**Ordine e dipendenze**: E4.1 → E4.2 → E4.3 → E4.4 → E4.5 → E4.6 → E4.7 → E4.8 → E4.9 → E4.10 → E4.11 → E4.12 → E4.13 → E4.14 → E4.15 → E4.16 → E4.17 (ognuno riusa firme introdotte dal precedente; E4.9 ed E4.16 sono indipendenti e possono anticipare; E4.17 è il debito aperto da E4.2 e va **dopo** E4.13, terzo chiamante della sheet). Va eseguito dopo E0 (working tree committato, `flutter test` verde) e dopo E1 per i task E4.5/E4.12: E1 introduce il percorso di scrittura di `spot_id` (senza di esso il filtro SPOT del feed resta corretto ma vuoto per le sessioni pubblicate senza spot) e deve riusare `SessionDao.updateMeta`/`saveSessionMeta` di E4.5 invece di introdurre un secondo percorso per notes/feeling. Nessuna migration Supabase nuova: `sessions_delete_own`, `tracks_own for all`, `blocked_own for all`, `follows_select`, `profiles_select` esistono già. E7 (l10n) sostituirà le stringhe hardcoded introdotte qui; E9 aggiunge "Elimina account" accanto a "Esci"; E5 tocca le righe `Watch app` e versione footer che qui restano invariate.
 
 **Difetti coperti**
 
@@ -22,6 +22,7 @@ Chiudere i buchi funzionali "Must" della spec (§3, §8) che oggi sono affordanc
 - E4.14 — A56 (sblocco promesso "dalle impostazioni" ma inesistente)
 - E4.15 — N53 (nessuna ricerca rider, contatori follower/following non apribili)
 - E4.16 — A70 (step 4 onboarding promette permessi che l'app iPhone non chiede), N242 (toggle Apple Health decorativo e copy "Everything works without it" falsa)
+- E4.17 — nessun difetto d'audit: debito di duplicazione lasciato aperto da E4.2 (ricerca spot in due UI)
 
 ---
 
@@ -5092,3 +5093,19 @@ git commit -m "fix(onboarding): step permessi onesto — location/health richies
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
+
+---
+
+### Task E4.17: Debito — l'onboarding step 3 usa `SpotPickerSheet` (una sola UI di ricerca spot)
+
+**Chiude:** debito aperto da E4.2 (review round 1, finding 4) — nessun difetto d'audit numerato.
+
+**Perché esiste.** E4.2 ha creato `lib/ui/foundation/widgets/spot_picker_sheet.dart` copiando quasi verbatim la ricerca di `lib/ui/screens/onboarding/step3_home_spot.dart` (debounce 300 ms, `_onChanged`, scala di stato, campo 13.5 Archivo, riga spot). La copia è divergita subito: aveva perso il ramo `results.hasError` e diceva "Nessuno spot trovato." su un errore di rete (audit 9 riaperto). Il fix di round 1 ha estratto **la parte che aveva mentito** — debounce, testi e ordine dei rami — in `lib/ui/foundation/widgets/spot_search_status.dart`, usata da entrambi. Restano duplicati il **widget** del campo di ricerca (`_SearchField` in step3 vs il `Container`+`TextField` nella sheet) e la riga risultato (`OnboardingSelectableCard` con selezione vs riga 48 pt tappabile). Non è più il difetto che ha causato la regressione, ma è ancora una superficie doppia da tenere allineata.
+
+**Files:**
+- Modify: `lib/ui/screens/onboarding/step3_home_spot.dart` (usa il campo/riga condivisi o apre direttamente `showSpotPickerSheet`), `lib/ui/foundation/widgets/spot_picker_sheet.dart` (estrai `SpotSearchField` e `SpotResultRow`, o esponi un `resultBuilder` per la variante "selezionabile" dell'onboarding)
+- Test: `test/ui/onboarding_test.dart` (i test di step 3 devono restare verdi **senza** riscritture di asserzione: la copy e gli stati non cambiano)
+
+**Vincolo.** Nessun cambiamento visibile all'onboarding: stesse stringhe, stesso layout a card selezionabili, stesso comportamento del bottone primario ("Continue without one" / "Set as home spot"). È un refactor, non un redesign — se per unificare servisse cambiare la UI dell'onboarding, il task si chiude decidendo di **non** unificare i widget e documentandolo qui.
+
+**Dipendenze.** Dopo E4.13 (la Leaderboard diventa il terzo chiamante di `showSpotPickerSheet`: unificare prima significherebbe rifarlo dopo).

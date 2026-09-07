@@ -14,10 +14,10 @@ import '../../../domain/community_models.dart';
 import '../icons.dart';
 import '../tokens.dart';
 import '../typography.dart';
+import 'kite_buttons.dart';
 import 'kite_context.dart';
 import 'mono_label.dart';
-
-const Duration _kDebounce = Duration(milliseconds: 300);
+import 'spot_search_status.dart';
 
 /// Ritorna lo spot scelto o `null` (chiusa senza scelta / offline).
 ///
@@ -59,7 +59,7 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
 
   void _onChanged(String value) {
     _debounce?.cancel();
-    _debounce = Timer(_kDebounce, () {
+    _debounce = Timer(kSpotSearchDebounce, () {
       if (mounted) setState(() => _query = value.trim());
     });
   }
@@ -72,13 +72,15 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
         ? const AsyncValue.data(<SpotInfo>[])
         : ref.watch(spotSearchProvider(_query));
     final List<SpotInfo> spots = results.valueOrNull ?? const [];
-    final String status = offline
-        ? 'Serve una connessione per cercare uno spot.'
-        : _query.isEmpty
-        ? 'Cerca uno spot per nome.'
-        : (spots.isEmpty && !results.isLoading)
-        ? 'Nessuno spot trovato.'
-        : '';
+    // Scala di stato condivisa con l'onboarding: include il ramo d'errore,
+    // che questa sheet — nata come copia — aveva perso, così una query mai
+    // arrivata al server diceva "Nessuno spot trovato." (audit 9).
+    final String status = spotSearchStatusMessage(
+      offline: offline,
+      query: _query,
+      results: results,
+    );
+    final bool failed = status == kSpotSearchErrorMessage;
 
     return SafeArea(
       child: Padding(
@@ -133,9 +135,21 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
               ),
             ),
             const SizedBox(height: KiteSpacing.s4),
-            if (status.isNotEmpty)
-              Text(status, style: KiteText.note(color: colors.textTertiary))
-            else ...[
+            if (status.isNotEmpty) ...[
+              Text(status, style: KiteText.note(color: colors.textTertiary)),
+              // Un errore non lascia l'utente in un vicolo cieco: la family è
+              // keyed sulla query, quindi invalidare quella istanza rifà solo
+              // la richiesta fallita, senza toccare il testo digitato.
+              if (failed) ...[
+                const SizedBox(height: KiteSpacing.s3),
+                KiteOutlineButton(
+                  key: const ValueKey('spot-picker-retry'),
+                  colors: colors,
+                  label: 'Riprova',
+                  onPressed: () => ref.invalidate(spotSearchProvider(_query)),
+                ),
+              ],
+            ] else ...[
               MonoLabel('Results', color: colors.textTertiary),
               const SizedBox(height: KiteSpacing.s2),
               ConstrainedBox(

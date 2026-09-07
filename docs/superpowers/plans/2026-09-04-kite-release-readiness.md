@@ -190,7 +190,7 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 
 ### E4 — Funzionalità Must mancanti (MVP)  ·  [`E4-mvp-gaps.md`](2026-09-04-kite-release-readiness/E4-mvp-gaps.md)
 
-- [ ] E4.1 — Logout dal profilo (`signOutAction` + sheet account) (chiude: A18)
+- [x] E4.1 — Logout dal profilo (`signOutAction` + sheet account) (chiude: A18) · 4852e9b
 - [ ] E4.2 — Impostazioni identità modificabili (sport, livello, home spot, privacy default) + CTA home spot in Home (chiude: A17, A75, N84)
 - [ ] E4.3 — Righe settings oneste + unità di misura reali (chiude: A73)
 - [ ] E4.4 — Quiver — editor gear (crea/modifica/elimina) dietro `+` e `+ ADD GEAR` (chiude: A64)
@@ -206,6 +206,7 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 - [ ] E4.14 — Utenti bloccati — lista e sblocco (chiude: A56)
 - [ ] E4.15 — Ricerca rider + liste follower/following (chiude: N53)
 - [ ] E4.16 — Onboarding step 4 onesto — permessi richiesti dal Watch, niente toggle decorativi (chiude: A70, N242)
+- [ ] E4.17 — Debito (da E4.2): onboarding step 3 e `SpotPickerSheet` con una sola UI di ricerca spot (dopo E4.13)
 
 ### E5 — Dati finti fuori dalle schermate reali  ·  [`E5-data-honesty.md`](2026-09-04-kite-release-readiness/E5-data-honesty.md)
 
