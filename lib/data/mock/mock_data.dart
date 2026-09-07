@@ -554,19 +554,21 @@ class SubscriptionStatus {
   /// `Kite Pro`.
   final String planLabel;
 
-  /// `RENEWS 12 SEP`.
+  /// `RENEWS 12 SEP` — vuoto finché non esiste un vero rinnovo (E10).
   final String renewsOnLabel;
 
-  /// `39€/YR`.
+  /// `39€/YR` — vuoto finché non esiste un vero prezzo pagato (E10).
   final String priceLabel;
 }
 
-/// Profile 10.1, valori esatti: "Kite Pro · ACTIVE · RENEWS 12 SEP · 39€/YR".
+/// Profile 10.1 — MOCK dietro banner ANTEPRIMA finché E10 non collega
+/// StoreKit: nessun abbonamento esiste, quindi inattivo e senza rinnovo/
+/// prezzo (data honesty: mai una data o una cifra inventate).
 const SubscriptionStatus mockSubscriptionStatus = SubscriptionStatus(
-  isActive: true,
+  isActive: false,
   planLabel: 'Kite Pro',
-  renewsOnLabel: 'RENEWS 12 SEP',
-  priceLabel: '39€/YR',
+  renewsOnLabel: '',
+  priceLabel: '',
 );
 
 /// Un beneficio Pro nella griglia 2×2 del Paywall 11.1.
@@ -577,8 +579,8 @@ class PaywallBenefit {
   final String body;
 }
 
-/// Paywall 11.1 griglia 2×2, titoli esatti (body esplicativo non dato dalla
-/// spec — una riga plausibile per titolo).
+/// Paywall 11.1 griglia 2×2 — allineata a spec §9: AI coach, trend
+/// avanzati, spot intelligence, export GPX.
 const List<PaywallBenefit> mockPaywallBenefits = [
   PaywallBenefit(
     title: 'AI Coach',
@@ -589,40 +591,38 @@ const List<PaywallBenefit> mockPaywallBenefits = [
     body: 'Season-long charts beyond the free 30-day window.',
   ),
   PaywallBenefit(
-    title: '10-day forecast',
-    body: 'Plan the week, not just today.',
+    title: 'Spot intelligence',
+    body: 'Best periods at your spots, from your history and the community.',
   ),
   PaywallBenefit(
-    title: 'Replay export',
-    body: 'Save any jump replay as a clip.',
+    title: 'GPX export',
+    body: 'Take any track with you, in the format every tool reads.',
   ),
 ];
 
-/// Paywall 11.1 pricing card, valori esatti: mensile `4,99€`, annuale `39€ ·
-/// −35%` (consigliato), trial `14` giorni.
+/// Paywall 11.1 pricing card — listino deciso dal founder (BRIEF):
+/// 4,99 €/mese, 34,99 €/anno (−42% rispetto a 12 mensilità). Nessun
+/// `trialDays`: non esiste alcuna introductory offer configurata.
 class PaywallPricing {
   const PaywallPricing({
     required this.monthlyPriceEur,
     required this.yearlyPriceEur,
     required this.yearlyDiscountPct,
-    required this.trialDays,
   });
 
   final double monthlyPriceEur;
   final double yearlyPriceEur;
   final int yearlyDiscountPct;
-  final int trialDays;
 }
 
 const PaywallPricing mockPaywallPricing = PaywallPricing(
   monthlyPriceEur: 4.99,
-  yearlyPriceEur: 39,
-  yearlyDiscountPct: 35,
-  trialDays: 14,
+  yearlyPriceEur: 34.99,
+  yearlyDiscountPct: 42,
 );
 
-/// Paywall 11.1 free-tier reassurance banner — elenco esatto ("Tracking
-/// stays free. Forever.").
+/// Paywall 11.1 free-tier banner. GPX export NON è qui: spec §3/§9 lo
+/// pone nel premium.
 const List<String> mockPaywallFreeFeatures = [
   'Jumps',
   'Height',
@@ -630,5 +630,4 @@ const List<String> mockPaywallFreeFeatures = [
   'Foil time',
   'Speed',
   'Full history',
-  'GPX export',
 ];

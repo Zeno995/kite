@@ -295,19 +295,18 @@ class _BenefitVisual {
   final Color borderColor;
 }
 
-/// Maps each benefit (by title) to the mockup's own icon + colour for that
-/// exact card (ui-spec §3 11.1's 2×2 grid: violet AI-Coach spark, cyan
-/// ascending-bars trends, cyan cloud-arc forecast). All 4 SVG paths already
-/// exist verbatim in `foundation/icons.dart` (`KiteIcon.coach`/`.trends`/
-/// `.wind`/`.jump` — confirmed pixel-identical to this mockup's own inline
-/// `<path>` data), so this is a lookup, not a new icon.
+/// Maps each benefit (by title) to an icon + colour for that exact card
+/// (ui-spec §3 11.1's 2×2 grid: violet AI-Coach spark, cyan for the other
+/// three). All 4 SVG paths already exist verbatim in `foundation/icons.dart`
+/// (`KiteIcon.coach`/`.trends`/`.wind`/`.jump`), so this is a lookup, not a
+/// new icon. E5.1 realigned the grid's titles to spec §9 (AI Coach, Deep
+/// trends, Spot intelligence, GPX export — dropping the invented "10-day
+/// forecast"/"Replay export" pair) while keeping this same icon mapping.
 ///
-/// **Deviation from the mockup's literal replay icon colour**: the mockup
-/// draws the "Replay export" jump-arc icon in amber, but ui-spec §1.3's
-/// "one signal" rule reserves amber for exactly one element per screen —
-/// here that's the sticky-footer CTA (see `_Footer`'s comment below). This
-/// card therefore renders in `colors.measure` (cyan), matching the other
-/// two non-Coach benefit cards instead of duplicating the CTA's amber.
+/// **One-amber rule**: ui-spec §1.3 reserves amber for exactly one element
+/// per screen — here that's the sticky-footer CTA (see `_Footer`'s comment
+/// below). Every benefit card therefore renders in `colors.measure` (cyan)
+/// or `colors.coach` (violet, AI Coach only), never amber.
 _BenefitVisual _benefitVisual(String title, KiteColors colors) {
   switch (title) {
     case 'AI Coach':
@@ -317,9 +316,9 @@ _BenefitVisual _benefitVisual(String title, KiteColors colors) {
       );
     case 'Deep trends':
       return _BenefitVisual(KiteIcon.trends(color: colors.measure, size: 19), colors.hairline);
-    case '10-day forecast':
+    case 'Spot intelligence':
       return _BenefitVisual(KiteIcon.wind(color: colors.measure, size: 19), colors.hairline);
-    case 'Replay export':
+    case 'GPX export':
       return _BenefitVisual(KiteIcon.jump(color: colors.measure, size: 19), colors.hairline);
     default:
       return _BenefitVisual(
@@ -409,9 +408,10 @@ class _BenefitCard extends StatelessWidget {
 
 // ── Sticky footer: pricing cards + CTA ──────────────────────────────────
 
-/// `4,99` (comma decimal) for a fractional price, `39` (no decimals) for a
-/// whole one — matches the mockup's own literal formatting for the two
-/// sample prices exactly (`4,99 €` / `39 €`).
+/// `4,99` (comma decimal) for a fractional price, whole-number formatting
+/// (no decimals) if a price ever lands on an integer — E5.1's founder-set
+/// listino (`4,99 €` monthly, `34,99 €` yearly) exercises the fractional
+/// branch for both.
 String _euroLabel(double value) {
   final bool isWhole = value == value.roundToDouble();
   final String number = isWhole
@@ -463,10 +463,11 @@ class _Footer extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             // The one amber element on this screen (ui-spec §1.3 "one
-            // signal") — the single primary action.
+            // signal"). Nessuna promessa di trial: non esiste un'offerta
+            // introduttiva configurata (C3).
             KitePrimaryButton(
               colors: colors,
-              label: 'Try Pro free for ${pricing.trialDays} days',
+              label: 'Go Pro',
               onPressed: () => _showBillingSnack(context, colors),
             ),
             const SizedBox(height: 10),

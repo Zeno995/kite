@@ -34,17 +34,22 @@ void main() {
     expect(you.valueM, 8.42);
   });
 
-  test('subscriptionStatusProvider matches the Kite Pro sample (§3 10.1)', () {
+  test('subscriptionStatusProvider è inattivo e senza rinnovo/prezzo inventati (E5.1)', () {
     final sub = container.read(subscriptionStatusProvider);
     expect(sub.planLabel, 'Kite Pro');
-    expect(sub.priceLabel, '39€/YR');
-    expect(sub.isActive, isTrue);
+    expect(sub.isActive, isFalse);
+    expect(sub.renewsOnLabel, isEmpty);
+    expect(sub.priceLabel, isEmpty);
   });
 
-  test('paywallPricingProvider matches the sample (§3 11.1)', () {
+  test('paywallPricingProvider riflette il listino deciso (34,99 €/anno, 4,99 €/mese)', () {
     final pricing = container.read(paywallPricingProvider);
-    expect(pricing.yearlyPriceEur, 39);
-    expect(pricing.yearlyDiscountPct, 35);
-    expect(pricing.trialDays, 14);
+    expect(pricing.monthlyPriceEur, 4.99);
+    expect(pricing.yearlyPriceEur, 34.99);
+    expect(pricing.yearlyDiscountPct, 42);
+  });
+
+  test('paywallFreeFeaturesProvider non promette GPX export gratis', () {
+    expect(container.read(paywallFreeFeaturesProvider), isNot(contains('GPX export')));
   });
 }

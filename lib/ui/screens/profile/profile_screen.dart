@@ -8,10 +8,11 @@
 /// (`data/session_providers.dart`) for the PB grid, `preferencesProvider`
 /// (`data/providers.dart`) for the identity caption + Units/Lingua row
 /// values; il nome dello spot di casa nella caption e nella riga `Home spot`
-/// arriva da `spotInfoRealProvider` (E4.2 — prima era un lookup nel mock). The violet "Kite Pro" subscription card is MOCK
-/// (`subscriptionStatusProvider`, `data/mock/mock_providers.dart`) — no
-/// billing system exists, it just links into S11's other screen, the
-/// Paywall.
+/// arriva da `spotInfoRealProvider` (E4.2 — prima era un lookup nel mock).
+/// The violet "Kite Pro" subscription card is MOCK dietro `PreviewBanner`
+/// finché E10 (`subscriptionStatusProvider`, `data/mock/mock_providers.
+/// dart`) — no billing system exists, it just links into S11's other
+/// screen, the Paywall.
 ///
 /// **Display name gap**: same as `home_screen.dart`'s library doc comment —
 /// the frozen `KitePreferences` API has no display-name field, so the
@@ -88,6 +89,7 @@ import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/preview_banner.dart';
 import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
@@ -105,6 +107,10 @@ const String _riderName = 'Rider';
 const String _kFootnote =
     'v0.1.0 (1) · Sessions are stored on this device; published sessions '
     'are also kept on our servers.';
+
+/// Stesso testo del banner del Paywall: la card abbonamento resta mock
+/// finché E10 non collega StoreKit (A19).
+const String kProfileBillingPreviewText = 'Anteprima · billing in arrivo';
 
 /// `KitePreferences.setSport` stores `'kite'` / `'wing'` / `'both'`
 /// (`data/providers.dart`'s doc comment on that setter) — `'both'` renders
@@ -322,6 +328,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               const SizedBox(height: KiteSpacing.s3),
               _SettingsCard(colors: colors, signedIn: authUser != null),
               const SizedBox(height: KiteSpacing.s4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: PreviewBanner(colors: colors, text: kProfileBillingPreviewText),
+              ),
+              const SizedBox(height: KiteSpacing.s2),
               _SubscriptionCard(colors: colors, subscription: subscription),
               const SizedBox(height: KiteSpacing.s4),
               Text(
@@ -1509,7 +1520,14 @@ class _SubscriptionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String statusWord = subscription.isActive ? 'ACTIVE' : 'INACTIVE';
+    final String statusWord = subscription.isActive ? 'ACTIVE' : 'NOT ACTIVE';
+    // Solo i segmenti realmente valorizzati: con il mock inattivo la riga
+    // è il solo `NOT ACTIVE`, mai "· RENEWS … · …€/YR" vuoti o inventati.
+    final String detail = [
+      statusWord,
+      if (subscription.renewsOnLabel.isNotEmpty) subscription.renewsOnLabel,
+      if (subscription.priceLabel.isNotEmpty) subscription.priceLabel,
+    ].join(' · ');
     return Semantics(
       button: true,
       label: '${subscription.planLabel}, $statusWord',
@@ -1544,7 +1562,7 @@ class _SubscriptionCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '$statusWord · ${subscription.renewsOnLabel} · ${subscription.priceLabel}',
+                      detail,
                       style: TextStyle(
                         fontFamily: 'IBMPlexMono',
                         fontWeight: FontWeight.w400,

@@ -403,13 +403,14 @@ void main() {
         expect(find.text('Export my data'), findsOneWidget);
         expect(find.text('Gear / Quiver'), findsOneWidget);
 
-        // Subscription card — MOCK, from `subscriptionStatusProvider`.
-        expect(
-          find.byKey(const ValueKey('profile-subscription-card')),
-          findsOneWidget,
-        );
+        // Subscription card — MOCK dietro ANTEPRIMA (E5.1): mai "ACTIVE",
+        // mai una data di rinnovo o un prezzo inventati.
+        expect(find.byKey(const ValueKey('profile-subscription-card')), findsOneWidget);
         expect(find.text('Kite Pro'), findsOneWidget);
-        expect(find.text('ACTIVE · RENEWS 12 SEP · 39€/YR'), findsOneWidget);
+        expect(find.text('NOT ACTIVE'), findsOneWidget);
+        expect(find.textContaining('RENEWS'), findsNothing);
+        expect(find.textContaining('€/YR'), findsNothing);
+        expect(find.text('ANTEPRIMA · BILLING IN ARRIVO'), findsOneWidget);
 
         await _settle(tester);
       },
@@ -1087,35 +1088,30 @@ void main() {
         await tester.pumpWidget(wrap(const PaywallScreen()));
         await tester.pumpAndSettle();
 
-        // Free-tier reassurance banner — verbatim from
-        // `paywallFreeFeaturesProvider` (ui-spec §3 11.1 sample sentence).
+        // Free-tier banner: GPX export è premium (spec §3/§9), non può stare
+        // nella lista "gratis".
         expect(find.text('Tracking stays free. Forever.'), findsOneWidget);
         expect(
-          find.text(
-            'Jumps, height, airtime, foil time, speed, full history, '
-            'GPX export. No trial, no limits, no card.',
-          ),
+          find.text('Jumps, height, airtime, foil time, speed, full history. No trial, no limits, no card.'),
           findsOneWidget,
         );
+        expect(find.textContaining('GPX export.'), findsNothing);
 
-        // Both pricing cards, monthly vs yearly (violet-recommended).
-        expect(
-          find.byKey(const ValueKey('paywall-monthly-card')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('paywall-yearly-card')),
-          findsOneWidget,
-        );
+        // Prezzi decisi dal founder: 4,99 €/mese, 34,99 €/anno.
+        expect(find.byKey(const ValueKey('paywall-monthly-card')), findsOneWidget);
+        expect(find.byKey(const ValueKey('paywall-yearly-card')), findsOneWidget);
         expect(find.text('4,99 €'), findsOneWidget);
-        expect(find.text('39 €'), findsOneWidget);
-        expect(find.textContaining('−35%'), findsOneWidget);
+        expect(find.text('34,99 €'), findsOneWidget);
+        expect(find.text('39 €'), findsNothing);
+        expect(find.textContaining('−42%'), findsOneWidget);
 
-        // Benefit grid (4 titles).
+        // Benefit grid allineata alla spec §9 (coach, trend, spot
+        // intelligence, GPX export).
         expect(find.text('AI Coach'), findsOneWidget);
         expect(find.text('Deep trends'), findsOneWidget);
-        expect(find.text('10-day forecast'), findsOneWidget);
-        expect(find.text('Replay export'), findsOneWidget);
+        expect(find.text('Spot intelligence'), findsOneWidget);
+        expect(find.text('GPX export'), findsOneWidget);
+        expect(find.text('10-day forecast'), findsNothing);
 
         // Required self-identification banner (established pattern).
         expect(find.text('ANTEPRIMA · BILLING IN ARRIVO'), findsOneWidget);
@@ -1155,20 +1151,18 @@ void main() {
       },
     );
 
-    testWidgets('CTA tap shows the billing-coming-soon mono snack', (
-      tester,
-    ) async {
+    testWidgets('CTA has no trial promise and shows the billing-coming-soon mono snack', (tester) async {
       await tester.pumpWidget(wrap(const PaywallScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('TRY PRO FREE FOR 14 DAYS'), findsOneWidget);
-      await tester.tap(find.text('TRY PRO FREE FOR 14 DAYS'));
+      // Nessuna offerta introduttiva è configurata su App Store Connect:
+      // niente "free for 14 days".
+      expect(find.textContaining('FREE FOR'), findsNothing);
+      expect(find.text('GO PRO'), findsOneWidget);
+      await tester.tap(find.text('GO PRO'));
       await tester.pump();
 
       expect(find.text('Fase 2 — billing in arrivo'), findsOneWidget);
-
-      // Flush the SnackBar's auto-dismiss timer/animation before the test
-      // ends (no pending Timer should leak into tearDown).
       await tester.pumpAndSettle();
     });
   });
