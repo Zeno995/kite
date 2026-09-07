@@ -127,4 +127,26 @@ void main() {
           .having((e) => e.code, 'code', 'malformed_payload')),
     );
   });
+
+  test(
+      'MethodChannelWatchSync annuncia `ready` al lato nativo appena il '
+      'handler è registrato (N155)', () async {
+    const MethodChannel channel = MethodChannel('kite/watch_sync');
+    final List<String> nativeCalls = <String>[];
+    final TestDefaultBinaryMessenger messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+      nativeCalls.add(call.method);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    MethodChannelWatchSync();
+    await pumpEventQueue();
+
+    // Senza questo annuncio il lato Swift drena l'inbox mentre Dart non ha
+    // ancora un handler: il buffer del canale (capacità 1) risponde `null`
+    // a tutti i file tranne l'ultimo.
+    expect(nativeCalls, <String>['ready']);
+  });
 }

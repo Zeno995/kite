@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import '../core/kite_log.dart';
 import '../domain/watch_payload.dart';
 
 /// Contratto di ricezione sessioni dal watch. Il lato Swift (piano 1b)
@@ -40,6 +41,25 @@ class MethodChannelWatchSync implements WatchSync {
       }
       return null;
     });
+    unawaited(_announceReady());
+  }
+
+  /// N155: il lato Swift tiene i payload in `watch-inbox/` e li consegna solo
+  /// dopo questo annuncio. Drenare prima significava spedirli su un canale
+  /// senza handler: il buffer di Flutter tiene UN messaggio per canale
+  /// (`channel_buffers.dart`, `kDefaultBufferSize = 1`) e risponde `null` a
+  /// quelli in overflow, quindi con due sessioni in coda solo l'ultima
+  /// veniva ingerita per avvio.
+  Future<void> _announceReady() async {
+    try {
+      await _channel.invokeMethod<void>('ready');
+    } catch (e, st) {
+      // Nessun bridge nativo (host di test, futuro Android): non c'è inbox
+      // da drenare, e non è un errore per l'utente.
+      KiteLog.w('watch_sync.ready',
+          'annuncio ready al bridge nativo non riuscito',
+          error: e, stackTrace: st);
+    }
   }
 
   @override

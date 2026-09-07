@@ -15,6 +15,7 @@
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		58C3CC1FD2D186616677C270 /* SummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99469F05A595F59BF3647F0F /* SummaryView.swift */; };
 		5C84CFD57E339DEA0B7B361D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0096FFAD5DD37A8D47262BD0 /* Assets.xcassets */; };
+		616028B3E6198785C211E5D9 /* WatchInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = B73A780B1EB75CA0EE760879 /* WatchInbox.swift */; };
 		669C4527BCA81BCD4F806A5D /* KiteWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 63E97B557BE6B35075A92D7B /* KiteWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		76BE55576B53B2E8B2466D02 /* TransferManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F700F637457A851B1F3D92D /* TransferManager.swift */; };
@@ -30,6 +31,7 @@
 		E10F6F8B73600E7E443138BE /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2C81155C85504F2C563E3486 /* Pods_RunnerTests.framework */; };
 		E590A5663021D04A000D856C /* KiteWatchCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3DCE733B43DD14CA01C4FB86 /* KiteWatchCore */; };
 		F31428871BCF24268C1614FF /* MotionProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13992B7EACB614BBB929B46 /* MotionProvider.swift */; };
+		F98B6445BEAE985CC479F8A8 /* WatchInboxTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1286A56FB50C01B8C4AD161 /* WatchInboxTests.swift */; };
 		FA146942B844403B4A1BC6F3 /* WatchAppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 906B66B90363C9D499D1B0B4 /* WatchAppDelegate.swift */; };
 		FA843DBA09017CFAB42D0B98 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 67092EDD743BC7BF65DFBA17 /* Foundation.framework */; };
 /* End PBXBuildFile section */
@@ -113,6 +115,8 @@
 		AE0662708F10E8E88C604891 /* InSessionView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InSessionView.swift; sourceTree = "<group>"; };
 		AF535DD7EC4B1040F00FFDCC /* WatchTheme.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchTheme.swift; sourceTree = "<group>"; };
 		B04E3BA4FD3D383B459A9F86 /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
+		B1286A56FB50C01B8C4AD161 /* WatchInboxTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchInboxTests.swift; sourceTree = "<group>"; };
+		B73A780B1EB75CA0EE760879 /* WatchInbox.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchInbox.swift; sourceTree = "<group>"; };
 		B9B270BFE9EA1DFA1BC14AC3 /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
 		C2015C212669B11A74DB02AC /* KiteWatchApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KiteWatchApp.swift; sourceTree = "<group>"; };
 		DC52F4DEC73AEAF8C6D28C48 /* Pods-RunnerTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.debug.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.debug.xcconfig"; sourceTree = "<group>"; };
@@ -183,6 +187,7 @@
 			isa = PBXGroup;
 			children = (
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
+				B1286A56FB50C01B8C4AD161 /* WatchInboxTests.swift */,
 			);
 			path = RunnerTests;
 			sourceTree = "<group>";
@@ -263,6 +268,7 @@
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				22973572AA2AC7EAD46815EC /* Runner.entitlements */,
+				B73A780B1EB75CA0EE760879 /* WatchInbox.swift */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -524,6 +530,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
+				F98B6445BEAE985CC479F8A8 /* WatchInboxTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -534,6 +541,7 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
+				616028B3E6198785C211E5D9 /* WatchInbox.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
