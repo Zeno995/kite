@@ -65,6 +65,18 @@ class Sessions extends Table {
   /// Versione dello schema del blob [trackJson], analogo a [metricsVersion].
   IntColumn get trackVersion => integer().withDefault(const Constant(1))();
 
+  /// JSON del `WatchPayload` originale (track grezza, finestre IMU, salti
+  /// on-device). Serve al crop post-sessione (spec §8): senza le finestre
+  /// IMU un ricalcolo su un intervallo non potrebbe rifare `refineJumps`.
+  /// `null` per le sessioni importate prima dello schema v4 e per quelle
+  /// scaricate dal server (per loro il crop non è disponibile, mai stimato).
+  TextColumn get rawPayloadJson => text().nullable()();
+
+  /// Finestra [from, to] in ms (relativa al raw) dell'ultimo crop applicato;
+  /// `null` = sessione intera. Solo per pre-popolare l'editor.
+  IntColumn get cropFromMs => integer().nullable()();
+  IntColumn get cropToMs => integer().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -119,7 +131,7 @@ class KiteDb extends _$KiteDb {
   KiteDb(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -155,14 +167,17 @@ class KiteDb extends _$KiteDb {
                   sessions.feeling,
                   sessions.metricsVersion,
                   sessions.trackVersion,
-                  // Anche le colonne v3: alterTable ricostruisce `sessions`
+                  // Anche le colonne v3/v4: alterTable ricostruisce `sessions`
                   // sullo schema corrente, quindi ogni colonna assente dalla
                   // v1 va dichiarata qui o la copia le cercherebbe nella
-                  // tabella vecchia. Il passo `from < 3` sotto le trova già
-                  // presenti e non fa nulla.
+                  // tabella vecchia. I passi `from < 3` / `from < 4` sotto le
+                  // trovano già presenti e non fanno nulla.
                   sessions.syncError,
                   sessions.publishedByUserId,
                   sessions.conditionsJson,
+                  sessions.rawPayloadJson,
+                  sessions.cropFromMs,
+                  sessions.cropToMs,
                 ],
                 columnTransformer: {
                   // Idempotente: su una `sessions` già convertita (sport TEXT)
@@ -186,6 +201,14 @@ class KiteDb extends _$KiteDb {
             await _addColumnIfMissing(m, sessions, sessions.publishedByUserId);
             await _addColumnIfMissing(m, sessions, sessions.conditionsJson);
             await _addColumnIfMissing(m, syncOutbox, syncOutbox.userId);
+          }
+          if (from < 4) {
+            // v4 (E4.9): payload grezzo conservato + finestra dell'ultimo
+            // crop. Idempotente come il passo precedente e per lo stesso
+            // motivo (N116).
+            await _addColumnIfMissing(m, sessions, sessions.rawPayloadJson);
+            await _addColumnIfMissing(m, sessions, sessions.cropFromMs);
+            await _addColumnIfMissing(m, sessions, sessions.cropToMs);
           }
         });
       } finally {

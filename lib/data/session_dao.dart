@@ -84,22 +84,29 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
     required List<TrackPoint> cleanedTrack,
     String? spotName,
     String? notes,
+    String? rawPayloadJson,
   }) => insertFullSessionEncoded(
     summary: summary,
     metricsJson: jsonEncode(metrics.toJson()),
     trackJson: encodeTrackCompact(cleanedTrack),
     spotName: spotName,
     notes: notes,
+    rawPayloadJson: rawPayloadJson,
   );
 
   /// Variante con blob già serializzati (da un `Isolate.run`): l'isolate UI
   /// non paga né l'encode né la copia degli oggetti.
+  ///
+  /// [rawPayloadJson] è il `WatchPayload` originale serializzato: si conserva
+  /// per poter rifare le metriche su un intervallo (crop, E4.9). `null` solo
+  /// per i percorsi che un payload non ce l'hanno (seed di debug, test).
   Future<void> insertFullSessionEncoded({
     required SessionSummary summary,
     required String metricsJson,
     required String trackJson,
     String? spotName,
     String? notes,
+    String? rawPayloadJson,
   }) {
     return into(sessions).insert(
       SessionsCompanion.insert(
@@ -112,6 +119,7 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
         metricsJson: metricsJson,
         trackJson: trackJson,
         metricsVersion: const Value(SessionMetrics.currentVersion),
+        rawPayloadJson: Value(rawPayloadJson),
       ),
       mode: InsertMode.insertOrIgnore,
     );
@@ -258,6 +266,49 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
           clientUpdatedAt: Value(DateTime.now()),
         ),
       );
+
+  /// Sostituisce traccia pulita + metriche dopo un crop, e memorizza la
+  /// finestra applicata. La `where` esclude le sessioni pubblicate come fa
+  /// [replaceMetrics] — sono immutabili nei dati misurati (spec §4.2) — e
+  /// zero righe scritte diventa un errore invece di un no-op silenzioso: il
+  /// chiamante ha già rifiutato quel caso, se ci arriva è un bug.
+  ///
+  /// Come in [replaceMetrics], `metricsVersion` viene riportato a
+  /// [SessionMetrics.currentVersion] e NON incrementato: è la versione di
+  /// *formato* del blob, quella che `SessionMetrics.fromJson(version:)` usa
+  /// per decidere come leggerlo — un valore più alto di `currentVersion`
+  /// farebbe sparire la sessione da Home e Storico
+  /// (`UnsupportedMetricsVersion`). Vale lo stesso per `trackVersion`, che
+  /// db.dart documenta come versione di formato del blob traccia. La
+  /// revisione la marca `clientUpdatedAt`.
+  Future<void> replaceTrackAndMetrics({
+    required String id,
+    required DateTime startedAt,
+    required int durationS,
+    required SessionMetrics metrics,
+    required List<TrackPoint> cleanedTrack,
+    required int cropFromMs,
+    required int cropToMs,
+  }) async {
+    final int written =
+        await (update(sessions)
+              ..where((t) => t.id.equals(id) & t.publishedAt.isNull()))
+            .write(
+              SessionsCompanion(
+                startedAt: Value(startedAt),
+                durationS: Value(durationS),
+                metricsJson: Value(jsonEncode(metrics.toJson())),
+                metricsVersion: const Value(SessionMetrics.currentVersion),
+                trackJson: Value(encodeTrackCompact(cleanedTrack)),
+                cropFromMs: Value(cropFromMs),
+                cropToMs: Value(cropToMs),
+                clientUpdatedAt: Value(DateTime.now()),
+              ),
+            );
+    if (written == 0) {
+      throw StateError('sessione $id inesistente o già pubblicata');
+    }
+  }
 
   /// Unico writer delle annotazioni di una sessione già registrata: spot
   /// (risolto all'ingest da `SessionEnricher` o scelto a mano dall'editor di

@@ -12,19 +12,19 @@ void main() {
 
   setUpAll(() => verifier = SchemaVerifier(GeneratedHelper()));
 
-  for (final int from in const [1, 2]) {
-    test('migrazione v$from → v3 coincide con lo schema atteso', () async {
+  for (final int from in const [1, 2, 3]) {
+    test('migrazione v$from → v4 coincide con lo schema atteso', () async {
       final connection = await verifier.startAt(from);
       final KiteDb db = KiteDb(connection);
       addTearDown(db.close);
-      await verifier.migrateAndValidate(db, 3);
+      await verifier.migrateAndValidate(db, 4);
     });
   }
 
-  test('un DB creato da zero è già v3', () async {
-    final connection = await verifier.startAt(3);
+  test('un DB creato da zero è già v4', () async {
+    final connection = await verifier.startAt(4);
     final KiteDb db = KiteDb(connection);
     addTearDown(db.close);
-    await verifier.migrateAndValidate(db, 3);
+    await verifier.migrateAndValidate(db, 4);
   });
 }
