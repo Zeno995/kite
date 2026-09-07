@@ -286,27 +286,6 @@ final leaderboardSportProvider = NotifierProvider<LeaderboardSportNotifier, Spor
   LeaderboardSportNotifier.new,
 );
 
-/// `true` = classifica ristretta all'home spot; `false` = tutti gli spot.
-/// Default `true` quando un home spot esiste. Sostituisce il testo morto
-/// `CHANGE ›` con un controllo che fa davvero qualcosa (A36).
-class LeaderboardSpotScopeNotifier extends Notifier<bool> {
-  @override
-  bool build() => ref.watch(homeSpotIdProvider) != null;
-
-  void toggle() => state = !state;
-}
-
-final leaderboardSpotScopeProvider = NotifierProvider<LeaderboardSpotScopeNotifier, bool>(
-  LeaderboardSpotScopeNotifier.new,
-);
-
-/// Lo spot effettivamente in vigore: `null` = tutti gli spot.
-final leaderboardSpotIdProvider = Provider<String?>((ref) {
-  final String? homeSpotId = ref.watch(homeSpotIdProvider);
-  if (homeSpotId == null) return null;
-  return ref.watch(leaderboardSpotScopeProvider) ? homeSpotId : null;
-});
-
 /// `null` — offline/not configured — resolves to an empty page (never an
 /// error state); [LeaderboardScreen] tells "offline" apart from "genuinely
 /// empty" the same way `feed_providers.dart` documents (check

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/community/leaderboard_providers.dart';
+import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
@@ -18,7 +19,6 @@ class _FakeLeaderboardApi implements LeaderboardApi {
   final List<Map<String, dynamic>> rows = [];
   Map<String, dynamic>? myRankRow;
   final List<String> callLog = [];
-  final List<String?> spotIdLog = [];
 
   @override
   Future<List<Map<String, dynamic>>> fetchLeaderboard({
@@ -28,8 +28,7 @@ class _FakeLeaderboardApi implements LeaderboardApi {
     String? spotId,
     int limit = 50,
   }) async {
-    callLog.add('fetchLeaderboard:$period:$sport:$metric');
-    spotIdLog.add(spotId);
+    callLog.add('fetchLeaderboard:$period:$sport:$metric:${spotId ?? '-'}');
     final List<Map<String, dynamic>> sorted = List.of(rows)
       ..sort((a, b) => (a['rank'] as int).compareTo(b['rank'] as int));
     return sorted;
@@ -42,10 +41,35 @@ class _FakeLeaderboardApi implements LeaderboardApi {
     required String metric,
     String? spotId,
   }) async {
-    callLog.add('fetchMyRank:$period:$sport:$metric');
+    callLog.add('fetchMyRank:$period:$sport:$metric:${spotId ?? '-'}');
     return myRankRow;
   }
 }
+
+/// Fake [SpotApi] resolving [_kHomeSpotUuid] to a real name — needed so the
+/// row's initial label ("Lo Stagnone") never collides with the sheet's own
+/// "Tutti gli spot" option: with `spotRepositoryProvider` left un-overridden
+/// (`null`, same offline-first default `leaderboardRepositoryProvider`
+/// documents), the row would *also* fall back to "Tutti gli spot" while the
+/// home spot is in scope, making `find.text('Tutti gli spot')` ambiguous.
+class _FakeSpotApi implements SpotApi {
+  @override
+  Future<Map<String, dynamic>?> fetchById(String id) async =>
+      id == _kHomeSpotUuid ? {'id': id, 'name': 'Lo Stagnone', 'lat': 37.87, 'lon': 12.45, 'country': 'IT'} : null;
+
+  @override
+  Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async => const [];
+}
+
+const String _kHomeSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
 
 Map<String, dynamic> _row({
   required int rank,
@@ -316,23 +340,33 @@ void main() {
       expect(prefs.leaderboardSport, 'kite');
     });
 
-    testWidgets('lo scope spot si può cambiare: "TUTTI GLI SPOT" rifà la query con p_spot null (A36)', (tester) async {
-      final _FakeLeaderboardApi api = _FakeLeaderboardApi()
-        ..rows.add(_row(rank: 1, userId: 'u1', displayName: 'Andrea Bianco', value: 14.80));
-      const String homeSpotId = '11111111-2222-3333-4444-555555555555';
-      final KitePreferences prefs = await _freshPrefs();
-      await prefs.setHomeSpot(homeSpotId);
+    testWidgets('CHANGE › opens the scope sheet; "Tutti gli spot" re-queries with p_spot null', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      const String home = _kHomeSpotUuid;
+      SharedPreferences.setMockInitialValues({'pref_sport': 'kite', 'pref_home_spot': home});
+      final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi();
+      await tester.pumpWidget(_wrap(
+        prefs,
+        overrides: [
+          leaderboardRepositoryProvider.overrideWithValue(LeaderboardRepository(api)),
+          spotRepositoryProvider.overrideWithValue(SpotRepository(_FakeSpotApi())),
+        ],
+      ));
+      await tester.pumpAndSettle();
+      expect(api.callLog.last, endsWith(':$home'));
+      expect(find.text('Lo Stagnone'), findsOneWidget);
 
-      await tester.pumpWidget(wrapOnline(prefs, api));
+      final Finder row = find.byKey(const ValueKey('leaderboard-spot-row'));
+      expect(tester.getSemantics(row).flagsCollection.isButton, isTrue);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tutti gli spot'));
       await tester.pumpAndSettle();
 
-      expect(api.spotIdLog.last, homeSpotId);
-
-      await tester.tap(find.byKey(const ValueKey('leaderboard-spot-scope')));
-      await tester.pumpAndSettle();
-
-      expect(api.spotIdLog.last, isNull);
-      expect(find.text('Tutti gli spot'), findsOneWidget);
+      expect(api.callLog.last, endsWith(':-'));
+      expect(find.text('Tutti gli spot'), findsOneWidget); // riga aggiornata
+      handle.dispose();
     });
 
     testWidgets('pull-to-refresh rifà la fetch (N259)', (tester) async {

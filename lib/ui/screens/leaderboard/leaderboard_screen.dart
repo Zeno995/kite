@@ -42,12 +42,14 @@ import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
+import '../../foundation/widgets/choice_sheet.dart';
 import '../../foundation/widgets/kite_avatar.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/login_sheet.dart';
+import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
 
@@ -82,6 +84,10 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
   /// 1 = MONTH, matching the mockup's active segment.
   int _periodIndex = 1;
 
+  /// Scope spot: parte dal home spot (comportamento precedente) e cambia
+  /// dalla riga `CAMBIA ›`. `null` = tutti gli spot.
+  late String? _spotId = ref.read(homeSpotIdProvider);
+
   LeaderboardQuery? _lastQuery;
 
   @override
@@ -113,18 +119,44 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
     await ref.read(leaderboardProvider(query).future);
   }
 
+  /// Apre la sheet di scelta scope (`CAMBIA ›`, ex-`CHANGE ›` finto, A102):
+  /// tutti gli spot, l'home spot (se impostato), o la ricerca di uno spot
+  /// qualsiasi via [showSpotPickerSheet].
+  Future<void> _changeSpot() async {
+    final String? homeSpotId = ref.read(homeSpotIdProvider);
+    final String? choice = await showChoiceSheet(
+      context,
+      title: 'Classifica di',
+      options: [
+        const ChoiceOption('all', 'Tutti gli spot'),
+        if (homeSpotId != null) const ChoiceOption('home', 'Il mio home spot'),
+        const ChoiceOption('search', 'Cerca uno spot…'),
+      ],
+      selected: _spotId == null ? 'all' : (_spotId == homeSpotId ? 'home' : 'search'),
+    );
+    if (choice == null || !mounted) return;
+    switch (choice) {
+      case 'all':
+        setState(() => _spotId = null);
+      case 'home':
+        setState(() => _spotId = homeSpotId);
+      case 'search':
+        final SpotInfo? spot = await showSpotPickerSheet(context, ref);
+        if (spot != null && mounted) setState(() => _spotId = spot.id);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = context.kiteColors;
     final LeaderboardMetric metric = LeaderboardMetric.values[_metricIndex];
     final LeaderboardPeriod period = LeaderboardPeriod.values[_periodIndex];
     final Sport sport = ref.watch(leaderboardSportProvider);
-    final String? spotId = ref.watch(leaderboardSpotIdProvider);
     final LeaderboardQuery query = LeaderboardQuery(
       period: period,
       metric: metric,
       sport: sport,
-      spotId: spotId,
+      spotId: _spotId,
     );
     _lastQuery = query;
 
@@ -137,8 +169,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
     final AsyncValue<LeaderboardPage> pageAsync = ref.watch(leaderboardProvider(query));
     final LeaderboardPage page =
         pageAsync.valueOrNull ?? const LeaderboardPage(entries: [], you: null);
-    final AsyncValue<String> spotNameAsync = ref.watch(leaderboardSpotNameProvider(spotId));
-    final bool canChangeScope = ref.watch(homeSpotIdProvider) != null;
+    final AsyncValue<String> spotNameAsync = ref.watch(leaderboardSpotNameProvider(_spotId));
 
     final List<LeaderboardEntry> topThree = page.entries.where((e) => e.rank <= 3).toList()
       ..sort((a, b) => a.rank.compareTo(b.rank));
@@ -172,9 +203,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
                 _SpotSelectorRow(
                   colors: colors,
                   spotName: spotNameAsync.valueOrNull ?? '—',
-                  onTap: canChangeScope
-                      ? () => ref.read(leaderboardSpotScopeProvider.notifier).toggle()
-                      : null,
+                  onTap: _changeSpot,
                 ),
                 const SizedBox(height: 12),
                 KiteSegmentedControl(
@@ -220,69 +249,65 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
   }
 }
 
-// ── Spot scope row — home spot ⇄ tutti gli spot ────────────────────────────
+// ── Spot scope row — tutti / home / ricerca ─────────────────────────────────
 //
 // Prima era un `Container` con la scritta `CHANGE ›` e nessun `onTap`: un
-// affordance morto (A36). Ora è un bottone reale che alterna i due scope che
-// il server sa davvero servire (`p_spot = <home spot>` / `p_spot = null`); se
-// nessun home spot è impostato non c'è niente da alternare e l'affordance
-// sparisce invece di mentire.
+// affordance morto (A102). Ora apre `showChoiceSheet` con le tre scelte che
+// il server sa davvero servire (`p_spot = null`, `p_spot = <home spot>`, o
+// uno spot qualsiasi trovato via `showSpotPickerSheet`), quindi resta sempre
+// tappabile — anche senza home spot c'è sempre "tutti" e "cerca".
 
 class _SpotSelectorRow extends StatelessWidget {
   const _SpotSelectorRow({required this.colors, required this.spotName, required this.onTap});
 
   final KiteColors colors;
   final String spotName;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final Widget row = Container(
-      constraints: const BoxConstraints(minHeight: 48),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.hairline),
-        borderRadius: BorderRadius.circular(KiteRadii.r2),
-      ),
-      child: Row(
-        children: [
-          KiteIcon.spot(color: colors.textTertiary, size: 17),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              spotName,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: 'Archivo',
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-                color: colors.textPrimary,
-              ),
-            ),
-          ),
-          if (onTap != null)
-            Text(
-              'CAMBIA ›',
-              style: TextStyle(
-                fontFamily: 'IBMPlexMono',
-                fontWeight: FontWeight.w400,
-                fontSize: 10,
-                color: colors.textTertiary,
-              ),
-            ),
-        ],
-      ),
-    );
-
-    if (onTap == null) return row;
     return Semantics(
       button: true,
       label: 'Cambia lo scope della classifica',
       child: InkWell(
-        key: const ValueKey('leaderboard-spot-scope'),
+        key: const ValueKey('leaderboard-spot-row'),
         borderRadius: BorderRadius.circular(KiteRadii.r2),
         onTap: onTap,
-        child: row,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.hairline),
+            borderRadius: BorderRadius.circular(KiteRadii.r2),
+          ),
+          child: Row(
+            children: [
+              KiteIcon.spot(color: colors.textTertiary, size: 17),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  spotName,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'Archivo',
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+              Text(
+                'CAMBIA ›',
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w400,
+                  fontSize: 10,
+                  color: colors.textTertiary,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
