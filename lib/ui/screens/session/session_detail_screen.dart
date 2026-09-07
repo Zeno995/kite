@@ -1950,6 +1950,63 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
     }
   }
 
+  /// Ritira la sessione dalla community (A22): la riga torna locale e
+  /// privata, la copia remota parte in coda. Conferma esplicita perché
+  /// l'effetto è visibile agli altri e la ripubblicazione non ricrea né
+  /// reazioni né commenti.
+  Future<void> _unpublish() async {
+    final KiteColors colors = widget.colors;
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext d) => AlertDialog(
+        backgroundColor: colors.bgRaised,
+        title: Text('Rimuovi dalla community', style: KiteText.titleSm(color: colors.textPrimary)),
+        content: Text(
+          'La sessione sparisce da feed, leaderboard e profilo pubblico. Resta sul tuo telefono e potrai ripubblicarla.',
+          style: KiteText.body(color: colors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(d).pop(false),
+            child: Text('Annulla', style: KiteText.body(color: colors.textTertiary)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(d).pop(true),
+            child: Text('Rimuovi', style: KiteText.body(color: colors.alert)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _submitting = true);
+    try {
+      final SyncService? sync = ref.read(syncServiceProvider);
+      if (sync == null) return;
+      await sync.unpublishSession(widget.sessionId);
+      if (mounted) setState(() => _segmentIndex = 0);
+    } catch (e, st) {
+      KiteLog.e(
+        'session',
+        'unpublishSession(${widget.sessionId}) fallita',
+        error: e,
+        stackTrace: st,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Rimozione non riuscita. Riprova.',
+              style: KiteText.note(color: colors.textPrimary),
+            ),
+            backgroundColor: colors.bgRaised,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
   Future<void> _retry() async {
     final SyncService? sync = ref.read(syncServiceProvider);
     if (sync == null) return;
@@ -2007,12 +2064,24 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
             onPressed: _submitting ? null : _publish,
           )
         else
-          _SyncStatusRow(
-            colors: colors,
-            syncStatus: widget.syncStatus,
-            syncError: widget.syncError,
-            onRetry: _retry,
-            onDiscard: _discard,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _SyncStatusRow(
+                colors: colors,
+                syncStatus: widget.syncStatus,
+                syncError: widget.syncError,
+                onRetry: _retry,
+                onDiscard: _discard,
+              ),
+              const SizedBox(height: 12),
+              KiteOutlineButton(
+                key: const ValueKey('publish-unpublish-button'),
+                colors: colors,
+                label: _submitting ? 'Rimozione…' : 'Rimuovi dalla community',
+                onPressed: _submitting ? null : _unpublish,
+              ),
+            ],
           ),
       ],
     );

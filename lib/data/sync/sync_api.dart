@@ -115,6 +115,12 @@ abstract interface class SyncApi {
   /// (delete su zero righe), quindi un retry è sempre sicuro.
   Future<void> deleteGear(String gearId);
 
+  /// `DELETE sessions where id = <sessionId>` (policy `sessions_delete_own`;
+  /// `session_metrics`/`session_gear`/`reactions`/`comments` cascano) +
+  /// rimozione dell'oggetto Storage `tracks/<userId>/<sessionId>.json.gz`.
+  /// Idempotente: una riga/oggetto già assente non è un errore.
+  Future<void> deleteSession({required String sessionId, required String userId});
+
   /// Scarica dal bucket privato `tracks` l'oggetto a [trackRef] (il valore
   /// di `session_metrics.track_ref`, scritto da [uploadTrack] e finora mai
   /// riletto). Restituisce i byte gzip *non* scompattati: la decompressione

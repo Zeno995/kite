@@ -7,12 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
+import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/dev/dev_seed.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/session_conditions.dart';
 import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/session_wind.dart';
+import 'package:kite/data/sync/sync_service.dart';
 import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/metrics_engine.dart';
 import 'package:kite/metrics/speed_stats.dart';
@@ -22,6 +24,7 @@ import 'package:kite/ui/foundation/widgets/kite_chips.dart';
 import 'package:kite/ui/screens/session/session_detail_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../fixtures/fake_sync_api.dart';
 import '../fixtures/synth.dart';
 
 /// Same rationale as `test/ui/home_test.dart` — `SessionDetailScreen` reads
@@ -706,6 +709,37 @@ void main() {
 
     expect((await db.sessionDao.sessionById('dev-seed-wing-pb'))!.visibility, 'private');
     expect(tester.widget<KiteSegmentedControl>(control).selectedIndex, 0);
+    await _settle(tester);
+  });
+
+  testWidgets('published session shows "Rimuovi dalla community" (needs a SyncService)', (tester) async {
+    await seedDevDataIfEmpty(db);
+    await (db.update(db.sessions)..where((t) => t.id.equals('dev-seed-wing-pb'))).write(
+      SessionsCompanion(syncStatus: const Value('synced'), publishedAt: Value(DateTime.now())),
+    );
+    final FakeSyncApi fake = FakeSyncApi();
+    final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          kiteDbProvider.overrideWithValue(db),
+          preferencesProvider.overrideWithValue(await _prefs()),
+          syncServiceProvider.overrideWithValue(service),
+        ],
+        child: MaterialApp(theme: kiteDarkTheme, home: const SessionDetailScreen(sessionId: 'dev-seed-wing-pb')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final Finder button = find.byKey(const ValueKey('publish-unpublish-button'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rimuovi'));
+    await tester.pumpAndSettle();
+
+    expect((await db.sessionDao.sessionById('dev-seed-wing-pb'))!.syncStatus, 'local');
+    expect(find.text('PUBBLICA SESSIONE'), findsOneWidget);
     await _settle(tester);
   });
 }

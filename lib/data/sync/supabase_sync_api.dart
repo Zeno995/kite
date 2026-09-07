@@ -205,6 +205,12 @@ class SupabaseSyncApi implements SyncApi {
   });
 
   @override
+  Future<void> deleteSession({required String sessionId, required String userId}) => _guarded(() async {
+    await _client.from('sessions').delete().eq('id', sessionId);
+    await _client.storage.from('tracks').remove(['$userId/$sessionId.json.gz']);
+  });
+
+  @override
   Future<List<int>> downloadTrack(String trackRef) => _guarded(() async {
     final Uint8List bytes = await _client.storage.from('tracks').download(trackRef);
     return bytes;

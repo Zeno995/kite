@@ -36,6 +36,11 @@ import 'sync_api.dart';
 const String _kKindPublishSession = 'publish_session';
 const String _kKindUpdateSessionMeta = 'update_session_meta';
 
+/// Cancellazione remota di una sessione, accodata da [SyncService.unpublishSession]
+/// (A22): la riga locale è già tornata privata e mai pubblicata, questa entry
+/// porta via la copia sul server (riga `sessions` + oggetto della traccia).
+const String _kKindDeleteSessionRemote = 'delete_session_remote';
+
 /// Sostituzione dei link `session_gear` di una sessione pubblicata, accodata
 /// **solo** da un salvataggio del diario che passa una lista di gear
 /// (review E4.5 round 1, rilievo 1).
@@ -567,6 +572,31 @@ class SyncService {
     });
   }
 
+  /// Rimuove la sessione dalla community: la riga locale torna
+  /// `local`/`private`/mai pubblicata (metriche, traccia e diario intatti),
+  /// le entry pendenti per quell'id vengono scartate e si accoda la delete
+  /// remota. Ripubblicare dopo è legittimo: FIFO garantisce delete → publish.
+  Future<void> unpublishSession(String id) async {
+    var didEnqueue = false;
+    await db.transaction(() async {
+      final SessionRow? row = await db.sessionDao.sessionById(id);
+      if (row == null || (row.publishedAt == null && row.syncStatus == 'local')) return;
+      final DateTime now = _now();
+      await (db.update(db.sessions)..where((t) => t.id.equals(id))).write(
+        SessionsCompanion(
+          syncStatus: const Value('local'),
+          publishedAt: const Value(null),
+          visibility: const Value('private'),
+          clientUpdatedAt: Value(now),
+        ),
+      );
+      await _outboxDao.removeFor(refId: id);
+      await _outboxDao.enqueue(kind: _kKindDeleteSessionRemote, refId: id, now: now);
+      didEnqueue = true;
+    });
+    if (didEnqueue) _kick();
+  }
+
   /// Metadata edit (notes/feeling/visibility + link gear — il diario, A16).
   /// A never-published session only updates the local row — nothing to sync
   /// yet, [publishSession] is what queues the first publish. A published
@@ -796,6 +826,8 @@ class SyncService {
           await _pushSessionGear(entry);
         case kKindDeleteGear:
           await _pushGearDelete(entry);
+        case _kKindDeleteSessionRemote:
+          await _deleteRemote(entry);
         default:
           // Unknown kind (shouldn't happen outside a bad migration/manual
           // DB edit) — drop it rather than retry forever.
@@ -1155,6 +1187,15 @@ class SyncService {
     // pull è in corso glielo dico, altrimenti il gear rientrerebbe nel quiver
     // (round 3, osservazione 2 — vedi [_gearDeletedDuringPull]).
     if (_pulling) _gearDeletedDuringPull.add(entry.refId);
+  }
+
+  /// `delete_session_remote`: toglie la copia remota della sessione (riga
+  /// `sessions` + oggetto della traccia). Non legge la riga locale: E4.8 la
+  /// cancella prima che il drain giri.
+  Future<void> _deleteRemote(SyncOutboxData entry) async {
+    final String? userId = _currentUserId();
+    if (userId == null) throw const SyncAuthException('Non autenticato.');
+    await api.deleteSession(sessionId: entry.refId, userId: userId);
   }
 
   /// Blob condizioni della riga, o `null` se assente **o illeggibile**: un

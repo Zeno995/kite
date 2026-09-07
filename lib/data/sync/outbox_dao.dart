@@ -111,4 +111,10 @@ class OutboxDao extends DatabaseAccessor<KiteDb> with _$OutboxDaoMixin {
   /// non devono mai lasciare indietro un duplicato.
   Future<void> removeByRef({required String kind, required String refId}) =>
       (delete(syncOutbox)..where((t) => t.kind.equals(kind) & t.refId.equals(refId))).go();
+
+  /// Toglie ogni entry riferita a [refId] (usato da `unpublishSession`:
+  /// un publish/update pendente per una sessione che sta per essere
+  /// cancellata remotamente non deve più partire).
+  Future<void> removeFor({required String refId}) =>
+      (delete(syncOutbox)..where((t) => t.refId.equals(refId))).go();
 }

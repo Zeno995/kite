@@ -519,6 +519,56 @@ void main() {
     });
   });
 
+  group('unpublishSession', () {
+    test('flips the row back to local/private, drops pending entries and deletes remotely', () async {
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+      await service.updateMeta(id, notes: 'x'); // entry update_session_meta pendente
+
+      await service.unpublishSession(id);
+
+      final SessionRow row = (await db.sessionDao.sessionById(id))!;
+      expect(row.syncStatus, 'local');
+      expect(row.publishedAt, isNull);
+      expect(row.visibility, 'private');
+      expect(row.notes, 'x'); // metadati e metriche locali intatti
+      final OutboxDao outbox = OutboxDao(db);
+      final entries = await outbox.dueEntries(DateTime.now().add(const Duration(days: 1)));
+      expect(entries.map((e) => e.kind), ['delete_session_remote']);
+
+      await service.drainOnce();
+      expect(fake.deletedSessions, [id]);
+      expect(fake.sessions.containsKey(id), isFalse);
+      expect(fake.uploadedTracks.containsKey('user-1/$id.json.gz'), isFalse);
+      expect(await outbox.dueEntries(DateTime.now().add(const Duration(days: 1))), isEmpty);
+    });
+
+    test('a never-published session is a no-op', () async {
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+      await service.unpublishSession(id);
+      expect(await OutboxDao(db).dueEntries(DateTime.now().add(const Duration(days: 1))), isEmpty);
+    });
+
+    test('re-publishing after unpublish orders delete before publish (FIFO)', () async {
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+      fake.callLog.clear();
+      await service.unpublishSession(id);
+      await service.publishSession(id, 'followers');
+      await service.drainOnce();
+      expect(fake.callLog.first, 'deleteSession:$id');
+      expect(fake.sessions[id]!.visibility, 'followers');
+    });
+  });
+
   group('401 pauses the worker', () {
     test(
       'a SyncAuthException pauses drainOnce entirely until resumeAfterAuth',

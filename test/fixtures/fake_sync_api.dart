@@ -122,6 +122,23 @@ class FakeSyncApi implements SyncApi {
     callLog.add('deleteGear:$gearId');
   }
 
+  /// Id passati a [deleteSession], in ordine.
+  final List<String> deletedSessions = [];
+
+  @override
+  Future<void> deleteSession({required String sessionId, required String userId}) async {
+    _maybeThrow('deleteSession');
+    deletedSessions.add(sessionId);
+    // Fedele al server: la riga sparisce da `sessions` e le FK
+    // `on delete cascade` portano via metriche e link gear; l'oggetto della
+    // traccia esce dal bucket `tracks`.
+    sessions.remove(sessionId);
+    metrics.remove(sessionId);
+    sessionGearLinks.remove(sessionId);
+    uploadedTracks.remove('$userId/$sessionId.json.gz');
+    callLog.add('deleteSession:$sessionId');
+  }
+
   @override
   Future<List<int>> downloadTrack(String trackRef) async {
     downloadedTrackRefs.add(trackRef);
