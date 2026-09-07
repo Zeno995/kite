@@ -286,7 +286,12 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
     final int remainingMs = (airtimeMs * (1 - startFrom) / rate).round();
 
     _playback?.dispose();
-    _hapticFiredThisPlay = false;
+    // ui-spec §1.7: il tick aptico sta *all'apice*. Se il playback riparte
+    // già oltre metà airtime (pausa dopo l'apice, o scrub in avanti e poi
+    // PLAY) l'apice è alle spalle: la guardia nasce già "sparata", altrimenti
+    // il primo callback del controller — dove `t = startFrom >= 0.5` è vero
+    // subito — farebbe vibrare a un istante che non è l'apice.
+    _hapticFiredThisPlay = startFrom >= 0.5;
     final AnimationController controller = AnimationController(
       vsync: this,
       duration: Duration(milliseconds: remainingMs.clamp(1, 1 << 30)),
@@ -1168,7 +1173,19 @@ class _AltitudeArcPainter extends CustomPainter {
   /// Solo le etichette d'asse hanno colore costante ([textMuted]) e testo
   /// stabile fra un frame e l'altro: POP/LAND/APEX hanno alpha animato e
   /// rifarebbero il layout comunque, quindi restano fuori dalla cache.
-  final Map<String, TextPainter> _axisLabelCache = <String, TextPainter>{};
+  ///
+  /// La cache è `static` di proposito: il painter viene ricostruito a ogni
+  /// tick dentro il `ListenableBuilder` che lo monta, quindi una mappa
+  /// d'istanza nascerebbe vuota a ogni frame e non andrebbe mai a segno
+  /// (dentro un singolo `paint` le tre chiavi sono già diverse fra loro).
+  /// Condivisa fra le istanze, il layout di ogni etichetta d'asse si paga
+  /// una volta sola per `(testo, colore, textScale)`.
+  static final Map<String, TextPainter> _axisLabelCache = <String, TextPainter>{};
+
+  /// Tetto della cache: le chiavi vive sono pochissime (3 etichette per
+  /// altezza d'asse × textScale), ma un tetto evita che salti di altezze
+  /// diverse la facciano crescere senza limite per tutta la vita del processo.
+  static const int _axisLabelCacheMax = 32;
 
   void _paintLabel(
     Canvas canvas,
@@ -1193,7 +1210,12 @@ class _AltitudeArcPainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      if (cacheable) _axisLabelCache[key] = tp;
+      if (cacheable) {
+        if (_axisLabelCache.length >= _axisLabelCacheMax) {
+          _axisLabelCache.remove(_axisLabelCache.keys.first)?.dispose();
+        }
+        _axisLabelCache[key] = tp;
+      }
     }
     tp.paint(canvas, center ? Offset(at.dx - tp.width / 2, at.dy) : at);
   }

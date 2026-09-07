@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
@@ -454,6 +455,59 @@ void main() {
     await tester.pumpAndSettle();
     await _settle(tester);
   });
+
+  testWidgets(
+    'ui-spec §1.7: la ripresa oltre l\'apice non fa scattare un tick aptico fantasma',
+    (tester) async {
+      _useTallSurface(tester);
+      final List<String> haptics = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall call) async {
+          if (call.method == 'HapticFeedback.vibrate') {
+            haptics.add('${call.arguments}');
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+
+      await seedDevDataIfEmpty(db);
+      await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', 0));
+      await tester.pumpAndSettle();
+
+      final Finder play = find.byKey(const Key('jumpReplayPlayButton'));
+
+      await tester.tap(play);
+      await tester.pump();
+      // 2940ms a 0.25× = 11760ms di corsa: a 7000ms l'apice (5880ms) è
+      // passato e il tick aptico è già scattato una volta sola.
+      await tester.pump(const Duration(milliseconds: 7000));
+      expect(haptics, <String>['HapticFeedbackType.lightImpact']);
+
+      // Pausa dopo l'apice, poi PLAY: la ripresa NON è un apice, quindi il
+      // primo callback del controller non deve vibrare.
+      await tester.tap(play);
+      await tester.pump();
+      haptics.clear();
+      await tester.tap(play);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(
+        haptics,
+        isEmpty,
+        reason: 'il tick aptico deve stare all\'apice, non alla ripresa',
+      );
+
+      await tester.pumpAndSettle();
+      await _settle(tester);
+    },
+  );
 
   testWidgets('A106: Share è disabilitato, non un handler vuoto che finge', (
     tester,
