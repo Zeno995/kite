@@ -23,6 +23,11 @@ class FakeSyncApi implements SyncApi {
   /// corso, senza timer né trigger esterni.
   Future<void> Function(String sessionId)? onUploadTrack;
 
+  /// Come [onUploadTrack], ma all'inizio di [updateSessionMeta]: serve a
+  /// far arrivare un secondo salvataggio dei metadati *mentre* il push del
+  /// primo è ancora in volo.
+  Future<void> Function(String sessionId)? onUpdateSessionMeta;
+
   /// La prossima chiamata a [method] lancia [error] invece di riuscire; ogni
   /// chiamata successiva (retry compreso) si comporta normalmente.
   void failNextCall(String method, Object error) => _failNext[method] = error;
@@ -174,6 +179,7 @@ class FakeSyncApi implements SyncApi {
     Map<String, dynamic>? conditions,
     required DateTime clientUpdatedAt,
   }) async {
+    await onUpdateSessionMeta?.call(sessionId);
     _maybeThrow('updateSessionMeta');
     updateSessionMetaCalls.add(UpdateMetaCall(
       sessionId: sessionId,

@@ -157,6 +157,12 @@ class SyncService {
   bool _authPaused = false;
   bool _draining = false;
 
+  /// Id dell'entry che [_processEntry] sta spingendo adesso, `null` fuori da
+  /// un push. Serve alla deduplica di [updateMeta]: quell'entry ha già letto
+  /// la riga e sta per essere rimossa, quindi non può farsi carico di una
+  /// modifica arrivata nel frattempo.
+  int? _inFlightEntryId;
+
   /// `true` mentre un [pullOwnSessions] è in corso: il ripristino post-
   /// reinstall è idempotente ma costoso (una RPC per pagina più un download
   /// per traccia), e il listener auth può innescarlo due volte di fila
@@ -594,12 +600,25 @@ class SyncService {
 
     if (row.publishedAt == null) return;
 
-    await _outboxDao.enqueue(
+    // `_pushMeta` invia sempre lo stato locale corrente, quindi una seconda
+    // entry per la stessa sessione sarebbe un resend identico: non
+    // accodarla (A20). Il kick resta: il drain può essere già passato.
+    //
+    // Unica eccezione, l'entry in corso di push: ha già letto la riga
+    // *prima* di questo salvataggio e verrà rimossa a fine push, quindi
+    // riusarla vorrebbe dire perdere la modifica appena scritta.
+    final SyncOutboxData? pending = await _outboxDao.pendingFor(
       kind: _kKindUpdateSessionMeta,
       refId: id,
-      now: now,
-      userId: row.publishedByUserId,
     );
+    if (pending == null || pending.id == _inFlightEntryId) {
+      await _outboxDao.enqueue(
+        kind: _kKindUpdateSessionMeta,
+        refId: id,
+        now: now,
+        userId: row.publishedByUserId,
+      );
+    }
     // I link gear hanno la loro entry: solo un salvataggio che ha davvero
     // passato una lista li spinge (vedi [kKindUpdateSessionGear]).
     if (gearIds != null) {
@@ -766,6 +785,7 @@ class SyncService {
   }
 
   Future<void> _processEntry(SyncOutboxData entry) async {
+    _inFlightEntryId = entry.id;
     try {
       switch (entry.kind) {
         case _kKindPublishSession:
@@ -806,6 +826,8 @@ class SyncService {
         stackTrace: stackTrace,
       );
       await _scheduleRetry(entry, error);
+    } finally {
+      _inFlightEntryId = null;
     }
   }
 

@@ -681,4 +681,31 @@ void main() {
     }
     await _settle(tester);
   });
+
+  testWidgets('published session keeps the visibility control and a change is written locally', (tester) async {
+    await seedDevDataIfEmpty(db);
+    await (db.update(db.sessions)..where((t) => t.id.equals('dev-seed-wing-pb'))).write(
+      SessionsCompanion(
+        visibility: const Value('public'),
+        syncStatus: const Value('synced'),
+        publishedAt: Value(DateTime.now()),
+      ),
+    );
+    await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', prefs: await _prefs()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('PUBBLICATA'), findsOneWidget);
+    expect(find.text('PUBBLICA SESSIONE'), findsNothing);
+    final Finder control = find.byKey(const ValueKey('publish-visibility-control'));
+    expect(control, findsOneWidget);
+    expect(tester.widget<KiteSegmentedControl>(control).selectedIndex, 2);
+
+    await tester.ensureVisible(control);
+    await tester.tap(find.text('PRIVATA'));
+    await tester.pumpAndSettle();
+
+    expect((await db.sessionDao.sessionById('dev-seed-wing-pb'))!.visibility, 'private');
+    expect(tester.widget<KiteSegmentedControl>(control).selectedIndex, 0);
+    await _settle(tester);
+  });
 }

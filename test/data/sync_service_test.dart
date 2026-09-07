@@ -477,6 +477,46 @@ void main() {
       await service.updateMeta(id, clearFeeling: true, notes: 'solo note');
       expect((await db.sessionDao.sessionById(id))!.feeling, isNull);
     });
+
+    test('two updateMeta calls before a drain enqueue ONE update_session_meta entry', () async {
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+
+      await service.updateMeta(id, visibility: 'followers');
+      await service.updateMeta(id, visibility: 'private');
+
+      final OutboxDao outbox = OutboxDao(db);
+      final entries = await outbox.dueEntries(DateTime.now().add(const Duration(days: 1)));
+      expect(entries.where((e) => e.kind == 'update_session_meta'), hasLength(1));
+      await service.drainOnce();
+      expect(fake.updateSessionMetaCalls.single.visibility, 'private');
+    });
+
+    test('un salvataggio arrivato durante il push non viene inghiottito dalla deduplica', () async {
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+
+      await service.updateMeta(id, visibility: 'followers');
+      // Il secondo cambio arriva mentre l'entry del primo è già in volo:
+      // quell'entry ha letto la riga prima di questa scrittura e sta per
+      // essere rimossa, quindi la deduplica non può appoggiarsi a lei.
+      fake.onUpdateSessionMeta = (_) async {
+        fake.onUpdateSessionMeta = null;
+        await service.updateMeta(id, visibility: 'private');
+      };
+      await service.drainOnce();
+
+      expect(
+        fake.updateSessionMetaCalls.map((c) => c.visibility),
+        ['followers', 'private'],
+      );
+    });
   });
 
   group('401 pauses the worker', () {

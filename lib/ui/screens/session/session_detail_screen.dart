@@ -1838,6 +1838,7 @@ class _PublishSection extends ConsumerStatefulWidget {
 class _PublishSectionState extends ConsumerState<_PublishSection> {
   int _segmentIndex = 0;
   bool _submitting = false;
+  bool _changingVisibility = false;
 
   @override
   void initState() {
@@ -1853,6 +1854,69 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
   int _indexForVisibility(String visibility) {
     final int i = _kVisibilityValues.indexOf(visibility);
     return i < 0 ? 0 : i;
+  }
+
+  @override
+  void didUpdateWidget(_PublishSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // La riga arriva da uno stream: dopo il salvataggio la nuova visibilità
+    // rientra da qui. Riallineo solo su una sessione già pubblicata (per una
+    // mai pubblicata il segmento è una scelta in corso, non uno specchio
+    // della riga) e mai durante un cambio in volo, che gestisce da sé il
+    // proprio ottimismo e il rollback.
+    final bool neverPublished = widget.syncStatus == 'local';
+    if (!neverPublished &&
+        widget.visibility != oldWidget.visibility &&
+        !_changingVisibility) {
+      _segmentIndex = _indexForVisibility(widget.visibility);
+    }
+  }
+
+  /// Post-publish: la visibilità è un metadato (spec §4.2) e si cambia con
+  /// `update_session_meta`; il gate `ensureSignedIn` evita di accodare con
+  /// utente nullo (il worker si metterebbe in pausa).
+  Future<void> _changeVisibility(int i) async {
+    if (_changingVisibility) return;
+    final int previous = _segmentIndex;
+    setState(() {
+      _segmentIndex = i;
+      _changingVisibility = true;
+    });
+    try {
+      final bool signedIn =
+          ref.read(syncServiceProvider) == null ||
+          await ensureSignedIn(context, ref);
+      if (!signedIn) {
+        if (mounted) setState(() => _segmentIndex = previous);
+        return;
+      }
+      await saveSessionMeta(
+        ref,
+        widget.sessionId,
+        visibility: _kVisibilityValues[i],
+      );
+    } catch (e, st) {
+      KiteLog.e(
+        'session',
+        'changeVisibility(${widget.sessionId}) fallita',
+        error: e,
+        stackTrace: st,
+      );
+      if (mounted) {
+        setState(() => _segmentIndex = previous);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Modifica non riuscita. Riprova.',
+              style: KiteText.note(color: widget.colors.textPrimary),
+            ),
+            backgroundColor: widget.colors.bgRaised,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _changingVisibility = false);
+    }
   }
 
   Future<void> _publish() async {
@@ -1923,20 +1987,26 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
       children: [
         MonoLabel('Condividi', color: colors.textTertiary),
         const SizedBox(height: 10),
-        if (neverPublished) ...[
-          KiteSegmentedControl(
-            colors: colors,
-            labels: _kVisibilityLabels,
-            selectedIndex: _segmentIndex,
-            onChanged: (int i) => setState(() => _segmentIndex = i),
-          ),
-          const SizedBox(height: 12),
+        // Il controllo resta anche a sessione pubblicata (A20): la
+        // visibilità è l'unico metadato che prima della pubblicazione si
+        // poteva scegliere e dopo non si poteva più cambiare.
+        KiteSegmentedControl(
+          key: const ValueKey('publish-visibility-control'),
+          colors: colors,
+          labels: _kVisibilityLabels,
+          selectedIndex: _segmentIndex,
+          onChanged: neverPublished
+              ? (int i) => setState(() => _segmentIndex = i)
+              : _changeVisibility,
+        ),
+        const SizedBox(height: 12),
+        if (neverPublished)
           KiteOutlineButton(
             colors: colors,
             label: _submitting ? 'Pubblicazione…' : 'Pubblica sessione',
             onPressed: _submitting ? null : _publish,
-          ),
-        ] else
+          )
+        else
           _SyncStatusRow(
             colors: colors,
             syncStatus: widget.syncStatus,

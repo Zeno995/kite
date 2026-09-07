@@ -77,6 +77,19 @@ class OutboxDao extends DatabaseAccessor<KiteDb> with _$OutboxDaoMixin {
     return min!.isBefore(now) ? now : min;
   }
 
+  /// Entry più vecchia ancora in coda per questa coppia `(kind, refId)`,
+  /// `null` se non ce n'è nessuna. Serve alla deduplica di
+  /// `update_session_meta` (A20): quel push manda sempre lo stato locale
+  /// corrente, quindi una seconda entry sarebbe un reinvio identico.
+  Future<SyncOutboxData?> pendingFor({
+    required String kind,
+    required String refId,
+  }) => (select(syncOutbox)
+        ..where((t) => t.kind.equals(kind) & t.refId.equals(refId))
+        ..orderBy([(t) => OrderingTerm.asc(t.id)])
+        ..limit(1))
+      .getSingleOrNull();
+
   /// `refId` di ogni entry ancora in coda per questo `kind`, in attesa o in
   /// backoff. Serve al pull (review E4.4, rilievo 1): un gear con una
   /// cancellazione ancora da drenare non va reinserito in locale da
