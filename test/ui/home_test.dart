@@ -10,6 +10,11 @@ import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/session_providers.dart';
 import 'package:kite/dev/dev_seed.dart';
+import 'package:kite/domain/jump.dart';
+import 'package:kite/domain/session_metrics.dart';
+import 'package:kite/domain/session_summary.dart';
+import 'package:kite/domain/sport.dart';
+import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/platform/watch_status.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/home/home_screen.dart';
@@ -425,6 +430,114 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('pair one to start tracking'), findsNothing);
+
+      await _settle(tester);
+    });
+  });
+
+  group('E5.2 — data honesty on Home', () {
+    Future<void> insertKiteSession(KiteDb db) {
+      return db.sessionDao.insertFullSession(
+        summary: SessionSummary(
+          id: 'kite-only',
+          sport: Sport.kite,
+          startedAt: DateTime.now().subtract(const Duration(hours: 3)),
+          durationS: 5400,
+        ),
+        metrics: const SessionMetrics(
+          speed: SpeedStats(maxSpeedMs: 14, avgMovingSpeedMs: 8, distanceM: 12000, movingTimeS: 3000),
+          jumps: [Jump(tTakeoffMs: 1000, airtimeMs: 2350, heightM: 4.2, landingPeakG: 1.9)],
+          maneuvers: [],
+          foil: null,
+          issues: [],
+        ),
+        cleanedTrack: const [],
+        spotName: 'Talamone',
+      );
+    }
+
+    testWidgets('kite session: no "0:00 FOIL" mini-stat, airtime shown instead', (tester) async {
+      await insertKiteSession(db);
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(_appWith(db, prefs));
+      await tester.pumpAndSettle();
+
+      expect(find.text('0:00'), findsNothing);
+      expect(find.text('FOIL'), findsNothing);
+      expect(find.text('AIRTIME S'), findsOneWidget);
+      expect(find.text('2.35'), findsOneWidget);
+
+      await _settle(tester);
+    });
+
+    testWidgets('greeting uses the onboarding display name', (tester) async {
+      SharedPreferences.setMockInitialValues({'pref_display_name': 'Enzo'});
+      final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
+      await tester.pumpWidget(_appWith(db, prefs));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hi, Enzo'), findsOneWidget);
+      expect(find.textContaining('Rider'), findsNothing);
+      expect(find.text('E'), findsOneWidget); // avatar initial
+
+      await _settle(tester);
+    });
+
+    testWidgets('greeting says "Wind\'s up" only with a real forecast ≥ 12 kt', (tester) async {
+      final KitePreferences prefs = await _freshPrefs(homeSpot: _kHomeSpotUuid);
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
+      final _FakeSpotApi spotApi = _FakeSpotApi({
+        'id': _kHomeSpotUuid,
+        'name': 'Lo Stagnone',
+        'lat': 37.86,
+        'lon': 12.46,
+        'country': 'IT',
+      });
+      Widget appWithWind(double windKn) => _appWith(
+        db,
+        prefs,
+        extraOverrides: [
+          spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi)),
+          weatherRepositoryProvider.overrideWithValue(
+            WeatherRepository(
+              _FakeWeatherApi([
+                _hourAtSpot(DateTime.utc(2026, 8, 4, 12), windKn: windKn, gustKn: windKn + 4),
+              ]),
+              SpotRepository(spotApi),
+              now: () => fixedNow,
+            ),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(appWithWind(22));
+      await tester.pumpAndSettle();
+      expect(find.text("Wind's up, Rider"), findsOneWidget);
+      await _settle(tester);
+
+      await tester.pumpWidget(appWithWind(5));
+      await tester.pumpAndSettle();
+      expect(find.text("Wind's up, Rider"), findsNothing);
+      expect(find.text('Hi, Rider'), findsOneWidget);
+      await _settle(tester);
+    });
+
+    testWidgets('no "No sessions yet" while the sessions stream is still loading', (tester) async {
+      final controller = StreamController<List<SessionListItem>>();
+      addTearDown(controller.close);
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(
+        _appWith(db, prefs, extraOverrides: [sessionsStreamProvider.overrideWith((ref) => controller.stream)]),
+      );
+      await tester.pump();
+
+      expect(find.text('No sessions yet — your first ride will land here'), findsNothing);
+
+      controller.add(const []);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('No sessions yet — your first ride will land here'), findsOneWidget);
 
       await _settle(tester);
     });

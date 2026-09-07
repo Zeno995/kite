@@ -71,7 +71,7 @@ void main() {
     // Onboarding is real now (ui-spec §3 1.1) — step 1's H1, not the old
     // stub's `MonoLabel('OnboardingFlow')` placeholder.
     expect(find.text('What do you ride?'), findsOneWidget);
-    expect(find.text("Wind's up, Rider"), findsNothing);
+    expect(find.text('Hi, Rider'), findsNothing);
 
     await _settle(tester);
   });
@@ -87,7 +87,7 @@ void main() {
 
     // Home is real now (ui-spec §3 2.1) — the greeting header, not the old
     // stub's `MonoLabel('HomeScreen')` placeholder.
-    expect(find.text("Wind's up, Rider"), findsOneWidget);
+    expect(find.text('Hi, Rider'), findsOneWidget);
     // Tab bar (ui-spec §2): 5 items, mono labels uppercased.
     expect(find.text('HOME'), findsOneWidget);
     expect(find.text('STATS'), findsOneWidget);

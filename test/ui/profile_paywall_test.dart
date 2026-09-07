@@ -335,6 +335,17 @@ void main() {
       await db.close();
     });
 
+    testWidgets('identity header shows the onboarding display name, not "Rider" (A67)', (tester) async {
+      final KitePreferences prefs = await _prefsWith({'pref_display_name': 'Enzo'});
+      await tester.pumpWidget(_profileApp(prefs, db));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Enzo'), findsOneWidget);
+      expect(find.text('Rider'), findsNothing);
+
+      await _settle(tester);
+    });
+
     testWidgets(
       'renders PB grid values from real stats + settings rows + subscription card',
       (tester) async {

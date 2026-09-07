@@ -451,7 +451,7 @@ void main() {
       // The router's own redirect (onboardingDone == true) now lands us
       // inside the tab shell — Home is real now (ui-spec §3 2.1), same
       // greeting header router_test.dart asserts on.
-      expect(find.text("Wind's up, Rider"), findsOneWidget);
+      expect(find.text('Hi, Rider'), findsOneWidget);
       expect(find.text('HOME'), findsOneWidget);
       expect(find.text('What do you ride?'), findsNothing);
 

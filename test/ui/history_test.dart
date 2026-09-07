@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
+import 'package:kite/data/session_providers.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
@@ -451,6 +454,34 @@ void main() {
       find.text('No sessions yet — your first ride will land here'),
       findsOneWidget,
     );
+    await _settle(tester);
+  });
+
+  testWidgets('History: no empty state and no "0 SESSIONS" while the stream is loading', (tester) async {
+    final controller = StreamController<List<SessionListItem>>();
+    addTearDown(controller.close);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          kiteDbProvider.overrideWithValue(db),
+          sessionsStreamProvider.overrideWith((ref) => controller.stream),
+        ],
+        child: MaterialApp(theme: kiteDarkTheme, home: const HistoryScreen()),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('No sessions yet — your first ride will land here'), findsNothing);
+    expect(find.textContaining('0 SESSIONS'), findsNothing);
+    expect(find.text('— SESSIONS · — H ON WATER'), findsOneWidget);
+
+    controller.add(const []);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('No sessions yet — your first ride will land here'), findsOneWidget);
+    expect(find.text('0 SESSIONS · 0 H ON WATER'), findsOneWidget);
+
     await _settle(tester);
   });
 }

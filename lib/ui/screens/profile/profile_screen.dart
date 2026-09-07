@@ -14,10 +14,10 @@
 /// dart`) — no billing system exists, it just links into S11's other
 /// screen, the Paywall.
 ///
-/// **Display name gap**: same as `home_screen.dart`'s library doc comment —
-/// the frozen `KitePreferences` API has no display-name field, so the
-/// header always shows the "Rider" fallback (never the mockup's sample
-/// "Luca Ferrari"), identical convention to Home's greeting.
+/// **Display name**: profilo remoto (`myProfileProvider`) se l'utente è
+/// loggato e online, altrimenti il nome inserito in onboarding
+/// (`KitePreferences.displayName`), altrimenti `kRiderFallbackName` —
+/// stessa regola di Home (A67).
 ///
 /// **App version placeholder**: the mockup's footnote literal is
 /// `v2.4.0 (418)` — a fabricated high build number that would misrepresent
@@ -93,11 +93,6 @@ import '../../foundation/widgets/preview_banner.dart';
 import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
-
-/// See the library doc comment's "Display name gap" — no such field exists
-/// in the frozen `KitePreferences` API, identical fallback to
-/// `home_screen.dart`'s `_riderName`.
-const String _riderName = 'Rider';
 
 /// See the library doc comment's "App version placeholder" note.
 ///
@@ -283,6 +278,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
     final User? authUser = ref.watch(authUserProvider).valueOrNull;
 
+    // Nome: profilo remoto se loggato e online, altrimenti quello inserito
+    // in onboarding, altrimenti il fallback (A67).
+    final String riderName = riderDisplayName(
+      ref.watch(myProfileProvider).valueOrNull?.displayName ??
+          prefs.displayName,
+    );
+
     return Scaffold(
       backgroundColor: colors.bgInk,
       body: SafeArea(
@@ -299,6 +301,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               _IdentityHeader(
                 colors: colors,
                 prefs: prefs,
+                riderName: riderName,
                 onSettingsTap: _scrollToSettings,
               ),
               const SizedBox(height: KiteSpacing.s4),
@@ -353,16 +356,20 @@ class _IdentityHeader extends ConsumerWidget {
   const _IdentityHeader({
     required this.colors,
     required this.prefs,
+    required this.riderName,
     required this.onSettingsTap,
   });
 
   final KiteColors colors;
   final KitePreferences prefs;
+
+  /// Già risolto dal chiamante (mai vuoto) — vedi `riderDisplayName`.
+  final String riderName;
   final VoidCallback onSettingsTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final String initial = _riderName[0].toUpperCase();
+    final String initial = riderName[0].toUpperCase();
     // Nessun nome inventato: senza uno spot di casa reale (uuid valido e
     // riga letta) la caption lo dichiara, invece di ripiegare sul default
     // dell'onboarding (A17).
@@ -401,7 +408,7 @@ class _IdentityHeader extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                _riderName,
+                riderName,
                 style: TextStyle(
                   fontFamily: 'Archivo',
                   fontWeight: FontWeight.w700,

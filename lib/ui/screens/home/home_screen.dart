@@ -16,10 +16,8 @@
 /// `spotInfoRealProvider`, both keyed off `homeSpotIdProvider` (the
 /// uuid-validated `KitePreferences.homeSpot`).
 ///
-/// Header name: ui-spec's sample greets "Luca", but the frozen
-/// `KitePreferences` (`data/providers.dart`) has no name/display-name field
-/// today — falls back to "Rider" per the S2 task brief's explicit
-/// "profile prefs if present else Rider" rule.
+/// Header name: `KitePreferences.displayName` (onboarding step 4), fallback
+/// `kRiderFallbackName`.
 library;
 
 import 'package:flutter/material.dart';
@@ -35,7 +33,9 @@ import '../../../domain/jump.dart';
 import '../../../domain/sport.dart';
 import '../../../domain/track_point.dart';
 import '../../../domain/units.dart';
+import '../../../metrics/foil_metrics.dart';
 import '../../../platform/watch_status.dart';
+import '../../foundation/format.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/forecast_bars.dart';
@@ -48,14 +48,15 @@ import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/wind_rose.dart';
 import '../../shell/router.dart';
 
-/// See the library doc comment — no name preference exists in the frozen
-/// prefs API yet.
-const String _riderName = 'Rider';
-
 /// T11 data-honesty fallback (global-constraints.md) — no homeSpot set, or a
 /// homeSpot set but weather unavailable (offline, upstream failure): the
 /// hero shows this instead of a fabricated number.
 const String _kNoWeatherCaption = 'Meteo non disponibile';
+
+/// Sotto questa soglia il saluto non afferma "Wind's up": 12 kt è il
+/// minimo di pianata per un'ala/kite medio (N182). Senza forecast (nessun
+/// home spot, offline) il saluto resta neutro.
+const int kWindsUpMinKt = 12;
 
 /// Distinto da [_kNoWeatherCaption]: qui il meteo (o lo spot stesso, E1.9)
 /// non manca, la richiesta è fallita — e il pull-to-refresh è il modo per
@@ -83,6 +84,10 @@ final class HomeScreen extends ConsumerWidget {
         : ref.watch(weatherProvider(homeSpotId));
     final SpotInfo? homeSpot = homeSpotAsync.valueOrNull;
     final WeatherSnapshot? weather = weatherAsync.valueOrNull;
+
+    final String riderName = riderDisplayName(
+      ref.watch(preferencesProvider).displayName,
+    );
 
     // REAL — last session + 30-day rollups.
     final AsyncValue<List<SessionListItem>> sessionsAsync = ref.watch(
@@ -138,7 +143,12 @@ final class HomeScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _Header(colors: colors, riderName: _riderName, now: now),
+                _Header(
+                  colors: colors,
+                  riderName: riderName,
+                  now: now,
+                  windKt: weather?.now.speedKt,
+                ),
                 // No home spot set: the whole spot band collapses. Showing it
                 // would mean a full first screen of '—' for a name, a wind
                 // numeral and a caption that no data will ever fill, plus a
@@ -202,15 +212,28 @@ final class HomeScreen extends ConsumerWidget {
                   onTap: () => context.go(KiteRoutes.history),
                 ),
                 const SizedBox(height: KiteSpacing.s3),
-                lastSession == null
-                    ? _EmptyLastSessionCard(colors: colors, pairing: pairing)
-                    : _LastSessionCard(
-                        colors: colors,
-                        session: lastSession,
-                        track: lastSessionTrack,
-                        isPB: isPB,
-                        now: now,
-                      ),
+                sessionsAsync.when(
+                  // Nessun placeholder "No sessions yet" finché il DB non ha
+                  // risposto: sarebbe indistinguibile da "sessione persa"
+                  // (A100).
+                  loading: () => const SizedBox.shrink(),
+                  error: (Object error, StackTrace stack) => _NoteCard(
+                    colors: colors,
+                    text: 'Sessions unavailable — try reopening the app',
+                  ),
+                  data: (List<SessionListItem> list) => list.isEmpty
+                      ? _NoteCard(
+                          colors: colors,
+                          text: _emptySessionsNote(pairing),
+                        )
+                      : _LastSessionCard(
+                          colors: colors,
+                          session: list.first,
+                          track: lastSessionTrack,
+                          isPB: isPB,
+                          now: now,
+                        ),
+                ),
                 const SizedBox(height: KiteSpacing.s6),
                 _SectionHeader(
                   colors: colors,
@@ -236,11 +259,16 @@ class _Header extends StatelessWidget {
     required this.colors,
     required this.riderName,
     required this.now,
+    required this.windKt,
   });
 
   final KiteColors colors;
   final String riderName;
   final DateTime now;
+
+  /// Vento del forecast dello spot di casa, `null` quando non c'è forecast
+  /// (nessuno spot impostato, offline, richiesta fallita).
+  final int? windKt;
 
   static const List<String> _weekdays = [
     'MONDAY',
@@ -269,6 +297,15 @@ class _Header extends StatelessWidget {
   String get _dateLabel =>
       '${_weekdays[now.weekday - 1]} ${now.day} ${_months[now.month - 1]}';
 
+  /// "Wind's up" solo quando c'è un forecast reale sopra [kWindsUpMinKt];
+  /// altrimenti un saluto che non afferma nulla sul vento (N182).
+  String get _greeting {
+    final int? kt = windKt;
+    return kt != null && kt >= kWindsUpMinKt
+        ? "Wind's up, $riderName"
+        : 'Hi, $riderName';
+  }
+
   @override
   Widget build(BuildContext context) {
     final String initial = riderName.isEmpty ? '?' : riderName[0].toUpperCase();
@@ -291,7 +328,7 @@ class _Header extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                "Wind's up, $riderName",
+                _greeting,
                 style: TextStyle(
                   fontFamily: 'Archivo',
                   fontWeight: FontWeight.w700,
@@ -710,34 +747,36 @@ class _TapLink extends StatelessWidget {
 
 // ── Last session (REAL) ─────────────────────────────────────────────────
 
-class _EmptyLastSessionCard extends StatelessWidget {
-  const _EmptyLastSessionCard({required this.colors, required this.pairing});
+/// C1: senza sessioni, il motivo conta più del fatto. Quattro rami reali
+/// — nessun Watch, device che non può abbinarne uno, watch app da
+/// installare, tutto pronto — e un quinto (`unknown`) che non diagnostica
+/// nulla perché non sa nulla.
+String _emptySessionsNote(WatchPairing pairing) {
+  switch (pairing) {
+    case WatchPairing.notPaired:
+      return 'Kite records from your Apple Watch — pair one to start tracking';
+    // Il target Runner è "1,2": l'app gira anche su iPad, dove
+    // `WCSession.isSupported()` è false e nessun Watch è abbinabile.
+    // Dire "pair one" lì sarebbe un'istruzione inattuabile.
+    case WatchPairing.unsupported:
+      return 'Kite records from an Apple Watch — this device can\'t pair with one';
+    case WatchPairing.appNotInstalled:
+      return 'Install Kite on your wrist: Watch app on your iPhone → Kite → Install';
+    case WatchPairing.ready:
+      return 'Start a session from your wrist — it lands here when you stop';
+    case WatchPairing.unknown:
+      return 'No sessions yet — your first ride will land here';
+  }
+}
+
+/// Card della sezione "Last session" quando non c'è una sessione da
+/// mostrare: empty state (testo secondo [_emptySessionsNote]) o errore di
+/// lettura. Il testo arriva dal chiamante, la card non decide nulla.
+class _NoteCard extends StatelessWidget {
+  const _NoteCard({required this.colors, required this.text});
 
   final KiteColors colors;
-
-  /// C1: senza sessioni, il motivo conta più del fatto. Quattro rami reali
-  /// — nessun Watch, device che non può abbinarne uno, watch app da
-  /// installare, tutto pronto — e un quinto (`unknown`) che non diagnostica
-  /// nulla perché non sa nulla.
-  final WatchPairing pairing;
-
-  String get _message {
-    switch (pairing) {
-      case WatchPairing.notPaired:
-        return 'Kite records from your Apple Watch — pair one to start tracking';
-      // Il target Runner è "1,2": l'app gira anche su iPad, dove
-      // `WCSession.isSupported()` è false e nessun Watch è abbinabile.
-      // Dire "pair one" lì sarebbe un'istruzione inattuabile.
-      case WatchPairing.unsupported:
-        return 'Kite records from an Apple Watch — this device can\'t pair with one';
-      case WatchPairing.appNotInstalled:
-        return 'Install Kite on your wrist: Watch app on your iPhone → Kite → Install';
-      case WatchPairing.ready:
-        return 'Start a session from your wrist — it lands here when you stop';
-      case WatchPairing.unknown:
-        return 'No sessions yet — your first ride will land here';
-    }
-  }
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -747,7 +786,7 @@ class _EmptyLastSessionCard extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 22),
           child: Text(
-            _message,
+            text,
             textAlign: TextAlign.center,
             style: KiteText.note(color: colors.textTertiary),
           ),
@@ -818,7 +857,23 @@ class _LastSessionCard extends ConsumerWidget {
     final String metaCaption =
         '$spotLabel · ${_durationLabel(session.durationS)} · '
         '${jumps.length} JUMP${jumps.length == 1 ? '' : 'S'}';
-    final int foilTimeS = session.metrics.foil?.foilTimeS ?? 0;
+    final FoilMetrics? foil = session.metrics.foil;
+    // Foil time esiste solo per il wing (metrics_engine.dart:21-23): per il
+    // kite la mini-stat mostra il miglior airtime, mai "0:00 FOIL" (A66).
+    final String primaryValue;
+    final String primaryLabel;
+    if (foil != null) {
+      primaryValue = _foilTimeLabel(foil.foilTimeS);
+      primaryLabel = 'Foil';
+    } else {
+      final int? bestAirtimeMs = hasJumps
+          ? jumps.map((j) => j.airtimeMs).reduce((a, b) => a > b ? a : b)
+          : null;
+      primaryValue = bestAirtimeMs == null
+          ? '—'
+          : (bestAirtimeMs / 1000).toStringAsFixed(2);
+      primaryLabel = 'Airtime s';
+    }
     final String topSpeedStr = units.speedMs(session.metrics.speed.maxSpeedMs);
 
     return Semantics(
@@ -923,8 +978,8 @@ class _LastSessionCard extends ConsumerWidget {
                         children: [
                           _MiniStat(
                             colors: colors,
-                            value: _foilTimeLabel(foilTimeS),
-                            label: 'Foil',
+                            value: primaryValue,
+                            label: primaryLabel,
                           ),
                           const SizedBox(width: 14),
                           _MiniStat(

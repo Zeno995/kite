@@ -69,3 +69,14 @@ bool isPbHeight(double? candidateHeightM, double? allTimeBestHeightM) {
   if (candidateHeightM == null || allTimeBestHeightM == null) return false;
   return (candidateHeightM - allTimeBestHeightM).abs() < 1e-9;
 }
+
+/// Fallback quando l'utente non ha inserito un nome (onboarding step 4 è
+/// opzionale) — unica definizione per Home e Profile.
+const String kRiderFallbackName = 'Rider';
+
+/// Nome da mostrare: `raw` ripulito, oppure [kRiderFallbackName] se null/
+/// vuoto. Mai una stringa vuota in UI.
+String riderDisplayName(String? raw) {
+  final String name = raw?.trim() ?? '';
+  return name.isEmpty ? kRiderFallbackName : name;
+}

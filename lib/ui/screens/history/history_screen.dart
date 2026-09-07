@@ -87,8 +87,11 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     final KiteColors colors = context.kiteColors;
     final DateTime now = DateTime.now();
 
+    final AsyncValue<List<SessionListItem>> sessionsAsync = ref.watch(
+      sessionsStreamProvider,
+    );
     final List<SessionListItem> allSessions =
-        ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
+        sessionsAsync.valueOrNull ?? const [];
     final ProfileStats profile = ref.watch(profileStatsProvider);
 
     final _PeriodRange range = _rangeFor(_period, now);
@@ -153,140 +156,153 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             children: [
               _Header(
                 colors: colors,
-                totalSessions: allSessions.length,
+                totalSessions: sessionsAsync.valueOrNull?.length,
                 totalHours: profile.hoursOnWater,
               ),
               const SizedBox(height: KiteSpacing.s5),
               Expanded(
-                child: allSessions.isEmpty
-                    ? _EmptyState(colors: colors)
-                    : SingleChildScrollView(
-                        padding: const EdgeInsets.only(
-                          bottom: KiteSpacing.s8,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            KiteSegmentedControl(
-                              colors: colors,
-                              labels: const ['MONTH', 'SEASON', 'ALL TIME'],
-                              selectedIndex: _period.index,
-                              onChanged: (i) => setState(
-                                () => _period = _Period.values[i],
+                child: sessionsAsync.when(
+                  // A100: finché il DB non ha risposto, "nessuna sessione"
+                  // è un'affermazione che non si può ancora fare.
+                  loading: () => const SizedBox.shrink(),
+                  error: (Object error, StackTrace stack) => _EmptyState(
+                    colors: colors,
+                    text: 'Sessions unavailable — try reopening the app',
+                  ),
+                  data: (List<SessionListItem> list) => list.isEmpty
+                      ? _EmptyState(
+                          colors: colors,
+                          text:
+                              'No sessions yet — your first ride will land here',
+                        )
+                      : SingleChildScrollView(
+                          padding: const EdgeInsets.only(
+                            bottom: KiteSpacing.s8,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              KiteSegmentedControl(
+                                colors: colors,
+                                labels: const ['MONTH', 'SEASON', 'ALL TIME'],
+                                selectedIndex: _period.index,
+                                onChanged: (i) => setState(
+                                  () => _period = _Period.values[i],
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: KiteSpacing.s4),
-                            _MaxHeightChartCard(
-                              colors: colors,
-                              heights: chartHeights,
-                              dates: chartDates,
-                              pb: profile.bestHeightM,
-                              pct: pct,
-                            ),
-                            const SizedBox(height: KiteSpacing.s3),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _foilTile(
-                                    colors,
-                                    currentAvg.avgFoilPct,
-                                    previousAvg?.avgFoilPct,
-                                  ),
-                                ),
-                                const SizedBox(width: KiteSpacing.s2),
-                                Expanded(
-                                  child: _pumpTile(
-                                    colors,
-                                    currentAvg.avgPumpPerMin,
-                                    previousAvg?.avgPumpPerMin,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: KiteSpacing.s6),
-                            if (groups.isEmpty)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 24,
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    'No sessions in this period',
-                                    style: KiteText.note(
-                                      color: colors.textTertiary,
+                              const SizedBox(height: KiteSpacing.s4),
+                              _MaxHeightChartCard(
+                                colors: colors,
+                                heights: chartHeights,
+                                dates: chartDates,
+                                pb: profile.bestHeightM,
+                                pct: pct,
+                              ),
+                              const SizedBox(height: KiteSpacing.s3),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _foilTile(
+                                      colors,
+                                      currentAvg.avgFoilPct,
+                                      previousAvg?.avgFoilPct,
                                     ),
                                   ),
-                                ),
-                              )
-                            else
-                              for (final group in groups) ...[
-                                MonoLabel(group.label, color: colors.textTertiary),
-                                const SizedBox(height: KiteSpacing.s3),
-                                for (
-                                  var i = 0;
-                                  i < group.sessions.length;
-                                  i++
-                                ) ...[
-                                  if (i > 0)
-                                    const SizedBox(height: KiteSpacing.s2),
-                                  Dismissible(
-                                    key: ValueKey(
-                                      'history-dismiss-${group.sessions[i].id}',
-                                    ),
-                                    direction: DismissDirection.endToStart,
-                                    background: Container(
-                                      alignment: Alignment.centerRight,
-                                      padding: const EdgeInsets.only(
-                                        right: 18,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: colors.alert.withValues(
-                                          alpha: 0.15,
-                                        ),
-                                        borderRadius: BorderRadius.circular(
-                                          KiteRadii.r2,
-                                        ),
-                                      ),
-                                      child: MonoLabel(
-                                        'Elimina',
-                                        color: colors.alert,
-                                      ),
-                                    ),
-                                    confirmDismiss: (_) =>
-                                        confirmAndDeleteSession(
-                                      context,
-                                      ref,
-                                      sessionId: group.sessions[i].id,
-                                      published:
-                                          group.sessions[i].publishedAt !=
-                                              null,
-                                      leaveScreen: false,
-                                    ),
-                                    child: _SessionRow(
-                                      colors: colors,
-                                      session: group.sessions[i],
-                                      isPB: ref.watch(
-                                        isAllTimePbProvider(
-                                          group.sessions[i].id,
-                                        ),
-                                      ),
-                                      // push, not go — keeps History on the
-                                      // stack so back from Session Detail
-                                      // returns here instead of replacing
-                                      // the stack up to Home.
-                                      onTap: () => context.push(
-                                        KiteRoutes.sessionDetail(
-                                          group.sessions[i].id,
-                                        ),
-                                      ),
+                                  const SizedBox(width: KiteSpacing.s2),
+                                  Expanded(
+                                    child: _pumpTile(
+                                      colors,
+                                      currentAvg.avgPumpPerMin,
+                                      previousAvg?.avgPumpPerMin,
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: KiteSpacing.s5),
-                              ],
-                          ],
+                              ),
+                              const SizedBox(height: KiteSpacing.s6),
+                              if (groups.isEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 24,
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      'No sessions in this period',
+                                      style: KiteText.note(
+                                        color: colors.textTertiary,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else
+                                for (final group in groups) ...[
+                                  MonoLabel(group.label, color: colors.textTertiary),
+                                  const SizedBox(height: KiteSpacing.s3),
+                                  for (
+                                    var i = 0;
+                                    i < group.sessions.length;
+                                    i++
+                                  ) ...[
+                                    if (i > 0)
+                                      const SizedBox(height: KiteSpacing.s2),
+                                    Dismissible(
+                                      key: ValueKey(
+                                        'history-dismiss-${group.sessions[i].id}',
+                                      ),
+                                      direction: DismissDirection.endToStart,
+                                      background: Container(
+                                        alignment: Alignment.centerRight,
+                                        padding: const EdgeInsets.only(
+                                          right: 18,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: colors.alert.withValues(
+                                            alpha: 0.15,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            KiteRadii.r2,
+                                          ),
+                                        ),
+                                        child: MonoLabel(
+                                          'Elimina',
+                                          color: colors.alert,
+                                        ),
+                                      ),
+                                      confirmDismiss: (_) =>
+                                          confirmAndDeleteSession(
+                                        context,
+                                        ref,
+                                        sessionId: group.sessions[i].id,
+                                        published:
+                                            group.sessions[i].publishedAt !=
+                                                null,
+                                        leaveScreen: false,
+                                      ),
+                                      child: _SessionRow(
+                                        colors: colors,
+                                        session: group.sessions[i],
+                                        isPB: ref.watch(
+                                          isAllTimePbProvider(
+                                            group.sessions[i].id,
+                                          ),
+                                        ),
+                                        // push, not go — keeps History on the
+                                        // stack so back from Session Detail
+                                        // returns here instead of replacing
+                                        // the stack up to Home.
+                                        onTap: () => context.push(
+                                          KiteRoutes.sessionDetail(
+                                            group.sessions[i].id,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(height: KiteSpacing.s5),
+                                ],
+                            ],
+                          ),
                         ),
-                      ),
+                ),
               ),
             ],
           ),
@@ -480,7 +496,11 @@ class _Header extends StatelessWidget {
   });
 
   final KiteColors colors;
-  final int totalSessions;
+
+  /// `null` finché `sessionsStreamProvider` non ha emesso: il conteggio (e
+  /// quindi le ore) non è ancora noto, e `0` sarebbe un numero inventato
+  /// (A100).
+  final int? totalSessions;
   final double totalHours;
 
   @override
@@ -496,7 +516,9 @@ class _Header extends StatelessWidget {
             Text('History', style: KiteText.titleLg(color: colors.textPrimary)),
             const SizedBox(height: 8),
             Text(
-              '$totalSessions SESSIONS · ${totalHours.round()} H ON WATER',
+              totalSessions == null
+                  ? '— SESSIONS · — H ON WATER'
+                  : '$totalSessions SESSIONS · ${totalHours.round()} H ON WATER',
               style: TextStyle(
                 fontFamily: 'IBMPlexMono',
                 fontWeight: FontWeight.w400,
@@ -548,9 +570,10 @@ class _FilterButton extends StatelessWidget {
 // ── Empty state (consistent with S2's) ─────────────────────────────────
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.colors});
+  const _EmptyState({required this.colors, required this.text});
 
   final KiteColors colors;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -558,7 +581,7 @@ class _EmptyState extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: KiteSpacing.s5),
         child: Text(
-          'No sessions yet — your first ride will land here',
+          text,
           textAlign: TextAlign.center,
           style: KiteText.note(color: colors.textTertiary),
         ),
