@@ -49,4 +49,41 @@ void main() {
     );
     await expectA11yGuidelines(tester, contrast: false);
   });
+
+  testWidgets(
+    'la soglia di default è 48: un bottone 44×44 (ok per iOS) non passa',
+    (tester) async {
+      usePhoneSurface(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: ElevatedButton(
+                  onPressed: () {},
+                  style: ElevatedButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(44, 44),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('OK'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final Evaluation at48 = await tapTargetGuideline(
+        kMinTapTarget,
+      ).evaluate(tester);
+      final Evaluation at44 = await tapTargetGuideline(44).evaluate(tester);
+      handle.dispose();
+      expect(kMinTapTarget, 48.0);
+      expect(at48.passed, isFalse, reason: at48.reason ?? '');
+      expect(at44.passed, isTrue, reason: at44.reason ?? '');
+    },
+  );
 }

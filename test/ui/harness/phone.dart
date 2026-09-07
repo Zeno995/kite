@@ -42,15 +42,29 @@ void expectNoOverflow(WidgetTester tester) {
   expect(error, isNull, reason: 'eccezione di layout: $error');
 }
 
-/// Tap target ≥44pt iOS, tap target etichettati, contrasto testo ≥4.5:1
-/// ([contrast] false per widget che dipendono da token corretti solo dopo
-/// E6.2).
+/// Soglia minima di tap target del progetto (ui-spec §1.3/§4): 48 logici, non
+/// i 44 di `iOSTapTargetGuideline`.
+const double kMinTapTarget = 48.0;
+
+/// Guideline di tap target parametrica: `flutter_test` espone solo le costanti
+/// a 44 (iOS) e 48 (Android), qui la soglia è esplicita.
+AccessibilityGuideline tapTargetGuideline(double minSize) =>
+    MinimumTapTargetGuideline(
+      size: Size(minSize, minSize),
+      link:
+          'https://support.google.com/accessibility/android/answer/7101858?hl=en',
+    );
+
+/// Tap target ≥[minTapTarget] (default 48, ui-spec §1.3/§4), tap target
+/// etichettati, contrasto testo ≥4.5:1 ([contrast] false per widget che
+/// dipendono da token corretti solo dopo E6.2).
 Future<void> expectA11yGuidelines(
   WidgetTester tester, {
   bool contrast = true,
+  double minTapTarget = kMinTapTarget,
 }) async {
   final SemanticsHandle handle = tester.ensureSemantics();
-  await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+  await expectLater(tester, meetsGuideline(tapTargetGuideline(minTapTarget)));
   await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
   if (contrast) {
     await expectLater(tester, meetsGuideline(textContrastGuideline));
