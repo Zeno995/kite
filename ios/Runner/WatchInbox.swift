@@ -34,13 +34,15 @@ struct WatchInbox {
   /// `skipsSubdirectoryDescendants`). Ordine FIFO per data di creazione, così
   /// due sessioni della stessa giornata raggiungono Dart nell'ordine in cui
   /// sono state registrate.
-  func pending() -> [URL] {
-    let files = (try? FileManager.default.contentsOfDirectory(
-      at: directory,
-      includingPropertiesForKeys: [.creationDateKey],
-      options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])) ?? []
-    return files
-      .filter { $0.pathExtension == "json" }
+  ///
+  /// `throws`, e non "lista vuota in caso di dubbio": questa enumerazione è
+  /// l'UNICO percorso che porta le sessioni del watch all'utente. Un `try?`
+  /// qui trasformava un errore reale del filesystem (permessi, volume
+  /// protetto da Data Protection mentre il dispositivo è bloccato, I/O) in un
+  /// drain che non consegna nulla, in silenzio e senza una riga di log.
+  /// L'inbox ancora inesistente NON è un errore: vale lista vuota.
+  func pending() throws -> [URL] {
+    try Self.jsonFiles(in: directory, includingPropertiesForKeys: [.creationDateKey])
       .sorted { (Self.creationDate($0) ?? .distantPast) < (Self.creationDate($1) ?? .distantPast) }
   }
 
@@ -67,11 +69,14 @@ struct WatchInbox {
   /// tipico di `unsupported_schema` è "watchOS ha aggiornato la watch app
   /// prima dell'iPhone", e si risolve esattamente con l'aggiornamento
   /// dell'iPhone.
+  ///
+  /// L'errore della propria enumerazione risale al chiamante come tutti gli
+  /// altri: il metodo è già `throws`, ingoiarlo con un `try?` avrebbe reso
+  /// indistinguibile "quarantena vuota" da "quarantena illeggibile".
   func requeueQuarantined() throws -> [URL] {
-    let files = (try? FileManager.default.contentsOfDirectory(
-      at: quarantineDirectory, includingPropertiesForKeys: nil)) ?? []
+    let files = try Self.jsonFiles(in: quarantineDirectory, includingPropertiesForKeys: nil)
     var moved: [URL] = []
-    for url in files where url.pathExtension == "json" {
+    for url in files {
       let dest = directory.appendingPathComponent(url.lastPathComponent)
       if FileManager.default.fileExists(atPath: dest.path) {
         // Il watch ha già ritrasmesso lo stesso payload: la copia fresca
@@ -99,6 +104,26 @@ struct WatchInbox {
     out.append(sessionId)
     if out.count > limit { out.removeFirst(out.count - limit) }
     return out
+  }
+
+  /// Elenca i soli `.json` della directory. "Directory assente"
+  /// (`NSFileReadNoSuchFileError`) è lo stato normale prima del primo payload
+  /// e vale lista vuota; ogni altro errore è reale e risale al chiamante, che
+  /// lo logga con il contesto che serve.
+  private static func jsonFiles(
+    in directory: URL,
+    includingPropertiesForKeys keys: [URLResourceKey]?
+  ) throws -> [URL] {
+    do {
+      return try FileManager.default.contentsOfDirectory(
+        at: directory,
+        includingPropertiesForKeys: keys,
+        options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])
+        .filter { $0.pathExtension == "json" }
+    } catch let error as NSError
+      where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError {
+      return []
+    }
   }
 
   private static func creationDate(_ url: URL) -> Date? {

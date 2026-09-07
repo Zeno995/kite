@@ -25,18 +25,32 @@ class MethodChannelWatchSync implements WatchSync {
   MethodChannelWatchSync({this.onPayload}) {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'sessionPayload') {
+        // `malformed_payload` descrive UN FILE ROTTO, e il lato Swift lo
+        // tratta come irrecuperabile: quarantena + ack, cioè il watch svuota
+        // l'outbox e la sessione sparisce per sempre. Per questo il try che
+        // produce quel codice copre SOLO il decode/cast della stringa in
+        // arrivo. Se lo stesso `FormatException`/`TypeError` nascesse dentro
+        // `onPayload` (un `DateTime.parse` o un cast sbagliato nel repository,
+        // cioè un bug nostro su un payload sano) classificarlo come payload
+        // rotto distruggerebbe la sessione dell'utente: quegli errori
+        // risalgono non tradotti, il canale risponde con un errore generico e
+        // Swift lascia il file in inbox per il prossimo drain.
+        final Map<String, dynamic> decoded;
         try {
-          final decoded = (jsonDecode(call.arguments as String) as Map)
+          decoded = (jsonDecode(call.arguments as String) as Map)
               .cast<String, dynamic>();
+        } on FormatException catch (e) {
+          throw PlatformException(code: 'malformed_payload', message: '$e');
+        } on TypeError catch (e) {
+          throw PlatformException(code: 'malformed_payload', message: '$e');
+        }
+
+        try {
           final id = await onPayload?.call(decoded);
           _controller.add(decoded);
           return id;
         } on UnsupportedSchemaError catch (e) {
           throw PlatformException(code: 'unsupported_schema', message: '$e');
-        } on FormatException catch (e) {
-          throw PlatformException(code: 'malformed_payload', message: '$e');
-        } on TypeError catch (e) {
-          throw PlatformException(code: 'malformed_payload', message: '$e');
         }
       }
       return null;

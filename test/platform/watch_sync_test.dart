@@ -149,4 +149,58 @@ void main() {
     // a tutti i file tranne l'ultimo.
     expect(nativeCalls, <String>['ready']);
   });
+
+  test(
+      'MethodChannelWatchSync: un FormatException DENTRO onPayload non è un '
+      'payload malformato — nessun `malformed_payload`, quindi nessuna '
+      'quarantena+ack lato iOS', () async {
+    // Un `DateTime.parse` o un cast fallito nel repository è un bug nostro su
+    // un payload sano. Classificarlo `malformed_payload` faceva mettere il
+    // file in quarantena e mandare l'ack: il watch svuotava l'outbox e la
+    // sessione era persa per sempre. Deve restare un errore transitorio, così
+    // il file resta in inbox e il prossimo drain ritenta.
+    MethodChannelWatchSync(
+        onPayload: (_) async => throw const FormatException('bug nel repo'));
+
+    final payload = buildKiteSession().payload.toJson();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final reply = await messenger.handlePlatformMessage(
+      'kite/watch_sync',
+      const StandardMethodCodec()
+          .encodeMethodCall(MethodCall('sessionPayload', jsonEncode(payload))),
+      (_) {},
+    );
+
+    expect(
+      () => const StandardMethodCodec().decodeEnvelope(reply!),
+      throwsA(isA<PlatformException>()
+          .having((e) => e.code, 'code', isNot('malformed_payload'))),
+    );
+  });
+
+  test(
+      'MethodChannelWatchSync: un TypeError DENTRO onPayload non è un payload '
+      'malformato', () async {
+    MethodChannelWatchSync(onPayload: (Map<String, dynamic> p) async {
+      // Cast sbagliato nel repository su un payload sano.
+      return p['schemaVersion'] as String;
+    });
+
+    final payload = buildKiteSession().payload.toJson();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final reply = await messenger.handlePlatformMessage(
+      'kite/watch_sync',
+      const StandardMethodCodec()
+          .encodeMethodCall(MethodCall('sessionPayload', jsonEncode(payload))),
+      (_) {},
+    );
+
+    expect(
+      () => const StandardMethodCodec().decodeEnvelope(reply!),
+      throwsA(isA<PlatformException>()
+          .having((e) => e.code, 'code', isNot('malformed_payload'))),
+    );
+  });
 }

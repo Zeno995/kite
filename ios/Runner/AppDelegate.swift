@@ -140,7 +140,19 @@ extension AppDelegate {
   func drainInbox() {
     guard dartReady, let channel = watchChannel else { return }
 
-    for url in inbox.pending() {
+    let pending: [URL]
+    do {
+      pending = try inbox.pending()
+    } catch {
+      // Non è "inbox vuota": è l'inbox illeggibile. Senza questa riga il
+      // drain — unico percorso che porta le sessioni del watch all'utente —
+      // morirebbe muto.
+      os_log("watch-inbox: enumerazione dell'inbox fallita, nessuna consegna in questo drain: %{public}@",
+             log: watchSyncLog, type: .error, error.localizedDescription)
+      return
+    }
+
+    for url in pending {
       let name = url.lastPathComponent
       guard !inboxDeliveryInFlight.contains(name) else { continue }
       guard let data = try? Data(contentsOf: url), let json = String(data: data, encoding: .utf8) else {
@@ -288,11 +300,19 @@ extension AppDelegate: WCSessionDelegate {
       let merged = WatchInbox.mergeAck(
         existing: defaults.stringArray(forKey: Self.ackPendingKey) ?? [],
         adding: sessionId)
+      // A87: la persistenza precede l'invio, ed è tutto il punto dello stato
+      // app-owned. Scrivendo solo in caso di successo l'id uscirebbe dallo
+      // stato esattamente come faceva `applicationContext`: il merge
+      // successivo ripartirebbe da una lista stale e quell'ack non verrebbe
+      // mai più tentato. Persistito prima, il prossimo ack (o il prossimo
+      // avvio) lo rispedisce insieme agli altri. Il costo di scrivere prima è
+      // un id ackato in più nella lista se l'invio fallisce, che il watch
+      // ignora (dedup lato `TransferManager`).
+      defaults.set(merged, forKey: Self.ackPendingKey)
       do {
         try watchSession.updateApplicationContext(["ackSessionIds": merged])
-        defaults.set(merged, forKey: Self.ackPendingKey)
       } catch {
-        os_log("watch-sync: updateApplicationContext ack fallito per %{public}@: %{public}@",
+        os_log("watch-sync: updateApplicationContext ack fallito per %{public}@, resta in coda per il prossimo tentativo: %{public}@",
                log: watchSyncLog, type: .error, sessionId, error.localizedDescription)
       }
     }

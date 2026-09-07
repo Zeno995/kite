@@ -20,7 +20,7 @@ final class WatchInboxTests: XCTestCase {
                                           ofItemAtPath: first.path)
     let second = try inbox.spool(payload("b"), sessionId: "b")
 
-    XCTAssertEqual(inbox.pending(), [first, second])
+    XCTAssertEqual(try inbox.pending(), [first, second])
     XCTAssertEqual(WatchInbox.sessionId(of: second), "b")
   }
 
@@ -31,7 +31,7 @@ final class WatchInboxTests: XCTestCase {
 
     let moved = try inbox.quarantine(url)
 
-    XCTAssertTrue(inbox.pending().isEmpty, "un file in quarantena non va mai riconsegnato a Dart")
+    XCTAssertTrue(try inbox.pending().isEmpty, "un file in quarantena non va mai riconsegnato a Dart")
     XCTAssertTrue(FileManager.default.fileExists(atPath: moved.path), "e non va nemmeno perso")
     XCTAssertEqual(moved.deletingLastPathComponent().lastPathComponent, "quarantine")
   }
@@ -45,7 +45,7 @@ final class WatchInboxTests: XCTestCase {
     let back = try inbox.requeueQuarantined()
 
     XCTAssertEqual(back.map { $0.lastPathComponent }, ["a.json"])
-    XCTAssertEqual(inbox.pending().map { $0.lastPathComponent }, ["a.json"])
+    XCTAssertEqual(try inbox.pending().map { $0.lastPathComponent }, ["a.json"])
     XCTAssertTrue(try inbox.requeueQuarantined().isEmpty, "seconda chiamata: niente da rimettere in coda")
   }
 
@@ -61,5 +61,26 @@ final class WatchInboxTests: XCTestCase {
     XCTAssertEqual(many.count, 50)
     XCTAssertEqual(many.first, "11", "cadono i più vecchi, non i più recenti")
     XCTAssertEqual(many.last, "60")
+  }
+
+  // Round di fix 1: "directory assente" è lo stato normale del primo avvio e
+  // vale lista vuota — non un errore, e non un `try?` che maschera anche gli
+  // errori veri (permessi, I/O).
+  func testMissingDirectoriesAreEmptyNotAnError() throws {
+    let root = tempDir().appendingPathComponent("mai-creata", isDirectory: true)
+    let inbox = WatchInbox(directory: root)
+
+    XCTAssertEqual(try inbox.pending(), [])
+    XCTAssertEqual(try inbox.requeueQuarantined(), [],
+                   "nessuna quarantena ancora creata: niente da rimettere in coda")
+  }
+
+  // Round di fix 1: una quarantena esistente ma vuota non è un errore.
+  func testEmptyQuarantineRequeuesNothing() throws {
+    let inbox = WatchInbox(directory: tempDir())
+    try FileManager.default.createDirectory(at: inbox.quarantineDirectory,
+                                            withIntermediateDirectories: true)
+
+    XCTAssertEqual(try inbox.requeueQuarantined(), [])
   }
 }
