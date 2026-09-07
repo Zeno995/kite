@@ -10,14 +10,18 @@
 /// (contract: "Mutazioni passano da ensureSignedIn") and both refresh via
 /// realtime (`subscribePostRealtime`, `comments`/`reactions` filtered to
 /// this post) so a comment/reaction from another device shows up live while
-/// this screen is open. `▶ REPLAY THIS JUMP` stays non-functional (out of
-/// this task's contract) — tapping it surfaces a toast saying so.
+/// this screen is open. `▶ REPLAY THIS JUMP` is gone (N81) — it promised a
+/// replay that could never play (published metrics don't include the
+/// track); a signed-in author sees "Apri la sessione" (their own local
+/// detail) instead, everyone else sees no CTA there at all.
 ///
 /// Card layout/anatomy below is unchanged from fase 1c (ui-spec §2/§3 5.2)
 /// — only the data source moved, so the `ANTEPRIMA` mock-preview banner is
 /// gone (global-constraints.md: "Le schermate che passano a dati reali
 /// PERDONO il banner ANTEPRIMA").
 library;
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,8 +45,6 @@ import '../../foundation/widgets/mini_profile_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/report_block_sheet.dart';
 import '../../shell/router.dart';
-
-const String _kReplayToastText = 'Il replay dei salti arriva con la community.';
 
 const String _kOfflineText =
     'Serve una connessione per questo post — il tracking resta libero offline.';
@@ -76,6 +78,9 @@ final class PostDetailScreen extends ConsumerStatefulWidget {
 
 class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
   final TextEditingController _composerController = TextEditingController();
+  // N293 — l'unico modo per raggiungere i commenti dal chip `◻` della
+  // reaction bar è scorrerci sopra: non c'è una sezione separata da aprire.
+  final GlobalKey _commentsKey = GlobalKey();
   late final ProviderContainer _container;
   VoidCallback? _unsubscribeRealtime;
   bool _sending = false;
@@ -227,6 +232,8 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
           postCommentsProvider(widget.postId),
         );
         final FeedPost post = detail.post;
+        final String? myId = ref.watch(authUserProvider).valueOrNull?.id;
+        final bool isMine = myId != null && myId == post.authorId;
 
         return Scaffold(
           backgroundColor: colors.bgInk,
@@ -265,20 +272,29 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                           // ancestor, which every real route into this screen has,
                           // but nothing about "refresh feed" requires leaving the
                           // post the rider is currently looking at.
-                          onMore: () => showReportOrBlockSheet(
-                            context,
-                            ref,
-                            targetKind: 'session',
-                            targetId: post.id,
-                            targetUserId: post.authorId,
-                            onBlock: () => blockUserAndRefreshFeed(ref, post.authorId),
-                          ),
+                          //
+                          // N80: mai segnalare/bloccare sé stessi — `null`
+                          // nasconde del tutto il "⋯" sul proprio post.
+                          onMore: isMine
+                              ? null
+                              : () => showReportOrBlockSheet(
+                                  context,
+                                  ref,
+                                  targetKind: 'session',
+                                  targetId: post.id,
+                                  targetUserId: post.authorId,
+                                  onBlock: () => blockUserAndRefreshFeed(ref, post.authorId),
+                                ),
                         ),
                         const SizedBox(height: 18),
                         _RecordCard(
                           colors: colors,
                           post: post,
-                          onReplay: () => _showToast(context, _kReplayToastText),
+                          // N81: nessun replay remoto (le metriche pubblicate
+                          // non includono la traccia) — per una propria
+                          // sessione si apre il dettaglio locale, altrimenti
+                          // niente CTA promessa a vuoto.
+                          onOpenSession: isMine ? () => context.push(KiteRoutes.sessionDetail(post.id)) : null,
                         ),
                         const SizedBox(height: 14),
                         _StatsRow(colors: colors, post: post),
@@ -289,9 +305,27 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                           commentCount: post.commentCount,
                           reacted: detail.reacted,
                           onSendIt: _reacting ? null : () => _handleSendIt(detail.reacted),
+                          // N293: unico modo per raggiungere i commenti dal
+                          // chip `◻` — non c'è una sezione da aprire altrove.
+                          onComments: () {
+                            final BuildContext? target = _commentsKey.currentContext;
+                            if (target != null) {
+                              unawaited(
+                                Scrollable.ensureVisible(
+                                  target,
+                                  duration: KiteDurations.tick,
+                                  curve: kiteCurve,
+                                ),
+                              );
+                            }
+                          },
                         ),
                         const SizedBox(height: 22),
-                        MonoLabel('${post.commentCount} comments', color: colors.textTertiary),
+                        MonoLabel(
+                          '${post.commentCount} comments',
+                          key: _commentsKey,
+                          color: colors.textTertiary,
+                        ),
                         const SizedBox(height: 14),
                         commentsAsync.when(
                           // Un refresh (nuovo commento, evento realtime) non
@@ -334,8 +368,19 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                                 _CommentRow(
                                   colors: colors,
                                   comment: comments.comments[i],
-                                  // Same centralized `blockUserAndRefreshFeed`
-                                  // as the post-level "⋯" above, plus this open
+                                  // N79 — il nome (e l'avatar) del
+                                  // commentatore aprono il suo mini profilo,
+                                  // come già l'header del post.
+                                  onAuthorTap: () => showMiniProfileSheet(
+                                    context,
+                                    ref,
+                                    userId: comments.comments[i].authorId,
+                                  ),
+                                  // N80: mai segnalare/bloccare sé stessi —
+                                  // `null` nasconde il "⋯" sul proprio
+                                  // commento. Same centralized
+                                  // `blockUserAndRefreshFeed` as the
+                                  // post-level "⋯" above, plus this open
                                   // post's own comment list — the commenter's
                                   // own visibility rule (`comments_select` RLS,
                                   // `blocked_users`-aware) means the server
@@ -343,17 +388,22 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                                   // once blocked; the local
                                   // `postCommentsProvider` cache just needs
                                   // telling to re-fetch.
-                                  onMore: () => showReportOrBlockSheet(
-                                    context,
-                                    ref,
-                                    targetKind: 'comment',
-                                    targetId: comments.comments[i].id,
-                                    targetUserId: comments.comments[i].authorId,
-                                    onBlock: () async {
-                                      await blockUserAndRefreshFeed(ref, comments.comments[i].authorId);
-                                      ref.invalidate(postCommentsProvider(widget.postId));
-                                    },
-                                  ),
+                                  onMore: myId == comments.comments[i].authorId
+                                      ? null
+                                      : () => showReportOrBlockSheet(
+                                          context,
+                                          ref,
+                                          targetKind: 'comment',
+                                          targetId: comments.comments[i].id,
+                                          targetUserId: comments.comments[i].authorId,
+                                          onBlock: () async {
+                                            await blockUserAndRefreshFeed(
+                                              ref,
+                                              comments.comments[i].authorId,
+                                            );
+                                            ref.invalidate(postCommentsProvider(widget.postId));
+                                          },
+                                        ),
                                 ),
                               ],
                             ],
@@ -395,7 +445,10 @@ class _Header extends StatelessWidget {
 
   /// T12 — tap avatar → mini profile sheet.
   final VoidCallback onAvatarTap;
-  final VoidCallback onMore;
+
+  /// N80 — `null` nasconde del tutto il "⋯": mai segnalare/bloccare sé
+  /// stessi (il post di cui questo header è l'header è il proprio).
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -422,47 +475,58 @@ class _Header extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    post.authorName,
-                    style: TextStyle(
-                      fontFamily: 'Archivo',
-                      fontWeight: FontWeight.w600,
-                      fontSize: 12.5,
-                      color: colors.textPrimary,
+              // N66: autore e spot lunghissimi non devono sforare — questa
+              // colonna era senza `Expanded`/ellissi, quindi un nome o uno
+              // spot lunghi finivano in `RenderFlex overflowed`.
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      post.authorName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Archivo',
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                        color: colors.textPrimary,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    '${post.spotName.toUpperCase()} · ${post.timeAgoLabel}',
-                    style: TextStyle(
-                      fontFamily: 'IBMPlexMono',
-                      fontWeight: FontWeight.w400,
-                      fontSize: 9,
-                      color: colors.textTertiary,
+                    const SizedBox(height: 5),
+                    Text(
+                      '${post.spotName.toUpperCase()} · ${post.timeAgoLabel}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexMono',
+                        fontWeight: FontWeight.w400,
+                        fontSize: 9,
+                        color: colors.textTertiary,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),
         ),
-        Semantics(
-          button: true,
-          label: 'More',
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onMore,
-            child: SizedBox(
-              width: 48,
-              height: 48,
-              child: Center(child: KiteIcon.more(color: colors.textTertiary, size: 18)),
+        if (onMore != null)
+          Semantics(
+            button: true,
+            label: 'More',
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onMore,
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: Center(child: KiteIcon.more(color: colors.textTertiary, size: 18)),
+              ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -473,16 +537,21 @@ class _Header extends StatelessWidget {
 /// ui-spec §3 5.2: "amber-bordered `SPOT RECORD · HEIGHT` card (giant
 /// numeral 62px, arc chart, `▶ REPLAY THIS JUMP` outline button)". This
 /// border + numeral is one half of this screen's two permitted amber
-/// "signal" instances (task rule: "5.2: SEND IT + record card family") — the
-/// replay button itself stays a plain outline per the mockup (never amber;
-/// it's not this screen's *primary* action, `SEND IT` is). No arc chart: no
-/// per-jump altitude profile is published (N179).
+/// "signal" instances (task rule: "5.2: SEND IT + record card family"). No
+/// arc chart: no per-jump altitude profile is published (N179).
+///
+/// N81 — `▶ REPLAY THIS JUMP` promised an action that didn't exist (a toast
+/// saying so, forever): the published metrics never included the track, so
+/// no replay could ever play. [onOpenSession] replaces it with the one
+/// honest affordance available — opening *your own* session's local detail,
+/// where the real track lives — and is `null` (no CTA at all) for anyone
+/// else's post.
 class _RecordCard extends StatelessWidget {
-  const _RecordCard({required this.colors, required this.post, required this.onReplay});
+  const _RecordCard({required this.colors, required this.post, required this.onOpenSession});
 
   final KiteColors colors;
   final FeedPost post;
-  final VoidCallback onReplay;
+  final VoidCallback? onOpenSession;
 
   static TextStyle _heroStyle(Color color) => TextStyle(
     fontFamily: 'IBMPlexMono',
@@ -552,8 +621,10 @@ class _RecordCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          KiteOutlineButton(colors: colors, label: '▶ replay this jump', onPressed: onReplay),
+          if (onOpenSession != null) ...[
+            const SizedBox(height: 16),
+            KiteOutlineButton(colors: colors, label: 'Apri la sessione', onPressed: onOpenSession),
+          ],
         ],
       ),
     );
@@ -652,6 +723,10 @@ class _StatCell extends StatelessWidget {
 /// non si sapeva se si aveva già reagito e un secondo tap toglieva la
 /// reazione a sorpresa. L'ambra resta quindi su un solo elemento per
 /// schermata anche da reagiti (ui-spec §1.3).
+///
+/// N293: solo 2 celle ora, non 3 — `⤴` era un terzo slot puramente
+/// decorativo (nessuna azione dietro, mai un condivisione reale) ed è
+/// stato rimosso invece di restare un bottone finto.
 class _ReactionBar extends StatelessWidget {
   const _ReactionBar({
     required this.colors,
@@ -659,6 +734,7 @@ class _ReactionBar extends StatelessWidget {
     required this.commentCount,
     required this.reacted,
     required this.onSendIt,
+    required this.onComments,
   });
 
   final KiteColors colors;
@@ -666,6 +742,11 @@ class _ReactionBar extends StatelessWidget {
   final int commentCount;
   final bool reacted;
   final VoidCallback? onSendIt;
+
+  /// N293 — il chip `◻` era decorativo pur promettendo un conteggio dei
+  /// commenti: ora scorre alla sezione commenti, l'unico posto dove
+  /// raggiungerli da questa schermata.
+  final VoidCallback onComments;
 
   @override
   Widget build(BuildContext context) {
@@ -685,42 +766,65 @@ class _ReactionBar extends StatelessWidget {
                 ),
         ),
         const SizedBox(width: 8),
-        _ReactionCountChip(colors: colors, text: '◻ $commentCount'),
-        const SizedBox(width: 8),
-        _ReactionCountChip(colors: colors, text: '⤴'),
+        _ReactionCountChip(
+          colors: colors,
+          text: '◻ $commentCount',
+          semanticLabel: '$commentCount commenti',
+          onTap: onComments,
+        ),
       ],
     );
   }
 }
 
-/// Decorative, non-interactive count display — ui-spec §3 5.2 only calls
-/// `SEND IT` out as interactive ("tapping SEND IT increments locally,
-/// purely visual"); the other two reaction slots are display-only in this
-/// mock, same as the equivalent cells in `feed_screen.dart`'s `_ActionBar`.
+/// N293 — era un display puramente decorativo (`⤴` non portava da nessuna
+/// parte ed è stato rimosso; `◻` prometteva un conteggio senza essere mai
+/// tappabile). Ora è un bottone reale che scorre ai commenti — l'unica
+/// azione onesta disponibile da questa schermata.
 class _ReactionCountChip extends StatelessWidget {
-  const _ReactionCountChip({required this.colors, required this.text});
+  const _ReactionCountChip({
+    required this.colors,
+    required this.text,
+    required this.semanticLabel,
+    required this.onTap,
+  });
 
   final KiteColors colors;
   final String text;
+  final String semanticLabel;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 15),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          border: Border.all(color: colors.hairlineStrong),
-          borderRadius: BorderRadius.circular(KiteRadii.r1),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontFamily: 'IBMPlexMono',
-            fontWeight: FontWeight.w500,
-            fontSize: 10,
-            color: colors.textSecondary,
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      // `excludeSemantics` swallows the `GestureDetector`'s own tap action
+      // below (it's a descendant) — set here too so VoiceOver's activate
+      // gesture, not just a raw touch, reaches [onTap].
+      onTap: onTap,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 15),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              border: Border.all(color: colors.hairlineStrong),
+              borderRadius: BorderRadius.circular(KiteRadii.r1),
+            ),
+            child: Text(
+              text,
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w500,
+                fontSize: 10,
+                color: colors.textSecondary,
+              ),
+            ),
           ),
         ),
       ),
@@ -780,24 +884,43 @@ class _CommentsError extends StatelessWidget {
 }
 
 class _CommentRow extends StatelessWidget {
-  const _CommentRow({required this.colors, required this.comment, required this.onMore});
+  const _CommentRow({
+    required this.colors,
+    required this.comment,
+    required this.onAuthorTap,
+    required this.onMore,
+  });
 
   final KiteColors colors;
   final Comment comment;
 
-  /// T12 — "⋯" → report/block sheet for this comment.
-  final VoidCallback onMore;
+  /// N79 — tap sull'avatar o sul nome apre il mini profilo di chi ha
+  /// commentato, come già l'avatar dell'header del post.
+  final VoidCallback onAuthorTap;
+
+  /// T12 — "⋯" → report/block sheet for this comment. N80: `null` nasconde
+  /// del tutto il "⋯" — mai segnalare/bloccare sé stessi.
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        KiteAvatar(
-          colors: colors,
-          avatarUrl: comment.avatarUrl,
-          name: comment.authorName,
-          size: 30,
+        Semantics(
+          button: true,
+          label: '${comment.authorName} — open profile',
+          excludeSemantics: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onAuthorTap,
+            child: KiteAvatar(
+              colors: colors,
+              avatarUrl: comment.avatarUrl,
+              name: comment.authorName,
+              size: 30,
+            ),
+          ),
         ),
         const SizedBox(width: 11),
         Expanded(
@@ -809,13 +932,23 @@ class _CommentRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,
                 children: [
-                  Text(
-                    comment.authorName,
-                    style: TextStyle(
-                      fontFamily: 'Archivo',
-                      fontWeight: FontWeight.w600,
-                      fontSize: 12,
-                      color: colors.textPrimary,
+                  // N66: un nome di commentatore lunghissimo (o su un
+                  // telefono stretto) andava in overflow, non essendo mai
+                  // limitato — questa `Row` non poteva restringerlo.
+                  Flexible(
+                    child: GestureDetector(
+                      onTap: onAuthorTap,
+                      child: Text(
+                        comment.authorName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'Archivo',
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                          color: colors.textPrimary,
+                        ),
+                      ),
                     ),
                   ),
                   if (comment.isAuthor) ...[
@@ -848,19 +981,23 @@ class _CommentRow extends StatelessWidget {
             ],
           ),
         ),
-        Semantics(
-          button: true,
-          label: 'More',
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onMore,
-            child: SizedBox(
-              width: 40,
-              height: 40,
-              child: Center(child: KiteIcon.more(color: colors.textTertiary, size: 14)),
+        // N277 — 40×40 era sotto il tap target minimo di 48×48 (ui-spec
+        // §1.3); ora il tocco raggiunge l'intera area, l'icona resta 14px.
+        if (onMore != null)
+          Semantics(
+            button: true,
+            label: 'More',
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onMore,
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: Center(child: KiteIcon.more(color: colors.textTertiary, size: 14)),
+              ),
             ),
           ),
-        ),
       ],
     );
   }

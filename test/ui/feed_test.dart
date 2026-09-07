@@ -1478,6 +1478,121 @@ void main() {
       expect(find.widgetWithText(OutlinedButton, '▲ SENT IT · 169'), findsOneWidget);
       expect(find.widgetWithText(ElevatedButton, '▲ SENT IT · 169'), findsNothing);
     });
+
+    testWidgets('N66: autore e spot lunghissimi a 375pt — nessun overflow, ellissi', (tester) async {
+      usePhoneSurface(tester, logical: kSmallPhoneLogicalSize, dpr: 2.0);
+      final FakeFeedApi api = FakeFeedApi()
+        ..sessions.add(
+          fakeFeedRow(
+            id: 'long',
+            userId: 'u-long',
+            authorName: 'Massimiliano Alessandro Della Rovere',
+            spotName: "Lido di Camaiore – Foce del Fosso dell'Abate",
+            startedAt: fixedNow,
+          ),
+        );
+      api.commentsBySession['long'] = [
+        {
+          'id': 'c1',
+          'user_id': 'u-long',
+          'body': 'ok',
+          'created_at': fixedNow.toIso8601String(),
+          'profiles': {'username': 'x', 'display_name': 'Massimiliano Alessandro Della Rovere'},
+          'sessions': {'user_id': 'u-long'},
+        },
+      ];
+      await tester.pumpWidget(_wrap(const PostDetailScreen(postId: 'long'), overrides: repoOverride(api)));
+      await tester.pumpAndSettle();
+
+      expectNoOverflow(tester);
+    });
+
+    testWidgets('N80: sul proprio post e sul proprio commento il menu ⋯ non compare', (tester) async {
+      final FakeFeedApi api = apiWithSofia();
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _wrap(
+          const PostDetailScreen(postId: 'feed-sofia-1'),
+          overrides: [...repoOverride(api), ..._signedInOverrides('sofia-id')],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Header (post di Sofia) + commento c2 (di Sofia): nessun "More";
+      // resta solo quello del commento c1 di Luca.
+      expect(find.bySemanticsLabel('More'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('N81: "▶ REPLAY THIS JUMP" non esiste più; sul proprio post c\'è "APRI LA SESSIONE"', (
+      tester,
+    ) async {
+      final FakeFeedApi api = apiWithSofia();
+      // Stesso `_FakeAuthClient` per tutta la durata del test (come
+      // `_authOverrides` più sopra): un secondo `pumpWidget` con una lista
+      // di override di lunghezza diversa fa fallire Riverpod
+      // ("Tried to change the number of overrides"), quindi il login si
+      // pilota facendo emettere allo stream una nuova sessione, non
+      // sostituendo l'override. `emitSignedOut()` fa emettere subito il
+      // primo valore sloggato: senza, `authUserProvider.future` (letto da
+      // `feedPostProvider`) resterebbe in attesa per sempre e la pagina non
+      // caricherebbe mai il post.
+      final _FakeAuthClient auth = _FakeAuthClient()..emitSignedOut();
+      await tester.pumpWidget(
+        _wrap(
+          const PostDetailScreen(postId: 'feed-sofia-1'),
+          overrides: [...repoOverride(api), ..._authOverrides(auth)],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('▶ REPLAY THIS JUMP'), findsNothing);
+      expect(find.text('APRI LA SESSIONE'), findsNothing);
+
+      auth.emitSignedIn(_fakeUser('sofia-id'));
+      await tester.pumpAndSettle();
+      expect(find.text('APRI LA SESSIONE'), findsOneWidget);
+    });
+
+    testWidgets('N79: tap sul nome del commentatore apre il mini profilo di quell\'utente', (tester) async {
+      final FakeFeedApi api = apiWithSofia();
+      final _FakeProfileApi profiles = _FakeProfileApi()
+        ..profiles['luca-id'] = {'id': 'luca-id', 'username': 'lucaf', 'display_name': 'Luca Ferrari', 'avatar_url': null};
+      await tester.pumpWidget(
+        _wrap(
+          const PostDetailScreen(postId: 'feed-sofia-1'),
+          overrides: [
+            ...repoOverride(api),
+            profileRepositoryProvider.overrideWithValue(ProfileRepository(profiles)),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Luca Ferrari'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MiniProfileSheet), findsOneWidget);
+      expect(find.text('@lucaf'), findsOneWidget);
+    });
+
+    testWidgets('N277/N293: ⋯ del commento è 48×48; il chip ◻ scorre ai commenti; niente ⤴', (
+      tester,
+    ) async {
+      final FakeFeedApi api = apiWithSofia();
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(_wrap(const PostDetailScreen(postId: 'feed-sofia-1'), overrides: repoOverride(api)));
+      await tester.pumpAndSettle();
+
+      for (final Element e in find.bySemanticsLabel('More').evaluate()) {
+        expect(e.size, const Size(48, 48));
+      }
+      expect(find.text('⤴'), findsNothing);
+      expect(
+        tester.getSemantics(find.text('◻ 2')),
+        matchesSemantics(isButton: true, label: '2 commenti', hasTapAction: true),
+      );
+      handle.dispose();
+    });
   });
 
   group('Mini profile sheet + report/block (T12)', () {
