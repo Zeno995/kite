@@ -34,6 +34,9 @@ public final class TransferManager: NSObject, PayloadSending {
 
   private let session: WCSession?
 
+  /// Backoff schedulato fuori dal main thread del polso.
+  private let retryQueue = DispatchQueue(label: "com.enzocorsiero.kite.TransferRetry")
+
   /// N166: stato consegnabile alla UI (pendenti + raggiungibilità iPhone).
   public var onStateChange: ((_ pending: Int, _ reachable: Bool) -> Void)?
 
@@ -93,11 +96,12 @@ public final class TransferManager: NSObject, PayloadSending {
   /// consegnati). Entrambe le chiavi possono comparire in un payload da
   /// `didReceiveMessage` o `didReceiveApplicationContext` indistintamente:
   /// nessun motivo di legare una chiave a un solo canale di ricezione.
-  private func handleAck(_ payload: [String: Any]) {
-    var ids: [String] = []
-    if let sessionId = payload["ackSessionId"] as? String { ids.append(sessionId) }
-    if let sessionIds = payload["ackSessionIds"] as? [String] { ids.append(contentsOf: sessionIds) }
-    for sessionId in ids {
+  ///
+  /// Il parsing vero e proprio vive in `AckParser` (package) ed è coperto da
+  /// `swift test`; questo metodo è internal (non più private) perché
+  /// `KiteWatchTests` ne esercita l'orchestrazione ack → outbox (N5).
+  func handleAck(_ payload: [String: Any]) {
+    for sessionId in AckParser.sessionIds(from: payload) {
       do {
         try outbox.acknowledge(sessionId: sessionId)
         transferLog.info("ack ricevuto: \(sessionId, privacy: .public)")
@@ -142,5 +146,24 @@ extension TransferManager: WCSessionDelegate {
   public func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
     handleAck(applicationContext)
     publishState()
+  }
+
+  /// N160: senza questo delegate un transfer fallito era invisibile nei log e
+  /// ripartiva solo al prossimo cambio di reachability (se la watch app era
+  /// ancora viva). Ora l'esito è tracciato e il retry è schedulato.
+  public func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer,
+                      error: Error?) {
+    let sessionId = (fileTransfer.file.metadata?["sessionId"] as? String) ?? "sconosciuta"
+    guard let error else {
+      transferLog.info("transfer \(sessionId, privacy: .public) consegnato, in attesa di ack")
+      outbox.markDelivered(sessionId: sessionId)
+      return
+    }
+    transferLog.error("transfer \(sessionId, privacy: .public) fallito: \(error.localizedDescription, privacy: .public)")
+    outbox.markFailed(sessionId: sessionId)
+    let delay = TransferRetryPolicy.backoffS(failures: outbox.state(for: sessionId)?.failures ?? 1)
+    retryQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
+      self?.outbox.retryPending()
+    }
   }
 }

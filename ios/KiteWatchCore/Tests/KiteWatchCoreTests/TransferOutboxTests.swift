@@ -70,7 +70,10 @@ final class TransferOutboxTests: XCTestCase {
     try outbox.enqueue(samplePayload(id: "s2"))
     sender.resetSent() // isola gli invii di retryPending da quelli dell'enqueue
 
-    outbox.retryPending()
+    // `enqueue` registra il proprio tentativo (N161), quindi il retry è dovuto
+    // solo dopo il primo backoff: prima di allora ritrasmettere sarebbe la
+    // raffica che questo task elimina.
+    outbox.retryPending(now: Date().addingTimeInterval(TransferRetryPolicy.firstBackoffS + 1))
 
     XCTAssertEqual(Set(sender.sentSessionIds), Set(["s1", "s2"]))
     XCTAssertEqual(sender.sentSessionIds.count, 2, "ogni file pendente deve essere re-inviato esattamente una volta")
@@ -87,7 +90,7 @@ final class TransferOutboxTests: XCTestCase {
     try outbox.acknowledge(sessionId: "s1")
     sender.resetSent()
 
-    outbox.retryPending()
+    outbox.retryPending(now: Date().addingTimeInterval(TransferRetryPolicy.firstBackoffS + 1))
 
     XCTAssertEqual(sender.sentSessionIds, ["s2"])
   }
@@ -164,5 +167,52 @@ final class TransferOutboxTests: XCTestCase {
     try outbox.acknowledge(sessionId: "sconosciuta")   // no-op: nessun cambio
 
     XCTAssertEqual(observed, [1, 2, 1, 1])
+  }
+
+  // N161: un payload già consegnato non riparte a ogni reachability change
+  func testRetryPendingSkipsRecentlyDeliveredPayload() throws {
+    let dir = tempDir()
+    let sender = FakePayloadSender()
+    let outbox = TransferOutbox(directory: dir, sender: sender)
+    let t0 = Date(timeIntervalSince1970: 1_785_580_200)
+    try outbox.enqueue(samplePayload(id: "s1"))
+    outbox.markDelivered(sessionId: "s1", now: t0)
+    sender.resetSent()
+
+    outbox.retryPending(now: t0.addingTimeInterval(60))
+    XCTAssertTrue(sender.sentSessionIds.isEmpty,
+                  "consegnato 1 minuto fa: ritrasmettere 4 MB via BLE è solo batteria bruciata")
+
+    outbox.retryPending(now: t0.addingTimeInterval(TransferRetryPolicy.deliveredCooldownS + 1))
+    XCTAssertEqual(sender.sentSessionIds, ["s1"], "scaduto il cooldown senza ack, si ritenta")
+  }
+
+  // N160: un transfer fallito riparte, ma non prima del suo backoff
+  func testRetryPendingRespectsBackoffAfterFailure() throws {
+    let dir = tempDir()
+    let sender = FakePayloadSender()
+    let outbox = TransferOutbox(directory: dir, sender: sender)
+    let t0 = Date(timeIntervalSince1970: 1_785_580_200)
+    try outbox.enqueue(samplePayload(id: "s1"))
+    outbox.markFailed(sessionId: "s1", now: t0)
+    sender.resetSent()
+
+    outbox.retryPending(now: t0.addingTimeInterval(10))
+    XCTAssertTrue(sender.sentSessionIds.isEmpty)
+
+    // Un fallimento registrato ⇒ attesa `backoffS(failures: 1)` = 60 s.
+    outbox.retryPending(now: t0.addingTimeInterval(61))
+    XCTAssertEqual(sender.sentSessionIds, ["s1"])
+    XCTAssertEqual(outbox.state(for: "s1")?.failures, 1)
+  }
+
+  // Lo stato non deve mai essere scambiato per una sessione in coda
+  func testStateFileIsNotMistakenForAPendingSession() throws {
+    let dir = tempDir()
+    let outbox = TransferOutbox(directory: dir, sender: FakePayloadSender())
+    try outbox.enqueue(samplePayload(id: "s1"))
+    outbox.markDelivered(sessionId: "s1", now: Date())
+
+    XCTAssertEqual(outbox.pendingSessionIds, ["s1"])
   }
 }

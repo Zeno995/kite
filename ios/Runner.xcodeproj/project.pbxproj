@@ -21,12 +21,14 @@
 		76BE55576B53B2E8B2466D02 /* TransferManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F700F637457A851B1F3D92D /* TransferManager.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		7F663F9C5AE3EAFE96CEB5CD /* WatchTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF535DD7EC4B1040F00FFDCC /* WatchTheme.swift */; };
+		7F9787610842420969531A65 /* TransferManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BB40F4B2371D7CA2E9B2D1C /* TransferManagerTests.swift */; };
 		83B75EBD60C1B5613872939B /* LocationProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65BC03C95C80D7B913E74C0 /* LocationProvider.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		9F9618C2454C2BE06AAAAE6E /* StartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70DA67ABB05EC46BD47978DB /* StartView.swift */; };
 		A5D84DED22A93F2C3ED65F0C /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF19A13F41DE4C5DFB0F4DA8 /* AppModel.swift */; };
+		C8AEF325C674E18B2976C6F1 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 67092EDD743BC7BF65DFBA17 /* Foundation.framework */; };
 		D6A56E89E8033F2C3C925A14 /* InSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE0662708F10E8E88C604891 /* InSessionView.swift */; };
 		E10F6F8B73600E7E443138BE /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2C81155C85504F2C563E3486 /* Pods_RunnerTests.framework */; };
 		E590A5663021D04A000D856C /* KiteWatchCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3DCE733B43DD14CA01C4FB86 /* KiteWatchCore */; };
@@ -50,6 +52,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 97C146ED1CF9000F007C117D;
 			remoteInfo = Runner;
+		};
+		8CA00882D4954958B41EF375 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E6028713AA0BF53DE2822E90;
+			remoteInfo = KiteWatch;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -100,6 +109,7 @@
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
 		7FBA801E6869B8A50C710F12 /* Watch.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = Watch.xcconfig; path = Flutter/Watch.xcconfig; sourceTree = "<group>"; };
+		8BB40F4B2371D7CA2E9B2D1C /* TransferManagerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TransferManagerTests.swift; sourceTree = "<group>"; };
 		906B66B90363C9D499D1B0B4 /* WatchAppDelegate.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchAppDelegate.swift; sourceTree = "<group>"; };
 		90FADE1B59BF6A6BEAF1CD31 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
@@ -121,6 +131,7 @@
 		C2015C212669B11A74DB02AC /* KiteWatchApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KiteWatchApp.swift; sourceTree = "<group>"; };
 		DC52F4DEC73AEAF8C6D28C48 /* Pods-RunnerTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.debug.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.debug.xcconfig"; sourceTree = "<group>"; };
 		F13992B7EACB614BBB929B46 /* MotionProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MotionProvider.swift; sourceTree = "<group>"; };
+		FE17E7FEE05B2BAE53D5BD11 /* KiteWatchTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KiteWatchTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FF19A13F41DE4C5DFB0F4DA8 /* AppModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -131,6 +142,14 @@
 			files = (
 				E590A5663021D04A000D856C /* KiteWatchCore in Frameworks */,
 				FA843DBA09017CFAB42D0B98 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3FCEE74DFA54D17D59018762 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C8AEF325C674E18B2976C6F1 /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -242,6 +261,7 @@
 				F460147F55D831D1AE590619 /* Frameworks */,
 				0D537FE649D9A37C13EE91D4 /* KiteWatch */,
 				0D40E9A01B9AF27D95BDE7E2 /* Pods */,
+				F6D2A9665955570C042E744C /* KiteWatchTests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -251,6 +271,7 @@
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 				63E97B557BE6B35075A92D7B /* KiteWatch.app */,
+				FE17E7FEE05B2BAE53D5BD11 /* KiteWatchTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -289,6 +310,15 @@
 				2C81155C85504F2C563E3486 /* Pods_RunnerTests.framework */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		F6D2A9665955570C042E744C /* KiteWatchTests */ = {
+			isa = PBXGroup;
+			children = (
+				8BB40F4B2371D7CA2E9B2D1C /* TransferManagerTests.swift */,
+			);
+			name = KiteWatchTests;
+			path = KiteWatchTests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -336,6 +366,27 @@
 			productName = Runner;
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
 			productType = "com.apple.product-type.application";
+		};
+		C5261AAD0CC7F97D53851497 /* KiteWatchTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B8879E43F688760606CA4848 /* Build configuration list for PBXNativeTarget "KiteWatchTests" */;
+			buildPhases = (
+				179811F4087D588D1BC72221 /* Sources */,
+				3FCEE74DFA54D17D59018762 /* Frameworks */,
+				B5C69E3BD9FF483C66D09F40 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D4840D1FEC98AD33DC88ADFF /* PBXTargetDependency */,
+			);
+			name = KiteWatchTests;
+			packageProductDependencies = (
+				CD86438C82030FBB7F4EA914 /* KiteWatchCore */,
+			);
+			productName = KiteWatchTests;
+			productReference = FE17E7FEE05B2BAE53D5BD11 /* KiteWatchTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 		E6028713AA0BF53DE2822E90 /* KiteWatch */ = {
 			isa = PBXNativeTarget;
@@ -396,6 +447,7 @@
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 				E6028713AA0BF53DE2822E90 /* KiteWatch */,
+				C5261AAD0CC7F97D53851497 /* KiteWatchTests */,
 			);
 		};
 /* End PBXProject section */
@@ -424,6 +476,13 @@
 				3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */,
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B5C69E3BD9FF483C66D09F40 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -525,6 +584,14 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		179811F4087D588D1BC72221 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7F9787610842420969531A65 /* TransferManagerTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		331C807D294A63A400263BE5 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -576,6 +643,12 @@
 			name = KiteWatch;
 			target = E6028713AA0BF53DE2822E90 /* KiteWatch */;
 			targetProxy = 2636E99A51634E6CE97CF4B4 /* PBXContainerItemProxy */;
+		};
+		D4840D1FEC98AD33DC88ADFF /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = KiteWatch;
+			target = E6028713AA0BF53DE2822E90 /* KiteWatch */;
+			targetProxy = 8CA00882D4954958B41EF375 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -949,6 +1022,59 @@
 			};
 			name = Release;
 		};
+		9A4ADDBA68DB7BE87F72412D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.enzocorsiero.kite.watchkitapp.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/KiteWatch.app/KiteWatch";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		B2E7040AC97098AFA569CBD9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.enzocorsiero.kite.watchkitapp.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/KiteWatch.app/KiteWatch";
+				VALIDATE_PRODUCT = YES;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
+		CB186091DE8528ECEDE70ADC /* Profile */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.enzocorsiero.kite.watchkitapp.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/KiteWatch.app/KiteWatch";
+				VALIDATE_PRODUCT = YES;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Profile;
+		};
 		D228A7DEC42653B1487ADF5A /* Release */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 7FBA801E6869B8A50C710F12 /* Watch.xcconfig */;
@@ -1015,6 +1141,16 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		B8879E43F688760606CA4848 /* Build configuration list for PBXNativeTarget "KiteWatchTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B2E7040AC97098AFA569CBD9 /* Release */,
+				9A4ADDBA68DB7BE87F72412D /* Debug */,
+				CB186091DE8528ECEDE70ADC /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		C5017F321515008FA1FFFE4C /* Build configuration list for PBXNativeTarget "KiteWatch" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -1036,6 +1172,10 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		3DCE733B43DD14CA01C4FB86 /* KiteWatchCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KiteWatchCore;
+		};
+		CD86438C82030FBB7F4EA914 /* KiteWatchCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = KiteWatchCore;
 		};

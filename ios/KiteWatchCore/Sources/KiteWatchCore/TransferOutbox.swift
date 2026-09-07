@@ -34,6 +34,12 @@ public final class TransferOutbox {
   private let sender: PayloadSending
   private let queue = DispatchQueue(label: "com.enzocorsiero.kite.TransferOutbox")
 
+  /// Esito dell'ultimo tentativo di consegna per sessione (N160/N161).
+  /// Accesso solo da dentro `queue.sync`, come i file.
+  private var states: [String: TransferState] = [:]
+
+  private var stateURL: URL { directory.appendingPathComponent("transfer-state.state") }
+
   /// Notificato con il numero di payload ancora in outbox dopo ogni
   /// enqueue/acknowledge (N166: il polso deve poter mostrare "N in attesa").
   /// Invocato FUORI da `queue.sync` — la coda seriale non è rientrante e il
@@ -44,6 +50,7 @@ public final class TransferOutbox {
     self.directory = directory
     self.sender = sender
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    states = Self.loadStates(from: directory.appendingPathComponent("transfer-state.state"))
   }
 
   /// Scrive `<directory>/<sessionId>.json` e tenta subito l'invio. Il file
@@ -52,9 +59,14 @@ public final class TransferOutbox {
   /// (ci pensa `retryPending`, richiamato a ogni activation/reachability).
   public func enqueue(_ payload: WatchPayload) throws {
     try queue.sync {
-      let url = fileURL(for: payload.summary.id)
+      let id = payload.summary.id
+      let url = fileURL(for: id)
       try payload.jsonData().write(to: url, options: .atomic)
-      sender.sendPayloadFile(url, sessionId: payload.summary.id)
+      // Questo invio È un tentativo: registrarlo evita che il primo cambio di
+      // reachability, un secondo dopo, faccia ripartire lo stesso payload.
+      states[id] = TransferState(deliveredAt: nil, failures: 0, lastAttemptAt: Date())
+      saveStatesLocked()
+      sender.sendPayloadFile(url, sessionId: id)
     }
     notifyPending()
   }
@@ -65,6 +77,8 @@ public final class TransferOutbox {
   /// già processato (es. dopo un retry di `updateApplicationContext`).
   public func acknowledge(sessionId: String) throws {
     try queue.sync {
+      states.removeValue(forKey: sessionId)
+      saveStatesLocked()
       let url = fileURL(for: sessionId)
       guard FileManager.default.fileExists(atPath: url.path) else { return }
       try FileManager.default.removeItem(at: url)
@@ -72,14 +86,51 @@ public final class TransferOutbox {
     notifyPending()
   }
 
-  /// Richiamato a ogni activation/reachability: ritenta l'invio di ogni file
-  /// ancora presente nell'outbox (cioè non ancora acknowledged).
-  public func retryPending() {
+  /// Richiamato a ogni activation/reachability: ritenta l'invio dei file
+  /// ancora presenti nell'outbox (cioè non ancora acknowledged) per i quali
+  /// la policy considera dovuto un nuovo tentativo (N160/N161) — un payload
+  /// appena consegnato o appena tentato non riparte.
+  public func retryPending(now: Date = Date()) {
     queue.sync {
       for sessionId in pendingSessionIdsLocked() {
+        guard TransferRetryPolicy.shouldSend(states[sessionId], now: now) else { continue }
+        var state = states[sessionId] ?? TransferState()
+        state.lastAttemptAt = now
+        states[sessionId] = state
+        saveStatesLocked()
         sender.sendPayloadFile(fileURL(for: sessionId), sessionId: sessionId)
       }
     }
+  }
+
+  /// WatchConnectivity ha consegnato il file all'iPhone: manca solo l'ack
+  /// Dart, che può arrivare ore dopo (all'apertura dell'app).
+  public func markDelivered(sessionId: String, now: Date = Date()) {
+    queue.sync {
+      var state = states[sessionId] ?? TransferState()
+      state.deliveredAt = now
+      state.failures = 0
+      state.lastAttemptAt = now
+      states[sessionId] = state
+      saveStatesLocked()
+    }
+  }
+
+  /// Il transfer è fallito (telefono fuori range, file rimosso, ...): il
+  /// prossimo tentativo aspetta il backoff corrispondente ai fallimenti.
+  public func markFailed(sessionId: String, now: Date = Date()) {
+    queue.sync {
+      var state = states[sessionId] ?? TransferState()
+      state.deliveredAt = nil
+      state.failures += 1
+      state.lastAttemptAt = now
+      states[sessionId] = state
+      saveStatesLocked()
+    }
+  }
+
+  public func state(for sessionId: String) -> TransferState? {
+    queue.sync { states[sessionId] }
   }
 
   public var pendingSessionIds: [String] {
@@ -99,6 +150,26 @@ public final class TransferOutbox {
 
   private func fileURL(for sessionId: String) -> URL {
     directory.appendingPathComponent("\(sessionId).json")
+  }
+
+  /// Solo per uso interno da dentro `queue.sync`.
+  private func saveStatesLocked() {
+    do {
+      let encoder = JSONEncoder()
+      encoder.dateEncodingStrategy = .iso8601
+      try encoder.encode(states).write(to: stateURL, options: .atomic)
+    } catch {
+      // Stato di sola ottimizzazione: perderlo significa al più una
+      // ritrasmissione in più, mai una sessione persa. Nessun throw.
+      NSLog("TransferOutbox: salvataggio stato fallito: \(error.localizedDescription)")
+    }
+  }
+
+  private static func loadStates(from url: URL) -> [String: TransferState] {
+    guard let data = try? Data(contentsOf: url) else { return [:] }
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    return (try? decoder.decode([String: TransferState].self, from: data)) ?? [:]
   }
 
   private func notifyPending() {
