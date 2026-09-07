@@ -62,6 +62,24 @@ public struct DistanceAccumulator {
     totalM = 0; lastTMs = nil; lastLat = 0; lastLon = 0
   }
 
+  /// Dimentica l'ancora tenendo il totale: il prossimo fix è solo un capo
+  /// nuovo, e il segmento che lo unisce al passato NON viene mai contato,
+  /// qualunque `dt` risulti fra i due.
+  ///
+  /// Serve dove il buco è noto per costruzione ma la sua durata non è
+  /// misurabile dai `tMs`: la ripresa post-crash (`SessionRecorder.resume`).
+  /// Lì i nuovi campioni sono traslati di `tMsOffset`, che vale
+  /// `max(lastTMs, elapsedMs)`; se `startedAt` non è parsabile o l'orologio
+  /// di sistema è stato spostato indietro, `tMsOffset` collassa su `lastTMs`
+  /// e il primo fix dopo la ripresa dista un secondo dall'ultimo fix
+  /// pre-crash — sotto `maxSampleGapMs`, quindi la corda che scavalca tutto
+  /// l'outage verrebbe sommata come se fosse un tratto misurato. Affidare la
+  /// protezione al solo confronto dei `tMs` significa fidarsi di un orologio
+  /// che in quel percorso è per ipotesi inaffidabile.
+  public mutating func breakChain() {
+    lastTMs = nil; lastLat = 0; lastLon = 0
+  }
+
   /// Ricostruisce lo stato da una traccia già acquisita (recovery post-crash:
   /// `SessionRecorder.resume`), lasciando l'accumulatore pronto a proseguire.
   public mutating func rebuild(from track: [TrackPoint]) {

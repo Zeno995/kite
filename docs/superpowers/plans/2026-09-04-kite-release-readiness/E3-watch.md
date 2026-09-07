@@ -5083,6 +5083,29 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 - Consumes: `Geo.haversineM(_:_:_:_:)` (E3.1); `LocationSample` e `TrackPoint` (`SessionRecorder.swift:3-14`, `Payload.swift:7-20`); `SessionRecorder.emitLive(nowTMs:)` e `LiveSnapshot.distanceM` (E3.7); `SessionRecorder.resume(draft:events:recovered:)` (E3.2); lato Dart `haversineM` (`lib/metrics/geo.dart:7`), `cleanTrack` (`lib/metrics/clean_track.dart:6`), `kMaxGpsAccuracyM`/`kMaxPlausibleSpeedMs` (`lib/metrics/thresholds.dart:7-10`).
 - Produces: `public struct DistanceAccumulator { public private(set) var totalM: Double; init(); static func usable(speedMs: Double, accuracyM: Double?) -> Bool; @discardableResult mutating func add(tMs: Int, lat: Double, lon: Double, speedMs: Double, accuracyM: Double?) -> Double; @discardableResult mutating func add(_ sample: LocationSample) -> Double; mutating func rebuild(from track: [TrackPoint]); mutating func reset(); static func totalM(track: [TrackPoint]) -> Double }`; `WatchThresholds.maxTrackGapMs: Int`, `WatchThresholds.maxGpsAccuracyM: Double`, `WatchThresholds.maxPlausibleSpeedMs: Double`; lato Dart `const int kMaxTrackGapMs`, `bool usableForDistance(TrackPoint)`, `bool distanceSegmentCounts(TrackPoint, TrackPoint)`, `double trackDistanceM(List<TrackPoint>)` in `lib/metrics/track_distance.dart`; la fixture condivisa `test/fixtures/cross/gps_dropout_track.json` (chiavi `expectedDistanceM`, `toleranceM`, `naiveSpeedTimesDtM`, `track`) letta sia da `flutter test` sia da `swift test`.
 
+> **Nota di esecuzione (E3.14, fix round 1 — il contratto landed differisce qui).**
+> `kMaxTrackGapMs` / `WatchThresholds.maxTrackGapMs` **non esistono**: nessun
+> simbolo con quel nome è stato creato. La soglia del buco è quella che E2 aveva
+> già landato sui due lati, `kMaxSampleGapMs` = `WatchThresholds.maxSampleGapMs`
+> = 5000 ms, e la riga di `distanceSegmentCounts` la legge da lì. Motivo: la
+> giustificazione dei 30 s scritta sopra ("eco di E3.9: `distanceFilter` 10 m,
+> ~25 s") non è più vera — la review di E3.9 ha riportato `distanceFilterM` a 0
+> anche in modalità eco (`SamplingPolicy.swift:40-41`), quindi i fix arrivano a
+> ~1 Hz in entrambi i profili e un secondo nome per la stessa soglia sarebbe
+> stato solo un modo per farle divergere. Chi cita questo `Produces` usi
+> `kMaxSampleGapMs` / `maxSampleGapMs`.
+>
+> Due altri punti in cui il codice landed diverge da questa sezione, per lo
+> stesso motivo (la sezione è stata scritta prima che E2 landasse):
+> `usableForDistance` / `DistanceAccumulator.usable` **scartano**
+> `accuracyM == null` invece di accettarlo (i due test gemelli sono invertiti
+> rispetto a quelli scritti qui): `accuracyM == null` è come
+> `LocationSampleMapper.map` codifica `horizontalAccuracy < 0`, cioè coordinata
+> non valida, e `clean_track.dart` lo scarta già; e `distanceSegmentCounts` ha
+> in più il gate di movimento `b.speedMs >= kMovingSpeedMs`
+> (`WatchThresholds.idleSpeedMs` sul watch), che è A54 già landato da E2 e che
+> senza questa riga tornerebbe a sommare il jitter GPS di una pausa a riva.
+
 **Ordine:** dopo E3.9, che è l'ultimo task dell'epic a riscrivere `SessionRecorder.handle(_:)`; presuppone quindi anche E3.2 (`resume`) ed E3.7 (`onLive`/`emitLive`). Nessuna dipendenza da E2: la fixture e le due implementazioni sono autoconsistenti, ma E2.2 (A48/A53/A54, che riscrive le stesse righe di `computeSpeedStats`) trova qui il test che la obbliga a tenere allineati i due lati — vedi lo Step 3.
 
 **Perché il watch sbagliava.** `SessionRecorder.swift:170-178` accumula `sample.speedMs * dtS` fra un fix e il successivo, senza limite su `dtS`: un dropout GPS di 90 s seguito da un fix a 8 m/s aggiunge 720 m che nessuno ha percorso, e la stessa cifra finisce nel riassunto di fine sessione (`SummaryView.swift:61-62` legge il valore live). L'iPhone, sulla stessa traccia, somma haversine fra fix consecutivi (`lib/metrics/speed_stats.dart:48`): due numeri diversi per la stessa sessione, quello del polso sempre più alto. La correzione porta il watch sulla stessa regola dell'app — somma di archi haversine — e aggiunge su **entrambi** i lati la sola cosa che oggi manca a tutti e due: un segmento con `dt` oltre `kMaxTrackGapMs` (30 s) non si conta, perché la corda fra due fix a un minuto e mezzo di distanza non è una stima di percorso, è un'invenzione. Il riassunto smette di leggere il contatore live e ricalcola dalla traccia del payload: stessa funzione pura, valore corretto anche dopo una recovery post-crash.

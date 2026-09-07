@@ -25,6 +25,13 @@ bool usableForDistance(TrackPoint p) =>
 /// GPS a 1 Hz, che sommato per tutta una pausa a riva vale chilometri mai
 /// percorsi — e quel numero finisce nel tile distanza e nel backend community,
 /// `sync_api.dart` `distance_m`).
+///
+/// **È il predicato unico dell'intervallo misurato**, non solo della distanza:
+/// `computeSpeedStats` lo usa anche per accreditare `movingTimeS`. Distanza e
+/// tempo in movimento sono due letture dello stesso intervallo, quindi devono
+/// includerne ed escluderne esattamente gli stessi; cambiare la regola qui le
+/// aggiorna insieme (guardia: `speed_stats_test.dart`, «movingTimeS e
+/// distanceM contano esattamente gli stessi segmenti»).
 bool distanceSegmentCounts(TrackPoint a, TrackPoint b) {
   final int dtMs = b.tMs - a.tMs;
   return dtMs > 0 && dtMs <= kMaxSampleGapMs && b.speedMs >= kMovingSpeedMs;

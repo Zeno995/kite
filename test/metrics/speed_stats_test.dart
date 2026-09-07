@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/domain/track_point.dart';
 import 'package:kite/metrics/speed_stats.dart';
+import 'package:kite/metrics/track_distance.dart';
 
 import '../fixtures/synth.dart';
 
@@ -67,5 +68,46 @@ void main() {
     ];
     final s = computeSpeedStats(track);
     expect(s.distanceM, closeTo(222.4, 2), reason: '111.2 m + 111.2 m, il buco non conta');
+  });
+
+  // N165 (fix round 2, rilievo 2) — movingTimeS e distanceM leggono lo stesso
+  // intervallo misurato: devono includerne ed escluderne gli stessi segmenti.
+  // Finche' il predicato era duplicato a mano in computeSpeedStats, un cambio
+  // della regola gap/fermo poteva aggiornare la distanza e lasciare indietro
+  // il tempo in movimento senza che nessun test se ne accorgesse.
+  test('movingTimeS e distanceM contano esattamente gli stessi segmenti', () {
+    // Una traccia che attraversa tutti i casi del predicato: coppia normale,
+    // fermo, buco oltre soglia ma sotto i 30 s che il brief proponeva, buco
+    // esattamente alla soglia, tempo fermo, tempo arretrato. Il buco da 10 s
+    // c'e' apposta: e' il caso in cui una regola divergente fra i due calcoli
+    // si vedrebbe, e senza di lui il test non varrebbe niente.
+    const List<TrackPoint> track = <TrackPoint>[
+      TrackPoint(tMs: 0, lat: 43.000, lon: 10.0, speedMs: 10, accuracyM: 5),
+      TrackPoint(tMs: 1000, lat: 43.001, lon: 10.0, speedMs: 10, accuracyM: 5),
+      TrackPoint(tMs: 2000, lat: 43.0011, lon: 10.0, speedMs: 0.4, accuracyM: 5),
+      TrackPoint(tMs: 12000, lat: 43.002, lon: 10.0, speedMs: 10, accuracyM: 5),
+      TrackPoint(tMs: 17000, lat: 43.003, lon: 10.0, speedMs: 10, accuracyM: 5),
+      TrackPoint(tMs: 17000, lat: 43.004, lon: 10.0, speedMs: 10, accuracyM: 5),
+      TrackPoint(tMs: 16000, lat: 43.005, lon: 10.0, speedMs: 10, accuracyM: 5),
+    ];
+
+    // Riferimento indipendente: il tempo dei soli segmenti che il predicato
+    // condiviso accetta. Se computeSpeedStats tornasse a duplicarlo a mano,
+    // o se la regola cambiasse solo da un lato, questi due numeri divergono.
+    int expectedMovingMs = 0;
+    for (int i = 1; i < track.length; i++) {
+      if (distanceSegmentCounts(track[i - 1], track[i])) {
+        expectedMovingMs += track[i].tMs - track[i - 1].tMs;
+      }
+    }
+    expect(expectedMovingMs, 6000,
+        reason: '1 s misurato + i 5 s del segmento esattamente alla soglia; '
+            'il buco da 10 s e i due campioni non crescenti restano fuori');
+
+    final SpeedStats s = computeSpeedStats(track);
+    expect(s.movingTimeS, expectedMovingMs ~/ 1000);
+
+    // E la distanza e' quella degli stessi due segmenti: 111,2 m + 111,2 m.
+    expect(s.distanceM, closeTo(222.4, 2));
   });
 }

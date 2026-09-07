@@ -44,12 +44,13 @@ SpeedStats computeSpeedStats(List<TrackPoint> track) {
     if (p.speedMs > maxS) maxS = p.speedMs;
     if (i > 0) {
       final TrackPoint prev = track[i - 1];
-      final int dtMs = p.tMs - prev.tMs;
-      // Un intervallo conta solo se è stato davvero misurato (niente buchi,
-      // A53) e solo se il rider si stava muovendo (A54).
-      if (dtMs > 0 && dtMs <= kMaxSampleGapMs && p.speedMs >= kMovingSpeedMs) {
-        movingMs += dtMs;
-      }
+      // Stesso identico predicato che decide se il segmento entra nella
+      // distanza (A53 buchi, A54 fermo): tempo in movimento e distanza sono
+      // due letture dello stesso intervallo misurato, e devono includerne ed
+      // escluderne esattamente gli stessi. Ripeterlo qui a mano — come faceva
+      // questo ciclo fino al fix round 2 — significa che il prossimo cambio
+      // della regola aggiorna `distanceM` e lascia indietro `movingTimeS`.
+      if (distanceSegmentCounts(prev, p)) movingMs += p.tMs - prev.tMs;
     }
     if (p.speedMs >= kMovingSpeedMs) {
       movingSpeedSum += p.speedMs;

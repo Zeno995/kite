@@ -400,6 +400,72 @@ final class SessionRecorderTests: XCTestCase {
     _ = try recorder.stop()
   }
 
+  // MARK: (10-bis) N165 — il buco del crash non è protetto dall'orologio
+  //
+  // `tMsOffset = max(lastTMs, elapsedMs)` collassa su `lastTMs` in due casi
+  // raggiungibili, e in entrambi il primo fix dopo la ripresa cade a ~1 s
+  // dall'ultimo fix pre-crash: sotto `maxSampleGapMs`. Se la protezione
+  // dipendesse dal confronto dei `tMs`, la corda che scavalca tutto l'outage
+  // (qui ~1,1 km) entrerebbe nella distanza. `resume` spezza la catena
+  // esplicitamente (fix round 2, rilievo 1).
+
+  /// Gli eventi di una sessione interrotta dopo 137,76 m misurati, riusati dai
+  /// due test qui sotto.
+  private func crashedTrackEvents(_ draft: SessionSummaryDraft) -> [StoreEvent] {
+    [
+      .started(draft),
+      .track(TrackPoint(tMs: 0, lat: 43, lon: 10, speedMs: 5, accuracyM: 4)),
+      .track(TrackPoint(tMs: 5_000, lat: 43.0005, lon: 10.0005, speedMs: 6, accuracyM: 4)),
+      .track(TrackPoint(tMs: 10_000, lat: 43.001, lon: 10.001, speedMs: 6, accuracyM: 4)),
+    ]
+  }
+
+  func testResumeWithUnparsableStartedAtStillDropsTheCrashGap() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    // `startedAt` illeggibile ⇒ `Iso8601Millis.parse` restituisce nil ⇒
+    // `elapsedMs` ripiega su `lastTMs` ⇒ `tMsOffset == lastTMs == 10_000`.
+    let draft = SessionSummaryDraft(id: "crash-6", sport: .kite, startedAt: "non-una-data")
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile(),
+                                now: { self.fixedDate.addingTimeInterval(900) })
+    var lives: [LiveSnapshot] = []
+    recorder.onLive = { lives.append($0) }
+
+    try recorder.resume(draft: draft, events: crashedTrackEvents(draft), recovered: "hk")
+    // Un secondo dopo la ripresa il rider ricompare 1,1 km più in là.
+    location.emit(LocationSample(tMs: 1000, lat: 43.011, lon: 10.001, speedMs: 6, accuracyM: 4))
+
+    XCTAssertEqual(lives.last?.distanceM ?? -1, 137.759, accuracy: 0.02,
+                   "con startedAt non parsabile il dt post-ripresa vale ~1 s: "
+                   + "la corda dell'outage non deve entrare comunque")
+    // La misura riprende dal fix della ripresa, che resta l'ancora.
+    location.emit(LocationSample(tMs: 2000, lat: 43.0115, lon: 10.001, speedMs: 6, accuracyM: 4))
+    XCTAssertEqual(lives.last?.distanceM ?? -1, 137.759 + 55.597, accuracy: 0.05)
+    _ = try recorder.stop()
+  }
+
+  func testResumeWithBackwardSystemClockStillDropsTheCrashGap() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let draft = SessionSummaryDraft(id: "crash-7", sport: .kite, startedAt: crashedStartedAt)
+    // Orologio spostato indietro rispetto a `startedAt`: `elapsedMs` è
+    // negativo, il `max` lo scarta e `tMsOffset` collassa su `lastTMs`.
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile(),
+                                now: { self.fixedDate.addingTimeInterval(-3600) })
+    var lives: [LiveSnapshot] = []
+    recorder.onLive = { lives.append($0) }
+
+    try recorder.resume(draft: draft, events: crashedTrackEvents(draft), recovered: "hk")
+    location.emit(LocationSample(tMs: 1000, lat: 43.011, lon: 10.001, speedMs: 6, accuracyM: 4))
+
+    XCTAssertEqual(lives.last?.distanceM ?? -1, 137.759, accuracy: 0.02,
+                   "con l'orologio all'indietro il dt post-ripresa vale ~1 s: "
+                   + "la corda dell'outage non deve entrare comunque")
+    location.emit(LocationSample(tMs: 2000, lat: 43.0115, lon: 10.001, speedMs: 6, accuracyM: 4))
+    XCTAssertEqual(lives.last?.distanceM ?? -1, 137.759 + 55.597, accuracy: 0.05)
+    _ = try recorder.stop()
+  }
+
   // MARK: (11) N151 — il flush periodico resta vivo dopo una ripresa
 
   func testResumeKeepsPeriodicFlushAlive() throws {

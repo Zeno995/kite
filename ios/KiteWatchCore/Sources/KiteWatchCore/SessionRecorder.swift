@@ -256,11 +256,19 @@ public final class SessionRecorder {
     // perderebbe proprio la rete di sicurezza crash-safe fino a `stop()`.
     lastFlushTMs = tMsOffset
 
-    // Nessuna ri-ancora della distanza: l'ancora resta l'ultimo fix recuperato
-    // (posizione + istante), e il buco del crash viene scartato dalla regola
-    // di `DistanceAccumulator` come qualsiasi altro dropout oltre
-    // `maxSampleGapMs`. Il tratto percorso mentre l'app era morta non è
-    // misurabile e la corda che lo scavalca non ne è una stima.
+    // Il tratto percorso mentre l'app era morta non è misurabile, e la corda
+    // che lo scavalca non ne è una stima: il totale ricostruito sopra si ferma
+    // all'ultimo fix pre-crash e la catena si spezza qui.
+    //
+    // Non basta lasciar fare al confronto dei `tMs`: `tMsOffset` è
+    // `max(lastTMs, elapsedMs)` e collassa su `lastTMs` in due casi
+    // raggiungibili — `startedAt` non parsabile (`?? lastTMs`) e orologio di
+    // sistema spostato indietro. In entrambi il primo fix dopo la ripresa
+    // cadrebbe a ~1 s dall'ultimo pre-crash, sotto `maxSampleGapMs`, e la
+    // corda dell'intero outage (potenzialmente chilometri) verrebbe sommata.
+    // `breakChain()` non dipende dall'orologio, che proprio lì è per ipotesi
+    // inaffidabile.
+    distance.breakChain()
 
     workout.resume(recovered: recovered)
     attachSensors()

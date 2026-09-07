@@ -104,6 +104,30 @@ final class DistanceAccumulatorTests: XCTestCase {
     XCTAssertEqual(a.totalM, 0, "dopo il reset il primo fix e solo un'ancora")
   }
 
+  // N165 (fix round 2, rilievo 1): la ripresa post-crash non può affidare la
+  // protezione del buco al confronto dei tMs, perché lì l'orologio è per
+  // ipotesi inaffidabile. `breakChain` la rende indipendente da `dt`.
+  func testBreakChainKeepsTotalAndDropsTheNextSegment() {
+    var a = DistanceAccumulator()
+    a.add(sample(0, 43.0))
+    a.add(sample(1000, 43.0 + stepLat))
+    XCTAssertEqual(a.totalM, 7.998, accuracy: 0.01)
+
+    a.breakChain()
+    XCTAssertEqual(a.totalM, 7.998, accuracy: 0.01, "il gia percorso resta")
+
+    // dt di 1 s (ben sotto maxSampleGapMs) ma 700 m di salto: e il caso del
+    // crash con tMsOffset collassato su lastTMs. Non deve contare.
+    a.add(sample(2000, 43.0 + 100 * stepLat))
+    XCTAssertEqual(a.totalM, 7.998, accuracy: 0.01,
+                   "dopo breakChain il primo fix e solo un'ancora, "
+                   + "qualunque dt risulti fra i due")
+
+    // Da li in poi la misura riprende normalmente.
+    a.add(sample(3000, 43.0 + 101 * stepLat))
+    XCTAssertEqual(a.totalM, 15.996, accuracy: 0.02)
+  }
+
   func testRebuildFromTrackEqualsIncrementalAdds() {
     let track = (0...5).map {
       TrackPoint(tMs: $0 * 1000, lat: 43.0 + Double($0) * stepLat, lon: 10.0,
