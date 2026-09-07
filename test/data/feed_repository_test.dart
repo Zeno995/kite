@@ -30,10 +30,15 @@ class FakeFeedApi implements FeedApi {
   final List<String> callLog = [];
 
   @override
+  Future<List<String>> fetchFolloweeIds(String userId) async => const [];
+
+  @override
   Future<List<Map<String, dynamic>>> fetchFeedPage({
     FeedCursor? before,
     required int limit,
     String? currentUserId,
+    String? spotId,
+    List<String>? authorIds,
   }) async {
     callLog.add('fetchFeedPage');
     // `started_at desc, id desc` — same composite order the real
@@ -55,12 +60,13 @@ class FakeFeedApi implements FeedApi {
             row['visibility'] != 'public'))
           row,
     ];
-    final List<Map<String, dynamic>> filtered = before == null
-        ? visible
-        : [
-            for (final row in visible)
-              if (_isAfterCursor(row, before)) row,
-          ];
+    final List<Map<String, dynamic>> filtered = [
+      for (final row in visible)
+        if ((before == null || _isAfterCursor(row, before)) &&
+            (spotId == null || row['spot_id'] == spotId) &&
+            (authorIds == null || authorIds.contains(row['user_id'])))
+          row,
+    ];
     return filtered.take(limit).toList();
   }
 

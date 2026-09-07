@@ -11,10 +11,10 @@
 /// data-honesty) live-presence strip are both gone (global-constraints.md:
 /// "Le schermate che passano a dati reali PERDONO il banner ANTEPRIMA").
 ///
-/// The SPOT/FOLLOWING chip pair still only toggles its own visual selection
-/// state — the feed query itself is a single "own + public + followers"
-/// stream the server's RLS already merges; splitting that server-side by
-/// spot/following is out of this task's contract.
+/// ALL/SPOT/FOLLOWING (A60): the chip row is a real query-time scope on top
+/// of that RLS stream, not a client-side toggle — see `feed_providers.dart`'s
+/// `feedFilterProvider`/`FeedPostsNotifier._resolveScope` for how each chip
+/// maps to `FeedRepository.fetchFeed`'s `spotId`/`authorIds`.
 library;
 
 import 'package:flutter/material.dart';
@@ -22,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../data/community/feed_providers.dart';
+import '../../../data/community/spot_repository.dart' show homeSpotIdProvider;
 import '../../../data/remote/supabase_providers.dart';
 import '../../../domain/community_models.dart';
 import '../../../domain/sport.dart';
@@ -51,6 +52,17 @@ const String _kLoadErrorText = 'Non è stato possibile caricare il feed.';
 /// SnackBar, mai svuotando la lista già a schermo (audit 35).
 const String _kRefreshErrorText = 'Aggiornamento non riuscito. Riprova.';
 
+/// Copia mostrata quando si tocca SPOT senza uno spot di casa impostato — il
+/// filtro resta su ALL invece di applicarsi silenziosamente a nulla (A60).
+const String _kNoHomeSpotText = 'Imposta uno spot di casa in Profilo per filtrare per spot.';
+
+/// Chip → [FeedFilter], nell'ordine in cui compaiono in [KiteFilterRow].
+const List<(FeedFilter, String)> _kFilters = [
+  (FeedFilter.all, 'ALL'),
+  (FeedFilter.spot, 'SPOT'),
+  (FeedFilter.following, 'FOLLOWING'),
+];
+
 final class FeedScreen extends ConsumerStatefulWidget {
   const FeedScreen({super.key});
 
@@ -59,10 +71,24 @@ final class FeedScreen extends ConsumerStatefulWidget {
 }
 
 class _FeedScreenState extends ConsumerState<FeedScreen> {
-  /// 0 = SPOT (default, matches the mockup's filled chip), 1 = FOLLOWING.
-  /// Visual only — see this file's library doc comment.
-  int _filterIndex = 0;
   bool _loadingMoreTap = false;
+
+  /// Tap su una chip ALL/SPOT/FOLLOWING. SPOT senza uno spot di casa e
+  /// FOLLOWING da sloggati non passano in silenzio — il primo mostra una
+  /// SnackBar e resta sul filtro corrente, il secondo apre il login sheet
+  /// prima di applicare il filtro (A60).
+  Future<void> _selectFilter(int i) async {
+    final FeedFilter filter = _kFilters[i].$1;
+    if (filter == FeedFilter.spot && ref.read(homeSpotIdProvider) == null) {
+      _showToast(_kNoHomeSpotText);
+      return;
+    }
+    if (filter == FeedFilter.following && !ref.read(isSignedInProvider)) {
+      final bool signedIn = await ensureSignedIn(context, ref);
+      if (!signedIn) return;
+    }
+    ref.read(feedFilterProvider.notifier).state = filter;
+  }
 
   Future<void> _handleSignIn() async {
     // Nessuna `refresh()` esplicita: `FeedPostsNotifier.build` osserva già
@@ -108,6 +134,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     final bool offline = ref.watch(feedRepositoryProvider) == null;
     final bool isSignedIn = ref.watch(isSignedInProvider);
     final AsyncValue<FeedPostsState> feedAsync = ref.watch(feedPostsProvider);
+    final FeedFilter filter = ref.watch(feedFilterProvider);
 
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -132,9 +159,9 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                     Text('Feed', style: KiteText.titleLg(color: colors.textPrimary)),
                     KiteFilterRow(
                       colors: colors,
-                      labels: const ['SPOT', 'FOLLOWING'],
-                      selectedIndex: _filterIndex,
-                      onChanged: (int i) => setState(() => _filterIndex = i),
+                      labels: [for (final f in _kFilters) f.$2],
+                      selectedIndex: _kFilters.indexWhere((f) => f.$1 == filter),
+                      onChanged: _selectFilter,
                     ),
                   ],
                 ),

@@ -59,6 +59,10 @@ class FakeFeedApi implements FeedApi {
   /// Important 2).
   final List<String?> currentUserIds = [];
 
+  /// follower_id -> followee ids (tabella `follows` finta), usato da
+  /// [fetchFolloweeIds] per il filtro FOLLOWING (A60).
+  final Map<String, List<String>> followees = {};
+
   /// Errori di rete iniettabili (N2): prima di questo, [FakeFeedApi] non
   /// poteva fallire su nessuna lettura, quindi nessun test copriva il
   /// recupero da un errore transitorio (audit 8/35/88).
@@ -80,10 +84,15 @@ class FakeFeedApi implements FeedApi {
   Object? failNextFetchComments;
 
   @override
+  Future<List<String>> fetchFolloweeIds(String userId) async => List.of(followees[userId] ?? const []);
+
+  @override
   Future<List<Map<String, dynamic>>> fetchFeedPage({
     FeedCursor? before,
     required int limit,
     String? currentUserId,
+    String? spotId,
+    List<String>? authorIds,
   }) async {
     feedPageCalls++;
     currentUserIds.add(currentUserId);
@@ -100,12 +109,13 @@ class FakeFeedApi implements FeedApi {
         if (byDate != 0) return byDate;
         return (b['id'] as String).compareTo(a['id'] as String);
       });
-    final List<Map<String, dynamic>> filtered = before == null
-        ? sorted
-        : [
-            for (final row in sorted)
-              if (_isAfterCursor(row, before)) row,
-          ];
+    final List<Map<String, dynamic>> filtered = [
+      for (final row in sorted)
+        if ((before == null || _isAfterCursor(row, before)) &&
+            (spotId == null || row['spot_id'] == spotId) &&
+            (authorIds == null || authorIds.contains(row['user_id'])))
+          row,
+    ];
     return filtered.take(limit).map(_withLiveCounts).toList();
   }
 
@@ -247,9 +257,17 @@ class SlowFeedApi extends FakeFeedApi {
     FeedCursor? before,
     required int limit,
     String? currentUserId,
+    String? spotId,
+    List<String>? authorIds,
   }) async {
     if (before != null) await gate?.future;
-    return super.fetchFeedPage(before: before, limit: limit, currentUserId: currentUserId);
+    return super.fetchFeedPage(
+      before: before,
+      limit: limit,
+      currentUserId: currentUserId,
+      spotId: spotId,
+      authorIds: authorIds,
+    );
   }
 
   @override
@@ -272,6 +290,7 @@ Map<String, dynamic> fakeFeedRow({
   required String userId,
   String sport = 'wing',
   String? spotName = 'Lo Stagnone',
+  String? spotId,
   DateTime? startedAt,
   String visibility = 'public',
   int durationS = 8460,
@@ -286,6 +305,7 @@ Map<String, dynamic> fakeFeedRow({
     'id': id,
     'user_id': userId,
     'sport': sport,
+    'spot_id': spotId,
     'started_at': (startedAt ?? kFakeFeedNow).toIso8601String(),
     'visibility': visibility,
     'duration_s': durationS,

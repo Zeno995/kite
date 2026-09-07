@@ -711,6 +711,81 @@ void main() {
       // l'iniziale reale, non un cerchio muto.
       expect(find.text('S'), findsOneWidget);
     });
+
+    testWidgets('SPOT chip filters to the home spot; FOLLOWING to followed authors + me', (tester) async {
+      const String home = '550e8400-e29b-41d4-a716-446655440000';
+      const String other = '660e8400-e29b-41d4-a716-446655440000';
+      final FakeFeedApi api = FakeFeedApi()
+        ..sessions.addAll([
+          fakeFeedRow(id: 'p-home', userId: 'u-stranger', spotId: home, authorName: 'Home Rider', startedAt: fixedNow),
+          fakeFeedRow(
+            id: 'p-away',
+            userId: 'u-friend',
+            spotId: other,
+            authorName: 'Friend Rider',
+            startedAt: fixedNow.subtract(const Duration(hours: 1)),
+          ),
+          fakeFeedRow(
+            id: 'p-mine',
+            userId: 'me',
+            spotId: null,
+            authorName: 'Me',
+            startedAt: fixedNow.subtract(const Duration(hours: 2)),
+          ),
+        ])
+        ..followees['me'] = ['u-friend'];
+      SharedPreferences.setMockInitialValues({'pref_home_spot': home});
+      final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
+
+      await tester.pumpWidget(
+        _wrap(
+          const FeedScreen(),
+          overrides: [
+            ...repoOverride(api),
+            ..._signedInOverrides('me'),
+            preferencesProvider.overrideWithValue(prefs),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Home Rider'), findsOneWidget);
+      expect(find.text('Friend Rider'), findsOneWidget);
+      expect(find.text('Me'), findsOneWidget);
+
+      await tester.tap(find.text('SPOT'));
+      await tester.pumpAndSettle();
+      expect(find.text('Home Rider'), findsOneWidget);
+      expect(find.text('Friend Rider'), findsNothing);
+      expect(find.text('Me'), findsNothing);
+
+      await tester.tap(find.text('FOLLOWING'));
+      await tester.pumpAndSettle();
+      expect(find.text('Home Rider'), findsNothing);
+      expect(find.text('Friend Rider'), findsOneWidget);
+      expect(find.text('Me'), findsOneWidget);
+
+      await tester.tap(find.text('ALL'));
+      await tester.pumpAndSettle();
+      expect(find.text('Home Rider'), findsOneWidget);
+    });
+
+    testWidgets('SPOT without a home spot explains itself instead of silently doing nothing', (tester) async {
+      final FakeFeedApi api = FakeFeedApi()..sessions.add(fakeFeedRow(id: 'p1', userId: 'u1', startedAt: fixedNow));
+      SharedPreferences.setMockInitialValues({});
+      final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
+      await tester.pumpWidget(
+        _wrap(
+          const FeedScreen(),
+          overrides: [...repoOverride(api), preferencesProvider.overrideWithValue(prefs)],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('SPOT'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Imposta uno spot di casa'), findsOneWidget);
+      expect(find.text('Marco Fadda'), findsOneWidget); // resta su ALL
+    });
   });
 
   group('PostDetailScreen (ui-spec §3 5.2) — offline/not-found', () {

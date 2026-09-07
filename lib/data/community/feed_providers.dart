@@ -22,8 +22,17 @@ import '../remote/supabase_providers.dart';
 import 'feed_repository.dart';
 import 'post_realtime.dart';
 import 'profile_repository.dart' show blockAction, miniProfileProvider, profileCountsProvider;
+import 'spot_repository.dart' show homeSpotIdProvider;
 
 const int _kFeedPageSize = FeedRepository.pageSize;
+
+/// Scope del feed scelto dalle chip ALL/SPOT/FOLLOWING (A60).
+enum FeedFilter { all, spot, following }
+
+/// `all` = lo stream "own + public + followers" che la RLS già fonde
+/// (comportamento precedente, invariato). `spot`/`following` restringono
+/// ulteriormente via [FeedRepository.fetchFeed]'s `spotId`/`authorIds`.
+final feedFilterProvider = StateProvider<FeedFilter>((_) => FeedFilter.all);
 
 /// `null` when [supabaseClientProvider] is `null` — same offline-first
 /// contract as `syncApiProvider`/`authRepositoryProvider`.
@@ -137,6 +146,36 @@ class FeedPostsState {
 class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
   FeedCursor? _cursor;
 
+  /// Parametri di scope risolti dall'ultimo [_resolveScope] — riusati da
+  /// [refresh]/[loadMore] senza rirosolvere il filtro a ogni pagina.
+  String? _spotId;
+  List<String>? _authorIds;
+
+  /// Risolve [feedFilterProvider] → `spotId`/`authorIds` per
+  /// [FeedRepository.fetchFeed]. Ritorna `false` quando il filtro scelto non
+  /// è applicabile (FOLLOWING da sloggati): il feed resta vuoto, mai un
+  /// errore — stesso principio "mai un catch muto" applicato a uno stato,
+  /// non a un'eccezione.
+  Future<bool> _resolveScope({required bool watch}) async {
+    final FeedFilter filter = watch ? ref.watch(feedFilterProvider) : ref.read(feedFilterProvider);
+    _spotId = null;
+    _authorIds = null;
+    switch (filter) {
+      case FeedFilter.all:
+        return true;
+      case FeedFilter.spot:
+        _spotId = watch ? ref.watch(homeSpotIdProvider) : ref.read(homeSpotIdProvider);
+        return _spotId != null;
+      case FeedFilter.following:
+        final String? me = ref.read(authUserProvider).valueOrNull?.id;
+        if (me == null) return false;
+        final FeedRepository? repo = ref.read(feedRepositoryProvider);
+        if (repo == null) return false;
+        _authorIds = [...await repo.followeeIds(me), me];
+        return true;
+    }
+  }
+
   /// Re-entrancy guard for [loadMore] — `state` itself stays `AsyncData`
   /// throughout an in-flight `loadMore` (it only ever becomes `AsyncLoading`
   /// on the very first [build] or on [refresh]), so `state.isLoading` can't
@@ -165,6 +204,9 @@ class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
       _cursor = null;
       return FeedPostsState.empty;
     }
+    // Feed vuoto (mai un errore) quando il filtro scelto non è applicabile —
+    // FOLLOWING da sloggati (A60).
+    if (!await _resolveScope(watch: true)) return FeedPostsState.empty;
     // `read`, non `watch`: [refresh] invalida questo provider per rileggere la
     // lista dopo un errore, e un `watch` trasformerebbe quella invalidazione
     // in un rebuild che corre contro il refresh stesso. Il blocco di un utente
@@ -176,6 +218,8 @@ class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
       limit: _kFeedPageSize,
       blockedUserIds: blocked,
       currentUserId: userId,
+      spotId: _spotId,
+      authorIds: _authorIds,
     );
     _cursor = page.nextCursor;
     return FeedPostsState(posts: page.posts, hasMore: page.hasMore);
@@ -208,11 +252,18 @@ class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
       // rientrerebbero nel feed via `sessions_select_own` (C0).
       final User? user = await ref.read(authUserProvider.future);
       final String? userId = user?.id;
+      if (!await _resolveScope(watch: false)) {
+        if (generation == _generation) state = const AsyncValue.data(FeedPostsState.empty);
+        _cursor = null;
+        return null;
+      }
       final Set<String> blocked = await ref.read(blockedUserIdsProvider.future);
       final FeedPage page = await repo.fetchFeed(
         limit: _kFeedPageSize,
         blockedUserIds: blocked,
         currentUserId: userId,
+        spotId: _spotId,
+        authorIds: _authorIds,
       );
       if (generation != _generation) return null;
       // Il cursore si sposta solo a refresh riuscito.
@@ -251,6 +302,8 @@ class FeedPostsNotifier extends AsyncNotifier<FeedPostsState> {
         limit: _kFeedPageSize,
         blockedUserIds: blocked,
         currentUserId: userId,
+        spotId: _spotId,
+        authorIds: _authorIds,
       );
       // Un refresh (o un rebuild) concluso nel frattempo ha già riscritto lo
       // stato e il cursore: questa pagina è di un'altra epoca, si scarta.

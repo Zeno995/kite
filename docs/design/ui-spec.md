@@ -236,7 +236,7 @@ Data classification legend: **REAL** = backed by existing local DB/domain code t
 
 ### 5.1 Community feed
 - **Purpose**: social stream of other riders' sessions, filterable by spot/following.
-- **Layout**: title "Feed" + SPOT/FOLLOWING filter chip pair → "N riders on the water now" live-presence strip (stacked avatars + text, cyan-tinted border) → stacked feed cards (component described in §2) → tab bar (FEED active).
+- **Layout**: title "Feed" + ALL/SPOT/FOLLOWING filter chip pair → "N riders on the water now" live-presence strip (stacked avatars + text, cyan-tinted border) → stacked feed cards (component described in §2) → tab bar (FEED active).
 - **Sample values**: "11 riders on the water at Lo Stagnone now"; card 1 — Marco Fadda, WING, 2H AGO, map sparkline, `7.90 M MAX / 31:02 FOIL / 24.8 KT TOP / 44 PUMP/MIN`, IT caption "Finalmente il gybe in toeside senza cadere...", `△42 / ◻7 / ⤴`; card 2 — Sofia Marino, KITE, 5H AGO, `13.2 M · SPOT RECORD` hero jump card, `▲168 / ◻34 / ⤴`.
 - **Data class**: MOCK — full community backend (feed, presence, reactions), nothing exists in `lib/`.
 

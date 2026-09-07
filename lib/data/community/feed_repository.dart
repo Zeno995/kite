@@ -126,11 +126,19 @@ abstract interface class FeedApi {
   /// [FeedCursor]'s own doc comment for why `started_at` alone isn't enough.
   /// Rows carry the contract's embedded shape: `profiles`,
   /// `session_metrics`, `spots`, `reactions`(count), `comments`(count).
+  /// [spotId] → `spot_id = eq.<id>`; [authorIds] → `user_id = in.(…)`.
+  /// Entrambi sono filtri di *scope* sopra la RLS, mai di visibilità.
   Future<List<Map<String, dynamic>>> fetchFeedPage({
     FeedCursor? before,
     required int limit,
     String? currentUserId,
+    String? spotId,
+    List<String>? authorIds,
   });
+
+  /// `follows?select=followee_id&follower_id=eq.<userId>` (policy
+  /// `follows_select`, authenticated).
+  Future<List<String>> fetchFolloweeIds(String userId);
 
   /// Single session row (post detail), same embedded shape as
   /// [fetchFeedPage]'s rows — `null` if the id doesn't exist or RLS hides it
@@ -235,7 +243,12 @@ class SupabaseFeedApi implements FeedApi {
     FeedCursor? before,
     required int limit,
     String? currentUserId,
+    String? spotId,
+    List<String>? authorIds,
   }) async {
+    // `user_id = in.()` con lista vuota è un caso degenere (FOLLOWING senza
+    // nessun seguito) — niente giro di rete, la risposta è comunque vuota.
+    if (authorIds != null && authorIds.isEmpty) return const [];
     var query = _client.from('sessions').select(_kFeedSelect);
     if (currentUserId != null) {
       // "pubblica, oppure di un altro" — le mie righe private/followers
@@ -243,6 +256,8 @@ class SupabaseFeedApi implements FeedApi {
       // RLS prima di arrivare qui.
       query = query.or('visibility.eq.public,user_id.neq.$currentUserId');
     }
+    if (spotId != null) query = query.eq('spot_id', spotId);
+    if (authorIds != null) query = query.inFilter('user_id', authorIds);
     if (before != null) {
       // "Strictly after `before` in `started_at desc, id desc` order":
       // either an earlier `started_at`, or the exact same `started_at` with
@@ -258,6 +273,13 @@ class SupabaseFeedApi implements FeedApi {
         .order('id', ascending: false)
         .limit(limit);
     return rows;
+  }
+
+  @override
+  Future<List<String>> fetchFolloweeIds(String userId) async {
+    final List<Map<String, dynamic>> rows =
+        await _client.from('follows').select('followee_id').eq('follower_id', userId);
+    return [for (final row in rows) row['followee_id'] as String];
   }
 
   @override
@@ -384,11 +406,15 @@ class FeedRepository {
     int limit = pageSize,
     Set<String> blockedUserIds = const {},
     String? currentUserId,
+    String? spotId,
+    List<String>? authorIds,
   }) async {
     final List<Map<String, dynamic>> rows = await _api.fetchFeedPage(
       before: before,
       limit: limit + 1,
       currentUserId: currentUserId,
+      spotId: spotId,
+      authorIds: authorIds,
     );
     final bool hasMore = rows.length > limit;
     final List<Map<String, dynamic>> pageRows = hasMore ? rows.sublist(0, limit) : rows;
@@ -406,6 +432,10 @@ class FeedRepository {
           );
     return FeedPage(posts: posts, hasMore: hasMore, nextCursor: nextCursor);
   }
+
+  /// Ids seguiti da [userId] — usato dal filtro FOLLOWING per limitare
+  /// [fetchFeed] a `authorIds`.
+  Future<List<String>> followeeIds(String userId) => _api.fetchFolloweeIds(userId);
 
   /// Cintura lato client sul filtro di [SupabaseFeedApi.fetchFeedPage]: se un
   /// giorno la `or(...)` venisse persa in un refactor, una sessione privata
