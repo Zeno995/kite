@@ -206,7 +206,7 @@ Data classification legend: **REAL** = backed by existing local DB/domain code t
 ### 1.4 Permissions ("reason before ask")
 - **Purpose**: request Location/Notifications/HealthKit with plain-language justification before the system prompt.
 - **Layout**: step indicator full (4/4) → H1 "Three permissions, three reasons" → 3 permission cards (icon, title, toggle switch, justification body copy) — Location "always" (green/on, required), Notifications (green/on), Apple Health (off by default, explicitly optional) → green-tinted reliability note: *"Sessions record on-device and sync later. Airplane mode, dead phone, no signal — you don't lose a session."* → amber `START RIDING` CTA.
-- **Data class**: REAL — these map directly to real iOS permission APIs; the reliability claim matches the actually-implemented on-device recording + ack-based sync described in `docs/notes/fase1b-vincoli-da-review.md`.
+- **Data class**: REAL — informational: the two system prompts (CoreLocation when-in-use, HealthKit workout) are raised by the Watch app at the first session start; the iPhone app requests nothing itself and there are no notifications until wind alerts exist.
 
 ### 2.1 Home ("wind / last session / progression")
 - **Purpose**: daily landing screen — live conditions at home spot, last-session recap, 30-day snapshot, tab-bar hub.

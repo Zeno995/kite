@@ -42,8 +42,6 @@ class KitePreferences {
   static const String _kUnits = 'pref_units';
   static const String _kLocale = 'pref_locale';
   static const String _kDisplayName = 'pref_display_name';
-  static const String _kPermHealth = 'pref_perm_health';
-  static const String _kPermLocation = 'pref_perm_location';
   static const String _kOnboardingOwner = 'pref_onboarding_owner_uid';
   static const String _kDefaultVisibility = 'pref_default_visibility';
 
@@ -99,18 +97,6 @@ class KitePreferences {
   String? get displayName => _prefs.getString(_kDisplayName);
   Future<void> setDisplayName(String value) =>
       _prefs.setString(_kDisplayName, value);
-
-  /// Permesso HealthKit concesso dall'utente in onboarding (toggle, non lo
-  /// stato reale del sistema operativo). Default `false`.
-  bool get permHealth => _prefs.getBool(_kPermHealth) ?? false;
-  Future<void> setPermHealth(bool value) =>
-      _prefs.setBool(_kPermHealth, value);
-
-  /// Permesso di localizzazione concesso dall'utente in onboarding (toggle,
-  /// non lo stato reale del sistema operativo). Default `false`.
-  bool get permLocation => _prefs.getBool(_kPermLocation) ?? false;
-  Future<void> setPermLocation(bool value) =>
-      _prefs.setBool(_kPermLocation, value);
 
   /// Utente Supabase per cui le prefs di onboarding sono già state spinte
   /// su `profiles` (N146): un secondo account sullo stesso device non le

@@ -180,7 +180,7 @@ void main() {
 
     await tester.tap(find.text('SKIP')); // step 3 -> 4
     await tester.pumpAndSettle();
-    expect(find.text('Three permissions, three reasons'), findsOneWidget);
+    expect(find.text('Two permissions, asked on the Watch'), findsOneWidget);
 
     // Step 4 has no SKIP (matches the mockup, which draws none there).
     expect(find.text('SKIP'), findsNothing);
@@ -355,7 +355,7 @@ void main() {
     });
   });
 
-  testWidgets('permissions step renders 3 toggles, location locked on', (tester) async {
+  testWidgets('permissions step: two info cards, no toggles, no notifications promise', (tester) async {
     final KitePreferences prefs = await _freshPrefs();
     await tester.pumpWidget(_appWith(prefs, _freshDb()));
     await tester.pumpAndSettle();
@@ -364,29 +364,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('SKIP')); // 2 -> 3
     await tester.pumpAndSettle();
-    await tester.tap(find.text('SKIP')); // 3 -> 4 — no spot selected, proceeds via SKIP
+    await tester.tap(find.text('SKIP')); // 3 -> 4
     await tester.pumpAndSettle();
 
-    final List<KiteToggle> toggles = tester
-        .widgetList<KiteToggle>(find.byType(KiteToggle))
-        .toList();
-    expect(toggles, hasLength(3));
-    expect(toggles[0].value, isTrue); // Location — always on.
-    expect(toggles[0].onChanged, isNull); // Required, not user-toggleable.
-    expect(toggles[1].value, isTrue); // Notifications — on by default.
-    expect(toggles[1].onChanged, isNotNull);
-    expect(toggles[2].value, isFalse); // Apple Health — off by default.
-    expect(toggles[2].onChanged, isNotNull);
-
-    // Toggling the optional Apple Health switch doesn't throw. It's the
-    // 3rd/last card, so scroll it into view first — the default test
-    // surface is shorter than the full permissions step content.
-    final Finder healthToggle = find.byType(KiteToggle).at(2);
-    await tester.ensureVisible(healthToggle);
-    await tester.pumpAndSettle();
-    await tester.tap(healthToggle);
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
+    expect(find.byType(KiteToggle), findsNothing);
+    expect(find.text('Two permissions, asked on the Watch'), findsOneWidget);
+    expect(find.text('Location'), findsOneWidget);
+    expect(find.text('Apple Health'), findsOneWidget);
+    expect(find.textContaining('always'), findsNothing);
+    expect(find.text('Notifications'), findsNothing);
+    expect(find.textContaining('Everything works without it'), findsNothing);
+    expect(find.textContaining('first session'), findsWidgets);
   });
 
   testWidgets(
@@ -449,7 +437,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('SET AS HOME SPOT'));
       await tester.pumpAndSettle();
-      expect(find.text('Three permissions, three reasons'), findsOneWidget);
+      expect(find.text('Two permissions, asked on the Watch'), findsOneWidget);
 
       // Step 4 — finish.
       await tester.tap(find.text('START RIDING'));
@@ -516,38 +504,25 @@ void main() {
       await _settle(tester);
     });
 
-    testWidgets(
-      'the two persisted permission toggles (location/health) land in prefs exactly as shown; '
-      'notifications has no persisted field and stays local-only',
-      (tester) async {
-        final KitePreferences prefs = await _freshPrefs();
-        await tester.pumpWidget(_appWith(prefs, _freshDb()));
-        await tester.pumpAndSettle();
+    testWidgets('finishing onboarding writes no permission prefs (they no longer exist)', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(_appWith(prefs, _freshDb()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CONTINUE'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SKIP'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SKIP'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('START RIDING'));
+      await tester.tap(find.text('START RIDING'));
+      await tester.pumpAndSettle();
 
-        await tester.tap(find.text('CONTINUE')); // 1 -> 2
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('SKIP')); // 2 -> 3
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('SKIP')); // 3 -> 4
-        await tester.pumpAndSettle();
-
-        // Toggle Apple Health on (3rd toggle) — location stays locked on,
-        // notifications untouched.
-        final Finder healthToggle = find.byType(KiteToggle).at(2);
-        await tester.ensureVisible(healthToggle);
-        await tester.pumpAndSettle();
-        await tester.tap(healthToggle);
-        await tester.pumpAndSettle();
-
-        await tester.ensureVisible(find.text('START RIDING'));
-        await tester.tap(find.text('START RIDING'));
-        await tester.pumpAndSettle();
-
-        expect(prefs.permLocation, isTrue);
-        expect(prefs.permHealth, isTrue);
-
-        await _settle(tester);
-      },
-    );
+      final SharedPreferences raw = await SharedPreferences.getInstance();
+      expect(raw.containsKey('pref_perm_health'), isFalse);
+      expect(raw.containsKey('pref_perm_location'), isFalse);
+      expect(prefs.onboardingDone, isTrue);
+      await _settle(tester);
+    });
   });
 }
