@@ -1004,7 +1004,10 @@ class _EditField extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
-            border: Border.all(color: colors.hairline),
+            // Control boundary (fix round 1, N292 review): a text field
+            // border is exactly the case [hairlineStrong]'s docstring
+            // names ("campi"), not a decorative divider.
+            border: Border.all(color: colors.hairlineStrong),
             borderRadius: BorderRadius.circular(KiteRadii.r2),
           ),
           child: TextField(

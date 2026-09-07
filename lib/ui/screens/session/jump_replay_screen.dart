@@ -422,7 +422,12 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
                           ok: colors.ok,
                           alert: colors.alert,
                           textMuted: colors.textMuted,
-                          gridStrong: colors.hairlineStrong,
+                          // Decorative divider (water baseline), not an
+                          // interactive control's border — [hairline], not
+                          // [hairlineStrong] (fix round 1, N292 review:
+                          // hairlineStrong's docstring reserves it for
+                          // control boundaries; this is the chart grid).
+                          gridStrong: colors.hairline,
                           gridSoft: colors.hairlineSubtle,
                           chartBg: colors.bgInk,
                         ),

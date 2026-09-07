@@ -22,7 +22,7 @@ REAL vs MOCK calls in §3 are **not** stated in the mockups — they are inferre
 | `bg.map` | `#0E1519` | Map plate, chart plate |
 | `text.primary` | `#E8EEF1` | Body/headline text — 15.2:1 on `bg.ink` |
 | `text.secondary` | `#A6B6BC` | Secondary body/value text — 8.4:1 |
-| `text.tertiary` | `#6E8188` | Mono labels/captions only, ≥9px — ratio not documented in the file (see §4 ambiguity) |
+| `text.tertiary` | `#7A8D94` | Mono labels/captions only, ≥9px — 5.1:1 on `bg.surface` (E6.2 re-tune — `#6E8188` measured under 4.5:1, same contrast fix as the light table below; ratio wasn't documented in the original mockup file, see §4 ambiguity) |
 | `signal` (amber) | `#FFC24B` | Jumps, PB, single primary action per screen |
 | `measure` (cyan) | `#4CD6E3` | Wing/foil sport data, tracks, secondary chart lines |
 | `ok` (green) | `#46D98A` | GPS lock, clean landing, positive deltas |
@@ -60,7 +60,7 @@ Other dark-mode-only hexes seen only in the iPhone screens file (not in the desi
 | `coach` (violet) | `#6B3BC9` | |
 | frame chassis | `#d8d5cf` | Physical phone-frame colour, decorative only |
 
-Elevation in light mode: `box-shadow: 0 1px 2px rgba(0,0,0,.08)` on cards (dark mode uses hairline borders only, no shadow). Hairlines switch from `rgba(255,255,255,.1–.24)` to `rgba(0,0,0,.1–.14)`.
+Elevation in light mode: `box-shadow: 0 1px 2px rgba(0,0,0,.08)` on cards (dark mode uses hairline borders only, no shadow). Hairlines switch from `rgba(255,255,255,.08–.14)` to `rgba(0,0,0,.10–.12)` for decorative dividers (`hairline`/`hairline.subtle`); a third, much stronger tier — `hairlineStrong`, `rgba(255,255,255,.42)` dark / `rgba(0,0,0,.45)` light — is a WCAG 1.4.11 re-tune (E6.2, N292) reserved for interactive-control boundaries (outline buttons, fields, chips, toggles) and is not part of the mockup's original `.1–.24` decorative range.
 
 ### 1.3 Colour rules (binding)
 

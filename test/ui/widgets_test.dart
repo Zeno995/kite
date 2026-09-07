@@ -134,21 +134,29 @@ void main() {
     });
   });
 
-  testWidgets('GradeBadge grade C uses alert colour, never signal', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _wrap(const GradeBadge(colors: _colors, grade: JumpGrade.c)),
-    );
+  testWidgets(
+    'GradeBadge grade C is a solid alert fill with onSignal text, never signal',
+    (tester) async {
+      // Fix round 1 (N274/N292 review): grade C moved from an alert@10%
+      // tint (foreground `alert`) to an opaque `alert` fill (foreground
+      // `onSignal`) — a translucent wash over `bgRaised`/`bgImmersive`
+      // could not reach 4.5:1 in the light theme at any alpha; an opaque
+      // fill is surface-independent and reaches 5.36:1 (light) / 6.36:1
+      // (dark). See `grade_badge.dart`'s own comment on the `c` branch.
+      await tester.pumpWidget(
+        _wrap(const GradeBadge(colors: _colors, grade: JumpGrade.c)),
+      );
 
-    final Text text = tester.widget(find.text('C'));
-    expect(text.style?.color, _colors.alert);
-    expect(text.style?.color, isNot(_colors.signal));
+      final Text text = tester.widget(find.text('C'));
+      expect(text.style?.color, _colors.onSignal);
+      expect(text.style?.color, isNot(_colors.signal));
 
-    final Container container = tester.widget(find.byType(Container));
-    final BoxDecoration decoration = container.decoration! as BoxDecoration;
-    expect(decoration.color, isNot(_colors.signal));
-  });
+      final Container container = tester.widget(find.byType(Container));
+      final BoxDecoration decoration = container.decoration! as BoxDecoration;
+      expect(decoration.color, _colors.alert);
+      expect(decoration.color, isNot(_colors.signal));
+    },
+  );
 
   testWidgets('StepIndicator fills bars 1..currentStep amber, rest bg.raised', (
     tester,

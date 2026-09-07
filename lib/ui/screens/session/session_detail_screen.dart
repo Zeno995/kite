@@ -768,7 +768,10 @@ class _MapPlateState extends State<_MapPlate> {
                   offColor: colors.textTertiary,
                   jumpColor: colors.signal,
                   startColor: colors.textPrimary,
-                  scaleColor: colors.hairlineStrong,
+                  // Decorative track-scale tick, not a control boundary —
+                  // [hairline] (fix round 1, N292 review: this line drew
+                  // 3.2x heavier in light theme with no test covering it).
+                  scaleColor: colors.hairline,
                   scaleLabelColor: colors.textTertiary,
                 ),
               ),
@@ -2004,7 +2007,7 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(d).pop(false),
-            child: Text('Annulla', style: KiteText.body(color: colors.textTertiary)),
+            child: Text('Annulla', style: KiteText.body(color: colors.textMuted)),
           ),
           TextButton(
             onPressed: () => Navigator.of(d).pop(true),
@@ -2078,7 +2081,7 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MonoLabel('Condividi', color: colors.textTertiary),
+        MonoLabel('Condividi', color: colors.textMuted),
         const SizedBox(height: 10),
         // Il controllo resta anche a sessione pubblicata (A20): la
         // visibilità è l'unico metadato che prima della pubblicazione si

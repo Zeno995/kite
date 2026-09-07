@@ -36,12 +36,12 @@ class KiteChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: background,
           borderRadius: BorderRadius.circular(KiteRadii.r1),
-          // The mockup's literal inactive-chip border is
-          // `rgba(255,255,255,.18)` — between tokens.dart's `hairline`
-          // (.14) and `hairlineStrong` (.24) tiers, neither an exact match.
-          // Rounds down to `hairline` rather than inventing a fourth alpha
-          // tier outside the token set.
-          border: selected ? null : Border.all(color: colors.hairline),
+          // Control boundary (fix round 1, N292 review): a selectable
+          // chip's own border is a control, not a decorative divider —
+          // [hairlineStrong], not [hairline] (WCAG 1.4.11, ≥3:1). The
+          // mockup's literal inactive-chip border (`rgba(255,255,255,.18)`)
+          // predates the WCAG re-tune and no longer guides this choice.
+          border: selected ? null : Border.all(color: colors.hairlineStrong),
         ),
         child: Text(
           KiteText.uppercase(label),

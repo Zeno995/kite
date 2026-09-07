@@ -492,13 +492,15 @@ class _InputBar extends StatelessWidget {
                     horizontal: 14,
                     vertical: 15,
                   ),
+                  // Control boundary (fix round 1, N292 review): the
+                  // composer's own field border, not a decorative divider.
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(KiteRadii.r1),
-                    borderSide: BorderSide(color: colors.hairline),
+                    borderSide: BorderSide(color: colors.hairlineStrong),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(KiteRadii.r1),
-                    borderSide: BorderSide(color: colors.hairline),
+                    borderSide: BorderSide(color: colors.hairlineStrong),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(KiteRadii.r1),

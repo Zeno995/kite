@@ -139,7 +139,7 @@ class _ReportBlockSheetState extends ConsumerState<ReportBlockSheet> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text('Annulla', style: KiteText.body(color: colors.textTertiary)),
+            child: Text('Annulla', style: KiteText.body(color: colors.textMuted)),
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
@@ -195,7 +195,7 @@ class _ReportBlockSheetState extends ConsumerState<ReportBlockSheet> {
                   ),
                 ]
               : [
-                  MonoLabel('Motivo della segnalazione', color: colors.textTertiary),
+                  MonoLabel('Motivo della segnalazione', color: colors.textMuted),
                   const SizedBox(height: KiteSpacing.s3),
                   for (final (String reason, String label) in _kReportReasons)
                     _SheetRow(

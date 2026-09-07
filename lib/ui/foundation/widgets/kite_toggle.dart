@@ -51,7 +51,9 @@ class KiteToggle extends StatelessWidget {
             decoration: BoxDecoration(
               color: track,
               borderRadius: BorderRadius.circular(KiteRadii.rFull),
-              border: value ? null : Border.all(color: colors.hairline),
+              // Control boundary (fix round 1, N292 review): the toggle's
+              // own off-state border, not a decorative divider.
+              border: value ? null : Border.all(color: colors.hairlineStrong),
             ),
             alignment: value ? Alignment.centerRight : Alignment.centerLeft,
             child: AnimatedContainer(

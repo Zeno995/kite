@@ -241,7 +241,7 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
               width: double.infinity,
               height: 48,
               child: Center(
-                child: MonoLabel('Utente bloccato', color: colors.textTertiary),
+                child: MonoLabel('Utente bloccato', color: colors.textMuted),
               ),
             )
           else

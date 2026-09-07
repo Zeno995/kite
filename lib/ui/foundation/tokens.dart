@@ -10,7 +10,10 @@ library;
 import 'package:flutter/material.dart';
 
 /// One semantic colour palette (dark or light). Both instances below carry
-/// the exact hex values documented in ui-spec §1.1/§1.2.
+/// the hex values documented in ui-spec §1.1/§1.2 — with the WCAG re-tunes
+/// from E6.2 called out inline on the affected fields below ([textTertiary],
+/// [signal], [hairlineStrong]) and mirrored in the spec's own §1.1/§1.2
+/// tables, not the mockup's original literals.
 ///
 /// Contrast fix applied per the spec's own recommendation (§1.1 note): there
 /// is intentionally **no** `text.faint` token here. The spec measured
@@ -114,13 +117,17 @@ class KiteColors {
   /// `.1–.14` ranges (§1.2).
   ///
   /// Alpha-tier flattening convention: the mockups use several *different*
-  /// hairline alphas that don't line up 1:1 with these 3 tokens (e.g. chips'
+  /// hairline alphas that don't line up 1:1 with these tokens (e.g. chips'
   /// `.18`, the wind-rose outer ring's `.12`, some card borders at `.1` or
   /// `.16`). By design, any border in the `~.10–.18` range not already
   /// covered by a more specific rule maps to this [hairline] token rather
-  /// than growing a 4th/5th alpha tier per component — round to the nearest
-  /// of the 3 documented tiers ([hairlineSubtle] `.08`, [hairline] `.14`,
-  /// [hairlineStrong] `.24`) and stop there.
+  /// than growing a 4th alpha tier per component — round to the nearer of
+  /// the 2 decorative-divider tiers ([hairlineSubtle] `.08`, [hairline]
+  /// `.14`) and stop there. [hairlineStrong] is **not** part of this
+  /// flattening group any more (E6.2, N292): it was re-tuned from a visual
+  /// `.24` match to a WCAG-driven `.42`/`.45` and is reserved for
+  /// interactive-control boundaries, not decorative dividers — see its own
+  /// doc comment below.
   final Color hairline;
 
   /// Stronger hairline — confine di controlli interattivi (outline button,

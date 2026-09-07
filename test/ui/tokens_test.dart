@@ -141,9 +141,16 @@ void main() {
         expect(contrastRatio(composed, c.bgInk), greaterThanOrEqualTo(3.0));
       });
 
-      test('$name: badge C — alert su alert@10% sopra bgSurface ≥4.5', () {
-        final Color bg = Color.alphaBlend(c.alert.withValues(alpha: 0.10), c.bgSurface);
-        expect(contrastRatio(c.alert, bg), greaterThanOrEqualTo(4.5));
+      // Fix round 1 (N274/N292 review, grade_badge finding): il badge C
+      // (`grade_badge.dart`) è un fondo `alert` PIENO (non un tint), quindi
+      // il vero confine di contrasto è testo/fondo diretto — indipendente
+      // dalla superficie sottostante (`bgRaised` nel sheet "all jumps",
+      // `bgImmersive` nel replay). Il vecchio test misurava un tint al 10%
+      // sopra `bgSurface`, superficie su cui il badge non è mai disegnato:
+      // passava (light 4.5x) mentre il render reale su `bgRaised` era sotto
+      // soglia (light 3.53:1) — falsa garanzia.
+      test('$name: badge C — onSignal su alert (fondo pieno) ≥4.5', () {
+        expect(contrastRatio(c.onSignal, c.alert), greaterThanOrEqualTo(4.5));
       });
     }
   });
