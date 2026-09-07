@@ -193,19 +193,19 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 - [x] E4.1 — Logout dal profilo (`signOutAction` + sheet account) (chiude: A18) · 4852e9b
 - [x] E4.2 — Impostazioni identità modificabili (sport, livello, home spot, privacy default) + CTA home spot in Home (chiude: A17, A75, N84) · 6a3b3c9
 - [x] E4.3 — Righe settings oneste + unità di misura reali (chiude: A73) · 41b3991
-- [ ] E4.4 — Quiver — editor gear (crea/modifica/elimina) dietro `+` e `+ ADD GEAR` (chiude: A64)
-- [ ] E4.5 — Diario sessione — note, feeling, gear collegato (`SessionDao.updateMeta`, `saveSessionMeta`) (chiude: A16)
-- [ ] E4.6 — Visibilità modificabile dopo la pubblicazione + dedup outbox (chiude: A20)
-- [ ] E4.7 — "Rimuovi dalla community" — kind outbox `delete_session_remote` (chiude: A22)
-- [ ] E4.8 — Cancellazione sessione locale (dettaglio + swipe in History) (chiude: N65)
-- [ ] E4.9 — Payload grezzo persistito (schema Drift v3) + `SessionRepository.reanalyze` (chiude: N235)
-- [ ] E4.10 — Sheet "Modifica traccia" (crop con anteprima e ricalcolo) (chiude: N37)
-- [ ] E4.11 — Export GPX + JSON (share sheet) da Profilo e da singola sessione (chiude: N240)
-- [ ] E4.12 — Filtri feed reali — ALL / SPOT / FOLLOWING (chiude: A60)
-- [ ] E4.13 — Leaderboard — selettore spot reale (`CHANGE ›`) (chiude: A102)
-- [ ] E4.14 — Utenti bloccati — lista e sblocco (chiude: A56)
-- [ ] E4.15 — Ricerca rider + liste follower/following (chiude: N53)
-- [ ] E4.16 — Onboarding step 4 onesto — permessi richiesti dal Watch, niente toggle decorativi (chiude: A70, N242)
+- [x] E4.4 — Quiver — editor gear (crea/modifica/elimina) dietro `+` e `+ ADD GEAR` (chiude: A64) · f60aa7d
+- [x] E4.5 — Diario sessione — note, feeling, gear collegato (`SessionDao.updateMeta`, `saveSessionMeta`) (chiude: A16) · 956a089
+- [x] E4.6 — Visibilità modificabile dopo la pubblicazione + dedup outbox (chiude: A20) · 7d45f20
+- [x] E4.7 — "Rimuovi dalla community" — kind outbox `delete_session_remote` · 455ed74 (chiude: A22)
+- [x] E4.8 — Cancellazione sessione locale (dettaglio + swipe in History) (chiude: N65) · c0f5aba
+- [x] E4.9 — Payload grezzo persistito (schema Drift v3) + `SessionRepository.reanalyze` (chiude: N235) · 2d26a04
+- [x] E4.10 — Sheet "Modifica traccia" (crop con anteprima e ricalcolo) (chiude: N37) · 19a37a0
+- [x] E4.11 — Export GPX + JSON (share sheet) da Profilo e da singola sessione (chiude: N240) · f20915c
+- [x] E4.12 — Filtri feed reali — ALL / SPOT / FOLLOWING (chiude: A60) · d150f06
+- [x] E4.13 — Leaderboard — selettore spot reale (`CHANGE ›`) (chiude: A102) · 2e478a9
+- [x] E4.14 — Utenti bloccati — lista e sblocco (chiude: A56) · 6640f90
+- [x] E4.15 — Ricerca rider + liste follower/following (chiude: N53) · 8a0c520
+- [x] E4.16 — Onboarding step 4 onesto — permessi richiesti dal Watch, niente toggle decorativi (chiude: A70, N242) · 6ec8444
 - [ ] E4.17 — Debito (da E4.2): onboarding step 3 e `SpotPickerSheet` con una sola UI di ricerca spot (dopo E4.13)
 - [ ] E4.18 — Debito (da E4.4): superficie utente per una scrittura di sync che non passa — `delete_gear` parcheggiata e sessioni `failed` fuori dal Session Detail (chiude: nessun difetto numerato)
 
