@@ -81,6 +81,14 @@ dev_dependencies:
   # autoDispose): già nell'albero come transitiva di flutter_test, dichiarata
   # qui perché la importiamo direttamente.
   fake_async: ^1.3.3
+  # Seam ufficiale del plugin federato Sign in with Apple: i test del
+  # LoginSheet sostituiscono `SignInWithApplePlatform.instance` con un fake
+  # (via `MockPlatformInterfaceMixin`) per tenere la credenziale Apple "in
+  # volo". Entrambe sono già nell'albero come transitive di
+  # `sign_in_with_apple`, dichiarate qui perché le importiamo direttamente
+  # (`depend_on_referenced_packages`).
+  plugin_platform_interface: ^2.1.8
+  sign_in_with_apple_platform_interface: ^2.0.0
 
 # Il Flutter SDK pinna `meta 1.17.0`, ma `meta` è un pacchetto di sole
 # annotazioni: l'override a >= 1.18.3 serve solo a far risolvere analyzer 13
