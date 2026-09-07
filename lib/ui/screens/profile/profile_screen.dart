@@ -737,18 +737,18 @@ class _RealIdentitySection extends ConsumerWidget {
                     Wrap(
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        GestureDetector(
-                          key: const ValueKey('profile-followers-count'),
-                          behavior: HitTestBehavior.opaque,
+                        _CountTapTarget(
+                          targetKey: const ValueKey('profile-followers-count'),
+                          label: followersLabel,
+                          style: countsStyle,
                           onTap: () => context.push(KiteRoutes.followList(userId, followers: true)),
-                          child: Text(followersLabel, style: countsStyle),
                         ),
                         Text(' · ', style: countsStyle),
-                        GestureDetector(
-                          key: const ValueKey('profile-following-count'),
-                          behavior: HitTestBehavior.opaque,
+                        _CountTapTarget(
+                          targetKey: const ValueKey('profile-following-count'),
+                          label: followingLabel,
+                          style: countsStyle,
                           onTap: () => context.push(KiteRoutes.followList(userId, followers: false)),
-                          child: Text(followingLabel, style: countsStyle),
                         ),
                       ],
                     ),
@@ -765,6 +765,51 @@ class _RealIdentitySection extends ConsumerWidget {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Un contatore follower/following della riga identità, tappabile.
+///
+/// Fix round 1 — prima erano due `GestureDetector` avvolti solo attorno al
+/// `Text` (fontSize 9.5): il tap target era alto ~14pt, contro il minimo di
+/// 48 di ui-spec §1.3/§4. Stessa forma del `_CountCell` della mini-sheet
+/// (`mini_profile_sheet.dart`), che quel vincolo lo rispettava già:
+/// `HitTestBehavior.opaque` + `BoxConstraints(minHeight: 48, minWidth: 48)`.
+/// Il `Center` con i due factor a 1 fa sì che il box si stringa sul testo
+/// oltre quei minimi, così i due contatori restano affiancati nel `Wrap`
+/// invece di occupare tutta la riga.
+class _CountTapTarget extends StatelessWidget {
+  const _CountTapTarget({
+    required this.targetKey,
+    required this.label,
+    required this.style,
+    required this.onTap,
+  });
+
+  final Key targetKey;
+  final String label;
+  final TextStyle style;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        key: targetKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(label, style: style),
           ),
         ),
       ),

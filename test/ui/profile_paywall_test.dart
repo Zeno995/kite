@@ -942,6 +942,13 @@ void main() {
         expect(find.text('0 follower'), findsOneWidget);
         expect(find.byKey(const ValueKey('profile-following-count')), findsOneWidget);
         expect(find.text('0 following'), findsOneWidget);
+        // Fix round 1 — ui-spec §1.3/§4: il tap target dei due contatori
+        // deve essere >= 48, non l'altezza del testo a 9.5pt.
+        for (final String key in ['profile-followers-count', 'profile-following-count']) {
+          final Size size = tester.getSize(find.byKey(ValueKey(key)));
+          expect(size.height, greaterThanOrEqualTo(48), reason: key);
+          expect(size.width, greaterThanOrEqualTo(48), reason: key);
+        }
 
         await _settle(tester);
       },
