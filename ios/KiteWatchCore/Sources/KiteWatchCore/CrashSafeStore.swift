@@ -4,8 +4,13 @@ public struct SessionSummaryDraft: Codable, Equatable {
   public let id: String
   public let sport: Sport
   public let startedAt: String
-  public init(id: String, sport: Sport, startedAt: String) {
+  /// Modello del watch che sta registrando, catturato all'avvio: il payload
+  /// ricostruito dal recovery post-crash lo ritrova qui (nel live sta nel
+  /// recorder). `nil` per i draft scritti prima di questo campo.
+  public let deviceModel: String?
+  public init(id: String, sport: Sport, startedAt: String, deviceModel: String? = nil) {
     self.id = id; self.sport = sport; self.startedAt = startedAt
+    self.deviceModel = deviceModel
   }
 }
 

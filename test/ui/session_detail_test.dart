@@ -820,4 +820,40 @@ void main() {
     expect(find.text('HOME'), findsOneWidget);
     await _settle(tester);
   });
+
+  testWidgets('header shows the recording device model, or "—" when unknown (N181)', (tester) async {
+    // Il seed va per primo: `seedDevDataIfEmpty` semina solo su un DB vuoto.
+    await seedDevDataIfEmpty(db);
+    await db.sessionDao.insertFullSession(
+      summary: SessionSummary(
+        id: 'series9', sport: Sport.kite, startedAt: DateTime(2026, 1, 1, 10), durationS: 600,
+        deviceModel: 'Apple Watch Series 9',
+      ),
+      metrics: const SessionMetrics(
+        speed: SpeedStats(maxSpeedMs: 0, avgMovingSpeedMs: 0, distanceM: 0, movingTimeS: 0),
+        jumps: [], maneuvers: [], foil: null, issues: [],
+      ),
+      cleanedTrack: const [],
+    );
+
+    await tester.pumpWidget(_appWith(db, 'series9', prefs: await _prefs()));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('session-device-model'))).data,
+      'APPLE WATCH SERIES 9',
+    );
+    expect(find.text('WATCH ULTRA'), findsNothing);
+    await _settle(tester);
+
+    // Il seed di debug non viene da nessun watch: nessun modello inventato,
+    // l'header mostra il trattino.
+    await tester.pumpWidget(_appWith(db, 'dev-seed-kite-1', prefs: await _prefs()));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('session-device-model'))).data,
+      '—',
+    );
+    expect(find.text('WATCH ULTRA'), findsNothing);
+    await _settle(tester);
+  });
 }

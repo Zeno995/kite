@@ -249,6 +249,17 @@ class $SessionsTable extends Sessions
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _deviceModelMeta = const VerificationMeta(
+    'deviceModel',
+  );
+  @override
+  late final GeneratedColumn<String> deviceModel = GeneratedColumn<String>(
+    'device_model',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -273,6 +284,7 @@ class $SessionsTable extends Sessions
     rawPayloadJson,
     cropFromMs,
     cropToMs,
+    deviceModel,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -446,6 +458,15 @@ class $SessionsTable extends Sessions
         cropToMs.isAcceptableOrUnknown(data['crop_to_ms']!, _cropToMsMeta),
       );
     }
+    if (data.containsKey('device_model')) {
+      context.handle(
+        _deviceModelMeta,
+        deviceModel.isAcceptableOrUnknown(
+          data['device_model']!,
+          _deviceModelMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -545,6 +566,10 @@ class $SessionsTable extends Sessions
         DriftSqlType.int,
         data['${effectivePrefix}crop_to_ms'],
       ),
+      deviceModel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_model'],
+      ),
     );
   }
 
@@ -625,6 +650,10 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
   /// `null` = sessione intera. Solo per pre-popolare l'editor.
   final int? cropFromMs;
   final int? cropToMs;
+
+  /// Modello del Watch che ha registrato la sessione (E5.8); `null` per
+  /// righe precedenti alla v5 o payload senza il campo.
+  final String? deviceModel;
   const SessionRow({
     required this.id,
     required this.sport,
@@ -648,6 +677,7 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
     this.rawPayloadJson,
     this.cropFromMs,
     this.cropToMs,
+    this.deviceModel,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -702,6 +732,9 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
     if (!nullToAbsent || cropToMs != null) {
       map['crop_to_ms'] = Variable<int>(cropToMs);
     }
+    if (!nullToAbsent || deviceModel != null) {
+      map['device_model'] = Variable<String>(deviceModel);
+    }
     return map;
   }
 
@@ -753,6 +786,9 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
       cropToMs: cropToMs == null && nullToAbsent
           ? const Value.absent()
           : Value(cropToMs),
+      deviceModel: deviceModel == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deviceModel),
     );
   }
 
@@ -788,6 +824,7 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
       rawPayloadJson: serializer.fromJson<String?>(json['rawPayloadJson']),
       cropFromMs: serializer.fromJson<int?>(json['cropFromMs']),
       cropToMs: serializer.fromJson<int?>(json['cropToMs']),
+      deviceModel: serializer.fromJson<String?>(json['deviceModel']),
     );
   }
   @override
@@ -818,6 +855,7 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
       'rawPayloadJson': serializer.toJson<String?>(rawPayloadJson),
       'cropFromMs': serializer.toJson<int?>(cropFromMs),
       'cropToMs': serializer.toJson<int?>(cropToMs),
+      'deviceModel': serializer.toJson<String?>(deviceModel),
     };
   }
 
@@ -844,6 +882,7 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
     Value<String?> rawPayloadJson = const Value.absent(),
     Value<int?> cropFromMs = const Value.absent(),
     Value<int?> cropToMs = const Value.absent(),
+    Value<String?> deviceModel = const Value.absent(),
   }) => SessionRow(
     id: id ?? this.id,
     sport: sport ?? this.sport,
@@ -875,6 +914,7 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
         : this.rawPayloadJson,
     cropFromMs: cropFromMs.present ? cropFromMs.value : this.cropFromMs,
     cropToMs: cropToMs.present ? cropToMs.value : this.cropToMs,
+    deviceModel: deviceModel.present ? deviceModel.value : this.deviceModel,
   );
   SessionRow copyWithCompanion(SessionsCompanion data) {
     return SessionRow(
@@ -922,6 +962,9 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
           ? data.cropFromMs.value
           : this.cropFromMs,
       cropToMs: data.cropToMs.present ? data.cropToMs.value : this.cropToMs,
+      deviceModel: data.deviceModel.present
+          ? data.deviceModel.value
+          : this.deviceModel,
     );
   }
 
@@ -949,7 +992,8 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
           ..write('trackVersion: $trackVersion, ')
           ..write('rawPayloadJson: $rawPayloadJson, ')
           ..write('cropFromMs: $cropFromMs, ')
-          ..write('cropToMs: $cropToMs')
+          ..write('cropToMs: $cropToMs, ')
+          ..write('deviceModel: $deviceModel')
           ..write(')'))
         .toString();
   }
@@ -978,6 +1022,7 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
     rawPayloadJson,
     cropFromMs,
     cropToMs,
+    deviceModel,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -1004,7 +1049,8 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
           other.trackVersion == this.trackVersion &&
           other.rawPayloadJson == this.rawPayloadJson &&
           other.cropFromMs == this.cropFromMs &&
-          other.cropToMs == this.cropToMs);
+          other.cropToMs == this.cropToMs &&
+          other.deviceModel == this.deviceModel);
 }
 
 class SessionsCompanion extends UpdateCompanion<SessionRow> {
@@ -1030,6 +1076,7 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
   final Value<String?> rawPayloadJson;
   final Value<int?> cropFromMs;
   final Value<int?> cropToMs;
+  final Value<String?> deviceModel;
   final Value<int> rowid;
   const SessionsCompanion({
     this.id = const Value.absent(),
@@ -1054,6 +1101,7 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
     this.rawPayloadJson = const Value.absent(),
     this.cropFromMs = const Value.absent(),
     this.cropToMs = const Value.absent(),
+    this.deviceModel = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SessionsCompanion.insert({
@@ -1079,6 +1127,7 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
     this.rawPayloadJson = const Value.absent(),
     this.cropFromMs = const Value.absent(),
     this.cropToMs = const Value.absent(),
+    this.deviceModel = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        sport = Value(sport),
@@ -1109,6 +1158,7 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
     Expression<String>? rawPayloadJson,
     Expression<int>? cropFromMs,
     Expression<int>? cropToMs,
+    Expression<String>? deviceModel,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1134,6 +1184,7 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
       if (rawPayloadJson != null) 'raw_payload_json': rawPayloadJson,
       if (cropFromMs != null) 'crop_from_ms': cropFromMs,
       if (cropToMs != null) 'crop_to_ms': cropToMs,
+      if (deviceModel != null) 'device_model': deviceModel,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1161,6 +1212,7 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
     Value<String?>? rawPayloadJson,
     Value<int?>? cropFromMs,
     Value<int?>? cropToMs,
+    Value<String?>? deviceModel,
     Value<int>? rowid,
   }) {
     return SessionsCompanion(
@@ -1186,6 +1238,7 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
       rawPayloadJson: rawPayloadJson ?? this.rawPayloadJson,
       cropFromMs: cropFromMs ?? this.cropFromMs,
       cropToMs: cropToMs ?? this.cropToMs,
+      deviceModel: deviceModel ?? this.deviceModel,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1261,6 +1314,9 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
     if (cropToMs.present) {
       map['crop_to_ms'] = Variable<int>(cropToMs.value);
     }
+    if (deviceModel.present) {
+      map['device_model'] = Variable<String>(deviceModel.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1292,6 +1348,7 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
           ..write('rawPayloadJson: $rawPayloadJson, ')
           ..write('cropFromMs: $cropFromMs, ')
           ..write('cropToMs: $cropToMs, ')
+          ..write('deviceModel: $deviceModel, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2380,6 +2437,7 @@ typedef $$SessionsTableCreateCompanionBuilder =
       Value<String?> rawPayloadJson,
       Value<int?> cropFromMs,
       Value<int?> cropToMs,
+      Value<String?> deviceModel,
       Value<int> rowid,
     });
 typedef $$SessionsTableUpdateCompanionBuilder =
@@ -2406,6 +2464,7 @@ typedef $$SessionsTableUpdateCompanionBuilder =
       Value<String?> rawPayloadJson,
       Value<int?> cropFromMs,
       Value<int?> cropToMs,
+      Value<String?> deviceModel,
       Value<int> rowid,
     });
 
@@ -2548,6 +2607,11 @@ class $$SessionsTableFilterComposer extends Composer<_$KiteDb, $SessionsTable> {
 
   ColumnFilters<int> get cropToMs => $composableBuilder(
     column: $table.cropToMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceModel => $composableBuilder(
+    column: $table.deviceModel,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2695,6 +2759,11 @@ class $$SessionsTableOrderingComposer
     column: $table.cropToMs,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get deviceModel => $composableBuilder(
+    column: $table.deviceModel,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SessionsTableAnnotationComposer
@@ -2794,6 +2863,11 @@ class $$SessionsTableAnnotationComposer
   GeneratedColumn<int> get cropToMs =>
       $composableBuilder(column: $table.cropToMs, builder: (column) => column);
 
+  GeneratedColumn<String> get deviceModel => $composableBuilder(
+    column: $table.deviceModel,
+    builder: (column) => column,
+  );
+
   Expression<T> sessionGearRefs<T extends Object>(
     Expression<T> Function($$SessionGearTableAnnotationComposer a) f,
   ) {
@@ -2870,6 +2944,7 @@ class $$SessionsTableTableManager
                 Value<String?> rawPayloadJson = const Value.absent(),
                 Value<int?> cropFromMs = const Value.absent(),
                 Value<int?> cropToMs = const Value.absent(),
+                Value<String?> deviceModel = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SessionsCompanion(
                 id: id,
@@ -2894,6 +2969,7 @@ class $$SessionsTableTableManager
                 rawPayloadJson: rawPayloadJson,
                 cropFromMs: cropFromMs,
                 cropToMs: cropToMs,
+                deviceModel: deviceModel,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2920,6 +2996,7 @@ class $$SessionsTableTableManager
                 Value<String?> rawPayloadJson = const Value.absent(),
                 Value<int?> cropFromMs = const Value.absent(),
                 Value<int?> cropToMs = const Value.absent(),
+                Value<String?> deviceModel = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SessionsCompanion.insert(
                 id: id,
@@ -2944,6 +3021,7 @@ class $$SessionsTableTableManager
                 rawPayloadJson: rawPayloadJson,
                 cropFromMs: cropFromMs,
                 cropToMs: cropToMs,
+                deviceModel: deviceModel,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

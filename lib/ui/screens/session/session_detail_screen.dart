@@ -228,6 +228,7 @@ class _SessionDetailBody extends ConsumerWidget {
               startedAt: detail.startedAt,
               durationS: detail.durationS,
               sport: detail.sport,
+              deviceModel: detail.deviceModel,
               onBack: () => _goBack(context),
               onMore: () => showSessionMoreSheet(
                 context,
@@ -577,6 +578,7 @@ class _Header extends StatelessWidget {
     required this.startedAt,
     required this.durationS,
     required this.sport,
+    required this.deviceModel,
     required this.onBack,
     required this.onMore,
   });
@@ -587,6 +589,11 @@ class _Header extends StatelessWidget {
   final DateTime startedAt;
   final int durationS;
   final Sport sport;
+
+  /// Modello del watch che ha registrato; `null` = sconosciuto, e l'header
+  /// mostra `—` invece di dichiarare un modello che nessuno ha misurato
+  /// (N181).
+  final String? deviceModel;
   final VoidCallback onBack;
   final VoidCallback onMore;
 
@@ -653,7 +660,8 @@ class _Header extends StatelessWidget {
             _SportBadge(colors: colors, sport: sport),
             const SizedBox(height: 6),
             Text(
-              'WATCH ULTRA',
+              key: const ValueKey('session-device-model'),
+              deviceModel?.toUpperCase() ?? '—',
               style: TextStyle(
                 fontFamily: 'IBMPlexMono',
                 fontWeight: FontWeight.w400,

@@ -4,7 +4,9 @@
 //
 // Stessa tecnica di `migration_v2_test.dart`: DB in-memory costruito col DDL
 // v3 scritto a mano, `PRAGMA user_version = 3`, poi apertura con `KiteDb`
-// (schemaVersion 4) che fa scattare `onUpgrade(3, 4)`.
+// che fa scattare `onUpgrade(3, schemaVersion corrente)` — da qui l'attesa
+// su `user_version` allineata alla versione corrente (5 con la v5 di E5.8),
+// non a 4: i passi successivi girano nella stessa apertura.
 //
 // Nota sul nome: il task del piano lo chiamava `migration_v3_test.dart`
 // perché il piano è stato scritto quando lo schema corrente era v2. Sul
@@ -61,7 +63,7 @@ void main() {
 
     final int version =
         (await db.customSelect('PRAGMA user_version').getSingle()).read<int>('user_version');
-    expect(version, 4);
+    expect(version, 5);
   });
 
   test('v3 -> v4 interrotta: colonne già presenti, user_version indietro → riapertura ok (N116)', () async {
@@ -75,6 +77,6 @@ void main() {
     expect((await db.sessionDao.sessionById('s1'))!.durationS, 600);
     final int version =
         (await db.customSelect('PRAGMA user_version').getSingle()).read<int>('user_version');
-    expect(version, 4);
+    expect(version, 5);
   });
 }

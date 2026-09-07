@@ -65,12 +65,17 @@ public struct SessionSummary: Codable, Equatable {
   /// dei salti di questa sessione NON sono misurate e non vanno mostrate.
   /// Default `true` per non toccare i call site esistenti (test/fixture).
   public let baroAvailable: Bool
+  /// `WKInterfaceDevice.current().model` (es. "Apple Watch Ultra 2"); nil
+  /// per payload di versioni precedenti — la chiave manca dal JSON quando
+  /// nil (Codable sintetizzato usa encodeIfPresent per gli Optional).
+  public let deviceModel: String?
 
   public init(id: String, sport: Sport, startedAt: String, durationS: Int,
-              baroAvailable: Bool = true) {
+              baroAvailable: Bool = true, deviceModel: String? = nil) {
     self.id = id; self.sport = sport
     self.startedAt = startedAt; self.durationS = durationS
     self.baroAvailable = baroAvailable
+    self.deviceModel = deviceModel
   }
 
   /// Decodifica tollerante: un payload scritto prima che il campo esistesse
@@ -84,6 +89,7 @@ public struct SessionSummary: Codable, Equatable {
     startedAt = try c.decode(String.self, forKey: .startedAt)
     durationS = try c.decode(Int.self, forKey: .durationS)
     baroAvailable = try c.decodeIfPresent(Bool.self, forKey: .baroAvailable) ?? true
+    deviceModel = try c.decodeIfPresent(String.self, forKey: .deviceModel)
   }
 }
 

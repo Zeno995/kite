@@ -99,6 +99,10 @@ public final class SessionRecorder {
   private var id = ""
   private var sport: Sport = .kite
   private var startedAt = ""
+  /// N181: modello del watch che sta registrando, dichiarato dal chiamante
+  /// (`WKInterfaceDevice.current().model`). `nil` quando non è noto — il
+  /// dettaglio sessione mostra `—`, mai un modello inventato.
+  private var deviceModel: String?
 
   private var trackPoints: [TrackPoint] = []
   private var imuWindows: [ImuWindow] = []
@@ -175,15 +179,17 @@ public final class SessionRecorder {
     self.now = now
   }
 
-  public func start(sport: Sport) throws {
+  public func start(sport: Sport, deviceModel: String? = nil) throws {
     id = UUID().uuidString
     self.sport = sport
+    self.deviceModel = deviceModel
     startedAt = Iso8601Millis.format(now())
 
     resetState()
 
     try workout.begin(sport: sport)
-    store.append(.started(SessionSummaryDraft(id: id, sport: sport, startedAt: startedAt)))
+    store.append(.started(SessionSummaryDraft(id: id, sport: sport, startedAt: startedAt,
+                                              deviceModel: deviceModel)))
     attachSensors()
   }
 
@@ -195,6 +201,10 @@ public final class SessionRecorder {
     id = draft.id
     sport = draft.sport
     startedAt = draft.startedAt
+    // Il modello sta nel draft persistito: una ripresa post-crash non deve
+    // perderlo, o la sessione ripartita finirebbe con `deviceModel` nil
+    // mentre quella interrotta l'aveva.
+    deviceModel = draft.deviceModel
     resetState()
 
     for e in events {
@@ -376,7 +386,8 @@ public final class SessionRecorder {
     // `durationS` di una sessione già interrotta da crash non è ritenuto
     // significativo).
     let summary = SessionSummary(id: id, sport: sport, startedAt: startedAt,
-                                  durationS: lastTMs / 1000, baroAvailable: sawBaro)
+                                  durationS: lastTMs / 1000, baroAvailable: sawBaro,
+                                  deviceModel: deviceModel)
     return WatchPayload(summary: summary, track: trackPoints,
                          imu: imuWindows, jumpsOnDevice: jumps)
   }

@@ -67,7 +67,7 @@ public enum PayloadAssembler {
     let baroSeen = imu.contains { $0.baroAltM != nil } || track.contains { $0.baroAltM != nil }
     let summary = SessionSummary(id: draft.id, sport: draft.sport,
                                   startedAt: draft.startedAt, durationS: lastTMs / 1000,
-                                  baroAvailable: baroSeen)
+                                  baroAvailable: baroSeen, deviceModel: draft.deviceModel)
     return WatchPayload(summary: summary, track: track, imu: imu, jumpsOnDevice: jumps)
   }
 }

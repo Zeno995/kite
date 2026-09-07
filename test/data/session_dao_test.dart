@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/session_dao.dart';
 import 'package:kite/domain/session_metrics.dart';
+import 'package:kite/domain/session_summary.dart';
 import 'package:kite/metrics/metrics_engine.dart';
 import '../fixtures/synth.dart';
 
@@ -158,5 +159,25 @@ void main() {
     final SessionRow after = (await db.sessionDao.sessionById(id))!;
     expect(after.notes, 'solo note');
     expect(after.spotName, 'Talamone');
+  });
+
+  test('deviceModel del summary viene persistito e riletto', () async {
+    final s = buildKiteSession();
+    final r = analyzeSession(s.payload);
+    final withModel = SessionSummary(
+      id: s.payload.summary.id,
+      sport: s.payload.summary.sport,
+      startedAt: s.payload.summary.startedAt,
+      durationS: s.payload.summary.durationS,
+      deviceModel: 'Apple Watch Series 9',
+    );
+    await db.sessionDao.insertFullSession(
+        summary: withModel, metrics: r.metrics, cleanedTrack: r.cleanedTrack);
+
+    final row = await db.sessionDao.sessionById('synth-kite-1');
+    expect(row!.deviceModel, 'Apple Watch Series 9');
+    expect(SessionSummary.fromJson(withModel.toJson()).deviceModel, 'Apple Watch Series 9');
+    // Payload senza il campo (watch app precedente) -> null, non errore.
+    expect(SessionSummary.fromJson(s.payload.summary.toJson()..remove('deviceModel')).deviceModel, isNull);
   });
 }

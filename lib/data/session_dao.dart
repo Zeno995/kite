@@ -50,6 +50,7 @@ class SessionMeta {
     required this.publishedByUserId,
     required this.conditionsJson,
     required this.hasRaw,
+    required this.deviceModel,
   });
 
   final String id;
@@ -70,6 +71,11 @@ class SessionMeta {
   final String? syncError;
   final String? publishedByUserId;
   final String? conditionsJson;
+
+  /// Modello del Watch che ha registrato la sessione (E5.8). `null` quando
+  /// non è noto (righe pre-v5, sessioni scaricate dal server, seed di
+  /// debug): il dettaglio mostra `—`, mai un modello inventato.
+  final String? deviceModel;
 
   /// `true` se la riga porta ancora il payload grezzo del watch, cioè se di
   /// questa sessione esiste una registrazione da ritagliare (editor di crop,
@@ -130,6 +136,7 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
         trackJson: trackJson,
         metricsVersion: const Value(SessionMetrics.currentVersion),
         rawPayloadJson: Value(rawPayloadJson),
+        deviceModel: Value(summary.deviceModel),
       ),
       mode: InsertMode.insertOrIgnore,
     );
@@ -485,7 +492,7 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
         sessions.metricsJson, sessions.metricsVersion, sessions.trackVersion,
         sessions.visibility, sessions.publishedAt, sessions.clientUpdatedAt,
         sessions.syncStatus, sessions.syncError, sessions.publishedByUserId,
-        sessions.conditionsJson, _hasRawColumn,
+        sessions.conditionsJson, sessions.deviceModel, _hasRawColumn,
       ];
 
   SessionMeta _metaFromRow(TypedResult r) => SessionMeta(
@@ -507,6 +514,7 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
         syncError: r.read(sessions.syncError),
         publishedByUserId: r.read(sessions.publishedByUserId),
         conditionsJson: r.read(sessions.conditionsJson),
+        deviceModel: r.read(sessions.deviceModel),
         hasRaw: r.read(_hasRawColumn) ?? false,
       );
 

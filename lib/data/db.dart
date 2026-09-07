@@ -77,6 +77,10 @@ class Sessions extends Table {
   IntColumn get cropFromMs => integer().nullable()();
   IntColumn get cropToMs => integer().nullable()();
 
+  /// Modello del Watch che ha registrato la sessione (E5.8); `null` per
+  /// righe precedenti alla v5 o payload senza il campo.
+  TextColumn get deviceModel => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -131,7 +135,7 @@ class KiteDb extends _$KiteDb {
   KiteDb(super.e);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -167,17 +171,18 @@ class KiteDb extends _$KiteDb {
                   sessions.feeling,
                   sessions.metricsVersion,
                   sessions.trackVersion,
-                  // Anche le colonne v3/v4: alterTable ricostruisce `sessions`
+                  // Anche le colonne v3/v4/v5: alterTable ricostruisce `sessions`
                   // sullo schema corrente, quindi ogni colonna assente dalla
                   // v1 va dichiarata qui o la copia le cercherebbe nella
-                  // tabella vecchia. I passi `from < 3` / `from < 4` sotto le
-                  // trovano già presenti e non fanno nulla.
+                  // tabella vecchia. I passi `from < 3` / `from < 4` /
+                  // `from < 5` sotto le trovano già presenti e non fanno nulla.
                   sessions.syncError,
                   sessions.publishedByUserId,
                   sessions.conditionsJson,
                   sessions.rawPayloadJson,
                   sessions.cropFromMs,
                   sessions.cropToMs,
+                  sessions.deviceModel,
                 ],
                 columnTransformer: {
                   // Idempotente: su una `sessions` già convertita (sport TEXT)
@@ -209,6 +214,12 @@ class KiteDb extends _$KiteDb {
             await _addColumnIfMissing(m, sessions, sessions.rawPayloadJson);
             await _addColumnIfMissing(m, sessions, sessions.cropFromMs);
             await _addColumnIfMissing(m, sessions, sessions.cropToMs);
+          }
+          if (from < 5) {
+            // v5 (E5.8): modello del watch che ha registrato la sessione.
+            // Solo una colonna nullable, nessuna ricreazione; idempotente
+            // come i passi precedenti e per lo stesso motivo (N116).
+            await _addColumnIfMissing(m, sessions, sessions.deviceModel);
           }
         });
       } finally {

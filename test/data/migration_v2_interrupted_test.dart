@@ -138,7 +138,7 @@ void main() {
       // La tabella mancante viene ricreata e la versione sale a quella
       // corrente, quindi l'avvio successivo non rientra più nella migrazione.
       expect(await second.select(second.syncOutbox).get(), isEmpty);
-      expect(raw.select('PRAGMA user_version;').single.values.single, 4);
+      expect(raw.select('PRAGMA user_version;').single.values.single, 5);
 
       await second.close();
     },
@@ -182,7 +182,7 @@ void main() {
       final rows = await db.sessionDao.allSessions();
       expect(rows, hasLength(2));
       expect(await db.select(db.sessionGear).get(), hasLength(1));
-      expect(raw.select('PRAGMA user_version;').single.values.single, 4);
+      expect(raw.select('PRAGMA user_version;').single.values.single, 5);
       // Il pragma viene riacceso dopo la migrazione.
       expect(raw.select('PRAGMA foreign_keys;').single.values.single, 1);
       await db.close();
@@ -190,7 +190,7 @@ void main() {
   );
 
   test(
-    'finestra residua reale: sync_outbox già creata, colonne v3/v4 già presenti, '
+    'finestra residua reale: sync_outbox già creata, colonne v3/v4/v5 già presenti, '
     'user_version ancora 1 → la riapertura riesce (N116)',
     () async {
       final first = _openKiteDb(raw);
@@ -198,14 +198,15 @@ void main() {
       await first.close();
 
       // Crash fra il commit della transazione di onUpgrade e la scrittura di
-      // user_version: tutto lo schema è già v4, la versione dice ancora 1.
+      // user_version: lo schema è già quello corrente (la prima apertura lo
+      // ha migrato fino in fondo), la versione dice ancora 1.
       raw.execute('PRAGMA user_version = 1;');
 
       final second = _openKiteDb(raw);
       final rows = {for (final r in await second.sessionDao.allSessions()) r.id: r};
       expect(rows['session-kite']!.sport, Sport.kite);
       expect(rows['session-kite']!.syncError, isNull);
-      expect(raw.select('PRAGMA user_version;').single.values.single, 4);
+      expect(raw.select('PRAGMA user_version;').single.values.single, 5);
       await second.close();
     },
   );

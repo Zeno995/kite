@@ -264,7 +264,7 @@ public final class AppModel {
     wire(recorder)
 
     do {
-      try recorder.start(sport: sport)
+      try recorder.start(sport: sport, deviceModel: WKInterfaceDevice.current().model)
       self.recorder = recorder
       state = .recording
       // Water lock qui (non in InSessionView.onAppear): "sessione avviata"

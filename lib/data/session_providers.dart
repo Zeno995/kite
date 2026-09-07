@@ -180,6 +180,7 @@ class SessionDetail {
     required this.gear,
     required this.conditions,
     required this.hasRaw,
+    required this.deviceModel,
   });
 
   final String id;
@@ -207,6 +208,11 @@ class SessionDetail {
   /// traccia già pulita.
   final bool hasRaw;
 
+  /// Modello del Watch che ha registrato la sessione; `null` quando non è
+  /// noto — l'header del dettaglio mostra `—` invece di un modello fisso
+  /// (N181).
+  final String? deviceModel;
+
   /// Metadati e traccia arrivano da due letture proiettate ([SessionDao.metaById]
   /// e [SessionDao.trackJsonById]), mai da un `SELECT *`: la riga porta anche
   /// il payload grezzo del watch (qualche MB), che il dettaglio non usa.
@@ -229,6 +235,7 @@ class SessionDetail {
     gear: gear,
     conditions: _decodeConditions(row.id, row.conditionsJson),
     hasRaw: row.hasRaw,
+    deviceModel: row.deviceModel,
   );
 
   /// `null` (e un warning) invece di far cadere l'intero dettaglio se il blob
