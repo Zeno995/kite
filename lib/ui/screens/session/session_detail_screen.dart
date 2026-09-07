@@ -43,6 +43,7 @@ import '../../../metrics/geo.dart';
 import '../../../metrics/thresholds.dart';
 import '../../../metrics/upwind.dart';
 import '../../foundation/format.dart';
+import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
@@ -59,6 +60,7 @@ import '../../foundation/widgets/spark_arc.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
 import 'jump_grade.dart';
+import 'session_more_sheet.dart';
 
 final class SessionDetailScreen extends ConsumerWidget {
   const SessionDetailScreen({super.key, required this.sessionId});
@@ -227,6 +229,12 @@ class _SessionDetailBody extends ConsumerWidget {
               durationS: detail.durationS,
               sport: detail.sport,
               onBack: () => _goBack(context),
+              onMore: () => showSessionMoreSheet(
+                context,
+                ref,
+                sessionId: sessionId,
+                published: liveSelf?.publishedAt != null || liveSyncStatus != 'local',
+              ),
             ),
           ),
           _MapPlate(
@@ -568,6 +576,7 @@ class _Header extends StatelessWidget {
     required this.durationS,
     required this.sport,
     required this.onBack,
+    required this.onMore,
   });
 
   final KiteColors colors;
@@ -577,6 +586,7 @@ class _Header extends StatelessWidget {
   final int durationS;
   final Sport sport;
   final VoidCallback onBack;
+  final VoidCallback onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -629,6 +639,15 @@ class _Header extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.end,
           mainAxisSize: MainAxisSize.min,
           children: [
+            Semantics(
+              button: true,
+              label: 'More',
+              child: InkWell(
+                key: const ValueKey('session-more-button'),
+                onTap: onMore,
+                child: SizedBox(width: 48, height: 48, child: Center(child: KiteIcon.more(color: colors.textSecondary, size: 18))),
+              ),
+            ),
             _SportBadge(colors: colors, sport: sport),
             const SizedBox(height: 6),
             Text(

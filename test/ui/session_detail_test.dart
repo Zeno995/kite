@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
@@ -23,6 +24,7 @@ import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/widgets/kite_buttons.dart';
 import 'package:kite/ui/foundation/widgets/kite_chips.dart';
 import 'package:kite/ui/screens/session/session_detail_screen.dart';
+import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fixtures/fake_sync_api.dart';
@@ -777,6 +779,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Rimuovi'), findsNothing);
     expect((await db.sessionDao.sessionById('dev-seed-wing-pb'))!.syncStatus, 'queued');
+    await _settle(tester);
+  });
+
+  testWidgets('⋯ → Elimina sessione → confirm deletes the local row and leaves the screen', (tester) async {
+    await seedDevDataIfEmpty(db);
+    final GoRouter router = GoRouter(
+      initialLocation: '/session/dev-seed-no-jump',
+      routes: [
+        GoRoute(path: KiteRoutes.home, builder: (c, s) => const Scaffold(body: Text('HOME'))),
+        GoRoute(path: '/session/:id', builder: (c, s) => SessionDetailScreen(sessionId: s.pathParameters['id']!)),
+      ],
+    );
+    await tester.pumpWidget(ProviderScope(
+      overrides: [kiteDbProvider.overrideWithValue(db), preferencesProvider.overrideWithValue(await _prefs())],
+      child: MaterialApp.router(theme: kiteDarkTheme, routerConfig: router),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('session-more-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('session-delete-row')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Elimina'));
+    await tester.pumpAndSettle();
+
+    expect(await db.sessionDao.sessionById('dev-seed-no-jump'), isNull);
+    expect(find.text('HOME'), findsOneWidget);
     await _settle(tester);
   });
 }

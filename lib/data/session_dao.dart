@@ -228,6 +228,14 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
   Future<SessionRow?> sessionById(String id) =>
       (select(sessions)..where((t) => t.id.equals(id))).getSingleOrNull();
 
+  /// Cancella la sessione e i suoi link gear. NON tocca `SyncOutbox`: una
+  /// eventuale `delete_session_remote` accodata da `unpublishSession` deve
+  /// sopravvivere alla riga (il drain non ne ha bisogno).
+  Future<void> deleteSession(String id) => transaction(() async {
+    await (delete(sessionGear)..where((t) => t.sessionId.equals(id))).go();
+    await (delete(sessions)..where((t) => t.id.equals(id))).go();
+  });
+
   /// Riscrive il solo blob metriche di una sessione **non pubblicata** (le
   /// pubblicate sono immutabili, spec §4.2). Restituisce il numero di righe
   /// scritte: 0 significa "sessione già pubblicata", non "errore".

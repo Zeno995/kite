@@ -432,4 +432,25 @@ void main() {
       await _settle(tester);
     },
   );
+
+  testWidgets('swipe-to-delete on a history row removes the session after confirmation', (tester) async {
+    await _insertSession(db, id: 'a', sport: Sport.wing, startedAt: DateTime.now(), spotName: 'Lo Stagnone', durationS: 3600);
+    await tester.pumpWidget(await _appWith(db));
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byKey(const ValueKey('history-dismiss-a')), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Elimina'));
+    await tester.pumpAndSettle();
+
+    expect(await db.sessionDao.sessionById('a'), isNull);
+    // `a` was the only session: deleting it empties `allSessions`, so the
+    // screen falls to the top-level empty state (not the per-period one —
+    // that only shows with other sessions outside the selected window).
+    expect(
+      find.text('No sessions yet — your first ride will land here'),
+      findsOneWidget,
+    );
+    await _settle(tester);
+  });
 }

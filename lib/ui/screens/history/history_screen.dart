@@ -52,6 +52,7 @@ import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/spark_arc.dart';
 import '../../shell/router.dart';
+import '../session/session_more_sheet.dart';
 
 const List<String> _monthNames = [
   'JANUARY',
@@ -228,21 +229,55 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                 ) ...[
                                   if (i > 0)
                                     const SizedBox(height: KiteSpacing.s2),
-                                  _SessionRow(
-                                    colors: colors,
-                                    session: group.sessions[i],
-                                    isPB: ref.watch(
-                                      isAllTimePbProvider(
-                                        group.sessions[i].id,
+                                  Dismissible(
+                                    key: ValueKey(
+                                      'history-dismiss-${group.sessions[i].id}',
+                                    ),
+                                    direction: DismissDirection.endToStart,
+                                    background: Container(
+                                      alignment: Alignment.centerRight,
+                                      padding: const EdgeInsets.only(
+                                        right: 18,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.alert.withValues(
+                                          alpha: 0.15,
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          KiteRadii.r2,
+                                        ),
+                                      ),
+                                      child: MonoLabel(
+                                        'Elimina',
+                                        color: colors.alert,
                                       ),
                                     ),
-                                    // push, not go — keeps History on the
-                                    // stack so back from Session Detail
-                                    // returns here instead of replacing the
-                                    // stack up to Home.
-                                    onTap: () => context.push(
-                                      KiteRoutes.sessionDetail(
-                                        group.sessions[i].id,
+                                    confirmDismiss: (_) =>
+                                        confirmAndDeleteSession(
+                                      context,
+                                      ref,
+                                      sessionId: group.sessions[i].id,
+                                      published:
+                                          group.sessions[i].publishedAt !=
+                                              null,
+                                      leaveScreen: false,
+                                    ),
+                                    child: _SessionRow(
+                                      colors: colors,
+                                      session: group.sessions[i],
+                                      isPB: ref.watch(
+                                        isAllTimePbProvider(
+                                          group.sessions[i].id,
+                                        ),
+                                      ),
+                                      // push, not go — keeps History on the
+                                      // stack so back from Session Detail
+                                      // returns here instead of replacing
+                                      // the stack up to Home.
+                                      onTap: () => context.push(
+                                        KiteRoutes.sessionDetail(
+                                          group.sessions[i].id,
+                                        ),
                                       ),
                                     ),
                                   ),

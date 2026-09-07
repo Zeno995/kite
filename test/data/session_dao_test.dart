@@ -52,6 +52,25 @@ void main() {
     expect(rows.first.id, 'synth-wing-1');
   });
 
+  test('deleteSession rimuove riga e link gear, lascia le altre sessioni', () async {
+    for (final s in [buildKiteSession(), buildWingSession()]) {
+      final r = analyzeSession(s.payload);
+      await db.sessionDao.insertFullSession(
+          summary: s.payload.summary, metrics: r.metrics, cleanedTrack: r.cleanedTrack);
+    }
+    await db.into(db.gearItems).insert(
+        GearItemsCompanion.insert(id: 'g', kind: 'kite', name: 'K', sizeLabel: '9'));
+    await db.into(db.sessionGear).insert(
+        SessionGearCompanion.insert(sessionId: 'synth-kite-1', gearId: 'g'));
+
+    await db.sessionDao.deleteSession('synth-kite-1');
+
+    expect(await db.sessionDao.sessionById('synth-kite-1'), isNull);
+    expect((await db.sessionDao.allSessions()).single.id, 'synth-wing-1');
+    expect(await db.select(db.sessionGear).get(), isEmpty);
+    expect(await db.select(db.gearItems).get(), hasLength(1)); // il gear resta
+  });
+
   test('watchSessions emette dopo insert', () async {
     final events = <int>[];
     final sub = db.sessionDao.watchSessions().listen((rows) => events.add(rows.length));

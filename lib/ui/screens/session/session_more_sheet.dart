@@ -1,0 +1,145 @@
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../data/session_delete_action.dart';
+import '../../foundation/tokens.dart';
+import '../../foundation/typography.dart';
+import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/mono_label.dart';
+import '../../shell/router.dart';
+
+Future<void> showSessionMoreSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  required String sessionId,
+  required bool published,
+}) {
+  final KiteColors colors = context.kiteColors;
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: colors.bgRaised,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(KiteRadii.r3)),
+    ),
+    builder: (BuildContext sheetContext) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(KiteSpacing.s5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            MonoLabel('Sessione', color: colors.textTertiary),
+            const SizedBox(height: KiteSpacing.s3),
+            // E4.10: 'Modifica traccia' — E4.11: 'Esporta GPX' vanno qui.
+            SessionSheetRow(
+              rowKey: const ValueKey('session-delete-row'),
+              colors: colors,
+              label: 'Elimina sessione',
+              destructive: true,
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                await confirmAndDeleteSession(context, ref, sessionId: sessionId, published: published);
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+Future<bool> confirmAndDeleteSession(
+  BuildContext context,
+  WidgetRef ref, {
+  required String sessionId,
+  required bool published,
+  bool leaveScreen = true,
+}) async {
+  final KiteColors colors = context.kiteColors;
+  final bool? ok = await showDialog<bool>(
+    context: context,
+    builder: (BuildContext d) => AlertDialog(
+      backgroundColor: colors.bgRaised,
+      title: Text('Elimina sessione', style: KiteText.titleSm(color: colors.textPrimary)),
+      content: Text(
+        published
+            ? 'Verrà rimossa anche dalla community. Metriche e PB derivati verranno ricalcolati. Non si può annullare.'
+            : 'Metriche e PB derivati verranno ricalcolati. Non si può annullare.',
+        style: KiteText.body(color: colors.textSecondary),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(d).pop(false), child: Text('Annulla', style: KiteText.body(color: colors.textTertiary))),
+        TextButton(onPressed: () => Navigator.of(d).pop(true), child: Text('Elimina', style: KiteText.body(color: colors.alert))),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return false;
+  try {
+    await deleteSessionAction(ref, sessionId);
+  } catch (e, st) {
+    debugPrintStack(stackTrace: st, label: 'deleteSessionAction: $e');
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Eliminazione non riuscita. Riprova.', style: KiteText.note(color: colors.textPrimary)),
+        backgroundColor: colors.bgRaised,
+      ));
+    }
+    return false;
+  }
+  if (leaveScreen && context.mounted) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(KiteRoutes.home);
+    }
+  }
+  return true;
+}
+
+class SessionSheetRow extends StatelessWidget {
+  const SessionSheetRow({
+    super.key,
+    required this.rowKey,
+    required this.colors,
+    required this.label,
+    required this.onTap,
+    this.subtitle,
+    this.destructive = false,
+  });
+
+  final Key rowKey;
+  final KiteColors colors;
+  final String label;
+  final String? subtitle;
+  final VoidCallback? onTap;
+  final bool destructive;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: label,
+      child: InkWell(
+        key: rowKey,
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          alignment: Alignment.centerLeft,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: TextStyle(fontFamily: 'Archivo', fontWeight: FontWeight.w500, fontSize: 13.5,
+                  color: onTap == null ? colors.textTertiary : (destructive ? colors.alert : colors.textPrimary))),
+              if (subtitle != null) Text(subtitle!, style: KiteText.note(color: colors.textTertiary)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
