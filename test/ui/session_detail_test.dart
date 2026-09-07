@@ -645,4 +645,40 @@ void main() {
     expect(find.textContaining('4.5 DUOTONE SLICK 4.5'), findsOneWidget);
     await _settle(tester);
   });
+
+  testWidgets('diary: deselecting the feeling clears it on the row and stays cleared', (tester) async {
+    // Review E4.5 round 1, rilievo 2: il chip si deselezionava ma la riga
+    // restava col vecchio valore, e al rientro tornava acceso.
+    await seedDevDataIfEmpty(db);
+    await tester.pumpWidget(_appWith(db, 'dev-seed-kite-1', prefs: await _prefs()));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const ValueKey('diary-save-button')));
+    await tester.tap(find.byKey(const ValueKey('diary-feeling-4')));
+    await tester.tap(find.byKey(const ValueKey('diary-save-button')));
+    await tester.pumpAndSettle();
+    expect((await db.sessionDao.sessionById('dev-seed-kite-1'))!.feeling, 4);
+
+    // Secondo tocco sullo stesso chip = deseleziono.
+    await tester.tap(find.byKey(const ValueKey('diary-feeling-4')));
+    await tester.tap(find.byKey(const ValueKey('diary-save-button')));
+    await tester.pumpAndSettle();
+
+    expect((await db.sessionDao.sessionById('dev-seed-kite-1'))!.feeling, isNull);
+    await _settle(tester);
+  });
+
+  testWidgets('diary: feeling and gear chips honour the 48px tap target (ui-spec §4)', (tester) async {
+    await seedDevDataIfEmpty(db);
+    await tester.pumpWidget(_appWith(db, 'dev-seed-kite-1', prefs: await _prefs()));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const ValueKey('diary-save-button')));
+    for (final String key in <String>['diary-feeling-1', 'diary-feeling-5', 'diary-gear-dev-seed-gear-wing-45']) {
+      final Size size = tester.getSize(find.byKey(ValueKey(key)));
+      expect(size.height, greaterThanOrEqualTo(48), reason: key);
+      expect(size.width, greaterThanOrEqualTo(48), reason: key);
+    }
+    await _settle(tester);
+  });
 }

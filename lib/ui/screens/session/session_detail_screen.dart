@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/kite_log.dart';
 import '../../../data/db.dart';
 import '../../../data/providers.dart';
 import '../../../data/remote/supabase_providers.dart';
@@ -1647,10 +1648,19 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
         widget.sessionId,
         notes: _notes.text.trim(),
         feeling: _feeling,
+        // Il chip si deseleziona: senza questo flag `feeling: null` vorrebbe
+        // dire "non toccare" e la sensazione non sarebbe mai togliibile
+        // (review E4.5 round 1, rilievo 2).
+        clearFeeling: _feeling == null,
         gearIds: _gear.toList(),
       );
     } catch (e, st) {
-      debugPrintStack(stackTrace: st, label: 'saveSessionMeta: $e');
+      KiteLog.w(
+        'session_detail',
+        'saveSessionMeta(${widget.sessionId}) fallita',
+        error: e,
+        stackTrace: st,
+      );
       if (mounted) setState(() => _error = 'Salvataggio non riuscito. Riprova.');
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -1672,12 +1682,12 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
           spacing: 6,
           children: [
             for (int f = 1; f <= 5; f++)
-              KiteChip(
+              _ChipTapTarget(
                 key: ValueKey('diary-feeling-$f'),
-                colors: colors,
-                label: '$f',
+                semanticsLabel: 'Sensazione $f',
                 selected: _feeling == f,
                 onTap: () => setState(() => _feeling = _feeling == f ? null : f),
+                child: KiteChip(colors: colors, label: '$f', selected: _feeling == f),
               ),
           ],
         ),
@@ -1727,16 +1737,20 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
             runSpacing: 6,
             children: [
               for (final GearRollupItem item in quiver)
-                KiteChip(
+                _ChipTapTarget(
                   key: ValueKey('diary-gear-${item.gear.id}'),
-                  colors: colors,
-                  label: '${item.gear.name} ${item.gear.sizeLabel}',
+                  semanticsLabel: '${item.gear.name} ${item.gear.sizeLabel}',
                   selected: _gear.contains(item.gear.id),
                   onTap: () => setState(() {
                     _gear = _gear.contains(item.gear.id)
                         ? (_gear..remove(item.gear.id))
                         : (_gear..add(item.gear.id));
                   }),
+                  child: KiteChip(
+                    colors: colors,
+                    label: '${item.gear.name} ${item.gear.sizeLabel}',
+                    selected: _gear.contains(item.gear.id),
+                  ),
                 ),
             ],
           ),
@@ -1752,6 +1766,52 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
           onPressed: _saving ? null : _save,
         ),
       ],
+    );
+  }
+}
+
+/// Porta un [KiteChip] al tap target minimo di ui-spec §4 (48×48) senza
+/// toccare il widget di fondazione, che nasce come chip di *filtro*
+/// secondario (`KiteFilterRow`) e in quel ruolo la sua altezza da ~30 px è
+/// quella del mockup. Qui i chip sono invece il comando principale del
+/// diario — una cifra da 9.5 px larga ~29 px non è un bersaglio.
+///
+/// Il gesto sta sul box esterno (opaco, così l'intera area conta) e il chip
+/// resta puramente visivo: nessun `onTap`, nessun secondo bersaglio annidato.
+/// La `key` sta qui e non sul chip, così i test toccano l'area vera.
+class _ChipTapTarget extends StatelessWidget {
+  const _ChipTapTarget({
+    super.key,
+    required this.child,
+    required this.onTap,
+    required this.selected,
+    required this.semanticsLabel,
+  });
+
+  static const double minTapTarget = 48;
+
+  final Widget child;
+  final VoidCallback onTap;
+  final bool selected;
+  final String semanticsLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: semanticsLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minWidth: minTapTarget,
+            minHeight: minTapTarget,
+          ),
+          child: Center(widthFactor: 1, heightFactor: 1, child: child),
+        ),
+      ),
     );
   }
 }

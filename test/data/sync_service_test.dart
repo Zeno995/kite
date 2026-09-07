@@ -416,6 +416,67 @@ void main() {
       expect(fake.updateSessionMetaCalls.last.feeling, 4);
       expect(fake.callLog, ['updateSessionMeta:$id', 'upsertGear:gear-b', 'replaceSessionGear:$id']);
     });
+
+    test('un salvataggio senza gearIds non tocca i link remoti (review round 1, rilievo 1)', () async {
+      final String id = await seedSession();
+      await seedGear(id);
+      final FakeSyncApi fake = FakeSyncApi();
+      final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+      fake.callLog.clear();
+
+      // Solo note: l'utente non ha aperto la sezione gear, i link remoti
+      // non sono affar suo.
+      await service.updateMeta(id, notes: 'raffiche a 25 nodi');
+      await service.drainOnce();
+      expect(fake.callLog, ['updateSessionMeta:$id']);
+
+      // Idem per l'arricchimento automatico (spot/condizioni): è la stessa
+      // coda `update_session_meta`, ma nessuna azione dell'utente c'è dietro
+      // — prima del fix ogni suo drain rispediva un replace dei link.
+      fake.callLog.clear();
+      await service.saveEnrichment(id, spotId: 'spot-1', spotName: 'Lo Stagnone');
+      await service.drainOnce();
+      expect(fake.callLog, ['updateSessionMeta:$id']);
+      expect(fake.sessionGearLinks[id], ['gear-1'], reason: 'i link del publish restano');
+    });
+
+    test('gearIds: [] su catalogo sano scollega davvero il gear remoto', () async {
+      final String id = await seedSession();
+      await seedGear(id);
+      final FakeSyncApi fake = FakeSyncApi();
+      final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+      fake.callLog.clear();
+
+      await service.updateMeta(id, gearIds: const []);
+      await service.drainOnce();
+
+      expect(await db.select(db.sessionGear).get(), isEmpty);
+      expect(fake.sessionGearLinks[id], isEmpty);
+      expect(fake.callLog, ['updateSessionMeta:$id', 'replaceSessionGear:$id']);
+    });
+
+    test('clearFeeling azzera la sensazione; feeling: null la lascia stare (review round 1, rilievo 2)', () async {
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+
+      await service.updateMeta(id, feeling: 4);
+      expect((await db.sessionDao.sessionById(id))!.feeling, 4);
+
+      // Un salvataggio di sole note non deve perdere la sensazione.
+      await service.updateMeta(id, notes: 'solo note');
+      expect((await db.sessionDao.sessionById(id))!.feeling, 4);
+
+      // Il chip deselezionato: la colonna torna NULL e ci resta.
+      await service.updateMeta(id, clearFeeling: true, notes: 'solo note');
+      expect((await db.sessionDao.sessionById(id))!.feeling, isNull);
+    });
   });
 
   group('401 pauses the worker', () {

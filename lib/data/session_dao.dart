@@ -287,6 +287,12 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
   /// lista (anche vuota) li sostituisce. Transazione: mezzo salvataggio —
   /// note scritte e gear ancora quello vecchio — non è uno stato ammesso.
   ///
+  /// `feeling: null` significa "non toccare la colonna"; per **azzerare** la
+  /// sensazione serve `clearFeeling: true` (review E4.5 round 1, rilievo 2).
+  /// Senza il flag il chip della sensazione era un'affordance finta: si
+  /// deselezionava, il salvataggio non scriveva nulla e al rientro nella
+  /// schermata il vecchio valore tornava acceso.
+  ///
   /// Distinto da [updateAnnotations], che è il writer di ciò che scrive
   /// l'app (spot risolto, snapshot condizioni) e non conosce né visibilità
   /// né gear.
@@ -294,27 +300,38 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
     String id, {
     String? notes,
     int? feeling,
+    bool clearFeeling = false,
     String? visibility,
     List<String>? gearIds,
     required DateTime now,
-  }) => transaction(() async {
-    await (update(sessions)..where((t) => t.id.equals(id))).write(
-      SessionsCompanion(
-        notes: notes == null ? const Value.absent() : Value(notes),
-        feeling: feeling == null ? const Value.absent() : Value(feeling),
-        visibility: visibility == null ? const Value.absent() : Value(visibility),
-        clientUpdatedAt: Value(now),
-      ),
+  }) {
+    assert(
+      !(clearFeeling && feeling != null),
+      'clearFeeling azzera la colonna: passare anche un feeling è ambiguo.',
     );
-    if (gearIds != null) {
-      await (delete(sessionGear)..where((t) => t.sessionId.equals(id))).go();
-      for (final String gearId in gearIds) {
-        await into(sessionGear).insert(
-          SessionGearCompanion.insert(sessionId: id, gearId: gearId),
-        );
+    return transaction(() async {
+      await (update(sessions)..where((t) => t.id.equals(id))).write(
+        SessionsCompanion(
+          notes: notes == null ? const Value.absent() : Value(notes),
+          feeling: clearFeeling
+              ? const Value<int?>(null)
+              : (feeling == null ? const Value.absent() : Value(feeling)),
+          visibility: visibility == null
+              ? const Value.absent()
+              : Value(visibility),
+          clientUpdatedAt: Value(now),
+        ),
+      );
+      if (gearIds != null) {
+        await (delete(sessionGear)..where((t) => t.sessionId.equals(id))).go();
+        for (final String gearId in gearIds) {
+          await into(sessionGear).insert(
+            SessionGearCompanion.insert(sessionId: id, gearId: gearId),
+          );
+        }
       }
-    }
-  });
+    });
+  }
 
   /// Sessioni a cui manca ancora lo spot risolto **o** lo snapshot
   /// condizioni, dalla più recente. È la coda di riprova di

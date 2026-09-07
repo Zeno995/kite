@@ -14,11 +14,17 @@ import 'sync/sync_service.dart';
 /// [SyncService.updateMeta] (che accoda la sync se la sessione è
 /// pubblicata); senza backend (build offline-only, test) scrive solo in
 /// locale — il diario è una funzione base e non dipende da Supabase.
+///
+/// `feeling: null` è "non toccare"; `clearFeeling: true` è "togli la
+/// sensazione". Servono due parole distinte perché la UI deve poter
+/// deselezionare il chip e vedere la riga davvero azzerata (review E4.5
+/// round 1, rilievo 2).
 Future<void> saveSessionMeta(
   WidgetRef ref,
   String sessionId, {
   String? notes,
   int? feeling,
+  bool clearFeeling = false,
   String? visibility,
   List<String>? gearIds,
 }) async {
@@ -28,6 +34,7 @@ Future<void> saveSessionMeta(
       sessionId,
       notes: notes,
       feeling: feeling,
+      clearFeeling: clearFeeling,
       visibility: visibility,
       gearIds: gearIds,
     );
@@ -36,6 +43,7 @@ Future<void> saveSessionMeta(
       sessionId,
       notes: notes,
       feeling: feeling,
+      clearFeeling: clearFeeling,
       visibility: visibility,
       gearIds: gearIds,
       now: DateTime.now(),

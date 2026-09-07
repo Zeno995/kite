@@ -36,6 +36,21 @@ import 'sync_api.dart';
 const String _kKindPublishSession = 'publish_session';
 const String _kKindUpdateSessionMeta = 'update_session_meta';
 
+/// Sostituzione dei link `session_gear` di una sessione pubblicata, accodata
+/// **solo** da un salvataggio del diario che passa una lista di gear
+/// (review E4.5 round 1, rilievo 1).
+///
+/// Perché un kind a sé e non un pezzo di `update_session_meta`: quest'ultimo
+/// lo accoda anche [saveEnrichment] (spot risolto e snapshot condizioni,
+/// nessuna azione dell'utente). Con il replace dentro `_pushMeta` bastava un
+/// `fetchOwnGear` fallito — caso esplicitamente ammesso da [pullOwnSessions],
+/// che allora lascia "uno storico senza attrezzatura collegata" — perché il
+/// primo arricchimento di una sessione ripescata mandasse un replace vuoto e
+/// cancellasse in silenzio i link remoti. Separandoli, i link partono solo
+/// quando l'utente ha davvero scelto il gear in Session Detail.
+@visibleForTesting
+const String kKindUpdateSessionGear = 'update_session_gear';
+
 /// Cancellazione di un gear dal quiver, propagata al server (review E4.4,
 /// rilievo 1). Visibile ai test: il pull deve poter riconoscere le
 /// cancellazioni ancora in coda.
@@ -168,6 +183,18 @@ class SyncService {
   /// mai nella lista, perché la riga remota è già sparita.
   final Set<String> _gearDeletedDuringPull = <String>{};
 
+  /// `true` quando l'ultimo tentativo di scaricare il catalogo gear è fallito
+  /// e nessuno è riuscito da allora (review E4.5 round 1, rilievo 1).
+  ///
+  /// [pullOwnSessions] tratta `fetchOwnGear` come risorsa secondaria e
+  /// prosegue: il prezzo dichiarato è "uno storico senza attrezzatura
+  /// collegata". Finché quello stato dura, l'assenza di link locali non è un
+  /// fatto ma un buco, e [_pushSessionGear] non deve trasformarlo in una
+  /// cancellazione remota. Solo in memoria: al riavvio riparte da `false`,
+  /// ma allora il pull successivo o riesce (e la verità c'è) o rimette il
+  /// flag prima di qualsiasi drain scatenato dallo stesso evento auth.
+  bool _gearCatalogStale = false;
+
   /// Invocata alla fine di ogni [drainOnce] (anche senza entry): il
   /// `SyncScheduler` la usa per riarmare il timer sul prossimo retry (N144).
   void Function()? onDrainFinished;
@@ -267,9 +294,13 @@ class SyncService {
           for (final RemoteGear g in remoteGear)
             if (!pendingDeletes.contains(g.id)) g,
         ]);
+        _gearCatalogStale = false;
       } on SyncAuthException {
         rethrow;
       } catch (e, st) {
+        // Da qui in poi "questa sessione non ha gear collegato" in locale non
+        // è più un'informazione affidabile: vedi [_gearCatalogStale].
+        _gearCatalogStale = true;
         KiteLog.w(
           'sync',
           'pull: catalogo gear non scaricato, proseguo con le sessioni',
@@ -543,6 +574,7 @@ class SyncService {
     String id, {
     String? notes,
     int? feeling,
+    bool clearFeeling = false,
     String? visibility,
     List<String>? gearIds,
   }) async {
@@ -554,6 +586,7 @@ class SyncService {
       id,
       notes: notes,
       feeling: feeling,
+      clearFeeling: clearFeeling,
       visibility: visibility,
       gearIds: gearIds,
       now: now,
@@ -567,6 +600,16 @@ class SyncService {
       now: now,
       userId: row.publishedByUserId,
     );
+    // I link gear hanno la loro entry: solo un salvataggio che ha davvero
+    // passato una lista li spinge (vedi [kKindUpdateSessionGear]).
+    if (gearIds != null) {
+      await _outboxDao.enqueue(
+        kind: kKindUpdateSessionGear,
+        refId: id,
+        now: now,
+        userId: row.publishedByUserId,
+      );
+    }
     _kick();
   }
 
@@ -729,6 +772,8 @@ class SyncService {
           await _publish(entry);
         case _kKindUpdateSessionMeta:
           await _pushMeta(entry);
+        case kKindUpdateSessionGear:
+          await _pushSessionGear(entry);
         case kKindDeleteGear:
           await _pushGearDelete(entry);
         default:
@@ -1000,14 +1045,50 @@ class SyncService {
       clientUpdatedAt: row.clientUpdatedAt ?? _now(),
     );
 
-    // I link gear fanno parte dei metadati modificabili dopo la
-    // pubblicazione (il diario, A16): l'RPC `update_session_meta` non li
-    // tocca, quindi senza questa coda una sessione pubblicata resterebbe
-    // per sempre con l'attrezzatura del momento del publish. Stessa
-    // sequenza idempotente di `_publish`: prima le righe `gear` (un attrezzo
-    // creato dopo il publish non esiste ancora lato server e il link
-    // fallirebbe la FK), poi il replace dei link.
+  }
+
+  /// `update_session_gear`: i link gear fanno parte dei metadati modificabili
+  /// dopo la pubblicazione (il diario, A16) e l'RPC `update_session_meta` non
+  /// li tocca — senza questa entry una sessione pubblicata resterebbe per
+  /// sempre con l'attrezzatura del momento del publish.
+  ///
+  /// Sequenza idempotente identica a `_publish`: prima le righe `gear` (un
+  /// attrezzo creato dopo il publish non esiste ancora lato server e il link
+  /// fallirebbe la FK), poi il replace dei link con lo stato locale corrente.
+  ///
+  /// L'entry esiste solo dove l'utente ha scelto il gear (vedi
+  /// [kKindUpdateSessionGear]); resta però un caso in cui anche quella scelta
+  /// è cieca: se `fetchOwnGear` è fallito nel pull, il quiver locale è vuoto,
+  /// la schermata non ha un solo chip da mostrare (mostra l'empty state) e un
+  /// salvataggio di sole note manderebbe comunque un replace vuoto sopra link
+  /// remoti buoni. In quella finestra ([_gearCatalogStale]) il replace vuoto
+  /// viene saltato e loggato: con un quiver che non si è potuto scaricare
+  /// "nessun gear collegato" non è una scelta dell'utente, è un'informazione
+  /// che non abbiamo. Nulla va perso — i link remoti restano quelli di prima
+  /// e il salvataggio successivo, a catalogo scaricato, dice la verità.
+  Future<void> _pushSessionGear(SyncOutboxData entry) async {
+    final SessionMeta? row = await db.sessionDao.metaById(entry.refId);
+    if (row == null) return;
+    if (row.publishedAt == null) return; // defensive — shouldn't happen.
+
+    final String? userId = _currentUserId();
+    if (userId == null) {
+      throw const SyncAuthException('Non autenticato.');
+    }
+    final String? owner = row.publishedByUserId ?? entry.userId;
+    if (owner != null && owner != userId) {
+      throw SyncOwnerMismatchException(owner);
+    }
+
     final List<String> gearIds = await _linkedGearIds(row.id);
+    if (gearIds.isEmpty && _gearCatalogStale) {
+      KiteLog.w(
+        'sync',
+        'update_session_gear:${row.id} saltata: catalogo gear non scaricato, '
+        'un replace vuoto cancellerebbe link remoti che non ho mai visto',
+      );
+      return;
+    }
     if (gearIds.isNotEmpty) {
       final List<GearRow> gearRows = await (db.select(
         db.gearItems,

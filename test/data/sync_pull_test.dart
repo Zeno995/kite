@@ -14,6 +14,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/session_dao.dart';
+import 'package:kite/data/sync/outbox_dao.dart';
 import 'package:kite/data/sync/sync_api.dart';
 import 'package:kite/data/sync/sync_service.dart';
 import 'package:kite/domain/sport.dart';
@@ -297,6 +298,38 @@ void main() {
     expect(await db.sessionDao.allSessions(), hasLength(1));
     // Il gear sconosciuto non viene collegato, ma la sessione c'è.
     expect(await db.select(db.sessionGear).get(), isEmpty);
+  });
+
+  test('catalogo gear non scaricato: un salvataggio cieco non cancella i link remoti', () async {
+    // Il pull dichiara che un `fetchOwnGear` fallito lascia "uno storico
+    // senza attrezzatura collegata". Da lì in poi l'assenza di link locali
+    // non è una scelta dell'utente ma un buco: nessun push deve tradurla in
+    // una DELETE remota (review E4.5 round 1, rilievo 1).
+    final FakeSyncApi api = FakeSyncApi()
+      ..ownGear.add(
+        const RemoteGear(id: 'gear-1', userId: 'me', kind: 'wing', name: 'Duotone', sizeLabel: '6.0'),
+      )
+      ..ownSessions.add(
+        _ownSession(id: 's1', startedAt: DateTime.utc(2026, 8, 20, 10), gearIds: const ['gear-1']),
+      )
+      ..failNextCall('fetchOwnGear', const SocketException('rete lenta'));
+
+    final SyncService svc = service(api);
+    expect(await svc.pullOwnSessions(), 1);
+    expect(await db.select(db.sessionGear).get(), isEmpty);
+    // Stato remoto reale: la sessione pubblicata *ha* il suo gear.
+    api.sessionGearLinks['s1'] = <String>['gear-1'];
+    api.callLog.clear();
+
+    // Il quiver locale è vuoto, la schermata non mostra un solo chip: il
+    // salvataggio riguarda le note, non il gear.
+    await svc.updateMeta('s1', notes: 'raffiche', gearIds: const []);
+    await svc.drainOnce();
+
+    expect(api.callLog, ['updateSessionMeta:s1']);
+    expect(api.sessionGearLinks['s1'], ['gear-1']);
+    // L'entry non resta appesa: è stata consumata, non messa in retry.
+    expect(await OutboxDao(db).dueEntries(DateTime.utc(2026, 9, 6)), isEmpty);
   });
 
   test('401 sul gear mette in pausa il pull invece di essere inghiottito', () async {
