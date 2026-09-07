@@ -25,16 +25,18 @@ class MethodChannelWatchSync implements WatchSync {
   MethodChannelWatchSync({this.onPayload}) {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'sessionPayload') {
-        // `malformed_payload` descrive UN FILE ROTTO, e il lato Swift lo
-        // tratta come irrecuperabile: quarantena + ack, cioè il watch svuota
-        // l'outbox e la sessione sparisce per sempre. Per questo il try che
-        // produce quel codice copre SOLO il decode/cast della stringa in
-        // arrivo. Se lo stesso `FormatException`/`TypeError` nascesse dentro
-        // `onPayload` (un `DateTime.parse` o un cast sbagliato nel repository,
-        // cioè un bug nostro su un payload sano) classificarlo come payload
-        // rotto distruggerebbe la sessione dell'utente: quegli errori
-        // risalgono non tradotti, il canale risponde con un errore generico e
-        // Swift lascia il file in inbox per il prossimo drain.
+        // `malformed_payload` descrive UN PAYLOAD IRRECUPERABILE, e il lato
+        // Swift lo tratta come tale: quarantena + ack, cioè il watch svuota
+        // l'outbox e quella sessione non tornerà mai più. Ci finiscono i due
+        // guasti deterministici, quelli che si ripeterebbero identici a ogni
+        // drain: la stringa che non è JSON (qui sotto) e il JSON che non è un
+        // WatchPayload (`MalformedPayloadError`, sollevato dal parse di
+        // confine dentro `onPayload`). NON ci finisce un
+        // `FormatException`/`TypeError` qualsiasi nato dentro `onPayload` —
+        // un `DateTime.parse` o un cast sbagliato nella pipeline di ingest è
+        // un bug nostro su un payload sano: quello risale non tradotto, il
+        // canale risponde con un errore generico e Swift lascia il file in
+        // inbox per il prossimo drain.
         final Map<String, dynamic> decoded;
         try {
           decoded = (jsonDecode(call.arguments as String) as Map)
@@ -51,6 +53,8 @@ class MethodChannelWatchSync implements WatchSync {
           return id;
         } on UnsupportedSchemaError catch (e) {
           throw PlatformException(code: 'unsupported_schema', message: '$e');
+        } on MalformedPayloadError catch (e) {
+          throw PlatformException(code: 'malformed_payload', message: '$e');
         }
       }
       return null;

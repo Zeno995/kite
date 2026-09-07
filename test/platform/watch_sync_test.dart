@@ -203,4 +203,62 @@ void main() {
           .having((e) => e.code, 'code', isNot('malformed_payload'))),
     );
   });
+
+  test(
+      'MethodChannelWatchSync + repository reale: payload JSON valido ma '
+      'strutturalmente corrotto → reply malformed_payload, DB vuoto (A32)',
+      () async {
+    // Caso centrale della quarantena A32: il JSON si decodifica (quindi il
+    // ramo `jsonDecode` non scatta), ma la struttura non è un WatchPayload.
+    // Nessuna build futura di questo binario saprà leggerlo: deve uscire
+    // dall\'inbox invece di essere ritentato a ogni drain per sempre.
+    final db = KiteDb(NativeDatabase.memory());
+    final repo = SessionRepository(db);
+    MethodChannelWatchSync(onPayload: repo.ingestWatchPayload);
+
+    final payload = buildKiteSession().payload.toJson();
+    (payload['track'] as List)[0] = <String, dynamic>{'tMs': 'non-un-numero'};
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final reply = await messenger.handlePlatformMessage(
+      'kite/watch_sync',
+      const StandardMethodCodec()
+          .encodeMethodCall(MethodCall('sessionPayload', jsonEncode(payload))),
+      (_) {},
+    );
+
+    expect(
+      () => const StandardMethodCodec().decodeEnvelope(reply!),
+      throwsA(isA<PlatformException>()
+          .having((e) => e.code, 'code', 'malformed_payload')),
+    );
+    expect(await db.sessionDao.allSessions(), isEmpty);
+    await db.close();
+  });
+
+  test(
+      'MethodChannelWatchSync + repository reale: payload senza `summary` → '
+      'reply malformed_payload (A32)', () async {
+    final db = KiteDb(NativeDatabase.memory());
+    final repo = SessionRepository(db);
+    MethodChannelWatchSync(onPayload: repo.ingestWatchPayload);
+
+    final payload = buildKiteSession().payload.toJson()..remove('summary');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final reply = await messenger.handlePlatformMessage(
+      'kite/watch_sync',
+      const StandardMethodCodec()
+          .encodeMethodCall(MethodCall('sessionPayload', jsonEncode(payload))),
+      (_) {},
+    );
+
+    expect(
+      () => const StandardMethodCodec().decodeEnvelope(reply!),
+      throwsA(isA<PlatformException>()
+          .having((e) => e.code, 'code', 'malformed_payload')),
+    );
+    expect(await db.sessionDao.allSessions(), isEmpty);
+    await db.close();
+  });
 }

@@ -35,23 +35,24 @@ class SessionRepository {
   void Function(String sessionId)? onIngested;
 
   static IngestOutcome analyzeForIngest(Map<String, dynamic> json) {
-    try {
-      final WatchPayload payload = WatchPayload.fromJson(json);
-      if (payload.track.isEmpty && payload.jumpsOnDevice.isEmpty) {
-        return IngestOutcome(summary: payload.summary);
-      }
-      final result = analyzeSession(payload);
-      return IngestOutcome(
-        summary: payload.summary,
-        metricsJson: jsonEncode(result.metrics.toJson()),
-        trackJson: encodeTrackCompact(result.cleanedTrack),
-      );
-    } on TypeError catch (e) {
-      // TypeError non è trasferibile fra isolate (diventerebbe un
-      // RemoteError opaco): lo traduciamo in una FormatException che
-      // `watch_sync.dart` mappa già su `malformed_payload`.
-      throw FormatException('payload watch malformato: $e');
+    // Solo il parse è "payload rotto": `WatchPayload.validated` traduce
+    // TypeError/FormatException in `MalformedPayloadError`, che attraversa il
+    // confine dell'isolate senza degradare a RemoteError e che
+    // `watch_sync.dart` mappa su `malformed_payload` (A32).
+    final WatchPayload payload = WatchPayload.validated(json);
+    if (payload.track.isEmpty && payload.jumpsOnDevice.isEmpty) {
+      return IngestOutcome(summary: payload.summary);
     }
+    // Da qui in poi il payload è strutturalmente sano: un errore in
+    // `analyzeSession`/encode è un bug nostro, NON un payload malformato, e
+    // risale non tradotto — lato iOS resta un guasto transitorio e il file
+    // non viene messo in quarantena né ackato.
+    final result = analyzeSession(payload);
+    return IngestOutcome(
+      summary: payload.summary,
+      metricsJson: jsonEncode(result.metrics.toJson()),
+      trackJson: encodeTrackCompact(result.cleanedTrack),
+    );
   }
 
   Future<String> ingestWatchPayload(Map<String, dynamic> json) async {

@@ -70,10 +70,21 @@ void main() {
     expect(track, isNot(contains('"accuracyM":null')));
   });
 
-  test('payload malformato dentro l\'isolate riemerge come FormatException, mai RemoteError', () async {
+  test('payload malformato dentro l\'isolate riemerge come MalformedPayloadError, mai RemoteError', () async {
     final Map<String, dynamic> j = buildKiteSession().payload.toJson();
     (j['track'] as List)[0] = {'tMs': 'x'};
-    await expectLater(repo.ingestWatchPayload(j), throwsA(isA<FormatException>()));
+    await expectLater(
+        repo.ingestWatchPayload(j), throwsA(isA<MalformedPayloadError>()));
+    expect(await db.sessionDao.allSessions(), isEmpty);
+  });
+
+  test('A32: JSON valido ma senza `summary` → MalformedPayloadError, niente scritture', () async {
+    // È il caso centrale della quarantena: il file si decodifica ma non è un
+    // WatchPayload, e nessun drain futuro di questo binario lo salverà.
+    final Map<String, dynamic> j = buildKiteSession().payload.toJson()
+      ..remove('summary');
+    await expectLater(
+        repo.ingestWatchPayload(j), throwsA(isA<MalformedPayloadError>()));
     expect(await db.sessionDao.allSessions(), isEmpty);
   });
 
