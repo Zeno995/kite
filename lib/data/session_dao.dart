@@ -282,6 +282,40 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
     );
   }
 
+  /// Unico punto di scrittura dei metadati del **diario** (notes/feeling/
+  /// visibility + link gear). `gearIds == null` lascia i link intatti; una
+  /// lista (anche vuota) li sostituisce. Transazione: mezzo salvataggio —
+  /// note scritte e gear ancora quello vecchio — non è uno stato ammesso.
+  ///
+  /// Distinto da [updateAnnotations], che è il writer di ciò che scrive
+  /// l'app (spot risolto, snapshot condizioni) e non conosce né visibilità
+  /// né gear.
+  Future<void> updateMeta(
+    String id, {
+    String? notes,
+    int? feeling,
+    String? visibility,
+    List<String>? gearIds,
+    required DateTime now,
+  }) => transaction(() async {
+    await (update(sessions)..where((t) => t.id.equals(id))).write(
+      SessionsCompanion(
+        notes: notes == null ? const Value.absent() : Value(notes),
+        feeling: feeling == null ? const Value.absent() : Value(feeling),
+        visibility: visibility == null ? const Value.absent() : Value(visibility),
+        clientUpdatedAt: Value(now),
+      ),
+    );
+    if (gearIds != null) {
+      await (delete(sessionGear)..where((t) => t.sessionId.equals(id))).go();
+      for (final String gearId in gearIds) {
+        await into(sessionGear).insert(
+          SessionGearCompanion.insert(sessionId: id, gearId: gearId),
+        );
+      }
+    }
+  });
+
   /// Sessioni a cui manca ancora lo spot risolto **o** lo snapshot
   /// condizioni, dalla più recente. È la coda di riprova di
   /// `SessionEnricher`: l'arricchimento gira all'ingest, quando il telefono

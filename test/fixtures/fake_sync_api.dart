@@ -80,6 +80,25 @@ class FakeSyncApi implements SyncApi {
     return snapshot;
   }
 
+  @override
+  Future<void> upsertGear(List<RemoteGear> items) async {
+    if (items.isEmpty) return;
+    _maybeThrow('upsertGear');
+    for (final RemoteGear g in items) {
+      // Fedele all'insert-or-ignore del server: un gear già registrato da un
+      // altro utente non viene sovrascritto.
+      gear.putIfAbsent(g.id, () => g);
+      callLog.add('upsertGear:${g.id}');
+    }
+  }
+
+  @override
+  Future<void> replaceSessionGear(String sessionId, List<String> gearIds) async {
+    _maybeThrow('replaceSessionGear');
+    sessionGearLinks[sessionId] = List.of(gearIds);
+    callLog.add('replaceSessionGear:$sessionId');
+  }
+
   /// Id passati a [deleteGear], in ordine.
   final List<String> deletedGearIds = [];
 

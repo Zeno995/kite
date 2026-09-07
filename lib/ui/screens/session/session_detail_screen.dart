@@ -26,6 +26,7 @@ import 'package:go_router/go_router.dart';
 import '../../../data/db.dart';
 import '../../../data/providers.dart';
 import '../../../data/remote/supabase_providers.dart';
+import '../../../data/session_meta_actions.dart';
 import '../../../data/session_providers.dart';
 import '../../../data/sync/sync_service.dart';
 import '../../../domain/jump.dart';
@@ -297,6 +298,14 @@ class _SessionDetailBody extends ConsumerWidget {
                 const SizedBox(height: KiteSpacing.s2),
                 // Canonical copy (ui-spec §2/§4), verbatim default.
                 ToleranceNote.inline(colors: colors),
+                const SizedBox(height: KiteSpacing.s6),
+                _DiarySection(
+                  colors: colors,
+                  sessionId: sessionId,
+                  initialNotes: detail.notes,
+                  initialFeeling: liveSelf?.feeling,
+                  linkedGearIds: {for (final GearRow g in detail.gear) g.id},
+                ),
                 const SizedBox(height: KiteSpacing.s6),
                 _PublishSection(
                   colors: colors,
@@ -1587,6 +1596,166 @@ const List<String> _kVisibilityLabels = ['Privata', 'Follower', 'Pubblica'];
 /// below reuses existing tokens only ([colors.ok] for "synced", the same
 /// green dot idiom `profile_screen.dart`'s account row uses; [colors.
 /// textTertiary] for "queued" — no new colour is introduced).
+// ── Diario (A16 — notes / feeling / gear) ──────────────────────────────────
+
+/// Note, sensazione e attrezzatura della sessione: i tre campi che la spec
+/// elenca fra i Must (§3) e che finora nessuna schermata scriveva
+/// (`SessionDao.updateMeta` era senza chiamanti). Il salvataggio passa da
+/// [saveSessionMeta], che con backend configurato accoda anche la sync per
+/// una sessione già pubblicata.
+class _DiarySection extends ConsumerStatefulWidget {
+  const _DiarySection({
+    required this.colors,
+    required this.sessionId,
+    required this.initialNotes,
+    required this.initialFeeling,
+    required this.linkedGearIds,
+  });
+
+  final KiteColors colors;
+  final String sessionId;
+  final String? initialNotes;
+  final int? initialFeeling;
+  final Set<String> linkedGearIds;
+
+  @override
+  ConsumerState<_DiarySection> createState() => _DiarySectionState();
+}
+
+class _DiarySectionState extends ConsumerState<_DiarySection> {
+  late final TextEditingController _notes =
+      TextEditingController(text: widget.initialNotes ?? '');
+  late int? _feeling = widget.initialFeeling;
+  late Set<String> _gear = Set.of(widget.linkedGearIds);
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _notes.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await saveSessionMeta(
+        ref,
+        widget.sessionId,
+        notes: _notes.text.trim(),
+        feeling: _feeling,
+        gearIds: _gear.toList(),
+      );
+    } catch (e, st) {
+      debugPrintStack(stackTrace: st, label: 'saveSessionMeta: $e');
+      if (mounted) setState(() => _error = 'Salvataggio non riuscito. Riprova.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final KiteColors colors = widget.colors;
+    final List<GearRollupItem> quiver = ref.watch(gearRollupProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MonoLabel('Diario', color: colors.textTertiary),
+        const SizedBox(height: 10),
+        MonoLabel('Sensazione', color: colors.textMuted),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (int f = 1; f <= 5; f++)
+              KiteChip(
+                key: ValueKey('diary-feeling-$f'),
+                colors: colors,
+                label: '$f',
+                selected: _feeling == f,
+                onTap: () => setState(() => _feeling = _feeling == f ? null : f),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        MonoLabel('Note', color: colors.textMuted),
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.hairline),
+            borderRadius: BorderRadius.circular(KiteRadii.r2),
+          ),
+          child: TextField(
+            key: const ValueKey('diary-notes-field'),
+            controller: _notes,
+            maxLines: 3,
+            maxLength: 500,
+            style: TextStyle(
+              fontFamily: 'Archivo',
+              fontSize: 13.5,
+              color: colors.textPrimary,
+            ),
+            decoration: InputDecoration(
+              isDense: true,
+              counterText: '',
+              border: InputBorder.none,
+              hintText: 'Condizioni, cosa ha funzionato, cosa no…',
+              hintStyle: TextStyle(
+                fontFamily: 'Archivo',
+                fontSize: 13.5,
+                color: colors.textTertiary,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        MonoLabel('Gear', color: colors.textMuted),
+        const SizedBox(height: 6),
+        if (quiver.isEmpty)
+          Text(
+            'Nessun gear nel quiver — aggiungilo da Profilo → Gear / Quiver.',
+            style: KiteText.note(color: colors.textTertiary),
+          )
+        else
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final GearRollupItem item in quiver)
+                KiteChip(
+                  key: ValueKey('diary-gear-${item.gear.id}'),
+                  colors: colors,
+                  label: '${item.gear.name} ${item.gear.sizeLabel}',
+                  selected: _gear.contains(item.gear.id),
+                  onTap: () => setState(() {
+                    _gear = _gear.contains(item.gear.id)
+                        ? (_gear..remove(item.gear.id))
+                        : (_gear..add(item.gear.id));
+                  }),
+                ),
+            ],
+          ),
+        if (_error != null) ...[
+          const SizedBox(height: 8),
+          Text(_error!, style: KiteText.note(color: colors.alert)),
+        ],
+        const SizedBox(height: 12),
+        KiteOutlineButton(
+          key: const ValueKey('diary-save-button'),
+          colors: colors,
+          label: _saving ? 'Salvataggio…' : 'Salva diario',
+          onPressed: _saving ? null : _save,
+        ),
+      ],
+    );
+  }
+}
+
 class _PublishSection extends ConsumerStatefulWidget {
   const _PublishSection({
     required this.colors,

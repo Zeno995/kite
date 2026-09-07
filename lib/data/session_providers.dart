@@ -40,6 +40,7 @@ class SessionListItem {
     required this.durationS,
     required this.spotName,
     required this.spotId,
+    required this.feeling,
     required this.metrics,
     required this.visibility,
     required this.syncStatus,
@@ -57,6 +58,12 @@ class SessionListItem {
   /// Id dello spot remoto collegato alla sessione, `null` finché la sessione
   /// non è associata a uno spot noto.
   final String? spotId;
+
+  /// Valutazione 1..5 scritta dall'utente nel diario (A16), `null` finché
+  /// non ne ha data una. Sta qui, e non solo in [SessionDetail], perché
+  /// questa lista è l'unica sorgente *reattiva*: Session Detail legge il
+  /// feeling corrente da qui dopo un salvataggio.
+  final int? feeling;
   final SessionMetrics metrics;
 
   /// `'private'` (default) / `'followers'` / `'public'` — T2's `Sessions.
@@ -89,7 +96,7 @@ class SessionListItem {
   static int fingerprintOf(SessionMeta m) => Object.hash(
     m.metricsJson.length, m.metricsJson.hashCode, m.metricsVersion, m.spotName,
     m.spotId, m.visibility, m.syncStatus, m.syncError, m.publishedAt,
-    m.durationS, m.startedAt,
+    m.durationS, m.startedAt, m.feeling,
   );
 
   bool matches(SessionMeta m) => _fingerprint == fingerprintOf(m);
@@ -105,6 +112,7 @@ class SessionListItem {
         durationS: m.durationS,
         spotName: m.spotName,
         spotId: m.spotId,
+        feeling: m.feeling,
         metrics: SessionMetrics.fromJson(
           (jsonDecode(m.metricsJson) as Map).cast<String, dynamic>(),
           version: m.metricsVersion,

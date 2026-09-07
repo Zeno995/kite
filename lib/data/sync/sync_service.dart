@@ -530,28 +530,33 @@ class SyncService {
     });
   }
 
-  /// Metadata edit (notes/feeling/visibility). A never-published session
-  /// only updates the local row — nothing to sync yet, [publishSession] is
-  /// what queues the first publish. A published session additionally
-  /// enqueues an `update_session_meta` entry (RPC, LWW on
-  /// `clientUpdatedAt`).
+  /// Metadata edit (notes/feeling/visibility + link gear — il diario, A16).
+  /// A never-published session only updates the local row — nothing to sync
+  /// yet, [publishSession] is what queues the first publish. A published
+  /// session additionally enqueues an `update_session_meta` entry (RPC, LWW
+  /// on `clientUpdatedAt`).
+  ///
+  /// [gearIds] `null` lascia i link intatti; una lista (anche vuota) li
+  /// sostituisce — la scrittura locale è una sola transazione
+  /// ([SessionDao.updateMeta]).
   Future<void> updateMeta(
     String id, {
     String? notes,
     int? feeling,
     String? visibility,
+    List<String>? gearIds,
   }) async {
     final SessionMeta? row = await db.sessionDao.metaById(id);
     if (row == null) return;
 
     final DateTime now = _now();
-    await (db.update(db.sessions)..where((t) => t.id.equals(id))).write(
-      SessionsCompanion(
-        notes: notes == null ? const Value.absent() : Value(notes),
-        feeling: feeling == null ? const Value.absent() : Value(feeling),
-        visibility: visibility == null ? const Value.absent() : Value(visibility),
-        clientUpdatedAt: Value(now),
-      ),
+    await db.sessionDao.updateMeta(
+      id,
+      notes: notes,
+      feeling: feeling,
+      visibility: visibility,
+      gearIds: gearIds,
+      now: now,
     );
 
     if (row.publishedAt == null) return;
@@ -994,6 +999,31 @@ class SyncService {
       conditions: _decodeConditions(row),
       clientUpdatedAt: row.clientUpdatedAt ?? _now(),
     );
+
+    // I link gear fanno parte dei metadati modificabili dopo la
+    // pubblicazione (il diario, A16): l'RPC `update_session_meta` non li
+    // tocca, quindi senza questa coda una sessione pubblicata resterebbe
+    // per sempre con l'attrezzatura del momento del publish. Stessa
+    // sequenza idempotente di `_publish`: prima le righe `gear` (un attrezzo
+    // creato dopo il publish non esiste ancora lato server e il link
+    // fallirebbe la FK), poi il replace dei link.
+    final List<String> gearIds = await _linkedGearIds(row.id);
+    if (gearIds.isNotEmpty) {
+      final List<GearRow> gearRows = await (db.select(
+        db.gearItems,
+      )..where((t) => t.id.isIn(gearIds))).get();
+      await api.upsertGear([
+        for (final GearRow g in gearRows)
+          RemoteGear(
+            id: g.id,
+            userId: userId,
+            kind: g.kind,
+            name: g.name,
+            sizeLabel: g.sizeLabel,
+          ),
+      ]);
+    }
+    await api.replaceSessionGear(row.id, gearIds);
   }
 
   /// `delete_gear`: toglie la riga `gear` remota. La riga locale e i suoi

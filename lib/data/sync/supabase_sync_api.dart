@@ -173,6 +173,30 @@ class SupabaseSyncApi implements SyncApi {
   });
 
   @override
+  Future<void> upsertGear(List<RemoteGear> items) {
+    if (items.isEmpty) return Future<void>.value();
+    return _guarded(() async {
+      await _client.from('gear').upsert(
+        [for (final RemoteGear g in items) g.toJson()],
+        onConflict: 'id',
+        ignoreDuplicates: true,
+      );
+    });
+  }
+
+  @override
+  Future<void> replaceSessionGear(String sessionId, List<String> gearIds) =>
+      _guarded(() async {
+        await _client.from('session_gear').delete().eq('session_id', sessionId);
+        if (gearIds.isNotEmpty) {
+          await _client.from('session_gear').insert([
+            for (final String gearId in gearIds)
+              {'session_id': sessionId, 'gear_id': gearId},
+          ]);
+        }
+      });
+
+  @override
   Future<void> deleteGear(String gearId) => _guarded(() async {
     // Nessun `.eq('user_id', …)`: la RLS `gear_own` è già il filtro di
     // proprietà, e una riga altrui semplicemente non fa parte del set

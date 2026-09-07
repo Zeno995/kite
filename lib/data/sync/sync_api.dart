@@ -79,6 +79,23 @@ abstract interface class SyncApi {
     int limit,
   });
 
+  /// `POST gear` con `on_conflict=id` e `Prefer: resolution=ignore-
+  /// duplicates` — insert-or-ignore, come dentro `publish_session`. Serve al
+  /// solo percorso di modifica post-publish ([SyncService] `_pushMeta`): il
+  /// gear collegato a una sessione già pubblicata può essere stato creato
+  /// *dopo* il publish, quindi la riga remota potrebbe non esistere ancora e
+  /// il link fallirebbe la FK. No-op per una lista vuota.
+  Future<void> upsertGear(List<RemoteGear> items);
+
+  /// `DELETE session_gear where session_id=<sessionId>` seguita
+  /// dall'insert degli attuali [gearIds] — il server ha una policy `delete`
+  /// dedicata proprio per questo (`session_gear_own_delete`, migration
+  /// `20260804121955_core_hardening.sql`). Idempotente per lo stesso
+  /// insieme di id, quindi un retry è sempre sicuro. [SyncService] chiama
+  /// sempre [upsertGear] subito prima, così ogni id esiste già lato server
+  /// quando arrivano le righe di link.
+  Future<void> replaceSessionGear(String sessionId, List<String> gearIds);
+
   /// Tutto il gear dell'utente (`gear` RLS `gear_own`) — il catalogo locale
   /// va ripopolato prima di ricollegarlo alle sessioni scaricate.
   Future<List<RemoteGear>> fetchOwnGear();

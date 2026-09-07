@@ -391,6 +391,31 @@ void main() {
         expect(call.clientUpdatedAt.toUtc(), clock.toUtc());
       },
     );
+
+    test('gearIds replaces local links; on a published session the drain pushes gear + links', () async {
+      final String id = await seedSession();
+      await db.gearDao.insertGear(id: 'gear-a', kind: 'kite', name: 'A', sizeLabel: '9');
+      await db.gearDao.insertGear(id: 'gear-b', kind: 'kite', name: 'B', sizeLabel: '12');
+      final FakeSyncApi fake = FakeSyncApi();
+      final SyncService service = SyncService(db: db, api: fake, currentUserId: () => 'user-1', autoDrain: false);
+
+      await service.updateMeta(id, gearIds: ['gear-a']);
+      expect((await db.select(db.sessionGear).get()).map((l) => l.gearId), ['gear-a']);
+      expect(fake.callLog, isEmpty); // mai pubblicata: solo locale
+
+      await service.publishSession(id, 'followers');
+      await service.drainOnce();
+      fake.callLog.clear();
+
+      await service.updateMeta(id, gearIds: ['gear-b'], feeling: 4);
+      await service.drainOnce();
+
+      expect((await db.select(db.sessionGear).get()).map((l) => l.gearId), ['gear-b']);
+      expect(fake.sessionGearLinks[id], ['gear-b']);
+      expect(fake.gear.keys, contains('gear-b'));
+      expect(fake.updateSessionMetaCalls.last.feeling, 4);
+      expect(fake.callLog, ['updateSessionMeta:$id', 'upsertGear:gear-b', 'replaceSessionGear:$id']);
+    });
   });
 
   group('401 pauses the worker', () {

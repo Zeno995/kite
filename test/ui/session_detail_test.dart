@@ -618,4 +618,31 @@ void main() {
     expect(control.selectedIndex, 1); // private=0, followers=1, public=2
     await _settle(tester);
   });
+
+  testWidgets('diary: feeling, notes and gear are saved on the local row and re-rendered', (tester) async {
+    await seedDevDataIfEmpty(db);
+    await tester.pumpWidget(_appWith(db, 'dev-seed-kite-1', prefs: await _prefs()));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const ValueKey('diary-save-button')));
+    await tester.tap(find.byKey(const ValueKey('diary-feeling-4')));
+    await tester.enterText(find.byKey(const ValueKey('diary-notes-field')), 'Onshore, gusty');
+    // dev seed: dev-seed-kite-1 ha gia' North Reach 9.0; aggiungiamo la 4.5.
+    await tester.tap(find.byKey(const ValueKey('diary-gear-dev-seed-gear-wing-45')));
+    await tester.tap(find.byKey(const ValueKey('diary-save-button')));
+    await tester.pumpAndSettle();
+
+    final SessionRow row = (await db.sessionDao.sessionById('dev-seed-kite-1'))!;
+    expect(row.feeling, 4);
+    expect(row.notes, 'Onshore, gusty');
+    final links = await (db.select(db.sessionGear)..where((t) => t.sessionId.equals('dev-seed-kite-1'))).get();
+    expect(links.map((l) => l.gearId).toSet(), {'dev-seed-gear-kite-90', 'dev-seed-gear-wing-45'});
+    // La riga condizioni mostra il gear appena collegato (sessionDetailProvider
+    // invalidato). Il testo cercato e' nel formato della didascalia
+    // condizioni ('<taglia> <NOME>'), non in quello del chip del diario
+    // ('<NOME> <taglia>'): senza la taglia in testa la stringa vivrebbe in
+    // entrambi i widget e non direbbe piu' nulla sul re-render.
+    expect(find.textContaining('4.5 DUOTONE SLICK 4.5'), findsOneWidget);
+    await _settle(tester);
+  });
 }
