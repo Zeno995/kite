@@ -54,6 +54,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../data/providers.dart';
 import '../../../data/session_providers.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
@@ -196,6 +197,7 @@ class _GearScreenState extends ConsumerState<GearScreen> {
                                 colors: colors,
                                 item: featured,
                                 allTimeBestHeight: profile.bestHeightM,
+                                now: ref.watch(clockProvider)(),
                                 onTap: () => showGearEditSheet(
                                   context,
                                   ref,
@@ -385,12 +387,16 @@ class _FeaturedCard extends StatelessWidget {
     required this.colors,
     required this.item,
     required this.allTimeBestHeight,
+    required this.now,
     required this.onTap,
   });
 
   final KiteColors colors;
   final GearRollupItem item;
   final double? allTimeBestHeight;
+
+  /// Istante di riferimento del grafico per mese ([clockProvider], N12).
+  final DateTime now;
 
   /// Apre l'editor su questo item (modifica/elimina).
   final VoidCallback onTap;
@@ -464,6 +470,7 @@ class _FeaturedCard extends StatelessWidget {
               _SessionsPerMonthChart(
                 colors: colors,
                 sessionStartDates: item.sessionStartDates,
+                now: now,
               ),
             ],
           ),
@@ -629,17 +636,16 @@ class _SessionsPerMonthChart extends StatelessWidget {
   const _SessionsPerMonthChart({
     required this.colors,
     required this.sessionStartDates,
+    required this.now,
   });
 
   final KiteColors colors;
   final List<DateTime> sessionStartDates;
+  final DateTime now;
 
   @override
   Widget build(BuildContext context) {
-    final List<_MonthBucket> buckets = _sessionsPerMonth(
-      sessionStartDates,
-      DateTime.now(),
-    );
+    final List<_MonthBucket> buckets = _sessionsPerMonth(sessionStartDates, now);
     final int maxCount = buckets.fold(
       0,
       (int m, _MonthBucket b) => b.count > m ? b.count : m,

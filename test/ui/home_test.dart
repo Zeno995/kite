@@ -237,6 +237,27 @@ void main() {
     });
   });
 
+  testWidgets('N12: la data dell\'header legge clockProvider (orologio iniettabile)', (
+    tester,
+  ) async {
+    final KitePreferences prefs = await _freshPrefs();
+    await tester.pumpWidget(
+      _appWith(
+        db,
+        prefs,
+        extraOverrides: [
+          clockProvider.overrideWithValue(() => DateTime(2026, 8, 31, 12)),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 31 agosto 2026 è un lunedì — `_Header._dateLabel` in home_screen.dart.
+    expect(find.text('MONDAY 31 AUGUST'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
   testWidgets(
     'secondary spot row: mock tiles are gone (fase 2 final fix, Important 3 — '
     'fake wind + dead-end nav to a non-uuid mock id), "+ aggiungi spot" stays',

@@ -302,8 +302,10 @@ final lastSessionTrackProvider = FutureProvider.autoDispose
 
 /// Istante corrente osservabile: `main.dart` lo invalida su resume, così i
 /// rollup temporali si ricalcolano invece di restare congelati al primo
-/// build (A41). Override nei test per un clock fisso.
-final appClockProvider = Provider<DateTime>((ref) => DateTime.now());
+/// build (A41). Legge l'ora da [clockProvider] (N12), così un override del
+/// clock nei test fissa anche questo istante; resta overridabile in proprio
+/// con `overrideWithValue` per chi vuole solo un istante fisso.
+final appClockProvider = Provider<DateTime>((ref) => ref.watch(clockProvider)());
 
 // ── Gear rollup (9.1 Gear quiver) ──────────────────────────────────────────
 

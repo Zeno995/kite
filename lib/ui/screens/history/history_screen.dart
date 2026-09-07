@@ -85,7 +85,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = context.kiteColors;
-    final DateTime now = DateTime.now();
+    final DateTime now = ref.watch(clockProvider)();
 
     final AsyncValue<List<SessionListItem>> sessionsAsync = ref.watch(
       sessionsStreamProvider,

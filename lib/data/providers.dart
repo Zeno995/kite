@@ -120,3 +120,9 @@ final preferencesProvider = Provider<KitePreferences>((ref) {
 final unitsProvider = Provider<UnitFormat>(
   (ref) => UnitFormat(UnitSystem.fromPref(ref.watch(preferencesProvider).units)),
 );
+
+/// Orologio iniettabile (N12): ogni schermata/provider che ragiona su "adesso"
+/// (History periodi, Home header, thirtyDayStatsProvider, Gear sessions/
+/// month) legge `ref.watch(clockProvider)()` invece di `DateTime.now()`,
+/// così i test fissano la data (bordi di mese, cambio anno) con un override.
+final clockProvider = Provider<DateTime Function()>((_) => DateTime.now);
