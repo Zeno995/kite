@@ -1437,12 +1437,29 @@ void main() {
       await tester.tap(find.byKey(const Key('postDetailSendButton')));
       await tester.pump();
 
+      // Fix round 1 — il campo NON si disabilita durante l'invio: con
+      // `enabled: false` perderebbe il fuoco e su rete lenta la tastiera si
+      // chiuderebbe e riaprirebbe da sola. Resta scrivibile e tiene il fuoco.
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, isNot(false));
+      expect(
+        tester.binding.focusManager.primaryFocus,
+        tester.state<EditableTextState>(find.byType(EditableText)).widget.focusNode,
+      );
+      await tester.enterText(find.byType(TextField), 'Grande! e pure lungo');
+      await tester.pump();
+
       api.commentGate!.complete();
       await tester.pumpAndSettle();
 
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.text('Grande!'), findsOneWidget);
       expect(api.commentsBySession['feed-sofia-1'], hasLength(3));
+      // Il testo digitato mentre l'invio era in volo non viene cancellato
+      // dalla `clear` di fine invio.
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Grande! e pure lungo',
+      );
     });
 
     testWidgets('N322: post già reagito → "▲ SENT IT · N" in outline, non il primario ambra', (

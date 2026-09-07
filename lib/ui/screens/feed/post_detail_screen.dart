@@ -135,14 +135,18 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
   }
 
   Future<void> _handleSend() async {
-    final String text = _composerController.text.trim();
+    final String raw = _composerController.text;
+    final String text = raw.trim();
     if (text.isEmpty || _sending) return;
     final bool signedIn = await ensureSignedIn(context, ref);
     if (!signedIn || !mounted) return;
     setState(() => _sending = true);
     try {
       await addFeedComment(_container, widget.postId, text);
-      _composerController.clear();
+      // Fix round 1 — il campo resta scrivibile durante l'invio: si svuota
+      // solo se contiene ancora esattamente il testo appena inviato, così
+      // quello digitato nel frattempo non sparisce.
+      if (_composerController.text == raw) _composerController.clear();
       if (mounted) FocusScope.of(context).unfocus();
     } on FeedValidationException catch (e) {
       if (mounted) _showToast(context, e.message);
@@ -932,7 +936,12 @@ class _Composer extends StatelessWidget {
             Expanded(
               child: TextField(
                 controller: controller,
-                enabled: !sending,
+                // Fix round 1 — il campo resta abilitato durante l'invio: con
+                // `enabled: !sending` il TextField perde il fuoco per tutta la
+                // durata di `addFeedComment`, quindi su rete lenta la tastiera
+                // si chiude e si riapre da sola mentre si manda il proprio
+                // commento. Il doppio invio è già impedito dal bottone
+                // disabilitato e dalla guardia `_sending` in `_handleSend`.
                 onSubmitted: (_) => onSend(),
                 textInputAction: TextInputAction.send,
                 style: TextStyle(
