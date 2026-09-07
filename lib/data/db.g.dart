@@ -2175,6 +2175,7 @@ abstract class _$KiteDb extends GeneratedDatabase {
   late final $SessionGearTable sessionGear = $SessionGearTable(this);
   late final $SyncOutboxTable syncOutbox = $SyncOutboxTable(this);
   late final SessionDao sessionDao = SessionDao(this as KiteDb);
+  late final GearDao gearDao = GearDao(this as KiteDb);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();

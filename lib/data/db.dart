@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../domain/sport.dart';
+import 'gear_dao.dart';
 import 'session_dao.dart';
 
 part 'db.g.dart';
@@ -112,7 +113,7 @@ class SyncOutbox extends Table {
 
 @DriftDatabase(
   tables: [Sessions, GearItems, SessionGear, SyncOutbox],
-  daos: [SessionDao],
+  daos: [SessionDao, GearDao],
 )
 class KiteDb extends _$KiteDb {
   KiteDb(super.e);

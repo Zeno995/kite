@@ -277,4 +277,56 @@ void main() {
 
     await _settle(tester);
   });
+
+  testWidgets('+ ADD GEAR opens the editor and saving inserts a real quiver item', (tester) async {
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('+ ADD GEAR'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('gear-name-field')), findsOneWidget);
+
+    await tester.tap(find.text('KITE'));
+    await tester.enterText(find.byKey(const ValueKey('gear-name-field')), 'North Reach');
+    await tester.enterText(find.byKey(const ValueKey('gear-size-field')), '9.0');
+    await tester.tap(find.byKey(const ValueKey('gear-save-button')));
+    await tester.pumpAndSettle();
+
+    final List<GearRow> rows = await db.select(db.gearItems).get();
+    expect(rows, hasLength(1));
+    expect(rows.single.kind, 'kite');
+    expect(rows.single.name, 'North Reach');
+    expect(find.text('North Reach'), findsOneWidget);
+    expect(find.text('No gear yet — add your quiver'), findsNothing);
+
+    await _settle(tester);
+  });
+
+  testWidgets('the header + is a real button too; tapping a row opens the editor and Delete removes it', (
+    tester,
+  ) async {
+    await _insertGear(db, id: 'g1', kind: 'wing', name: 'Duotone Slick 4.5', sizeLabel: '4.5');
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    // `hasFlag` is deprecated on this Flutter (3.41) — `flagsCollection` is
+    // the analyze-clean spelling, same as `profile_paywall_test.dart`.
+    final SemanticsHandle handle = tester.ensureSemantics();
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('gear-add-button'))).flagsCollection.isButton,
+      isTrue,
+    );
+    handle.dispose();
+
+    await tester.tap(find.byKey(const ValueKey('gear-featured-card')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('gear-delete-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+
+    expect(await db.select(db.gearItems).get(), isEmpty);
+    expect(find.text('No gear yet — add your quiver'), findsOneWidget);
+    await _settle(tester);
+  });
 }
