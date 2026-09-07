@@ -24,6 +24,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../core/kite_log.dart';
+import '../../dev/dev_seed.dart' show kDevSeedIdPrefix;
 import '../../domain/session_metrics.dart';
 import '../../domain/sport.dart';
 import '../../metrics/thresholds.dart';
@@ -480,6 +481,11 @@ class SyncService {
   /// programmazione, non uno stato d'uso — la UI passa sempre dal gate
   /// `ensureSignedIn` (session_detail_screen).
   Future<void> publishSession(String id, String visibility) async {
+    // Difesa in profondità (N177): una sessione seed non deve mai raggiungere
+    // feed/leaderboard, nemmeno in debug. Errore esplicito, non un no-op.
+    if (id.startsWith(kDevSeedIdPrefix)) {
+      throw StateError('Sessione seed di sviluppo, non pubblicabile: $id');
+    }
     final String? userId = _currentUserId();
     if (userId == null) {
       throw StateError(

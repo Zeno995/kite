@@ -11,7 +11,10 @@ import 'package:kite/data/sync/outbox_dao.dart';
 import 'package:kite/data/sync/sync_api.dart';
 import 'package:kite/data/sync/sync_service.dart';
 import 'package:kite/domain/session_metrics.dart';
+import 'package:kite/domain/session_summary.dart';
+import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/metrics_engine.dart';
+import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/metrics/thresholds.dart';
 
 import '../fixtures/fake_sync_api.dart';
@@ -155,6 +158,23 @@ void main() {
 
       expect(fake.metrics[id]!.jumpCount, 2);
       expect(fake.metrics[id]!.maxJumpM, lessThan(kMaxPlausibleJumpM));
+    });
+
+    test('rifiuta una sessione seed di sviluppo: nessun outbox, riga intatta', () async {
+      await db.sessionDao.insertFullSession(
+        summary: SessionSummary(id: 'dev-seed-wing-pb', sport: Sport.wing, startedAt: DateTime(2026, 8, 1), durationS: 60),
+        metrics: const SessionMetrics(
+          speed: SpeedStats(maxSpeedMs: 1, avgMovingSpeedMs: 1, distanceM: 1, movingTimeS: 1),
+          jumps: [], maneuvers: [], foil: null, issues: [],
+        ),
+        cleanedTrack: const [],
+      );
+      final SyncService service = SyncService(db: db, api: FakeSyncApi(), currentUserId: () => 'user-1', autoDrain: false);
+
+      await expectLater(service.publishSession('dev-seed-wing-pb', 'public'), throwsStateError);
+
+      expect((await db.sessionDao.sessionById('dev-seed-wing-pb'))!.syncStatus, 'local');
+      expect(await db.select(db.syncOutbox).get(), isEmpty);
     });
   });
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -55,11 +56,18 @@ void main() async {
         ),
       );
     }
-    final db = KiteDb(driftDatabase(name: 'kite'));
+    // DB separato per il debug: il seed di sviluppo non può mai finire nel DB
+    // che una build Ad Hoc/release apre sullo stesso device (N177).
+    final db = KiteDb(driftDatabase(name: kDebugMode ? 'kite-dev' : 'kite'));
     final repository = SessionRepository(db);
     MethodChannelWatchSync(onPayload: repository.ingestWatchPayload);
     final prefs = await SharedPreferences.getInstance();
-    await seedDevDataIfEmpty(db);
+    if (kDebugMode) {
+      await seedDevDataIfEmpty(db);
+    } else {
+      // Difesa per i device già contaminati prima di questo cambio.
+      await purgeDevSeedData(db);
+    }
     runApp(
       ProviderScope(
         overrides: [

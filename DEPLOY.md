@@ -34,6 +34,14 @@ Solo build locale, senza upload:
 Lo script fa preflight, build, verifica del pacchetto, upload, e **solo a
 upload riuscito** incrementa il build number in `pubspec.yaml`.
 
+## Prima del field test
+
+La build debug (`flutter run`) usa il DB `kite-dev` con 4 sessioni finte
+(`lib/dev/dev_seed.dart`); la build Ad Hoc usa `kite` e all'avvio rimuove
+comunque ogni riga `dev-seed-*`. Per un field test pulito: **disinstalla la
+build debug dall'iPhone** prima di installare l'Ad Hoc (stesso bundle id),
+così anche `SharedPreferences` (onboarding, home spot) ripartono da zero.
+
 ## Perché non `ipa-store/scripts/deploy.sh`
 
 Quello script funziona per Fuel ma non per Kite, per tre motivi indipendenti:

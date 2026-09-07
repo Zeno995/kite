@@ -27,6 +27,7 @@ library;
 
 import 'dart:math';
 
+import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 
 import '../data/db.dart';
@@ -37,6 +38,26 @@ import '../domain/sport.dart';
 import '../domain/track_point.dart';
 import '../domain/watch_payload.dart';
 import '../metrics/metrics_engine.dart';
+
+/// Prefisso di TUTTI gli id inseriti dal seed (sessioni e gear): unica
+/// chiave per riconoscerli e rimuoverli fuori dal debug (N177).
+const String kDevSeedIdPrefix = 'dev-seed-';
+
+/// Rimuove ogni riga del seed (sessioni, gear, link, outbox) — chiamata da
+/// `main()` in ogni build NON debug, perché un device passato da `flutter
+/// run` a una build Ad Hoc condivide lo stesso DB `kite` e avrebbe 4
+/// sessioni finte pubblicabili. Ritorna il numero di sessioni rimosse.
+Future<int> purgeDevSeedData(KiteDb db) {
+  final String pattern = '$kDevSeedIdPrefix%';
+  return db.transaction(() async {
+    await (db.delete(db.sessionGear)
+          ..where((t) => t.sessionId.like(pattern) | t.gearId.like(pattern)))
+        .go();
+    await (db.delete(db.gearItems)..where((t) => t.id.like(pattern))).go();
+    await (db.delete(db.syncOutbox)..where((t) => t.refId.like(pattern))).go();
+    return (db.delete(db.sessions)..where((t) => t.id.like(pattern))).go();
+  });
+}
 
 /// Se il DB è vuoto, ingesta le 4 sessioni seed (+ il quiver gear seed sotto).
 /// No-op fuori da `kDebugMode` e no-op se il DB ha già almeno una sessione
