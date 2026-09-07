@@ -84,6 +84,23 @@ final class FeedScreen extends ConsumerStatefulWidget {
 class _FeedScreenState extends ConsumerState<FeedScreen> {
   bool _loadingMoreTap = false;
 
+  /// Fix round 1 — i post con un SEND IT ancora in volo. Guard di
+  /// re-entrancy per-post (non un unico `bool` come in
+  /// `post_detail_screen.dart`, dove il post aperto è uno solo): qui la
+  /// lista ne mostra molti, e reagire a due card diverse in parallelo è
+  /// legittimo; ritappare *la stessa* card no.
+  ///
+  /// Senza questa guard due tap ravvicinati sulla stessa cella, prima che la
+  /// lista si ricostruisca con `post.reacted` aggiornato, chiamavano
+  /// `toggleReaction` due volte con lo stesso `currentlyReacted` (stantio,
+  /// catturato nella closure): due `addReaction`/`removeReaction` identiche,
+  /// di cui la seconda urta l'unicità server-side `(session_id, user_id)` e
+  /// finiva nel `catch` qui sotto, mostrando "Non è stato possibile
+  /// aggiornare la reazione" su una reazione in realtà andata a buon fine.
+  /// `FeedRepository.toggleReaction` è un insert/delete secco, non un upsert
+  /// idempotente: la protezione deve stare qui.
+  final Set<String> _reactingPostIds = <String>{};
+
   /// Catturato una volta sola, come in `post_detail_screen.dart`: sopravvive
   /// allo smontaggio dello schermo, quindi le `patch` di [toggleReaction] che
   /// atterrano dopo un `await` non lanciano (audit 33, N297).
@@ -138,13 +155,21 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
   /// detail. Stesso contratto del bottone in 5.2: `ensureSignedIn` prima,
   /// errore raccontato con una SnackBar, mai inghiottito.
   Future<void> _handleSendIt(FeedPost post) async {
-    final bool signedIn = await ensureSignedIn(context, ref);
-    if (!signedIn || !mounted) return;
+    // Il flag si alza *prima* di qualunque `await` (login sheet compreso):
+    // il secondo tap di un doppio tap arriva mentre il primo è ancora
+    // sospeso, quindi alzarlo dopo l'await non chiuderebbe la finestra.
+    if (!_reactingPostIds.add(post.id)) return;
+    setState(() {});
     try {
+      final bool signedIn = await ensureSignedIn(context, ref);
+      if (!signedIn || !mounted) return;
       await toggleReaction(_container, post.id, currentlyReacted: post.reacted);
     } catch (e, st) {
       KiteLog.w('reaction', 'toggle reazione fallito su ${post.id}', error: e, stackTrace: st);
       if (mounted) _showToast(_kReactionErrorText);
+    } finally {
+      _reactingPostIds.remove(post.id);
+      if (mounted) setState(() {});
     }
   }
 
@@ -332,6 +357,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
               onTap: () => context.push(KiteRoutes.post(post.id)),
               onAvatarTap: () => showMiniProfileSheet(context, ref, userId: post.authorId),
               onSendIt: () => _handleSendIt(post),
+              reacting: _reactingPostIds.contains(post.id),
             );
           },
         ),
@@ -459,6 +485,7 @@ class _FeedCard extends StatelessWidget {
     required this.onTap,
     required this.onAvatarTap,
     required this.onSendIt,
+    required this.reacting,
   });
 
   final KiteColors colors;
@@ -475,6 +502,11 @@ class _FeedCard extends StatelessWidget {
   /// tap target a sé: la cella ha il proprio `GestureDetector` e vince
   /// l'arena sul tap della card.
   final VoidCallback onSendIt;
+
+  /// Un SEND IT su questo post è ancora in volo: la cella resta un tap
+  /// target (assorbe il tap invece di lasciarlo cadere sulla card, che
+  /// aprirebbe il post detail) ma è annunciata come disabilitata.
+  final bool reacting;
 
   @override
   Widget build(BuildContext context) {
@@ -512,7 +544,7 @@ class _FeedCard extends StatelessWidget {
                       ),
                     ),
                 ],
-                _ActionBar(colors: colors, post: post, onSendIt: onSendIt),
+                _ActionBar(colors: colors, post: post, onSendIt: onSendIt, reacting: reacting),
               ],
             ),
           ),
@@ -812,11 +844,17 @@ class _HeroRecordInline extends StatelessWidget {
 /// la cella SEND IT è un tap target a sé; la condivisione è sparita finché
 /// non esisterà (fase 3), invece di fingere un'azione morta.
 class _ActionBar extends StatelessWidget {
-  const _ActionBar({required this.colors, required this.post, required this.onSendIt});
+  const _ActionBar({
+    required this.colors,
+    required this.post,
+    required this.onSendIt,
+    required this.reacting,
+  });
 
   final KiteColors colors;
   final FeedPost post;
   final VoidCallback onSendIt;
+  final bool reacting;
 
   @override
   Widget build(BuildContext context) {
@@ -836,6 +874,7 @@ class _ActionBar extends StatelessWidget {
                   ? 'Send it, ${post.sendItCount}, già inviato'
                   : 'Send it, ${post.sendItCount}',
               onTap: onSendIt,
+              busy: reacting,
             ),
           ),
           _ActionDivider(colors: colors),
@@ -869,6 +908,7 @@ class _ActionCell extends StatelessWidget {
     required this.text,
     required this.semanticLabel,
     this.onTap,
+    this.busy = false,
   });
 
   final KiteColors colors;
@@ -880,6 +920,14 @@ class _ActionCell extends StatelessWidget {
 
   /// `null` = cella non interattiva (i commenti si aprono dal tap sulla card).
   final VoidCallback? onTap;
+
+  /// L'azione della cella è in volo. [onTap] resta agganciato apposta: un
+  /// `GestureDetector` senza recognizer non vince l'arena, quindi mettere
+  /// `onTap` a `null` qui farebbe vincere il `GestureDetector` della card e
+  /// il tap "disabilitato" aprirebbe il post detail. La re-entrancy è
+  /// bloccata a monte (`_FeedScreenState._reactingPostIds`); qui si annuncia
+  /// solo lo stato a VoiceOver.
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -900,7 +948,8 @@ class _ActionCell extends StatelessWidget {
     );
     return Semantics(
       button: onTap != null,
-      label: semanticLabel,
+      enabled: onTap == null ? null : !busy,
+      label: busy ? '$semanticLabel, invio in corso' : semanticLabel,
       excludeSemantics: true,
       child: onTap == null
           ? cell

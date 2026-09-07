@@ -206,14 +206,23 @@ class FakeFeedApi implements FeedApi {
   /// caduta lasciava un'eccezione async non gestita (N297).
   bool throwOnComment = false;
 
+  /// Quante scritture di reazione sono partite davvero — un doppio tap sulla
+  /// stessa cella send-it deve fermarsi a 1 (fix round 1): la seconda
+  /// `addReaction` con lo stesso `(session_id, user_id)` urterebbe l'unicità
+  /// server-side e farebbe comparire un errore su una reazione riuscita.
+  int addReactionCalls = 0;
+  int removeReactionCalls = 0;
+
   @override
   Future<void> addReaction({required String sessionId, required String userId}) async {
+    addReactionCalls++;
     if (throwOnReact) throw Exception('network down');
     (reactions[sessionId] ??= {}).add(userId);
   }
 
   @override
   Future<void> removeReaction({required String sessionId, required String userId}) async {
+    removeReactionCalls++;
     if (throwOnReact) throw Exception('network down');
     reactions[sessionId]?.remove(userId);
   }

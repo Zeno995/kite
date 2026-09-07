@@ -978,6 +978,47 @@ void main() {
     );
 
     testWidgets(
+      'fix round 1: doppio tap sulla stessa cella send-it → una sola scrittura, '
+      'nessun falso errore',
+      (tester) async {
+        // Senza guard di re-entrancy il secondo tap partiva prima che la card
+        // si ricostruisse con `reacted: true`, quindi con lo stesso
+        // `currentlyReacted: false` stantio: due `addReaction` identiche, la
+        // seconda contro l'unicità `(session_id, user_id)` → toast di errore
+        // su una reazione in realtà riuscita.
+        final SlowFeedApi api = SlowFeedApi()
+          ..sessions.add(
+            fakeFeedRow(id: 'p1', userId: 'u1', authorName: 'Rider 1', startedAt: fixedNow),
+          );
+
+        await tester.pumpWidget(
+          _wrap(const FeedScreen(), overrides: [...repoOverride(api), ..._signedInOverrides('me')]),
+        );
+        await tester.pumpAndSettle();
+
+        api.gate = Completer<void>();
+        await tester.tap(find.text('△ 0'));
+        await tester.pump();
+        // Secondo tap mentre la prima scrittura è ancora in volo: la cella è
+        // ancora `△ 0`, il contatore non si è mosso.
+        await tester.tap(find.text('△ 0'));
+        await tester.pump();
+        api.gate!.complete();
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(api.addReactionCalls, 1, reason: 'il secondo tap non deve arrivare al server');
+        expect(api.removeReactionCalls, 0);
+        expect(find.text('Non è stato possibile aggiornare la reazione. Riprova.'), findsNothing);
+        expect(find.text('▲ 1'), findsOneWidget);
+        expect(api.reactions['p1'], contains('me'));
+        // Il tap "bloccato" è stato assorbito dalla cella, non è caduto sulla
+        // card (che avrebbe aperto il post detail).
+        expect(find.byType(FeedScreen), findsOneWidget);
+      },
+    );
+
+    testWidgets(
       'N256: la lista è lazy — con 20 post la card 20 non è costruita finché non si scrolla',
       (tester) async {
         final FakeFeedApi api = FakeFeedApi();
