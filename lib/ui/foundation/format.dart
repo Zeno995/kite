@@ -70,6 +70,17 @@ bool isPbHeight(double? candidateHeightM, double? allTimeBestHeightM) {
   return (candidateHeightM - allTimeBestHeightM).abs() < 1e-9;
 }
 
+/// MON..SUN, indice = `DateTime.weekday - 1`.
+const List<String> kWeekdayAbbrevs = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+
+/// Etichette delle tab giorno del forecast: i bucket di `WeatherSnapshot`
+/// sono relativi (oggi/+1/+2), quindi le etichette lo sono anch'esse — mai
+/// "TUE/WED" fissi (A24). [today] è la mezzanotte locale del bucket 0.
+List<String> dayTabLabels(DateTime today) {
+  final DateTime dayAfter = DateTime(today.year, today.month, today.day + 2);
+  return ['TODAY', 'TOMORROW', kWeekdayAbbrevs[dayAfter.weekday - 1]];
+}
+
 /// Fallback quando l'utente non ha inserito un nome (onboarding step 4 è
 /// opzionale) — unica definizione per Home e Profile.
 const String kRiderFallbackName = 'Rider';

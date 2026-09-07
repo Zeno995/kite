@@ -244,9 +244,10 @@ void main() {
 
       expect(snapshot, isNotNull);
       expect(snapshot!.hourly, hasLength(2));
-      expect(snapshot.hourlyTue, hasLength(1));
-      expect(snapshot.hourlyWed, hasLength(1));
-      expect(snapshot.hourlyTue.single.windKt, 20);
+      expect(snapshot.today, DateTime(2026, 8, 4));
+      expect(snapshot.hourlyDay1, hasLength(1));
+      expect(snapshot.hourlyDay2, hasLength(1));
+      expect(snapshot.hourlyDay1.single.windKt, 20);
     });
 
     test('flags the real best-window hours via domain/weather_utils.dart bestWindow', () async {
@@ -288,7 +289,7 @@ void main() {
 
       expect(snapshot, isNotNull);
       expect(snapshot!.hourly.map((h) => h.hourLabel), ['14:00', '23:00']);
-      expect(snapshot.hourlyTue.map((h) => h.hourLabel), ['01:00']);
+      expect(snapshot.hourlyDay1.map((h) => h.hourLabel), ['01:00']);
       expect(snapshot.now.speedKt, 18);
       expect(snapshot.now.tempC, 26);
     });
@@ -335,7 +336,7 @@ void main() {
       };
       expect(bestToday, {'17:00', '18:00'}, reason: 'alle 15 la finestra 09-10 è passata');
       final Set<String> bestTomorrow = {
-        for (final h in snapshot.hourlyTue)
+        for (final h in snapshot.hourlyDay1)
           if (h.isBestWindow) h.hourLabel,
       };
       expect(bestTomorrow, {'09:00', '10:00'}, reason: 'i giorni futuri non filtrano per ora');
@@ -427,7 +428,7 @@ void main() {
 
       expect(snapshot, isNotNull);
       expect(snapshot!.hourly.map((h) => h.hourLabel), ['14:00', '23:00']);
-      expect(snapshot.hourlyTue.map((h) => h.hourLabel), ['01:00']);
+      expect(snapshot.hourlyDay1.map((h) => h.hourLabel), ['01:00']);
       expect(snapshot.now.speedKt, 18);
     });
 

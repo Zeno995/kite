@@ -87,22 +87,26 @@ class SupabaseWeatherApi implements WeatherApi {
   }
 }
 
-/// Current wind + hourly forecast for one spot, bucketed into up to 3
-/// calendar days *at the spot* (today/+1/+2) so `spot_screen.dart`'s existing TODAY/TUE/
-/// WED day-tab switcher keeps working unchanged with real data — only
-/// [hourly] (today) drives the Home hero, which has no day tabs.
+/// Current wind + hourly forecast for one spot, bucketed into up to 3 local
+/// calendar days relative to [today] (bucket 0/1/2). Only [hourly] (today)
+/// drives the Home hero, which has no day tabs.
 class WeatherSnapshot {
   const WeatherSnapshot({
     required this.now,
+    required this.today,
     required this.hourly,
-    this.hourlyTue = const [],
-    this.hourlyWed = const [],
+    this.hourlyDay1 = const [],
+    this.hourlyDay2 = const [],
   });
 
   final WindNow now;
+
+  /// Local midnight of the day [hourly] refers to — the screens derive the
+  /// day-tab labels from this, never from a hardcoded weekday.
+  final DateTime today;
   final List<HourlyForecast> hourly;
-  final List<HourlyForecast> hourlyTue;
-  final List<HourlyForecast> hourlyWed;
+  final List<HourlyForecast> hourlyDay1;
+  final List<HourlyForecast> hourlyDay2;
 }
 
 /// In cache i **rows grezzi**, non lo snapshot: `_map` deriva "Now" e il bucket
@@ -286,21 +290,27 @@ class WeatherRepository implements SessionConditionsSource {
       tempC: nowHour.tempC?.round(),
     );
 
-    final DateTime todayAtSpot = DateTime.utc(nowAtSpot.year, nowAtSpot.month, nowAtSpot.day);
+    // UTC-flagged solo per il confronto fra giorni (evita artefatti da ora
+    // legale sulla sottrazione): il campo pubblico `today` sotto usa invece
+    // il costruttore locale, per restare la "mezzanotte locale" documentata
+    // su `WeatherSnapshot.today` (E1 lo sostituirà con la mezzanotte nel
+    // fuso dello spot mantenendo la firma).
+    final DateTime todayAtSpotUtc = DateTime.utc(nowAtSpot.year, nowAtSpot.month, nowAtSpot.day);
     final List<List<_SpotHour>> buckets = [[], [], []];
     for (final _SpotHour h in hours) {
       final DateTime day = DateTime.utc(h.atSpot.year, h.atSpot.month, h.atSpot.day);
-      final int dayOffset = day.difference(todayAtSpot).inDays;
+      final int dayOffset = day.difference(todayAtSpotUtc).inDays;
       if (dayOffset >= 0 && dayOffset < buckets.length) buckets[dayOffset].add(h);
     }
 
     return WeatherSnapshot(
       now: windNow,
+      today: DateTime(nowAtSpot.year, nowAtSpot.month, nowAtSpot.day),
       // Solo il bucket di oggi filtra le finestre già chiuse (audit 45): per
       // domani e dopodomani ogni ora è ancora futura.
       hourly: _toForecast(buckets[0], nowHourAtSpot: nowAtSpot.hour),
-      hourlyTue: _toForecast(buckets[1]),
-      hourlyWed: _toForecast(buckets[2]),
+      hourlyDay1: _toForecast(buckets[1]),
+      hourlyDay2: _toForecast(buckets[2]),
     );
   }
 

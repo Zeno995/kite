@@ -202,6 +202,8 @@ void main() {
       await tester.tap(find.text('SKIP')); // 2 -> 3
       await tester.pumpAndSettle();
 
+      expect(find.textContaining('live wind'), findsNothing);
+      expect(find.textContaining('wind forecast'), findsOneWidget);
       expect(find.text('Cerca uno spot per nome.'), findsOneWidget);
       // The CTA never goes dead: with nothing selected it skips forward
       // rather than looking like a blocked step.

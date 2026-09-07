@@ -429,11 +429,11 @@ void main() {
       expect(find.text('22'), findsNothing);
     });
 
-    testWidgets('switching the TUE day tab swaps the forecast bar data to the real bucketed hours', (
+    testWidgets('switching the TOMORROW day tab swaps the forecast bar data to the real bucketed hours', (
       tester,
     ) async {
       final KitePreferences prefs = await _freshPrefs();
-      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 8));
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 7, 8));
 
       await tester.pumpWidget(
         _wrap(
@@ -442,9 +442,9 @@ void main() {
           overrides: onlineOverrides(
             spotRow: spotRow(),
             hourly: [
-              _hourAtSpot(DateTime.utc(2026, 8, 4, 8), windKn: 12),
-              _hourAtSpot(DateTime.utc(2026, 8, 4, 9), windKn: 14),
-              _hourAtSpot(DateTime.utc(2026, 8, 5, 8), windKn: 25),
+              _hourAtSpot(DateTime.utc(2026, 8, 7, 8), windKn: 12),
+              _hourAtSpot(DateTime.utc(2026, 8, 7, 9), windKn: 14),
+              _hourAtSpot(DateTime.utc(2026, 8, 8, 8), windKn: 25),
             ],
             now: fixedNow,
           ),
@@ -452,13 +452,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('TODAY'), findsOneWidget);
+      expect(find.text('SUN'), findsOneWidget);
+      expect(find.text('TUE'), findsNothing);
+      expect(find.text('WED'), findsNothing);
+
       final ForecastBars before = tester.widget<ForecastBars>(find.byType(ForecastBars));
 
-      await tester.tap(find.text('TUE'));
+      await tester.tap(find.text('TOMORROW'));
       await tester.pump();
 
       final ForecastBars after = tester.widget<ForecastBars>(find.byType(ForecastBars));
       expect(after.values, isNot(equals(before.values)));
+      expect(find.text('TOMORROW · KT'), findsOneWidget);
     });
 
     testWidgets('renders the verbatim OSM attribution footer', (tester) async {
@@ -499,6 +505,28 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('ANTEPRIMA'), findsNothing);
+    });
+
+    testWidgets('hero is labelled as a forecast, never "NOW" (N183)', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
+
+      await tester.pumpWidget(
+        _wrap(
+          _kSpotUuid,
+          prefs,
+          overrides: onlineOverrides(
+            spotRow: spotRow(),
+            hourly: [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
+            now: fixedNow,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('FORECAST NOW'), findsOneWidget);
+      expect(find.text('NOW'), findsNothing);
+      expect(find.text('Open-Meteo model · not a live station'), findsOneWidget);
     });
 
     testWidgets(

@@ -505,6 +505,10 @@ class _HomeSpotHero extends StatelessWidget {
                           ),
                         ],
                       ),
+                      if (wind != null) ...[
+                        const SizedBox(height: 8),
+                        MonoLabel('Open-Meteo forecast', color: colors.textTertiary),
+                      ],
                     ],
                   ),
                 ),

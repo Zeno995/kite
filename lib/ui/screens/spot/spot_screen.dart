@@ -36,6 +36,7 @@ import '../../../core/kite_log.dart';
 import '../../../data/community/spot_repository.dart';
 import '../../../data/community/weather_providers.dart';
 import '../../../domain/community_models.dart';
+import '../../foundation/format.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
@@ -47,8 +48,6 @@ import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/wind_rose.dart';
 import '../../shell/router.dart';
-
-const List<String> _kDayTabLabels = ['TODAY', 'TUE', 'WED'];
 
 const String _kOfflineText = 'Serve una connessione per questo spot.';
 const String _kNotFoundText = 'Spot non trovato.';
@@ -190,8 +189,9 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
         final bool weatherFailed = weatherAsync.hasError;
         final List<List<HourlyForecast>> dayForecasts = weather == null
             ? const [<HourlyForecast>[], <HourlyForecast>[], <HourlyForecast>[]]
-            : [weather.hourly, weather.hourlyTue, weather.hourlyWed];
+            : [weather.hourly, weather.hourlyDay1, weather.hourlyDay2];
         final List<HourlyForecast> activeForecast = dayForecasts[_dayIndex];
+        final List<String> dayLabels = dayTabLabels(weather?.today ?? DateTime.now());
 
         return Scaffold(
           backgroundColor: colors.bgInk,
@@ -223,6 +223,7 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
                       colors: colors,
                       forecast: activeForecast,
                       dayIndex: _dayIndex,
+                      dayLabels: dayLabels,
                       weatherFailed: weatherFailed,
                       onDayChanged: (int i) => setState(() => _dayIndex = i),
                     ),
@@ -386,7 +387,7 @@ class _NowHeroCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                MonoLabel('Now', color: colors.signal),
+                MonoLabel('Forecast now', color: colors.signal),
                 const SizedBox(height: 11),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -429,6 +430,18 @@ class _NowHeroCard extends StatelessWidget {
                     color: colors.textMuted,
                   ),
                 ),
+                const SizedBox(height: 6),
+                // Il numero è l'ora corrente del modello Open-Meteo, non una
+                // stazione: dirlo dove si legge il numero (N183).
+                Text(
+                  'Open-Meteo model · not a live station',
+                  style: TextStyle(
+                    fontFamily: 'IBMPlexMono',
+                    fontWeight: FontWeight.w400,
+                    fontSize: 9,
+                    color: colors.textTertiary,
+                  ),
+                ),
               ],
             ),
           ),
@@ -450,6 +463,7 @@ class _ForecastCard extends StatelessWidget {
     required this.colors,
     required this.forecast,
     required this.dayIndex,
+    required this.dayLabels,
     required this.onDayChanged,
     this.weatherFailed = false,
   });
@@ -457,6 +471,10 @@ class _ForecastCard extends StatelessWidget {
   final KiteColors colors;
   final List<HourlyForecast> forecast;
   final int dayIndex;
+
+  /// TODAY/TOMORROW/il vero giorno della settimana di +2 (A24) — da
+  /// `dayTabLabels`, mai fisso.
+  final List<String> dayLabels;
   final ValueChanged<int> onDayChanged;
 
   /// Vedi [_NowHeroCard.weatherFailed].
@@ -503,11 +521,11 @@ class _ForecastCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MonoLabel('${_kDayTabLabels[dayIndex]} · KT', color: colors.textTertiary),
+          MonoLabel('${dayLabels[dayIndex]} · KT', color: colors.textTertiary),
           const SizedBox(height: 12),
           KiteSegmentedControl(
             colors: colors,
-            labels: _kDayTabLabels,
+            labels: dayLabels,
             selectedIndex: dayIndex,
             onChanged: onDayChanged,
           ),

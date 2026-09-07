@@ -231,6 +231,7 @@ void main() {
       expect(find.text('HOME SPOT · DEMO'), findsNothing);
       expect(find.textContaining('dati demo, non live'), findsNothing);
       expect(find.textContaining('Meteo non disponibile'), findsNothing);
+      expect(find.text('OPEN-METEO FORECAST'), findsOneWidget);
 
       await _settle(tester);
     });

@@ -105,7 +105,7 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
           Text('Your home spot', style: onboardingH1(color: widget.colors.textPrimary)),
           const SizedBox(height: KiteSpacing.s3),
           Text(
-            'Pinned to your dashboard with live wind and the best window today.',
+            'Pinned to your dashboard with the wind forecast and the best window today.',
             style: onboardingBody(color: widget.colors.textMuted),
           ),
           const SizedBox(height: KiteSpacing.s6),
