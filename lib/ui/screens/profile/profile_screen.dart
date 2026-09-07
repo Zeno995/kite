@@ -1147,8 +1147,8 @@ class _PbCell extends StatelessWidget {
             style: TextStyle(
               fontFamily: 'IBMPlexMono',
               fontWeight: FontWeight.w500,
-              fontSize: 8.5,
-              letterSpacing: 0.12 * 8.5,
+              fontSize: 9,
+              letterSpacing: 0.12 * 9,
               color: isPb ? colors.textMuted : colors.textTertiary,
             ),
           ),

@@ -196,7 +196,16 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
                   children: [
                     BackChevron(colors: colors, onTap: () => _goBack(context)),
                     const SizedBox(width: 12),
-                    Text('Leaderboards', style: KiteText.titleLg(color: colors.textPrimary)),
+                    // N278: il titolo prende lo spazio residuo e va a capo,
+                    // invece di sfondare la riga a Dynamic Type alto.
+                    Expanded(
+                      child: Text(
+                        'Leaderboards',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: KiteText.titleLg(color: colors.textPrimary),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 20),
@@ -453,7 +462,7 @@ class _YouCard extends ConsumerWidget {
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,
-                  fontSize: 8,
+                  fontSize: 9,
                   color: colors.textTertiary,
                 ),
               ),

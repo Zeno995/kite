@@ -194,6 +194,11 @@ class _KiteAppState extends ConsumerState<KiteApp> with WidgetsBindingObserver {
       darkTheme: kiteDarkTheme,
       themeMode: ThemeMode.system,
       routerConfig: router,
+      // N278: rete di sicurezza. Sotto 1.6× ogni schermata deve reggere da
+      // sola (i widget test girano SENZA questo clamp); oltre, numerali
+      // hero e tab bar a 5 colonne non hanno più spazio fisico.
+      builder: (BuildContext context, Widget? child) =>
+          MediaQuery.withClampedTextScaling(maxScaleFactor: 1.6, child: child!),
     );
   }
 }

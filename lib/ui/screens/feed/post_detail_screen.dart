@@ -778,8 +778,8 @@ class _AuthorBadge extends StatelessWidget {
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontWeight: FontWeight.w600,
-          fontSize: 7.5,
-          letterSpacing: 0.08 * 7.5,
+          fontSize: 9,
+          letterSpacing: 0.08 * 9,
           color: colors.textTertiary,
         ),
       ),

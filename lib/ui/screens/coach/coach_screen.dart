@@ -189,8 +189,8 @@ class _ProBadge extends StatelessWidget {
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontWeight: FontWeight.w600,
-          fontSize: 8.5,
-          letterSpacing: 0.1 * 8.5,
+          fontSize: 9,
+          letterSpacing: 0.1 * 9,
           color: colors.coach,
         ),
       ),
@@ -317,8 +317,8 @@ class _ComparisonBar extends StatelessWidget {
           style: TextStyle(
             fontFamily: 'IBMPlexMono',
             fontWeight: FontWeight.w500,
-            fontSize: 8.5,
-            letterSpacing: 0.12 * 8.5,
+            fontSize: 9,
+            letterSpacing: 0.12 * 9,
             color: colors.textTertiary,
           ),
         ),
@@ -451,6 +451,9 @@ class _ProgressionCard extends StatelessWidget {
                   gridColor: colors.hairlineSubtle,
                   strongGridColor: colors.hairline,
                   labelColor: colors.textTertiary,
+                  // N280: l'annotazione passa da `TextPainter`, che ignora
+                  // il textScaler dell'albero.
+                  textScale: MediaQuery.textScalerOf(context).scale(1),
                 ),
               ),
             ),
@@ -478,6 +481,7 @@ class _ProgressionChartPainter extends CustomPainter {
     required this.gridColor,
     required this.strongGridColor,
     required this.labelColor,
+    required this.textScale,
   });
 
   final List<double> series;
@@ -487,6 +491,9 @@ class _ProgressionChartPainter extends CustomPainter {
   final Color gridColor;
   final Color strongGridColor;
   final Color labelColor;
+
+  /// Dynamic Type del contesto: `TextPainter` non lo legge da solo.
+  final double textScale;
 
   static const double _padTop = 13;
   static const double _padBottom = 6;
@@ -552,7 +559,7 @@ class _ProgressionChartPainter extends CustomPainter {
           style: TextStyle(
             color: labelColor,
             fontFamily: 'IBMPlexMono',
-            fontSize: 7.5,
+            fontSize: 9 * textScale,
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -569,7 +576,8 @@ class _ProgressionChartPainter extends CustomPainter {
   bool shouldRepaint(covariant _ProgressionChartPainter oldDelegate) =>
       oldDelegate.series != series ||
       oldDelegate.annotation != annotation ||
-      oldDelegate.lineColor != lineColor;
+      oldDelegate.lineColor != lineColor ||
+      oldDelegate.textScale != textScale;
 }
 
 // ── Next Milestone card (amber — legitimate PB-target exception) ───────────

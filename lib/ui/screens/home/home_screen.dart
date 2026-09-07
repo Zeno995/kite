@@ -459,18 +459,28 @@ class _HomeSpotHero extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 10),
+                      // N275: a Dynamic Type alto il numerale a 44px e la
+                      // caption ("Meteo non disponibile" è la stringa più
+                      // lunga) sfondavano la card. Il numerale rimpicciolisce
+                      // con `FittedBox`, la caption va a capo su 2 righe.
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text(
-                            wind == null ? '—' : '${wind.speedKt}',
-                            style: TextStyle(
-                              fontFamily: 'IBMPlexMono',
-                              fontWeight: FontWeight.w600,
-                              fontSize: 44,
-                              height: 0.86,
-                              letterSpacing: -0.04 * 44,
-                              color: colors.textPrimary,
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.bottomLeft,
+                              child: Text(
+                                wind == null ? '—' : '${wind.speedKt}',
+                                style: TextStyle(
+                                  fontFamily: 'IBMPlexMono',
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 44,
+                                  height: 0.86,
+                                  letterSpacing: -0.04 * 44,
+                                  color: colors.textPrimary,
+                                ),
+                              ),
                             ),
                           ),
                           if (wind != null) ...[
@@ -489,17 +499,22 @@ class _HomeSpotHero extends StatelessWidget {
                             ),
                           ],
                           const SizedBox(width: 8),
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Text(
-                              wind == null
-                                  ? _kNoWeatherCaption
-                                  : 'GUST ${wind.gustKt} · ${wind.dirLabel}',
-                              style: TextStyle(
-                                fontFamily: 'IBMPlexMono',
-                                fontWeight: FontWeight.w400,
-                                fontSize: 11,
-                                color: colors.textTertiary,
+                          Flexible(
+                            flex: 2,
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Text(
+                                wind == null
+                                    ? _kNoWeatherCaption
+                                    : 'GUST ${wind.gustKt} · ${wind.dirLabel}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: 'IBMPlexMono',
+                                  fontWeight: FontWeight.w400,
+                                  fontSize: 11,
+                                  color: colors.textTertiary,
+                                ),
                               ),
                             ),
                           ),
@@ -695,10 +710,20 @@ class _SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // N275: a Dynamic Type alto titolo + link non stanno su una riga da
+    // 335pt — il titolo cede lo spazio e va a capo, il link resta intero
+    // (è un tap target).
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        MonoLabel(title, color: colors.textTertiary),
+        Flexible(
+          child: MonoLabel(
+            title,
+            color: colors.textTertiary,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
         if (actionLabel != null)
           _TapLink(text: actionLabel!, color: colors.textTertiary, onTap: onTap),
       ],
@@ -1063,8 +1088,8 @@ class _SportBadge extends StatelessWidget {
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontWeight: FontWeight.w500,
-          fontSize: 8.5,
-          letterSpacing: 0.1 * 8.5,
+          fontSize: 9,
+          letterSpacing: 0.1 * 9,
           color: colors.measure,
         ),
       ),

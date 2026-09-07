@@ -774,6 +774,9 @@ class _MapPlateState extends State<_MapPlate> {
                   // 3.2x heavier in light theme with no test covering it).
                   scaleColor: colors.hairline,
                   scaleLabelColor: colors.textTertiary,
+                  // N280: la label della scala passa da `TextPainter`, che
+                  // ignora il textScaler dell'albero.
+                  textScale: MediaQuery.textScalerOf(context).scale(1),
                 ),
               ),
             )
@@ -895,7 +898,7 @@ class _ToggleChip extends StatelessWidget {
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w500,
-                  fontSize: 8.5,
+                  fontSize: 9,
                   color: active ? colors.textPrimary : colors.textTertiary,
                 ),
               ),
@@ -951,6 +954,7 @@ class _TrackPainter extends CustomPainter {
     required this.startColor,
     required this.scaleColor,
     required this.scaleLabelColor,
+    required this.textScale,
   });
 
   final List<TrackPoint> track;
@@ -962,6 +966,9 @@ class _TrackPainter extends CustomPainter {
   final Color startColor;
   final Color scaleColor;
   final Color scaleLabelColor;
+
+  /// Dynamic Type del contesto: `TextPainter` non lo legge da solo.
+  final double textScale;
 
   static const double _pad = 16;
   static const double _scaleBarPx = 50;
@@ -1068,7 +1075,7 @@ class _TrackPainter extends CustomPainter {
           text: label,
           style: TextStyle(
             fontFamily: 'IBMPlexMono',
-            fontSize: 8.5,
+            fontSize: 9 * textScale,
             color: scaleLabelColor,
           ),
         ),
@@ -1084,7 +1091,8 @@ class _TrackPainter extends CustomPainter {
       !identical(jumps, oldDelegate.jumps) ||
       mode != oldDelegate.mode ||
       trackColor != oldDelegate.trackColor ||
-      offColor != oldDelegate.offColor;
+      offColor != oldDelegate.offColor ||
+      textScale != oldDelegate.textScale;
 }
 
 // ── Best jump row + hero card ───────────────────────────────────────────
@@ -1611,7 +1619,7 @@ class _ConditionCell extends StatelessWidget {
           style: TextStyle(
             fontFamily: 'IBMPlexMono',
             fontWeight: FontWeight.w400,
-            fontSize: 8,
+            fontSize: 9,
             color: colors.textTertiary,
           ),
         ),

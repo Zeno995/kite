@@ -19,6 +19,8 @@ import 'package:kite/ui/foundation/widgets/spark_arc.dart';
 import 'package:kite/ui/screens/history/history_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'harness/phone.dart';
+
 /// Same rationale as `test/ui/home_test.dart`/`session_detail_test.dart` —
 /// `kiteDbProvider` and `preferencesProvider` need overriding (`_SessionRow`
 /// now reads `unitsProvider`, which watches `preferencesProvider`; without
@@ -497,6 +499,19 @@ void main() {
     await tester.pump();
     expect(find.text('No sessions yet — your first ride will land here'), findsOneWidget);
     expect(find.text('0 SESSIONS · 0 H ON WATER'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets('N278: 375×667 a 1.6× — header e lista senza overflow', (tester) async {
+    usePhoneSurface(tester, logical: kSmallPhoneLogicalSize, dpr: 2.0);
+    useTextScale(tester, 1.6);
+    await seedFixtures();
+    await tester.pumpWidget(await _appWith(db));
+    await tester.pumpAndSettle();
+
+    expectNoOverflow(tester);
+    expect(find.text('History'), findsOneWidget);
 
     await _settle(tester);
   });

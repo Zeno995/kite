@@ -430,6 +430,10 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
                           gridStrong: colors.hairline,
                           gridSoft: colors.hairlineSubtle,
                           chartBg: colors.bgInk,
+                          // N280: le label passano da `TextPainter`, che
+                          // ignora il textScaler dell'albero — il fattore
+                          // arriva da qui.
+                          textScale: MediaQuery.textScalerOf(context).scale(1),
                         ),
                       ),
                     ),
@@ -798,6 +802,7 @@ class _AltitudeArcPainter extends CustomPainter {
     required this.gridStrong,
     required this.gridSoft,
     required this.chartBg,
+    required this.textScale,
   });
 
   final double heightM;
@@ -822,6 +827,9 @@ class _AltitudeArcPainter extends CustomPainter {
   final Color gridStrong;
   final Color gridSoft;
   final Color chartBg;
+
+  /// Dynamic Type del contesto: `TextPainter` non lo legge da solo.
+  final double textScale;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1021,7 +1029,7 @@ class _AltitudeArcPainter extends CustomPainter {
         text: text,
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
-          fontSize: 8,
+          fontSize: 9 * textScale,
           letterSpacing: 1,
           color: color,
         ),
@@ -1039,7 +1047,8 @@ class _AltitudeArcPainter extends CustomPainter {
       revealProgress != oldDelegate.revealProgress ||
       bandOpacity != oldDelegate.bandOpacity ||
       spikeOpacity != oldDelegate.spikeOpacity ||
-      isGradeC != oldDelegate.isGradeC;
+      isGradeC != oldDelegate.isGradeC ||
+      textScale != oldDelegate.textScale;
 }
 
 // ── Scrub track + transport row ────────────────────────────────────────

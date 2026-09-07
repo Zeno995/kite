@@ -513,29 +513,40 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // N278: titolo e sottotitolo dentro un `Expanded` e su max 2 righe — a
+    // Dynamic Type alto la colonna a larghezza intrinseca sfondava la riga.
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('History', style: KiteText.titleLg(color: colors.textPrimary)),
-            const SizedBox(height: 8),
-            Text(
-              totalSessions == null
-                  ? '— SESSIONS · — H ON WATER'
-                  : '$totalSessions SESSIONS · ${totalHours.round()} H ON WATER',
-              style: TextStyle(
-                fontFamily: 'IBMPlexMono',
-                fontWeight: FontWeight.w400,
-                fontSize: 10,
-                color: colors.textTertiary,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'History',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: KiteText.titleLg(color: colors.textPrimary),
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                totalSessions == null
+                    ? '— SESSIONS · — H ON WATER'
+                    : '$totalSessions SESSIONS · ${totalHours.round()} H ON WATER',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w400,
+                  fontSize: 10,
+                  color: colors.textTertiary,
+                ),
+              ),
+            ],
+          ),
         ),
+        const SizedBox(width: KiteSpacing.s2),
         _FilterButton(colors: colors),
       ],
     );
@@ -645,20 +656,32 @@ class _MaxHeightChartCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              MonoLabel(
-                'Max height · last ${heights.length}',
-                color: colors.textTertiary,
+              // N278: a Dynamic Type alto label e badge non stanno affiancati
+              // sulla larghezza della card — entrambi cedono e vanno a capo.
+              Flexible(
+                child: MonoLabel(
+                  'Max height · last ${heights.length}',
+                  color: colors.textTertiary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              if (badge != null)
-                Text(
-                  badge,
-                  style: TextStyle(
-                    fontFamily: 'IBMPlexMono',
-                    fontWeight: FontWeight.w500,
-                    fontSize: 9.5,
-                    color: colors.signal,
+              if (badge != null) ...[
+                const SizedBox(width: KiteSpacing.s2),
+                Flexible(
+                  child: Text(
+                    badge,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w500,
+                      fontSize: 9.5,
+                      color: colors.signal,
+                    ),
                   ),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: 14),
@@ -672,6 +695,9 @@ class _MaxHeightChartCard extends StatelessWidget {
                       gridColor: colors.hairlineSubtle,
                       strongGridColor: colors.hairline,
                       axisLabelColor: colors.textTertiary,
+                      // N280: la label dell'asse passa da `TextPainter`, che
+                      // ignora il textScaler dell'albero.
+                      textScale: MediaQuery.textScalerOf(context).scale(1),
                     ),
                   )
                 : Center(
@@ -691,7 +717,7 @@ class _MaxHeightChartCard extends StatelessWidget {
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
-                    fontSize: 8,
+                    fontSize: 9,
                     color: colors.textTertiary,
                   ),
                 ),
@@ -700,7 +726,7 @@ class _MaxHeightChartCard extends StatelessWidget {
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
-                    fontSize: 8,
+                    fontSize: 9,
                     color: colors.textTertiary,
                   ),
                 ),
@@ -725,6 +751,7 @@ class _MaxHeightPainter extends CustomPainter {
     required this.gridColor,
     required this.strongGridColor,
     required this.axisLabelColor,
+    required this.textScale,
   });
 
   final List<double> heights;
@@ -732,6 +759,9 @@ class _MaxHeightPainter extends CustomPainter {
   final Color gridColor;
   final Color strongGridColor;
   final Color axisLabelColor;
+
+  /// Dynamic Type del contesto: `TextPainter` non lo legge da solo.
+  final double textScale;
 
   static const double _padTop = 6;
   static const double _padBottom = 8;
@@ -803,7 +833,7 @@ class _MaxHeightPainter extends CustomPainter {
         text: '${axisMax.toInt()} M',
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
-          fontSize: 7.5,
+          fontSize: 9 * textScale,
           color: axisLabelColor,
         ),
       ),
@@ -817,7 +847,8 @@ class _MaxHeightPainter extends CustomPainter {
       !identical(heights, oldDelegate.heights) ||
       lineColor != oldDelegate.lineColor ||
       gridColor != oldDelegate.gridColor ||
-      strongGridColor != oldDelegate.strongGridColor;
+      strongGridColor != oldDelegate.strongGridColor ||
+      textScale != oldDelegate.textScale;
 }
 
 // ── Session row ─────────────────────────────────────────────────────────
@@ -897,7 +928,7 @@ class _SessionRow extends ConsumerWidget {
                         style: TextStyle(
                           fontFamily: 'IBMPlexMono',
                           fontWeight: FontWeight.w400,
-                          fontSize: 8,
+                          fontSize: 9,
                           color: colors.textTertiary,
                         ),
                       ),
@@ -968,7 +999,7 @@ class _SessionRow extends ConsumerWidget {
                       style: TextStyle(
                         fontFamily: 'IBMPlexMono',
                         fontWeight: FontWeight.w400,
-                        fontSize: 8,
+                        fontSize: 9,
                         color: colors.textTertiary,
                       ),
                     ),

@@ -499,7 +499,7 @@ class _PbChip extends StatelessWidget {
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontWeight: FontWeight.w600,
-          fontSize: 8.5,
+          fontSize: 9,
           color: colors.signal,
         ),
       ),
@@ -694,7 +694,7 @@ class _SessionsPerMonthChart extends StatelessWidget {
                 b.label,
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
-                  fontSize: 8,
+                  fontSize: 9,
                   color: colors.textTertiary,
                 ),
               ),
@@ -816,7 +816,7 @@ class _GearRow extends StatelessWidget {
                     if (unit != null)
                       TextSpan(
                         text: unit,
-                        style: TextStyle(fontSize: 8, color: colors.textTertiary),
+                        style: TextStyle(fontSize: 9, color: colors.textTertiary),
                       ),
                   ],
                 ),

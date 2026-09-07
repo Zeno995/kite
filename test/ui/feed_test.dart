@@ -25,6 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../fixtures/fake_feed_api.dart';
+import 'harness/phone.dart';
 
 /// Fake [ProfileApi] — no network, same technique
 /// `test/data/profile_repository_test.dart`'s own `FakeProfileApi` uses
@@ -589,6 +590,18 @@ void main() {
   });
 
   group('FeedScreen (ui-spec §3 5.1) — real cards', () {
+    testWidgets('N278: 375×667 a 1.6× — header Feed + chip SPOT/FOLLOWING senza overflow', (tester) async {
+      usePhoneSurface(tester, logical: kSmallPhoneLogicalSize, dpr: 2.0);
+      useTextScale(tester, 1.6);
+      final FakeFeedApi api = FakeFeedApi()
+        ..sessions.add(fakeFeedRow(id: 's1', userId: 'u1', startedAt: fixedNow.subtract(const Duration(hours: 1))));
+
+      await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('renders a real post with the contract field mapping', (tester) async {
       final FakeFeedApi api = FakeFeedApi()
         ..sessions.add(

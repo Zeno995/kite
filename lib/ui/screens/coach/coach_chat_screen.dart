@@ -381,7 +381,7 @@ class _FoilTimeChart extends StatelessWidget {
   TextStyle _axisLabelStyle(KiteColors colors) => TextStyle(
     fontFamily: 'IBMPlexMono',
     fontWeight: FontWeight.w400,
-    fontSize: 8,
+    fontSize: 9,
     color: colors.textTertiary,
   );
 }

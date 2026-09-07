@@ -532,8 +532,8 @@ class _SportBadge extends StatelessWidget {
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontWeight: FontWeight.w600,
-          fontSize: 8,
-          letterSpacing: 0.1 * 8,
+          fontSize: 9,
+          letterSpacing: 0.1 * 9,
           color: isWing ? colors.measure : colors.textSecondary,
         ),
       ),
@@ -638,8 +638,8 @@ class _MetricCell extends StatelessWidget {
           style: TextStyle(
             fontFamily: 'IBMPlexMono',
             fontWeight: FontWeight.w500,
-            fontSize: 8,
-            letterSpacing: 0.1 * 8,
+            fontSize: 9,
+            letterSpacing: 0.1 * 9,
             color: colors.textTertiary,
           ),
         ),
@@ -697,8 +697,8 @@ class _HeroRecordInline extends StatelessWidget {
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w500,
-                    fontSize: 8,
-                    letterSpacing: 0.12 * 8,
+                    fontSize: 9,
+                    letterSpacing: 0.12 * 9,
                     color: colors.textMuted,
                   ),
                 ),

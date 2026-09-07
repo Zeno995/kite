@@ -13,6 +13,8 @@ import 'package:kite/ui/screens/leaderboard/leaderboard_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'harness/phone.dart';
+
 /// Fake [LeaderboardApi] — no network, same technique
 /// `test/data/leaderboard_providers_test.dart`'s own fake uses.
 class _FakeLeaderboardApi implements LeaderboardApi {
@@ -138,6 +140,19 @@ void main() {
         child: MaterialApp(theme: kiteDarkTheme, home: const LeaderboardScreen()),
       );
     }
+
+    testWidgets('N278: 375×667 a 1.6× — titolo Leaderboards senza overflow', (tester) async {
+      usePhoneSurface(tester, logical: kSmallPhoneLogicalSize, dpr: 2.0);
+      useTextScale(tester, 1.6);
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi()
+        ..rows.add(_row(rank: 1, userId: 'u1', displayName: 'Andrea Bianco', value: 14.80));
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('renders the ranked list in ascending rank order (top 3 amber, rest below)', (tester) async {
       final _FakeLeaderboardApi api = _FakeLeaderboardApi()

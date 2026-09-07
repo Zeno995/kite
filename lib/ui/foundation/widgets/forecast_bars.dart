@@ -73,7 +73,7 @@ class ForecastBars extends StatelessWidget {
                   label,
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
-                    fontSize: 8,
+                    fontSize: 9,
                     color: colors.textTertiary,
                   ),
                 ),

@@ -20,6 +20,8 @@ import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/home/home_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'harness/phone.dart';
+
 const String _kHomeSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
 
 /// Fake [SpotApi]/[WeatherApi] — no network, same technique
@@ -142,6 +144,29 @@ void main() {
   });
 
   group('Home spot hero (ui-spec §3 2.1) — real data as of T11', () {
+    testWidgets('N275: hero a 375pt e 2.0× con "Meteo non disponibile" — nessun overflow', (tester) async {
+      usePhoneSurface(tester, logical: kSmallPhoneLogicalSize, dpr: 2.0);
+      useTextScale(tester, 2.0);
+      final KitePreferences prefs = await _freshPrefs(homeSpot: _kHomeSpotUuid);
+      await tester.pumpWidget(
+        _appWith(
+          db,
+          prefs,
+          extraOverrides: [
+            spotRepositoryProvider.overrideWithValue(
+              SpotRepository(_FakeSpotApi({'id': _kHomeSpotUuid, 'name': 'Lo Stagnone', 'lat': 37.86, 'lon': 12.46, 'country': 'IT'})),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expectNoOverflow(tester);
+      expect(find.text('Meteo non disponibile'), findsOneWidget);
+
+      await _settle(tester);
+    });
+
     testWidgets('no home spot set: the whole spot band is absent, not a row of placeholders', (
       tester,
     ) async {
