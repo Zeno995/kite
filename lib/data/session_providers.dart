@@ -402,6 +402,20 @@ final gearRollupAsyncProvider = Provider<AsyncValue<List<GearRollupItem>>>((
   ]);
 });
 
+/// Retry per il ramo `error` di [gearRollupAsyncProvider] (S10, review round
+/// 1 di E6.13 — Important: quel ramo mostrava solo testo, nessuna azione,
+/// contro il vincolo globale "dove l'utente è coinvolto, stato di errore
+/// con retry"). Rilancia i tre stream drift sottostanti da zero: invalidare
+/// solo [gearRollupAsyncProvider] non basterebbe, perché quel `Provider` si
+/// limiterebbe a rileggere gli stessi [_gearItemsStreamProvider]/
+/// [_sessionGearStreamProvider]/[sessionsStreamProvider] — ancora nel loro
+/// stato d'errore se quello era transitorio ma non ancora ri-emesso.
+void retryGearRollup(WidgetRef ref) {
+  ref.invalidate(_gearItemsStreamProvider);
+  ref.invalidate(_sessionGearStreamProvider);
+  ref.invalidate(sessionsStreamProvider);
+}
+
 /// Sincrono, per i chiamanti che non distinguono il caricamento (E4.4/E4.5
 /// lo usano per popolare le sheet gear).
 final gearRollupProvider = Provider<List<GearRollupItem>>(

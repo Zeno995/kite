@@ -193,6 +193,10 @@ class _GearScreenState extends ConsumerState<GearScreen> {
                     colors: colors,
                     onAdd: () => showGearEditSheet(context, ref),
                     text: 'Quiver non disponibile — riapri l\'app',
+                    // Review round 1 (Important): il testo da solo non
+                    // basta — l'utente deve poter rilanciare gli stream
+                    // senza dover davvero riaprire l'app.
+                    onRetry: () => retryGearRollup(ref),
                   ),
                   data: (List<GearRollupItem> items) => items.isEmpty
                       ? _EmptyState(
@@ -372,6 +376,7 @@ class _EmptyState extends StatelessWidget {
     required this.colors,
     required this.onAdd,
     this.text = 'No gear yet — add your quiver',
+    this.onRetry,
   });
 
   final KiteColors colors;
@@ -382,8 +387,18 @@ class _EmptyState extends StatelessWidget {
   /// di un secondo widget quasi identico.
   final String text;
 
+  /// Review round 1 (Important) — non nullo solo dal ramo `error`: senza
+  /// azione, quel testo violava il vincolo globale "dove l'utente è
+  /// coinvolto, stato di errore con retry" (prima di N311 lo stesso errore
+  /// era addirittura mascherato da "0 ITEMS"/empty state, quindi questo
+  /// resta comunque un miglioramento). Quando presente sostituisce "+ Add
+  /// gear": nel ramo errore non c'è alcun quiver caricato su cui aggiungere
+  /// un pezzo, la sola azione sensata è rilanciare gli stream.
+  final VoidCallback? onRetry;
+
   @override
   Widget build(BuildContext context) {
+    final VoidCallback? retry = onRetry;
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: KiteSpacing.s5),
@@ -396,14 +411,16 @@ class _EmptyState extends StatelessWidget {
               style: KiteText.note(color: colors.textTertiary),
             ),
             const SizedBox(height: KiteSpacing.s5),
-            // Il CTA reale dell'empty state: `KitePrimaryButton` uppercasa
-            // la label, quindi rende esattamente `+ ADD GEAR`, e apre
-            // l'editor del quiver.
-            KitePrimaryButton(
-              colors: colors,
-              label: '+ Add gear',
-              onPressed: onAdd,
-            ),
+            // `KitePrimaryButton`/`KiteOutlineButton` uppercasano la label:
+            // rendono esattamente `+ ADD GEAR` o `RIPROVA`.
+            if (retry != null)
+              KiteOutlineButton(colors: colors, label: 'Riprova', onPressed: retry)
+            else
+              KitePrimaryButton(
+                colors: colors,
+                label: '+ Add gear',
+                onPressed: onAdd,
+              ),
           ],
         ),
       ),

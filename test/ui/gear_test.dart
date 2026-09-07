@@ -523,4 +523,44 @@ void main() {
       await _settle(tester);
     },
   );
+
+  testWidgets(
+    'Review round 1 (Important): il ramo error di gearRollupAsyncProvider '
+    'ha un vero retry, non solo testo statico',
+    (tester) async {
+      // Fa fallire `sessionsStreamProvider` una volta sola: il secondo
+      // build (dopo il tap su RIPROVA, che invalida i tre stream tramite
+      // `retryGearRollup`) restituisce dati validi — verifica che il retry
+      // rilanci davvero gli stream, non solo un provider derivato che
+      // rileggerebbe lo stesso errore.
+      int attempt = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            kiteDbProvider.overrideWithValue(db),
+            sessionsStreamProvider.overrideWith((ref) {
+              attempt++;
+              if (attempt == 1) throw Exception('boom');
+              return Stream<List<SessionListItem>>.value(const []);
+            }),
+          ],
+          child: MaterialApp(theme: kiteDarkTheme, home: const GearScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Quiver non disponibile — riapri l\'app'), findsOneWidget);
+      expect(find.text('RIPROVA'), findsOneWidget);
+      expect(find.text('+ ADD GEAR'), findsNothing);
+
+      await tester.tap(find.text('RIPROVA'));
+      await tester.pumpAndSettle();
+
+      expect(attempt, 2);
+      expect(find.text('Quiver non disponibile — riapri l\'app'), findsNothing);
+      expect(find.text('No gear yet — add your quiver'), findsOneWidget);
+
+      await _settle(tester);
+    },
+  );
 }
