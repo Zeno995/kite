@@ -901,11 +901,13 @@ String _rgbaLocal(Color color) {
 // ── Recommendation footnote (Coach-styled, real numbers) ────────────────
 
 /// ui-spec §3 9.1 sample copy: "Your best heights all come on the 6.0 in
-/// 20–24 kt. The 4.5 is under-used — 11 sessions in 3 seasons." — reused
-/// here as a *static template* per the task rule ("the phrasing is static
-/// template, the numbers real"), stripped of the wind-range fragment this
-/// codebase has no honest way to fill in (see the file doc comment's
-/// "BINDING CONTROLLER DECISION").
+/// 20–24 kt. The 4.5 is under-used — 11 sessions in 3 seasons." — the wind
+/// range is dropped (see the file doc comment's "BINDING CONTROLLER
+/// DECISION"), and "all come" is dropped too (N187): a single PB is one
+/// data point, not every best height, so the fact stated is only the PB
+/// itself. "Under-used" is likewise only said of an item that truly is —
+/// at most 20 % of the sessions logged with any gear ([_kUnderusedDivisor]
+/// below) — never the item that merely isn't the PB one.
 class _RecommendationFootnote extends StatelessWidget {
   const _RecommendationFootnote({
     required this.colors,
@@ -917,40 +919,44 @@ class _RecommendationFootnote extends StatelessWidget {
   final List<GearRollupItem> rollups;
   final double? allTimeBestHeight;
 
+  /// Un item è "under-used" solo se ha ≤ 20 % delle sessioni con gear
+  /// (N187): con 1 sessione PB e 12 sull'altra ala non c'è nulla di
+  /// sottoutilizzato da dire.
+  static const int _kUnderusedDivisor = 5;
+
   @override
   Widget build(BuildContext context) {
-    // Needs a genuine all-time-PB item plus at least one other item to call
-    // "under-used" — otherwise there's nothing honest to say, so the card
-    // is omitted rather than showing a hollow/fabricated insight.
-    if (rollups.length < 2 || allTimeBestHeight == null) {
-      return const SizedBox.shrink();
-    }
+    final double? pb = allTimeBestHeight;
+    // Needs a genuine all-time-PB item plus at least one other item to say
+    // anything — otherwise there's nothing honest to say, so the card is
+    // omitted rather than showing a hollow/fabricated insight.
+    if (rollups.length < 2 || pb == null) return const SizedBox.shrink();
 
     GearRollupItem? pbItem;
     for (final item in rollups) {
-      if (isPbHeight(item.bestHeightM, allTimeBestHeight)) {
+      if (isPbHeight(item.bestHeightM, pb)) {
         pbItem = item;
         break;
       }
     }
     if (pbItem == null) return const SizedBox.shrink();
 
-    GearRollupItem? underused;
+    final int totalSessions = rollups.fold(0, (sum, r) => sum + r.sessionCount);
+    GearRollupItem? leastUsed;
     for (final item in rollups) {
       if (identical(item, pbItem)) continue;
-      if (underused == null || item.sessionCount < underused.sessionCount) {
-        underused = item;
-      }
+      if (leastUsed == null || item.sessionCount < leastUsed.sessionCount) leastUsed = item;
     }
-    if (underused == null) return const SizedBox.shrink();
+    final GearRollupItem? underused =
+        (leastUsed != null && leastUsed.sessionCount * _kUnderusedDivisor <= totalSessions) ? leastUsed : null;
 
-    final String sessionWord = underused.sessionCount == 1
-        ? 'session'
-        : 'sessions';
-    final String copy =
-        'Your best heights all come on the ${pbItem.gear.name}. '
-        'The ${underused.gear.name} is under-used — '
-        '${underused.sessionCount} $sessionWord.';
+    // Fatti, non generalizzazioni: il PB è una misura, "all your best
+    // heights" no.
+    final String pbSentence = 'Your PB (${pb.toStringAsFixed(2)} m) came on the ${pbItem.gear.name}.';
+    final String copy = underused == null
+        ? pbSentence
+        : '$pbSentence The ${underused.gear.name} is under-used — '
+              '${underused.sessionCount} ${underused.sessionCount == 1 ? 'session' : 'sessions'} of $totalSessions.';
 
     return Container(
       key: const ValueKey('gear-recommendation-footnote'),

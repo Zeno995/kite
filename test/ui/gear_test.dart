@@ -454,4 +454,36 @@ void main() {
       await _settle(tester);
     },
   );
+
+  testWidgets('insight footnote states the PB fact and calls under-used only a ≤20% item (N187)', (tester) async {
+    await seedQuiver();
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    // 4.5: 0 sessioni su 3 con gear → davvero sottoutilizzata.
+    expect(find.textContaining('Your PB (8.42 m) came on the Duotone Slick 6.0.'), findsOneWidget);
+    expect(find.textContaining('The Duotone Slick 4.5 is under-used — 0 sessions of 3.'), findsOneWidget);
+    expect(find.textContaining('all come'), findsNothing);
+    await _settle(tester);
+  });
+
+  testWidgets('no "under-used" when the least-used item still has >20% of sessions', (tester) async {
+    // 6.0: 1 sessione (il PB); 4.5: 12 sessioni → nessun item sottoutilizzato.
+    await _insertSession(db, id: 'pb', sport: Sport.wing, startedAt: now.subtract(const Duration(days: 1)),
+      durationS: 3600, jumps: const [Jump(tTakeoffMs: 1000, airtimeMs: 2900, heightM: 8.42, landingPeakG: 1.8)]);
+    await _insertGear(db, id: 'g60', kind: 'wing', name: 'Duotone Slick 6.0', sizeLabel: '6.0');
+    await _insertGear(db, id: 'g45', kind: 'wing', name: 'Duotone Slick 4.5', sizeLabel: '4.5');
+    await _linkGear(db, 'pb', 'g60');
+    for (int i = 0; i < 12; i++) {
+      await _insertSession(db, id: 's$i', sport: Sport.wing, startedAt: now.subtract(Duration(days: 2 + i)), durationS: 3600);
+      await _linkGear(db, 's$i', 'g45');
+    }
+
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Your PB (8.42 m) came on the Duotone Slick 6.0.'), findsOneWidget);
+    expect(find.textContaining('under-used'), findsNothing);
+    await _settle(tester);
+  });
 }

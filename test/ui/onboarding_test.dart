@@ -158,6 +158,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Where are you now?'), findsOneWidget);
 
+    // N74: il livello non filtra alcuna leaderboard (get_leaderboard ignora
+    // level) — il copy non può prometterlo.
+    expect(find.textContaining('discouraging'), findsNothing);
+    expect(find.textContaining('leaderboard'), findsNothing);
+    expect(
+      find.text('Only used to calibrate Coach advice. It never gates a metric.'),
+      findsOneWidget,
+    );
+
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     expect(find.text('What do you ride?'), findsOneWidget);

@@ -71,8 +71,7 @@ class LevelStep extends StatelessWidget {
           ),
           const SizedBox(height: KiteSpacing.s3),
           Text(
-            "Only used to calibrate Coach advice and to hide leaderboards "
-            "you'd find discouraging.",
+            'Only used to calibrate Coach advice. It never gates a metric.',
             style: onboardingBody(color: colors.textMuted),
           ),
           const SizedBox(height: KiteSpacing.s8 - 2),
