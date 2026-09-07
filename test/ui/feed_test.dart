@@ -15,6 +15,7 @@ import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/domain/community_models.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/widgets/kite_avatar.dart';
+import 'package:kite/ui/foundation/widgets/kite_card.dart';
 import 'package:kite/ui/foundation/widgets/mini_profile_sheet.dart';
 import 'package:kite/ui/screens/feed/feed_screen.dart';
 import 'package:kite/ui/screens/feed/post_detail_screen.dart';
@@ -623,6 +624,12 @@ void main() {
       // Never fabricated (no spot-record backend in fase 2): the hero
       // "M · SPOT RECORD" card variant never renders for real data.
       expect(find.text('M · SPOT RECORD'), findsNothing);
+      // Nessun tracciato decorativo: la card di un post reale non contiene
+      // alcun CustomPaint (A58) finché non esiste una traccia vera.
+      expect(
+        find.descendant(of: find.byType(KiteCard), matching: find.byType(CustomPaint)),
+        findsNothing,
+      );
     });
 
     testWidgets('missing spot/metrics render the honest "—" fallback, not zeros', (tester) async {
@@ -882,6 +889,26 @@ void main() {
       expect(find.text('AUTHOR'), findsOneWidget);
       // `MonoLabel` uppercases its text.
       expect(find.text('2 COMMENTS'), findsOneWidget);
+      // A61/N179: etichetta onesta, niente airtime fabbricato, niente arco
+      // trascritto dal mockup.
+      expect(find.text('BEST JUMP · HEIGHT'), findsOneWidget);
+      expect(find.textContaining('SPOT RECORD'), findsNothing);
+      expect(find.textContaining('S AIRTIME'), findsNothing);
+      // `find.byType(CustomPaint)` da solo troverebbe anche il `CustomPaint`
+      // interno che Material dipinge per il bordo del vero `OutlinedButton`
+      // "replay this jump" qui sotto (`_ShapeBorderPaint`, sempre presente
+      // su qualunque bottone con `shape`) — non è l'arco decorativo rimosso.
+      // Si isola quindi il conteggio proprio del bottone e lo si sottrae dal
+      // totale della card: quel che resta deve essere zero.
+      final int customPaintsInCard = tester
+          .widgetList(find.descendant(of: find.byType(KiteCard), matching: find.byType(CustomPaint)))
+          .length;
+      final int customPaintsInButton = tester
+          .widgetList(
+            find.descendant(of: find.byType(OutlinedButton), matching: find.byType(CustomPaint)),
+          )
+          .length;
+      expect(customPaintsInCard - customPaintsInButton, 0);
     });
 
     testWidgets('signed out: tapping SEND IT opens the sign-in sheet instead of reacting', (

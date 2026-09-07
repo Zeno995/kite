@@ -375,9 +375,10 @@ class _LeaderboardLink extends StatelessWidget {
 // ── Feed card ────────────────────────────────────────────────────────────
 
 /// ui-spec §2 "Feed card" anatomy + §3 5.1's two sample cards. Marco's card
-/// (`isSpotRecord == false`) uses the 4-metric grid + map sparkline variant;
-/// Sofia's (`isSpotRecord == true`) swaps in the inline "hero jump card"
-/// variant instead of the metric row/sparkline.
+/// (`isSpotRecord == false`) uses the 4-metric grid variant — no track strip:
+/// no per-post track series exists server-side (A58); Sofia's
+/// (`isSpotRecord == true`) swaps in the inline "hero jump card" variant
+/// instead of the metric row/sparkline.
 class _FeedCard extends StatelessWidget {
   const _FeedCard({
     required this.colors,
@@ -416,7 +417,6 @@ class _FeedCard extends StatelessWidget {
                 if (post.isSpotRecord)
                   _HeroRecordInline(colors: colors, post: post)
                 else ...[
-                  _MapSparklineStrip(colors: colors),
                   _MetricRow(colors: colors, post: post),
                   if (post.captionIt != null)
                     Padding(
@@ -537,114 +537,6 @@ class _SportBadge extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Track/route sparkline strip on `bg.map` — ui-spec §2 "Feed card": "Optional
-/// track sparkline strip (84–88px tall, `bg.map`)". Reproduces the mockup's
-/// exact SVG path (~line 554, viewBox 372×84) rather than a generic squiggle,
-/// since this is a fixed mock post with a fixed illustrative path, not real
-/// track telemetry.
-class _MapSparklineStrip extends StatelessWidget {
-  const _MapSparklineStrip({required this.colors});
-
-  final KiteColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 84,
-      decoration: BoxDecoration(
-        color: colors.bgMap,
-        border: Border(
-          top: BorderSide(color: colors.hairlineSubtle),
-          bottom: BorderSide(color: colors.hairlineSubtle),
-        ),
-      ),
-      child: CustomPaint(
-        painter: _TrackSparklinePainter(
-          trackColor: colors.measure,
-          dotColor: colors.signal,
-        ),
-        size: Size.infinite,
-      ),
-    );
-  }
-}
-
-/// Exact control points transcribed from the mockup's SVG path
-/// `M14,68 C52,58 60,24 96,32 S152,64 182,44 S244,16 274,30 S340,60 358,42`
-/// (viewBox 372×84) — the `S` (smooth cubic) commands' implicit first
-/// control points are the reflection of the previous segment's second
-/// control point about the shared endpoint, resolved by hand here since
-/// [Path] only has explicit cubic-to.
-class _TrackSparklinePainter extends CustomPainter {
-  const _TrackSparklinePainter({required this.trackColor, required this.dotColor});
-
-  final Color trackColor;
-  final Color dotColor;
-
-  static const double _viewW = 372;
-  static const double _viewH = 84;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.width <= 0 || size.height <= 0) return;
-    final double sx = size.width / _viewW;
-    final double sy = size.height / _viewH;
-    Offset p(double x, double y) => Offset(x * sx, y * sy);
-
-    final Path path = Path()
-      ..moveTo(p(14, 68).dx, p(14, 68).dy)
-      ..cubicTo(
-        p(52, 58).dx,
-        p(52, 58).dy,
-        p(60, 24).dx,
-        p(60, 24).dy,
-        p(96, 32).dx,
-        p(96, 32).dy,
-      )
-      ..cubicTo(
-        p(132, 40).dx,
-        p(132, 40).dy,
-        p(152, 64).dx,
-        p(152, 64).dy,
-        p(182, 44).dx,
-        p(182, 44).dy,
-      )
-      ..cubicTo(
-        p(212, 24).dx,
-        p(212, 24).dy,
-        p(244, 16).dx,
-        p(244, 16).dy,
-        p(274, 30).dx,
-        p(274, 30).dy,
-      )
-      ..cubicTo(
-        p(304, 44).dx,
-        p(304, 44).dy,
-        p(340, 60).dx,
-        p(340, 60).dy,
-        p(358, 42).dx,
-        p(358, 42).dy,
-      );
-
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = trackColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..strokeCap = StrokeCap.round,
-    );
-
-    final Paint dot = Paint()..color = dotColor;
-    canvas.drawCircle(p(96, 32), 3.2, dot);
-    canvas.drawCircle(p(274, 30), 3.8, dot);
-  }
-
-  @override
-  bool shouldRepaint(covariant _TrackSparklinePainter oldDelegate) =>
-      trackColor != oldDelegate.trackColor || dotColor != oldDelegate.dotColor;
 }
 
 /// Marco's card — 4-stacked value/label pairs (ui-spec §2 "Feed card":

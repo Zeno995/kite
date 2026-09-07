@@ -429,10 +429,11 @@ class _Header extends StatelessWidget {
 
 /// ui-spec §3 5.2: "amber-bordered `SPOT RECORD · HEIGHT` card (giant
 /// numeral 62px, arc chart, `▶ REPLAY THIS JUMP` outline button)". This
-/// border + numeral + arc is one half of this screen's two permitted amber
+/// border + numeral is one half of this screen's two permitted amber
 /// "signal" instances (task rule: "5.2: SEND IT + record card family") — the
 /// replay button itself stays a plain outline per the mockup (never amber;
-/// it's not this screen's *primary* action, `SEND IT` is).
+/// it's not this screen's *primary* action, `SEND IT` is). No arc chart: no
+/// per-jump altitude profile is published (N179).
 class _RecordCard extends StatelessWidget {
   const _RecordCard({required this.colors, required this.post, required this.onReplay});
 
@@ -452,6 +453,10 @@ class _RecordCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // `isSpotRecord` è sempre false per i post reali (feed_repository.dart:
+    // 545): l'etichetta lo dice, invece di dichiarare un record inesistente.
+    final String label = post.isSpotRecord ? 'Spot record · height' : 'Best jump · height';
+    final double? airtimeS = post.airtimeS;
     return KiteCard(
       colors: colors,
       accentColor: colors.signal.withValues(alpha: 0.4),
@@ -459,7 +464,7 @@ class _RecordCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          MonoLabel('Spot record · height', color: colors.signal),
+          MonoLabel(label, color: colors.signal),
           const SizedBox(height: 14),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -485,115 +490,31 @@ class _RecordCard extends StatelessWidget {
                         color: colors.textMuted,
                       ),
                     ),
-                    const SizedBox(height: 7),
-                    Text(
-                      '${post.airtimeS?.toStringAsFixed(2) ?? '—'} S AIRTIME',
-                      style: TextStyle(
-                        fontFamily: 'IBMPlexMono',
-                        fontWeight: FontWeight.w400,
-                        fontSize: 10,
-                        color: colors.textTertiary,
+                    // Riga airtime solo quando il dato esiste (mai "— S
+                    // AIRTIME"): `feed_repository.dart:551` lo lascia null.
+                    if (airtimeS != null) ...[
+                      const SizedBox(height: 7),
+                      Text(
+                        '${airtimeS.toStringAsFixed(2)} S AIRTIME',
+                        style: TextStyle(
+                          fontFamily: 'IBMPlexMono',
+                          fontWeight: FontWeight.w400,
+                          fontSize: 10,
+                          color: colors.textTertiary,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
             ],
           ),
           const SizedBox(height: 16),
-          SizedBox(
-            height: 92,
-            width: double.infinity,
-            child: CustomPaint(
-              painter: _RecordArcPainter(
-                baselineColor: colors.hairline,
-                arcColor: colors.signal,
-                popColor: colors.measure,
-                landColor: colors.ok,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          KiteOutlineButton(
-            colors: colors,
-            label: '▶ replay this jump',
-            onPressed: onReplay,
-          ),
+          KiteOutlineButton(colors: colors, label: '▶ replay this jump', onPressed: onReplay),
         ],
       ),
     );
   }
-}
-
-/// Transcribed from the mockup's SVG (~line 611, viewBox 330×92): baseline +
-/// amber arc + apex dot + a cyan "pop" tick at the take-off end and a green
-/// "land" tick at the landing end.
-class _RecordArcPainter extends CustomPainter {
-  const _RecordArcPainter({
-    required this.baselineColor,
-    required this.arcColor,
-    required this.popColor,
-    required this.landColor,
-  });
-
-  final Color baselineColor;
-  final Color arcColor;
-  final Color popColor;
-  final Color landColor;
-
-  static const double _viewW = 330;
-  static const double _viewH = 92;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.width <= 0 || size.height <= 0) return;
-    final double sx = size.width / _viewW;
-    final double sy = size.height / _viewH;
-    Offset p(double x, double y) => Offset(x * sx, y * sy);
-
-    canvas.drawLine(
-      p(0, 84),
-      p(330, 84),
-      Paint()
-        ..color = baselineColor
-        ..strokeWidth = 1,
-    );
-
-    final Path arc = Path()
-      ..moveTo(p(24, 84).dx, p(24, 84).dy)
-      ..quadraticBezierTo(p(165, -14).dx, p(165, -14).dy, p(306, 84).dx, p(306, 84).dy);
-    canvas.drawPath(
-      arc,
-      Paint()
-        ..color = arcColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawCircle(p(165, 15), 4.5, Paint()..color = arcColor);
-
-    canvas.drawLine(
-      p(24, 76),
-      p(24, 92),
-      Paint()
-        ..color = popColor
-        ..strokeWidth = 2,
-    );
-    canvas.drawLine(
-      p(306, 76),
-      p(306, 92),
-      Paint()
-        ..color = landColor
-        ..strokeWidth = 2,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _RecordArcPainter oldDelegate) =>
-      baselineColor != oldDelegate.baselineColor ||
-      arcColor != oldDelegate.arcColor ||
-      popColor != oldDelegate.popColor ||
-      landColor != oldDelegate.landColor;
 }
 
 // ── 3-up stats ──────────────────────────────────────────────────────────
