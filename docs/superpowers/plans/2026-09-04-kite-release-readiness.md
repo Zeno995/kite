@@ -211,16 +211,16 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 
 ### E5 — Dati finti fuori dalle schermate reali  ·  [`E5-data-honesty.md`](2026-09-04-kite-release-readiness/E5-data-honesty.md)
 
-- [ ] E5.1 — Abbonamento e paywall — mock onesti dietro ANTEPRIMA (chiude: A19, C3)
-- [ ] E5.2 — Home — saluto, nome rider, card ultima sessione onesta, loading state (Home e History) (chiude: A66, A67, A100, N182)
-- [ ] E5.3 — Profilo — home spot reale, riga account, footer versione (chiude: A74, N85, N173)
-- [ ] E5.4 — Stato reale dell'Apple Watch nel Profilo (chiude: A103)
-- [ ] E5.5 — Spot e meteo — tab giorno reali, "forecast" non "now" (chiude: A24, N183)
-- [ ] E5.6 — Feed e post detail — via i disegni trascritti dal mockup (chiude: A58, A61, N179)
-- [ ] E5.7 — Sessione, replay e History — glifi e toggle coerenti con il dato (chiude: N87, N178, N180)
-- [ ] E5.8 — Modello del Watch nel payload e nell'header sessione (chiude: N181)
-- [ ] E5.9 — Seed di sviluppo isolato dalla release (chiude: N177)
-- [ ] E5.10 — Copy onesta — livello in onboarding e insight Gear (chiude: N74, N187)
+- [x] E5.1 — Abbonamento e paywall — mock onesti dietro ANTEPRIMA (chiude: A19, C3) · 96a3e59
+- [x] E5.2 — Home — saluto, nome rider, card ultima sessione onesta, loading state (Home e History) (chiude: A66, A67, A100, N182) · 111d407
+- [x] E5.3 — Profilo — home spot reale, riga account, footer versione (chiude: A74, N85, N173) · 348eda5
+- [x] E5.4 — Stato reale dell'Apple Watch nel Profilo (chiude: A103) · 098948b
+- [x] E5.5 — Spot e meteo — tab giorno reali, "forecast" non "now" (chiude: A24, N183) · 9c0076b
+- [x] E5.6 — Feed e post detail — via i disegni trascritti dal mockup (chiude: A58, A61, N179) · 45d056f
+- [x] E5.7 — Sessione, replay e History — glifi e toggle coerenti con il dato (chiude: N87, N178, N180) · 0cec197
+- [x] E5.8 — Modello del Watch nel payload e nell'header sessione (chiude: N181) · e7f478d
+- [x] E5.9 — Seed di sviluppo isolato dalla release (chiude: N177) · 7cec1fd
+- [x] E5.10 — Copy onesta — livello in onboarding e insight Gear (chiude: N74, N187) · efbe75f
 
 ### E6 — Bug UI, navigazione, accessibilità  ·  [`E6-ui-bugs.md`](2026-09-04-kite-release-readiness/E6-ui-bugs.md)
 
