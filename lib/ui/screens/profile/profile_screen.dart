@@ -76,6 +76,8 @@ import '../../../data/remote/auth_actions.dart';
 import '../../../data/remote/supabase_providers.dart';
 import '../../../data/session_providers.dart';
 import '../../../domain/community_models.dart';
+import '../../../domain/units.dart';
+import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
@@ -141,6 +143,13 @@ const List<ChoiceOption> kVisibilityOptions = [
   ChoiceOption('private', 'Privata', caption: 'Solo tu'),
   ChoiceOption('followers', 'Follower', caption: 'Chi ti segue'),
   ChoiceOption('public', 'Pubblica', caption: 'Tutti, anche senza account'),
+];
+
+/// `KitePreferences.units` — l'unico settaggio di questa card con effetto
+/// reale sui numeri mostrati (`unitsProvider`, A73).
+const List<ChoiceOption> kUnitsOptions = [
+  ChoiceOption('metric', 'Metres · knots'),
+  ChoiceOption('imperial', 'Feet · mph'),
 ];
 
 /// Tre stati distinti, non due: "nessuno spot impostato" e "spot impostato
@@ -918,14 +927,15 @@ class _EditField extends StatelessWidget {
 
 // ── 2×2 PB grid (REAL — profileStatsProvider) ───────────────────────────
 
-class _PbGrid extends StatelessWidget {
+class _PbGrid extends ConsumerWidget {
   const _PbGrid({required this.colors, required this.stats});
 
   final KiteColors colors;
   final ProfileStats stats;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final UnitFormat units = ref.watch(unitsProvider);
     return Column(
       children: [
         Row(
@@ -935,8 +945,8 @@ class _PbGrid extends StatelessWidget {
               child: _PbCell(
                 key: const ValueKey('profile-pb-best-height'),
                 colors: colors,
-                value: stats.bestHeightM?.toStringAsFixed(2) ?? '—',
-                label: 'Best height m',
+                value: stats.bestHeightM == null ? '—' : units.height(stats.bestHeightM!),
+                label: 'Best height ${units.heightUnit.toLowerCase()}',
                 isPb: true,
               ),
             ),
@@ -957,8 +967,8 @@ class _PbGrid extends StatelessWidget {
             Expanded(
               child: _PbCell(
                 colors: colors,
-                value: stats.topSpeedKt?.toStringAsFixed(1) ?? '—',
-                label: 'Top speed kt',
+                value: stats.topSpeedKt == null ? '—' : units.speedMs(stats.topSpeedKt! / kMsToKt),
+                label: 'Top speed ${units.speedUnit.toLowerCase()}',
               ),
             ),
             const SizedBox(width: 8),
@@ -1148,17 +1158,24 @@ class _SettingsCard extends ConsumerWidget {
         colors: colors,
         label: 'Units',
         trailingText: _unitsLabel(prefs.units),
+        onTap: () => unawaited(
+          pick(
+            title: 'Units',
+            options: kUnitsOptions,
+            selected: prefs.units,
+            save: prefs.setUnits,
+          ),
+        ),
       ),
+      // Inerte finché E7 non cabla `setLocale` a una localizzazione reale:
+      // niente onTap ⇒ niente chevron (vedi _SettingsRow).
       _SettingsRow(
         colors: colors,
         label: 'Lingua / Language',
         trailingText: _localeLabel(prefs.locale),
       ),
-      _SettingsRow(
-        colors: colors,
-        label: 'Appearance',
-        trailingText: 'AUTO · SUN BOOST',
-      ),
+      // 'Appearance' rimossa: il tema segue il sistema (main.dart
+      // `ThemeMode.system`) e non esiste alcuna preferenza da mostrare.
       _SettingsRow(
         colors: colors,
         label: 'Watch app',
@@ -1172,10 +1189,10 @@ class _SettingsCard extends ConsumerWidget {
         subtitle: 'How we compute height and airtime',
         onTap: () => _showToleranceSheet(context, colors),
       ),
+      // 'Export my data' torna in E4.11 con un onTap reale (GPX · JSON).
       _SettingsRow(
         colors: colors,
         label: 'Export my data',
-        trailingText: 'GPX · CSV',
       ),
       _SettingsRow(
         key: const ValueKey('profile-gear-row'),
@@ -1284,15 +1301,16 @@ class _SettingsRow extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
               ],
-              Text(
-                trailingText == null ? '›' : '$trailingText ›',
-                style: TextStyle(
-                  fontFamily: trailingText == null ? 'Archivo' : 'IBMPlexMono',
-                  fontWeight: FontWeight.w400,
-                  fontSize: trailingText == null ? 13 : 11,
-                  color: valueColor,
+              if (trailingText != null || onTap != null)
+                Text(
+                  onTap == null ? trailingText! : (trailingText == null ? '›' : '$trailingText ›'),
+                  style: TextStyle(
+                    fontFamily: trailingText == null ? 'Archivo' : 'IBMPlexMono',
+                    fontWeight: FontWeight.w400,
+                    fontSize: trailingText == null ? 13 : 11,
+                    color: valueColor,
+                  ),
                 ),
-              ),
             ],
           ),
         ),

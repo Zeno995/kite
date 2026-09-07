@@ -13,16 +13,23 @@ import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/tokens.dart';
 import 'package:kite/ui/screens/history/history_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Same rationale as `test/ui/home_test.dart`/`session_detail_test.dart` —
-/// only `kiteDbProvider` needs overriding, and every test explicitly tears
-/// the widget tree down + settles once more so Drift's `.watch()` teardown
-/// timer fires inside the test body (see those files' identical doc
-/// comments for why `flutter_test`'s "no pending Timer" assertion requires
-/// this).
-Widget _appWith(KiteDb db) {
+/// `kiteDbProvider` and `preferencesProvider` need overriding (`_SessionRow`
+/// now reads `unitsProvider`, which watches `preferencesProvider`; without
+/// an override that throws), and every test explicitly tears the widget
+/// tree down + settles once more so Drift's `.watch()` teardown timer fires
+/// inside the test body (see those files' identical doc comments for why
+/// `flutter_test`'s "no pending Timer" assertion requires this).
+Future<Widget> _appWith(KiteDb db) async {
+  SharedPreferences.setMockInitialValues(const {});
+  final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
   return ProviderScope(
-    overrides: [kiteDbProvider.overrideWithValue(db)],
+    overrides: [
+      kiteDbProvider.overrideWithValue(db),
+      preferencesProvider.overrideWithValue(prefs),
+    ],
     child: MaterialApp(theme: kiteDarkTheme, home: const HistoryScreen()),
   );
 }
@@ -161,7 +168,7 @@ void main() {
     tester,
   ) async {
     await seedFixtures();
-    await tester.pumpWidget(_appWith(db));
+    await tester.pumpWidget(await _appWith(db));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('ALL TIME'));
@@ -188,7 +195,7 @@ void main() {
 
   testWidgets('PB row shows the amber value + "M · PB" tag', (tester) async {
     await seedFixtures();
-    await tester.pumpWidget(_appWith(db));
+    await tester.pumpWidget(await _appWith(db));
     await tester.pumpAndSettle();
 
     expect(find.text('8.42'), findsOneWidget);
@@ -204,7 +211,7 @@ void main() {
     tester,
   ) async {
     await seedFixtures();
-    await tester.pumpWidget(_appWith(db));
+    await tester.pumpWidget(await _appWith(db));
     await tester.pumpAndSettle();
 
     expect(find.text('NO JUMPS'), findsOneWidget);
@@ -228,7 +235,7 @@ void main() {
     'only outside MONTH',
     (tester) async {
       await seedFixtures();
-      await tester.pumpWidget(_appWith(db));
+      await tester.pumpWidget(await _appWith(db));
       await tester.pumpAndSettle();
 
       // Default segment is MONTH — 45-days-ago session is outside the
@@ -252,7 +259,7 @@ void main() {
 
   testWidgets('chart card renders the +% · PB badge', (tester) async {
     await seedFixtures();
-    await tester.pumpWidget(_appWith(db));
+    await tester.pumpWidget(await _appWith(db));
     await tester.pumpAndSettle();
 
     // pb-session (8.42 M) and second-wing-session (5.5 M) both land inside
@@ -286,7 +293,7 @@ void main() {
         spotName: 'Lo Stagnone',
         durationS: 3600,
       );
-      await tester.pumpWidget(_appWith(db));
+      await tester.pumpWidget(await _appWith(db));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('SEASON'));
@@ -341,7 +348,7 @@ void main() {
         spotName: 'Lo Stagnone',
         durationS: 3600,
       );
-      await tester.pumpWidget(_appWith(db));
+      await tester.pumpWidget(await _appWith(db));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('ALL TIME'));
@@ -365,7 +372,7 @@ void main() {
   testWidgets('shows the quiet empty-state placeholder with no sessions', (
     tester,
   ) async {
-    await tester.pumpWidget(_appWith(db));
+    await tester.pumpWidget(await _appWith(db));
     await tester.pumpAndSettle();
 
     expect(
@@ -414,7 +421,7 @@ void main() {
         movingTimeS: 1760,
       );
 
-      await tester.pumpWidget(_appWith(db));
+      await tester.pumpWidget(await _appWith(db));
       await tester.pumpAndSettle();
 
       // 68%, non la media 35% falsata dalla sessione senza IMU. Il periodo

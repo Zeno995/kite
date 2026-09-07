@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../domain/units.dart';
 import 'db.dart';
 import 'session_repository.dart';
 
@@ -127,3 +128,9 @@ class KitePreferences {
 final preferencesProvider = Provider<KitePreferences>((ref) {
   throw UnimplementedError('preferencesProvider non è stato sovrascritto');
 });
+
+/// Formatter unità corrente — si ricostruisce con `preferencesProvider`
+/// (che le righe settings invalidano dopo `setUnits`).
+final unitsProvider = Provider<UnitFormat>(
+  (ref) => UnitFormat(UnitSystem.fromPref(ref.watch(preferencesProvider).units)),
+);

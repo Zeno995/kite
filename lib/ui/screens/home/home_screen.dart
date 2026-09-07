@@ -34,8 +34,8 @@ import '../../../domain/community_models.dart';
 import '../../../domain/jump.dart';
 import '../../../domain/sport.dart';
 import '../../../domain/track_point.dart';
+import '../../../domain/units.dart';
 import '../../../platform/watch_status.dart';
-import '../../foundation/format.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/forecast_bars.dart';
@@ -757,7 +757,7 @@ class _EmptyLastSessionCard extends StatelessWidget {
   }
 }
 
-class _LastSessionCard extends StatelessWidget {
+class _LastSessionCard extends ConsumerWidget {
   const _LastSessionCard({
     required this.colors,
     required this.session,
@@ -803,22 +803,23 @@ class _LastSessionCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final UnitFormat units = ref.watch(unitsProvider);
     final List<Jump> jumps = session.metrics.jumps;
     final bool hasJumps = jumps.isNotEmpty;
     final double? heroHeight = hasJumps
         ? jumps.map((j) => j.heightM).reduce((a, b) => a > b ? a : b)
         : null;
-    final String heightStr = heroHeight?.toStringAsFixed(2) ?? '—';
+    final String heightStr = heroHeight == null ? '—' : units.height(heroHeight);
     final String unitCaption = !hasJumps
         ? 'NO JUMPS'
-        : (isPB ? 'M · PB' : 'M');
+        : (isPB ? '${units.heightUnit} · PB' : units.heightUnit);
     final String spotLabel = (session.spotName ?? '—').toUpperCase();
     final String metaCaption =
         '$spotLabel · ${_durationLabel(session.durationS)} · '
         '${jumps.length} JUMP${jumps.length == 1 ? '' : 'S'}';
     final int foilTimeS = session.metrics.foil?.foilTimeS ?? 0;
-    final double topSpeedKt = session.metrics.speed.maxSpeedMs * kMsToKt;
+    final String topSpeedStr = units.speedMs(session.metrics.speed.maxSpeedMs);
 
     return Semantics(
       button: true,
@@ -928,8 +929,8 @@ class _LastSessionCard extends StatelessWidget {
                           const SizedBox(width: 14),
                           _MiniStat(
                             colors: colors,
-                            value: topSpeedKt.toStringAsFixed(1),
-                            label: 'Kt',
+                            value: topSpeedStr,
+                            label: units.speedUnit,
                           ),
                         ],
                       ),

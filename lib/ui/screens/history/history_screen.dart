@@ -35,9 +35,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../data/providers.dart';
 import '../../../data/session_providers.dart';
 import '../../../domain/jump.dart';
 import '../../../domain/sport.dart';
+import '../../../domain/units.dart';
 import '../../../metrics/foil_metrics.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
@@ -757,7 +759,7 @@ class _MaxHeightPainter extends CustomPainter {
 /// ui-spec §2 "List rows w/ sparkline (History)": date block + mini
 /// sparkline + title/subtitle + trailing value. No-jump sessions render at
 /// 55% opacity with `—`/`NO JUMPS`.
-class _SessionRow extends StatelessWidget {
+class _SessionRow extends ConsumerWidget {
   const _SessionRow({
     required this.colors,
     required this.session,
@@ -771,12 +773,13 @@ class _SessionRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final UnitFormat units = ref.watch(unitsProvider);
     final List<Jump> jumps = session.metrics.jumps;
     final bool hasJumps = jumps.isNotEmpty;
     final double? bestHeight = _bestHeight(session);
-    final String valueStr = bestHeight?.toStringAsFixed(2) ?? '—';
-    final String unitCaption = !hasJumps ? 'NO JUMPS' : (isPB ? 'M · PB' : 'M');
+    final String valueStr = bestHeight == null ? '—' : units.height(bestHeight);
+    final String unitCaption = !hasJumps ? 'NO JUMPS' : (isPB ? '${units.heightUnit} · PB' : units.heightUnit);
     final String dayStr = session.startedAt.day.toString().padLeft(2, '0');
     final String monthAbbrev = kMonthAbbrevs[session.startedAt.month - 1];
     final String spotLabel = session.spotName ?? 'Unnamed spot';

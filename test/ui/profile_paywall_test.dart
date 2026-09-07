@@ -377,9 +377,12 @@ void main() {
 
         // Settings rows.
         expect(find.text('Units'), findsOneWidget);
-        expect(find.text('METRES · KNOTS ›'), findsOneWidget);
+        expect(find.text('METRES · KNOTS ›'), findsOneWidget); // Units è tappabile
         expect(find.text('Lingua / Language'), findsOneWidget);
-        expect(find.text('ITALIANO ›'), findsOneWidget);
+        expect(find.text('ITALIANO'), findsOneWidget); // Lingua è inerte: niente chevron
+        expect(find.text('ITALIANO ›'), findsNothing);
+        expect(find.text('Appearance'), findsNothing);
+        expect(find.text('GPX · CSV'), findsNothing); // E4.11 la ri-attiva con GPX · JSON
         expect(find.text('Watch app'), findsOneWidget);
         expect(find.text('Measurement & tolerance'), findsOneWidget);
         expect(find.text('Export my data'), findsOneWidget);
@@ -410,6 +413,37 @@ void main() {
 
       expect(prefs.sport, 'kite');
       expect(find.textContaining('KITE · INTERMEDIATE'), findsOneWidget);
+      await _settle(tester);
+    });
+
+    testWidgets('Units picker switches the PB grid to feet/mph', (tester) async {
+      _useTallSurface(tester);
+      await _insertSession(
+        db,
+        id: 's1',
+        sport: Sport.wing,
+        startedAt: DateTime.now(),
+        durationS: 3600,
+        maxSpeedMs: 10,
+        jumps: const [
+          Jump(tTakeoffMs: 1000, airtimeMs: 2000, heightM: 8.42, landingPeakG: 1.8),
+        ],
+      );
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(_profileApp(prefs, db));
+      await tester.pumpAndSettle();
+      expect(find.text('8.42'), findsOneWidget);
+
+      await tester.tap(find.text('Units'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Feet · mph'));
+      await tester.pumpAndSettle();
+
+      expect(prefs.units, 'imperial');
+      expect(find.text('27.62'), findsOneWidget);
+      expect(find.text('BEST HEIGHT FT'), findsOneWidget);
+      expect(find.text('22.4'), findsOneWidget);
+      expect(find.text('FEET · MPH ›'), findsOneWidget);
       await _settle(tester);
     });
 

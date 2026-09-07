@@ -35,6 +35,7 @@ import '../../../domain/session_metrics.dart';
 import '../../../domain/session_wind.dart';
 import '../../../domain/sport.dart';
 import '../../../domain/track_point.dart';
+import '../../../domain/units.dart';
 import '../../../metrics/foil_metrics.dart';
 import '../../../metrics/geo.dart';
 import '../../../metrics/thresholds.dart';
@@ -190,11 +191,13 @@ class _SessionDetailBody extends ConsumerWidget {
           : 'New PB +${(bestJump.heightM - previousBest).toStringAsFixed(2)} M';
     }
 
+    final UnitFormat units = ref.watch(unitsProvider);
     final List<Widget> tiles = _metricTiles(
       sport: detail.sport,
       metrics: detail.metrics,
       colors: colors,
       topSpeedDeltaKt: topSpeedDeltaKt,
+      units: units,
     );
 
     final String gearText = _gearCaption(detail.gear);
@@ -229,6 +232,7 @@ class _SessionDetailBody extends ConsumerWidget {
             track: detail.track,
             jumps: jumps,
             distanceM: detail.metrics.speed.distanceM,
+            units: units,
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(
@@ -252,6 +256,7 @@ class _SessionDetailBody extends ConsumerWidget {
                     colors: colors,
                     jump: bestJump,
                     totalJumps: jumps.length,
+                    units: units,
                     // push, not go — keeps Session Detail on the stack so
                     // back from Jump Replay returns here.
                     onReplay: () => context.push(
@@ -429,19 +434,17 @@ List<Widget> _metricTiles({
   required SessionMetrics metrics,
   required KiteColors colors,
   required double? topSpeedDeltaKt,
+  required UnitFormat units,
 }) {
-  final double topSpeedKt = metrics.speed.maxSpeedMs * kMsToKt;
+  final String topSpeed = units.speedMs(metrics.speed.maxSpeedMs);
+  final String speedLabel = 'Top speed ${units.speedUnit.toLowerCase()}';
   final Widget speedTile = topSpeedDeltaKt == null
-      ? MetricTile.plain(
-          colors: colors,
-          value: topSpeedKt.toStringAsFixed(1),
-          label: 'Top speed kt',
-        )
+      ? MetricTile.plain(colors: colors, value: topSpeed, label: speedLabel)
       : MetricTile.delta(
           colors: colors,
-          value: topSpeedKt.toStringAsFixed(1),
-          label: 'Top speed kt',
-          deltaValue: topSpeedDeltaKt.abs().toStringAsFixed(1),
+          value: topSpeed,
+          label: speedLabel,
+          deltaValue: units.speedMs(topSpeedDeltaKt.abs() / kMsToKt),
           deltaDirection: topSpeedDeltaKt >= 0
               ? DeltaDirection.up
               : DeltaDirection.down,
@@ -678,12 +681,14 @@ class _MapPlate extends StatefulWidget {
     required this.track,
     required this.jumps,
     required this.distanceM,
+    required this.units,
   });
 
   final KiteColors colors;
   final List<TrackPoint> track;
   final List<Jump> jumps;
   final double distanceM;
+  final UnitFormat units;
 
   @override
   State<_MapPlate> createState() => _MapPlateState();
@@ -698,7 +703,7 @@ class _MapPlateState extends State<_MapPlate> {
     final bool hasTrack = widget.track.length >= 2;
     final int jumpCount = widget.jumps.length;
     final String distanceLabel =
-        '${(widget.distanceM / 1000).toStringAsFixed(1)} KM';
+        '${widget.units.distanceM(widget.distanceM)} ${widget.units.distanceUnit}';
 
     return Container(
       // ui-spec §3 3.1's map-plate mockup literal is 170px, not 200px.
@@ -1078,6 +1083,7 @@ class _HeroJumpCard extends StatelessWidget {
     required this.totalJumps,
     required this.onReplay,
     required this.onShowAllJumps,
+    required this.units,
   });
 
   final KiteColors colors;
@@ -1085,6 +1091,7 @@ class _HeroJumpCard extends StatelessWidget {
   final int totalJumps;
   final VoidCallback onReplay;
   final VoidCallback onShowAllJumps;
+  final UnitFormat units;
 
   @override
   Widget build(BuildContext context) {
@@ -1116,11 +1123,11 @@ class _HeroJumpCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        jump.heightM.toStringAsFixed(2),
+                        units.height(jump.heightM),
                         style: _heroHeightStyle(colors.signal),
                       ),
                       const SizedBox(height: 7),
-                      MonoLabel('Height m', color: colors.textMuted),
+                      MonoLabel('Height ${units.heightUnit.toLowerCase()}', color: colors.textMuted),
                     ],
                   ),
                   const SizedBox(width: 14),
