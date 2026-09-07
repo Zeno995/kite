@@ -10,12 +10,14 @@ import '../../foundation/typography.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../shell/router.dart';
+import 'track_edit_sheet.dart';
 
 Future<void> showSessionMoreSheet(
   BuildContext context,
   WidgetRef ref, {
   required String sessionId,
   required bool published,
+  required bool hasRaw,
 }) {
   final KiteColors colors = context.kiteColors;
   return showModalBottomSheet<void>(
@@ -33,7 +35,21 @@ Future<void> showSessionMoreSheet(
           children: [
             MonoLabel('Sessione', color: colors.textTertiary),
             const SizedBox(height: KiteSpacing.s3),
-            // E4.10: 'Modifica traccia' — E4.11: 'Esporta GPX' vanno qui.
+            // E4.11: 'Esporta GPX' va qui.
+            SessionSheetRow(
+              rowKey: const ValueKey('session-edit-track-row'),
+              colors: colors,
+              label: 'Modifica traccia',
+              subtitle: published
+                  ? 'Rimuovi prima dalla community'
+                  : (hasRaw ? null : 'Non disponibile per questa sessione'),
+              onTap: (published || !hasRaw)
+                  ? null
+                  : () async {
+                      Navigator.of(sheetContext).pop();
+                      await showTrackEditSheet(context, ref, sessionId: sessionId);
+                    },
+            ),
             SessionSheetRow(
               rowKey: const ValueKey('session-delete-row'),
               colors: colors,

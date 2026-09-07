@@ -70,6 +70,33 @@ void main() {
     },
   );
 
+  test(
+    'SessionDetail.hasRaw segue la colonna del payload grezzo (E4.10)',
+    () async {
+      await seedDevDataIfEmpty(db);
+
+      // Il seed scrive metriche e traccia ma nessun payload grezzo: per
+      // queste righe il crop non è disponibile.
+      final before = await container.read(
+        sessionDetailProvider('dev-seed-wing-pb').future,
+      );
+      expect(before!.hasRaw, isFalse);
+
+      // Il contenuto del payload qui non conta: `hasRaw` è la proiezione
+      // `raw_payload_json IS NOT NULL`, e la colonna non viene mai letta per
+      // rispondere (è il blob più grande della tabella).
+      await (db.update(db.sessions)
+            ..where((t) => t.id.equals('dev-seed-wing-pb')))
+          .write(const SessionsCompanion(rawPayloadJson: Value('{"track":[]}')));
+      container.invalidate(sessionDetailProvider('dev-seed-wing-pb'));
+
+      final after = await container.read(
+        sessionDetailProvider('dev-seed-wing-pb').future,
+      );
+      expect(after!.hasRaw, isTrue);
+    },
+  );
+
   test('sessionDetailProvider returns null for an unknown id', () async {
     final detail = await container.read(sessionDetailProvider('nope').future);
     expect(detail, isNull);

@@ -799,6 +799,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('session-more-button')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('session-edit-track-row')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('session-delete-row')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Elimina'));

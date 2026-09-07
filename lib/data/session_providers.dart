@@ -179,6 +179,7 @@ class SessionDetail {
     required this.track,
     required this.gear,
     required this.conditions,
+    required this.hasRaw,
   });
 
   final String id;
@@ -198,6 +199,13 @@ class SessionDetail {
   /// Gear linkato a questa sessione via `SessionGear` (0..n righe — una
   /// sessione può non avere gear annotato).
   final List<GearRow> gear;
+
+  /// `true` se esiste ancora il payload grezzo del watch, cioè se la traccia
+  /// è ritagliabile (E4.10). `false` per le righe importate prima dello
+  /// schema v4 e per quelle scaricate dal server: per loro la voce «Modifica
+  /// traccia» resta visibile ma disattivata, mai un crop stimato sulla
+  /// traccia già pulita.
+  final bool hasRaw;
 
   /// Metadati e traccia arrivano da due letture proiettate ([SessionDao.metaById]
   /// e [SessionDao.trackJsonById]), mai da un `SELECT *`: la riga porta anche
@@ -220,6 +228,7 @@ class SessionDetail {
     track: decodeTrack(trackJson),
     gear: gear,
     conditions: _decodeConditions(row.id, row.conditionsJson),
+    hasRaw: row.hasRaw,
   );
 
   /// `null` (e un warning) invece di far cadere l'intero dettaglio se il blob

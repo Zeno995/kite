@@ -234,6 +234,7 @@ class _SessionDetailBody extends ConsumerWidget {
                 ref,
                 sessionId: sessionId,
                 published: liveSelf?.publishedAt != null || liveSyncStatus != 'local',
+                hasRaw: detail.hasRaw,
               ),
             ),
           ),

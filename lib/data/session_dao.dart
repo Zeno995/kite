@@ -49,6 +49,7 @@ class SessionMeta {
     required this.syncError,
     required this.publishedByUserId,
     required this.conditionsJson,
+    required this.hasRaw,
   });
 
   final String id;
@@ -69,6 +70,14 @@ class SessionMeta {
   final String? syncError;
   final String? publishedByUserId;
   final String? conditionsJson;
+
+  /// `true` se la riga porta ancora il payload grezzo del watch, cioè se di
+  /// questa sessione esiste una registrazione da ritagliare (editor di crop,
+  /// E4.10). Proiettato come `raw_payload_json IS NOT NULL`: la risposta
+  /// arriva dal DB come un booleano, il blob (qualche MB) resta dov'è —
+  /// leggerlo per poi guardare solo se è nullo vanificherebbe il motivo per
+  /// cui questa classe esclude i due blob.
+  final bool hasRaw;
 }
 
 @DriftAccessor(tables: [Sessions, GearItems, SessionGear])
@@ -452,13 +461,18 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
         ..orderBy([(t) => OrderingTerm.desc(t.startedAt)]))
       .watch();
 
+  /// `raw_payload_json IS NOT NULL` come colonna proiettata di [_metaColumns]
+  /// (vedi [SessionMeta.hasRaw]). Istanza unica: [TypedResult.read] ritrova il
+  /// valore a partire dall'espressione con cui la query è stata costruita.
+  late final Expression<bool> _hasRawColumn = sessions.rawPayloadJson.isNotNull();
+
   List<Expression<Object>> get _metaColumns => [
         sessions.id, sessions.sport, sessions.startedAt, sessions.durationS,
         sessions.spotName, sessions.spotId, sessions.notes, sessions.feeling,
         sessions.metricsJson, sessions.metricsVersion, sessions.trackVersion,
         sessions.visibility, sessions.publishedAt, sessions.clientUpdatedAt,
         sessions.syncStatus, sessions.syncError, sessions.publishedByUserId,
-        sessions.conditionsJson,
+        sessions.conditionsJson, _hasRawColumn,
       ];
 
   SessionMeta _metaFromRow(TypedResult r) => SessionMeta(
@@ -480,6 +494,7 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
         syncError: r.read(sessions.syncError),
         publishedByUserId: r.read(sessions.publishedByUserId),
         conditionsJson: r.read(sessions.conditionsJson),
+        hasRaw: r.read(_hasRawColumn) ?? false,
       );
 
   /// Lista reattiva senza `track_json` (A39). Sostituisce [watchSessions]
