@@ -41,22 +41,42 @@ enum LeaderboardPeriod {
 /// pump-rate column exists server-side (same reasoning
 /// `feed_repository.dart`'s `pumpPerMin` staying always-null documents).
 enum LeaderboardMetric {
-  height('max_jump_m', 'HEIGHT', 'M'),
-  airtime('total_airtime_s', 'AIRTIME', 'S'),
-  speed('max_speed_kn', 'SPEED', 'KT'),
-  distance('distance_m', 'DISTANCE', 'M'),
-  foilTime('foil_time_s', 'FOIL TIME', 'S');
+  height('max_jump_m', 'HEIGHT'),
+  airtime('total_airtime_s', 'AIRTIME'),
+  speed('max_speed_kn', 'SPEED'),
+  distance('distance_m', 'DISTANCE'),
+  foilTime('foil_time_s', 'FOIL TIME');
 
-  const LeaderboardMetric(this.wire, this.label, this.unitLabel);
+  const LeaderboardMetric(this.wire, this.label);
 
   /// `p_metric` wire value.
   final String wire;
   final String label;
+}
 
-  /// Unit suffix for this metric's raw value (`M`/`KT`/`S`) — the mockup's
-  /// You-card hardcoded a single `M` regardless of metric; real switching
-  /// needs the correct one per metric.
-  final String unitLabel;
+/// Valore grezzo della RPC (metri per `max_jump_m`/`distance_m`, secondi per
+/// `*_s`, nodi per `max_speed_kn`) → coppia numero/unità già pronta per la
+/// UI (N314). Nessuna conversione inventata: `distance_m` è documentato in
+/// metri lato server e `*_s` in secondi, quindi km e mm:ss sono riscritture
+/// esatte dello stesso dato, non stime.
+({String value, String unit}) formatLeaderboardValue(LeaderboardMetric metric, double raw) {
+  switch (metric) {
+    case LeaderboardMetric.height:
+      return (value: raw.toStringAsFixed(2), unit: 'M');
+    case LeaderboardMetric.speed:
+      return (value: raw.toStringAsFixed(1), unit: 'KT');
+    case LeaderboardMetric.distance:
+      return (value: (raw / 1000).toStringAsFixed(1), unit: 'KM');
+    case LeaderboardMetric.airtime:
+    case LeaderboardMetric.foilTime:
+      final int total = raw.round();
+      final int h = total ~/ 3600;
+      final int m = (total % 3600) ~/ 60;
+      final int s = total % 60;
+      return h > 0
+          ? (value: '${h}H${m.toString().padLeft(2, '0')}', unit: 'ORE')
+          : (value: '$m:${s.toString().padLeft(2, '0')}', unit: 'MIN');
+  }
 }
 
 /// Thin, network-agnostic contract for the two RPCs.
@@ -186,6 +206,9 @@ class LeaderboardRepository {
         rank: (myRow['rank'] as num).toInt(),
         name: 'You',
         sport: sport,
+        // `get_my_rank` non restituisce `user_id` (è sempre `auth.uid()`)
+        // e la riga You non apre un mini profilo di sé stessi.
+        userId: null,
         jumpsCount: null,
         valueM: (myRow['value'] as num).toDouble(),
         isYou: true,
@@ -204,6 +227,7 @@ class LeaderboardRepository {
       rank: (row['rank'] as num).toInt(),
       name: name,
       sport: sport,
+      userId: row['user_id'] as String?,
       // No jump count column in `leaderboard_mv` (T5) — never fabricated,
       // see `community_models.dart`'s doc comment on this field.
       jumpsCount: null,

@@ -49,6 +49,7 @@ import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/login_sheet.dart';
+import '../../foundation/widgets/mini_profile_sheet.dart';
 import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
@@ -60,6 +61,10 @@ import '../../shell/router.dart';
 const String _kFootnote = 'Solo sessioni pubbliche · aggiornata ogni ora';
 
 const String _kOfflineNote = 'Serve una connessione per la classifica.';
+const String kLeaderboardErrorText = 'Classifica non disponibile. Riprova.';
+const String kLeaderboardEmptyText = 'Nessuna sessione pubblicata per questo periodo.';
+const String kLeaderboardNoRankText =
+    'Non sei ancora in classifica. Pubblica una sessione pubblica per entrarci.';
 
 void _goBack(BuildContext context) {
   if (context.canPop()) {
@@ -167,14 +172,15 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
     final bool offline = ref.watch(leaderboardRepositoryProvider) == null;
     final bool signedIn = ref.watch(isSignedInProvider);
     final AsyncValue<LeaderboardPage> pageAsync = ref.watch(leaderboardProvider(query));
-    final LeaderboardPage page =
-        pageAsync.valueOrNull ?? const LeaderboardPage(entries: [], you: null);
+    final LeaderboardPage? page = pageAsync.valueOrNull;
     final AsyncValue<String> spotNameAsync = ref.watch(leaderboardSpotNameProvider(_spotId));
 
-    final List<LeaderboardEntry> topThree = page.entries.where((e) => e.rank <= 3).toList()
-      ..sort((a, b) => a.rank.compareTo(b.rank));
-    final List<LeaderboardEntry> rest = page.entries.where((e) => e.rank > 3).toList()
-      ..sort((a, b) => a.rank.compareTo(b.rank));
+    final List<LeaderboardEntry> topThree = <LeaderboardEntry>[
+      ...?page?.entries.where((e) => e.rank <= 3),
+    ]..sort((a, b) => a.rank.compareTo(b.rank));
+    final List<LeaderboardEntry> rest = <LeaderboardEntry>[
+      ...?page?.entries.where((e) => e.rank > 3),
+    ]..sort((a, b) => a.rank.compareTo(b.rank));
 
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -241,12 +247,33 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
                 const SizedBox(height: 20),
                 if (offline)
                   _OfflineCard(colors: colors)
-                else if (!signedIn)
-                  _SignInCard(colors: colors)
-                else if (page.you != null)
-                  _YouCard(colors: colors, entry: page.you!, unitLabel: metric.unitLabel),
-                const SizedBox(height: 16),
-                _RankedList(colors: colors, topThree: topThree, rest: rest),
+                else if (page == null && pageAsync.hasError)
+                  _ErrorCard(
+                    colors: colors,
+                    onRetry: () => ref.invalidate(leaderboardProvider(query)),
+                  )
+                else if (page == null)
+                  _LoadingCard(colors: colors)
+                else ...[
+                  if (!signedIn)
+                    _SignInCard(colors: colors)
+                  else if (page.you != null)
+                    _YouCard(colors: colors, entry: page.you!, metric: metric)
+                  else
+                    _NoRankCard(colors: colors),
+                  const SizedBox(height: 16),
+                  if (page.entries.isEmpty)
+                    _EmptyCard(colors: colors)
+                  else
+                    _RankedList(
+                      colors: colors,
+                      metric: metric,
+                      topThree: topThree,
+                      rest: rest,
+                      onOpenProfile: (String userId) =>
+                          showMiniProfileSheet(context, ref, userId: userId),
+                    ),
+                ],
                 const SizedBox(height: 16),
                 ToleranceNote(colors: colors, headline: null, body: _kFootnote),
               ],
@@ -372,6 +399,106 @@ class _SignInCard extends ConsumerWidget {
   }
 }
 
+/// A68 — la RPC ha fallito: mai una lista vuota al suo posto (letta come
+/// "nessuno ha pubblicato"), sempre il motivo + un retry che rilancia
+/// davvero `get_leaderboard`.
+class _ErrorCard extends StatelessWidget {
+  const _ErrorCard({required this.colors, required this.onRetry});
+
+  final KiteColors colors;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return KiteCard(
+      colors: colors,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(kLeaderboardErrorText, style: KiteText.note(color: colors.textSecondary)),
+          const SizedBox(height: KiteSpacing.s3),
+          KiteOutlineButton(colors: colors, label: 'Riprova', onPressed: onRetry),
+        ],
+      ),
+    );
+  }
+}
+
+/// A68 — prima emissione ancora in volo. Nessun numero, nessuna riga
+/// scheletro con valori finti: solo l'indicatore.
+class _LoadingCard extends StatelessWidget {
+  const _LoadingCard({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return KiteCard(
+      colors: colors,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 18),
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2, color: colors.signal),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A68 — periodo/metrica senza nessuna sessione pubblica: lo dice, invece
+/// di sparire (`_RankedList` restituiva `SizedBox.shrink`).
+class _EmptyCard extends StatelessWidget {
+  const _EmptyCard({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return KiteCard(
+      colors: colors,
+      child: Text(kLeaderboardEmptyText, style: KiteText.note(color: colors.textTertiary)),
+    );
+  }
+}
+
+/// N77 — loggato ma `get_my_rank` non restituisce righe: prima non veniva
+/// renderizzato nulla al posto della You card e il rider non capiva perché
+/// non compare. Nessun rank/valore inventato: solo la ragione e la strada
+/// per entrarci.
+class _NoRankCard extends StatelessWidget {
+  const _NoRankCard({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return KiteCard(
+      colors: colors,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(kLeaderboardNoRankText, style: KiteText.note(color: colors.textSecondary)),
+          const SizedBox(height: KiteSpacing.s3),
+          KiteOutlineButton(
+            colors: colors,
+            label: 'Le mie sessioni',
+            // `go`, non `push`: /leaderboard è una route top-level fuori
+            // dallo shell a tab, quindi la History va raggiunta ripartendo
+            // dal branch corretto (stessa regola di E6.4 per il Feed).
+            onPressed: () => context.go(KiteRoutes.history),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // ── Promoted "You" card ─────────────────────────────────────────────────────
 
 /// ui-spec §2 "Leaderboard row": the current user's row is visually
@@ -379,14 +506,15 @@ class _SignInCard extends ConsumerWidget {
 /// numeral + amber delta caption are this screen's one permitted "signal"
 /// family — the value itself stays `text.primary`.
 class _YouCard extends ConsumerWidget {
-  const _YouCard({required this.colors, required this.entry, required this.unitLabel});
+  const _YouCard({required this.colors, required this.entry, required this.metric});
 
   final KiteColors colors;
   final LeaderboardEntry entry;
-  final String unitLabel;
+  final LeaderboardMetric metric;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final ({String value, String unit}) v = formatLeaderboardValue(metric, entry.valueM);
     return KiteCard(
       colors: colors,
       accentColor: colors.signal.withValues(alpha: 0.45),
@@ -448,7 +576,7 @@ class _YouCard extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                entry.valueM.toStringAsFixed(2),
+                v.value,
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w600,
@@ -458,7 +586,7 @@ class _YouCard extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                unitLabel,
+                v.unit,
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,
@@ -482,24 +610,43 @@ class _YouCard extends ConsumerWidget {
 /// fires against non-contiguous test/edge-case data — never a fabricated
 /// gap over data that's actually adjacent).
 class _RankedList extends StatelessWidget {
-  const _RankedList({required this.colors, required this.topThree, required this.rest});
+  const _RankedList({
+    required this.colors,
+    required this.metric,
+    required this.topThree,
+    required this.rest,
+    required this.onOpenProfile,
+  });
 
   final KiteColors colors;
+  final LeaderboardMetric metric;
   final List<LeaderboardEntry> topThree;
   final List<LeaderboardEntry> rest;
+  final void Function(String userId) onOpenProfile;
 
   @override
   Widget build(BuildContext context) {
     final bool genuineGap =
         topThree.isNotEmpty && rest.isNotEmpty && (rest.first.rank - topThree.last.rank) > 1;
 
-    final List<Widget> rows = [
-      for (final entry in topThree) _RankedRow(colors: colors, entry: entry, isTopThree: true),
-      if (genuineGap) _GapDivider(colors: colors),
-      for (final entry in rest) _RankedRow(colors: colors, entry: entry, isTopThree: false),
-    ];
+    _RankedRow row(LeaderboardEntry entry, {required bool isTopThree}) {
+      final String? userId = entry.userId;
+      return _RankedRow(
+        colors: colors,
+        entry: entry,
+        metric: metric,
+        isTopThree: isTopThree,
+        // Nessun id (righe mock): riga non tappabile, mai un tap che non
+        // apre nulla.
+        onTap: userId == null ? null : () => onOpenProfile(userId),
+      );
+    }
 
-    if (rows.isEmpty) return const SizedBox.shrink();
+    final List<Widget> rows = [
+      for (final entry in topThree) row(entry, isTopThree: true),
+      if (genuineGap) _GapDivider(colors: colors),
+      for (final entry in rest) row(entry, isTopThree: false),
+    ];
 
     final List<Widget> withDividers = [];
     for (var i = 0; i < rows.length; i++) {
@@ -545,11 +692,22 @@ class _GapDivider extends StatelessWidget {
 }
 
 class _RankedRow extends StatelessWidget {
-  const _RankedRow({required this.colors, required this.entry, required this.isTopThree});
+  const _RankedRow({
+    required this.colors,
+    required this.entry,
+    required this.metric,
+    required this.isTopThree,
+    required this.onTap,
+  });
 
   final KiteColors colors;
   final LeaderboardEntry entry;
+  final LeaderboardMetric metric;
   final bool isTopThree;
+
+  /// `null` — riga non tappabile (mock senza `userId`); N78 apre il mini
+  /// profilo del rider quando presente.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -560,63 +718,92 @@ class _RankedRow extends StatelessWidget {
     final String metaCaption = entry.jumpsCount != null
         ? '${entry.sport.name.toUpperCase()} · ${entry.jumpsCount} JUMPS'
         : entry.sport.name.toUpperCase();
+    final ({String value, String unit}) v = formatLeaderboardValue(metric, entry.valueM);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          SizedBox(
-            width: 34,
-            child: Text(
-              entry.rank.toString().padLeft(2, '0'),
-              style: TextStyle(
-                fontFamily: 'IBMPlexMono',
-                fontWeight: isTopThree ? FontWeight.w600 : FontWeight.w500,
-                fontSize: isTopThree ? 17 : 15,
-                color: isTopThree ? colors.signal : colors.textTertiary,
-              ),
-            ),
-          ),
-          KiteAvatar(colors: colors, avatarUrl: entry.avatarUrl, name: entry.name, size: 32),
-          const SizedBox(width: 13),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  entry.name,
-                  style: TextStyle(
-                    fontFamily: 'Archivo',
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                    color: colors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  metaCaption,
+    return Semantics(
+      button: onTap != null,
+      label: onTap == null ? null : '${entry.name} — apri il profilo',
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: 34,
+                child: Text(
+                  entry.rank.toString().padLeft(2, '0'),
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
-                    fontWeight: FontWeight.w400,
-                    fontSize: 9,
-                    color: isWing ? colors.measure : colors.textTertiary,
+                    fontWeight: isTopThree ? FontWeight.w600 : FontWeight.w500,
+                    fontSize: isTopThree ? 17 : 15,
+                    color: isTopThree ? colors.signal : colors.textTertiary,
                   ),
                 ),
-              ],
-            ),
+              ),
+              KiteAvatar(colors: colors, avatarUrl: entry.avatarUrl, name: entry.name, size: 32),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      entry.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Archivo',
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      metaCaption,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexMono',
+                        fontWeight: FontWeight.w400,
+                        fontSize: 9,
+                        color: isWing ? colors.measure : colors.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    v.value,
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w600,
+                      fontSize: isTopThree ? 19 : 17,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    v.unit,
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w400,
+                      fontSize: 9,
+                      color: colors.textTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-          Text(
-            entry.valueM.toStringAsFixed(2),
-            style: TextStyle(
-              fontFamily: 'IBMPlexMono',
-              fontWeight: FontWeight.w600,
-              fontSize: isTopThree ? 19 : 17,
-              color: colors.textPrimary,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

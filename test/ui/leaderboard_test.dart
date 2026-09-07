@@ -9,6 +9,7 @@ import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/widgets/kite_avatar.dart';
 import 'package:kite/ui/foundation/widgets/kite_chips.dart';
+import 'package:kite/ui/foundation/widgets/mini_profile_sheet.dart';
 import 'package:kite/ui/screens/leaderboard/leaderboard_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -22,6 +23,10 @@ class _FakeLeaderboardApi implements LeaderboardApi {
   Map<String, dynamic>? myRankRow;
   final List<String> callLog = [];
 
+  /// A68 — fa fallire `get_leaderboard` come farebbe la RPC reale su
+  /// matview non aggiornata / timeout / permessi.
+  bool throwOnFetch = false;
+
   @override
   Future<List<Map<String, dynamic>>> fetchLeaderboard({
     required String period,
@@ -31,6 +36,7 @@ class _FakeLeaderboardApi implements LeaderboardApi {
     int limit = 50,
   }) async {
     callLog.add('fetchLeaderboard:$period:$sport:$metric:${spotId ?? '-'}');
+    if (throwOnFetch) throw Exception('rpc get_leaderboard failed');
     final List<Map<String, dynamic>> sorted = List.of(rows)
       ..sort((a, b) => (a['rank'] as int).compareTo(b['rank'] as int));
     return sorted;
@@ -416,6 +422,125 @@ void main() {
 
       expect(find.byType(KiteAvatar), findsWidgets);
       expect(find.text('A'), findsWidgets);
+    });
+
+    testWidgets('A68: la RPC che fallisce mostra errore + RIPROVA, mai una classifica vuota', (
+      tester,
+    ) async {
+      usePhoneSurface(tester);
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi()..throwOnFetch = true;
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Classifica non disponibile. Riprova.'), findsOneWidget);
+      expect(find.text('RIPROVA'), findsOneWidget);
+      expect(find.text('Nessuna sessione pubblicata per questo periodo.'), findsNothing);
+
+      // Il retry ri-esegue davvero la RPC: dopo il fix del fake la lista appare.
+      api
+        ..throwOnFetch = false
+        ..rows.add(_row(rank: 1, userId: 'u1', displayName: 'Andrea Bianco', value: 14.80));
+      await tester.tap(find.text('RIPROVA'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Classifica non disponibile. Riprova.'), findsNothing);
+      expect(find.text('Andrea Bianco'), findsOneWidget);
+    });
+
+    testWidgets('A68: nessuna riga per il periodo → copy di vuoto esplicita, non una lista muta', (
+      tester,
+    ) async {
+      usePhoneSurface(tester);
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi();
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nessuna sessione pubblicata per questo periodo.'), findsOneWidget);
+    });
+
+    testWidgets('N77: loggato ma senza rank → card "non sei ancora in classifica"', (tester) async {
+      usePhoneSurface(tester);
+      // `myRankRow` resta null: `get_my_rank` non restituisce righe per chi
+      // non ha ancora pubblicato nulla in questo periodo.
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi()
+        ..rows.add(_row(rank: 1, userId: 'other', displayName: 'Andrea Bianco', value: 14.80));
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(
+        wrapOnline(
+          prefs,
+          api,
+          extra: [
+            authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient(_fakeUser('me')))),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Non sei ancora in classifica. Pubblica una sessione pubblica per entrarci.'),
+        findsOneWidget,
+      );
+      expect(find.text('ACCEDI'), findsNothing);
+      expect(find.text('You'), findsNothing);
+    });
+
+    testWidgets('N78: tap su una riga apre il mini profilo di quel rider', (tester) async {
+      usePhoneSurface(tester);
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi()
+        ..rows.add(_row(rank: 1, userId: 'u-andrea', displayName: 'Andrea Bianco', value: 14.80));
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(wrapOnline(prefs, api));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Andrea Bianco'));
+      await tester.pumpAndSettle();
+
+      final Finder sheet = find.byType(MiniProfileSheet);
+      expect(sheet, findsOneWidget);
+      expect(tester.widget<MiniProfileSheet>(sheet).userId, 'u-andrea');
+    });
+
+    testWidgets('N314: DISTANCE in KM e AIRTIME in ore, riga e You card formattate allo stesso modo', (
+      tester,
+    ) async {
+      usePhoneSurface(tester);
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi()
+        ..rows.add(_row(rank: 1, userId: 'u1', displayName: 'Andrea Bianco', value: 15230))
+        ..myRankRow = {'rank': 7, 'value': 4523};
+      final KitePreferences prefs = await _freshPrefs();
+
+      await tester.pumpWidget(
+        wrapOnline(
+          prefs,
+          api,
+          extra: [
+            authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient(_fakeUser('me')))),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('DISTANCE'));
+      await tester.pumpAndSettle();
+
+      // 15230 m → 15.2 KM (mai '15230.00' senza unità).
+      expect(find.text('15.2'), findsOneWidget);
+      expect(find.text('KM'), findsNWidgets(2)); // riga + You card
+      expect(find.text('15230.00'), findsNothing);
+
+      await tester.tap(find.text('AIRTIME'));
+      await tester.pumpAndSettle();
+
+      // 4523 s → 1H15 sulla You card; 15230 s → 4H13 sulla riga.
+      expect(find.text('1H15'), findsOneWidget);
+      expect(find.text('4H13'), findsOneWidget);
+      expect(find.text('4523.00'), findsNothing);
     });
   });
 }

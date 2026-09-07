@@ -294,6 +294,7 @@ class LeaderboardEntry {
     required this.sport,
     required this.jumpsCount,
     required this.valueM,
+    this.userId,
     this.isYou = false,
     this.weekDeltaLabel,
     this.avatarUrl,
@@ -302,6 +303,12 @@ class LeaderboardEntry {
   final int rank;
   final String name;
   final Sport sport;
+
+  /// `user_id` della RPC `get_leaderboard` (N78): serve ad aprire il mini
+  /// profilo dalla riga. `null` solo sulle istanze mock di
+  /// `data/mock/mock_data.dart` (nessun utente reale dietro) e sulla riga
+  /// "You" sintetizzata da `get_my_rank`, che non è tappabile.
+  final String? userId;
 
   /// `avatar_url` restituito da `get_leaderboard`
   /// (`20260804115519_leaderboard.sql:120`).
