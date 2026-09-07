@@ -412,9 +412,12 @@ void main() {
           find.text(expectedTopSpeedKt.toStringAsFixed(1)),
           findsOneWidget,
         );
-        // hoursOnWater.round() + inline "H" unit — one `Text.rich` node, so
-        // its plain text is the concatenation of both spans.
-        expect(find.text('2H'), findsOneWidget);
+        // formatHoursValue/formatHoursUnit (N189) + inline "H" unit — one
+        // `Text.rich` node, so its plain text is the concatenation of both
+        // spans. 7200s = 2.0h, and under 10h `formatHoursValue` keeps one
+        // decimal (never `.round()`, which would silently hide real
+        // fractional hours elsewhere).
+        expect(find.text('2.0H'), findsOneWidget);
 
         // Settings rows.
         expect(find.text('Units'), findsOneWidget);

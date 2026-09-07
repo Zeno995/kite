@@ -8,13 +8,16 @@
 /// secondary spot tiles (fake wind, no marker, navigating to a non-uuid mock
 /// id that `spotInfoRealProvider` can never resolve — "Spot non trovato"
 /// dead-end) were removed in the fase 2 final fix wave rather than wired to
-/// real data (no "nearby spots" backend exists yet); only the decorative
-/// "+ aggiungi spot" placeholder remains. The home-spot hero itself is REAL
-/// as of T11: wind/forecast via
-/// `data/community/weather_providers.dart`'s `weatherProvider`, the spot's
-/// own name via `data/community/spot_repository.dart`'s
-/// `spotInfoRealProvider`, both keyed off `homeSpotIdProvider` (the
-/// uuid-validated `KitePreferences.homeSpot`).
+/// real data (no "nearby spots" backend exists yet); the decorative
+/// "+ aggiungi spot" placeholder that survived that wave was itself removed
+/// in N312 — it had no `onTap` and no route, and the only real way to set
+/// or change the home spot is the "Set your home spot" CTA (E4.2) and
+/// Profile → Home spot. The home-spot hero itself is REAL as of T11:
+/// wind/forecast via `data/community/weather_providers.dart`'s
+/// `weatherProvider`, the spot's own name via
+/// `data/community/spot_repository.dart`'s `spotInfoRealProvider`, both
+/// keyed off `homeSpotIdProvider` (the uuid-validated
+/// `KitePreferences.homeSpot`).
 ///
 /// Header name: `KitePreferences.displayName` (onboarding step 4), fallback
 /// `kRiderFallbackName`.
@@ -54,6 +57,10 @@ import '../../shell/router.dart';
 /// hero shows this instead of a fabricated number.
 const String _kNoWeatherCaption = 'Meteo non disponibile';
 
+/// Fetch ancora in corso — distinto dall'assenza di dato (N71): mostrarne
+/// uno al posto dell'altro faceva sembrare rotto ogni cold start.
+const String kWeatherLoadingCaption = 'Caricamento…';
+
 /// Sotto questa soglia il saluto non afferma "Wind's up": 12 kt è il
 /// minimo di pianata per un'ala/kite medio (N182). Senza forecast (nessun
 /// home spot, offline) il saluto resta neutro.
@@ -85,6 +92,7 @@ final class HomeScreen extends ConsumerWidget {
         : ref.watch(weatherProvider(homeSpotId));
     final SpotInfo? homeSpot = homeSpotAsync.valueOrNull;
     final WeatherSnapshot? weather = weatherAsync.valueOrNull;
+    final bool weatherLoading = weatherAsync.isLoading;
 
     final String riderName = riderDisplayName(
       ref.watch(preferencesProvider).displayName,
@@ -149,6 +157,7 @@ final class HomeScreen extends ConsumerWidget {
                   riderName: riderName,
                   now: now,
                   windKt: weather?.now.speedKt,
+                  onProfileTap: () => context.go(KiteRoutes.profile),
                 ),
                 // No home spot set: the whole spot band collapses. Showing it
                 // would mean a full first screen of '—' for a name, a wind
@@ -162,6 +171,7 @@ final class HomeScreen extends ConsumerWidget {
                     colors: colors,
                     homeSpot: homeSpot,
                     weather: weather,
+                    loading: weatherLoading,
                     // push, not go — keeps Home on the stack so back from
                     // Spot returns here.
                     onFullForecastTap: () => context.push(KiteRoutes.spot(homeSpotId)),
@@ -179,8 +189,10 @@ final class HomeScreen extends ConsumerWidget {
                       style: KiteText.note(color: colors.textTertiary),
                     ),
                   ],
-                  const SizedBox(height: KiteSpacing.s3),
-                  _SecondarySpotsRow(colors: colors),
+                  // N312: il tile tratteggiato "+" sotto la hero non aveva né
+                  // handler né rotta (nessun flusso multi-spot esiste): via.
+                  // La scelta dello spot vive nella CTA "Set your home spot"
+                  // (E4.2) e in Profilo → Home spot.
                 ] else ...[
                   // Nessun placeholder al posto della fascia (vedi sopra), ma
                   // una via per impostarlo davvero: finora lo spot di casa si
@@ -261,6 +273,7 @@ class _Header extends StatelessWidget {
     required this.riderName,
     required this.now,
     required this.windKt,
+    required this.onProfileTap,
   });
 
   final KiteColors colors;
@@ -270,6 +283,10 @@ class _Header extends StatelessWidget {
   /// Vento del forecast dello spot di casa, `null` quando non c'è forecast
   /// (nessuno spot impostato, offline, richiesta fallita).
   final int? windKt;
+
+  /// N294: l'avatar era solo un'etichetta semantica senza `onTap` — ora
+  /// porta al Profilo (`go`, non `push`: è un'altra tab, non uno stack).
+  final VoidCallback onProfileTap;
 
   static const List<String> _weekdays = [
     'MONDAY',
@@ -342,23 +359,41 @@ class _Header extends StatelessWidget {
           ),
         ),
         Semantics(
+          button: true,
           label: 'Profile',
-          child: Container(
-            width: 38,
-            height: 38,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: colors.bgRaised,
-              border: Border.all(color: colors.hairline),
-            ),
-            child: Text(
-              initial,
-              style: TextStyle(
-                fontFamily: 'Archivo',
-                fontWeight: FontWeight.w600,
-                fontSize: 14,
-                color: colors.textPrimary,
+          excludeSemantics: true,
+          // `excludeSemantics` merges the GestureDetector's own tap
+          // semantics away (N294 regression check: without this, the node
+          // reports `button: true` to VoiceOver but advertises no tap
+          // action) — declared again here so the merged node exposes it.
+          onTap: onProfileTap,
+          child: GestureDetector(
+            key: const ValueKey('home-profile-avatar'),
+            behavior: HitTestBehavior.opaque,
+            onTap: onProfileTap,
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Center(
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: colors.bgRaised,
+                    border: Border.all(color: colors.hairline),
+                  ),
+                  child: Text(
+                    initial,
+                    style: TextStyle(
+                      fontFamily: 'Archivo',
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -383,12 +418,17 @@ class _HomeSpotHero extends StatelessWidget {
     required this.colors,
     required this.homeSpot,
     required this.weather,
+    required this.loading,
     required this.onFullForecastTap,
   });
 
   final KiteColors colors;
   final SpotInfo? homeSpot;
   final WeatherSnapshot? weather;
+
+  /// Fetch meteo in corso: caption "Caricamento…" e nessuna rosa dei venti
+  /// (una freccia a Nord senza dato è un numero inventato in forma grafica).
+  final bool loading;
   final VoidCallback onFullForecastTap;
 
   /// 16-point compass → degrees, 0 = N clockwise — [WindNow.dirLabel] only
@@ -505,9 +545,11 @@ class _HomeSpotHero extends StatelessWidget {
                             child: Padding(
                               padding: const EdgeInsets.only(bottom: 6),
                               child: Text(
-                                wind == null
-                                    ? _kNoWeatherCaption
-                                    : 'GUST ${wind.gustKt} · ${wind.dirLabel}',
+                                wind != null
+                                    ? 'GUST ${wind.gustKt} · ${wind.dirLabel}'
+                                    : (loading
+                                          ? kWeatherLoadingCaption
+                                          : _kNoWeatherCaption),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -528,11 +570,14 @@ class _HomeSpotHero extends StatelessWidget {
                     ],
                   ),
                 ),
-                WindRose(
-                  colors: colors,
-                  directionDegrees: wind == null ? 0 : (_compass[wind.dirLabel] ?? 0),
-                  size: 56,
-                ),
+                if (wind != null)
+                  WindRose(
+                    colors: colors,
+                    directionDegrees: _compass[wind.dirLabel] ?? 0,
+                    size: 56,
+                  )
+                else
+                  const SizedBox(width: 56, height: 56),
               ],
             ),
           ),
@@ -590,104 +635,6 @@ class _HomeSpotHero extends StatelessWidget {
       ),
     );
   }
-}
-
-// ── Secondary spot tiles ─────────────────────────────────────────────────
-
-/// Fix wave (fase 2 final review, Important 3): used to render two MOCK
-/// tiles with fabricated wind numbers and no map marker, navigating to a
-/// non-uuid mock spot id `spotInfoRealProvider` can never resolve ("Spot non
-/// trovato" dead-end) — removed rather than backed by real data, since no
-/// "nearby spots" query exists server-side yet. Only the real, decorative
-/// "+ aggiungi spot" placeholder remains.
-class _SecondarySpotsRow extends StatelessWidget {
-  const _SecondarySpotsRow({required this.colors});
-
-  final KiteColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(children: [_AddSpotTile(colors: colors)]);
-  }
-}
-
-/// Dashed "add a spot" placeholder — decorative only, no route: there's no
-/// spot-picker flow to send it to yet (onboarding 1.3's search field is
-/// itself purely visual per that screen's own doc comment).
-class _AddSpotTile extends StatelessWidget {
-  const _AddSpotTile({required this.colors});
-
-  final KiteColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 52,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: CustomPaint(
-          painter: _DashedRectPainter(
-            color: colors.hairline,
-            radius: KiteRadii.r2,
-          ),
-          child: Center(
-            child: Text(
-              '+',
-              style: TextStyle(
-                fontFamily: 'Archivo',
-                fontWeight: FontWeight.w400,
-                fontSize: 20,
-                color: colors.textTertiary,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Dashed rounded-rect border — same technique as `ToleranceNote`'s private
-/// `_DashedBorderPainter` (`foundation/widgets/tolerance_note.dart`), not
-/// reusable from here since that class is file-private; duplicated rather
-/// than exporting a new public API from a frozen foundation file.
-class _DashedRectPainter extends CustomPainter {
-  const _DashedRectPainter({required this.color, required this.radius});
-
-  final Color color;
-  final double radius;
-
-  static const double _strokeWidth = 1;
-  static const double _dashLength = 4;
-  static const double _gapLength = 3;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final RRect rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      Radius.circular(radius),
-    ).deflate(_strokeWidth / 2);
-    final Path path = Path()..addRRect(rrect);
-    final Paint paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = _strokeWidth;
-    for (final metric in path.computeMetrics()) {
-      double distance = 0;
-      while (distance < metric.length) {
-        final double next = distance + _dashLength;
-        canvas.drawPath(
-          metric.extractPath(distance, next.clamp(0, metric.length)),
-          paint,
-        );
-        distance = next + _gapLength;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedRectPainter oldDelegate) =>
-      color != oldDelegate.color || radius != oldDelegate.radius;
 }
 
 // ── Section header ("LAST SESSION" / "30 DAYS" + trailing link) ───────────
@@ -1248,7 +1195,7 @@ class _ThirtyDayTiles extends StatelessWidget {
         Expanded(
           child: MetricTile.plain(
             colors: colors,
-            value: '${stats.hoursOnWater.round()} H',
+            value: formatHours(stats.hoursOnWater),
             label: 'On water',
           ),
         ),

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/community/spot_repository.dart';
@@ -17,6 +18,7 @@ import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/platform/watch_status.dart';
 import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/foundation/widgets/wind_rose.dart';
 import 'package:kite/ui/screens/home/home_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -58,6 +60,16 @@ class _FakeWeatherApi implements WeatherApi {
     utcOffsetSeconds: _kSpotOffsetSeconds,
     timezone: 'Europe/Rome',
   );
+}
+
+/// Meteo che non risolve finché il test non apre il cancello — serve a
+/// osservare lo stato di caricamento, che prima era indistinguibile
+/// dall'errore.
+class _HangingWeatherApi implements WeatherApi {
+  final Completer<WeatherPayload> gate = Completer<WeatherPayload>();
+
+  @override
+  Future<WeatherPayload> fetchHourly({required double lat, required double lon}) => gate.future;
 }
 
 /// Fuso dello spot delle fixture: UTC+2 (Lo Stagnone, agosto). Le ore sono
@@ -284,21 +296,17 @@ void main() {
   });
 
   testWidgets(
-    'secondary spot row: mock tiles are gone (fase 2 final fix, Important 3 — '
-    'fake wind + dead-end nav to a non-uuid mock id), "+ aggiungi spot" stays',
+    'N312: sotto la hero non resta nessuna affordance morta — il tile "+" '
+    'tratteggiato è stato rimosso insieme ai vecchi tile mock',
     (tester) async {
-      // Needs a home spot: without one the whole band is collapsed, so the
-      // row only exists to assert on in this configuration.
       final KitePreferences prefs = await _freshPrefs(homeSpot: _kHomeSpotUuid);
       await tester.pumpWidget(_appWith(db, prefs));
       await tester.pumpAndSettle();
 
-      // The two removed mock tiles' names/abbreviations never render.
       expect(find.text('Punta S. Teodoro'), findsNothing);
-      expect(find.text('Punta San Teodoro'), findsNothing);
       expect(find.text('Torre Sibiliana'), findsNothing);
-      // The real, decorative add-spot placeholder is still there.
-      expect(find.text('+'), findsOneWidget);
+      // Il riquadro tratteggiato non aveva né onTap né rotta: via.
+      expect(find.text('+'), findsNothing);
 
       await _settle(tester);
     },
@@ -589,4 +597,108 @@ void main() {
       await _settle(tester);
     });
   });
+
+  testWidgets(
+    'N71: mentre il meteo è in volo la hero dice "Caricamento…", non '
+    '"Meteo non disponibile", e non disegna una rosa a Nord',
+    (tester) async {
+      final KitePreferences prefs = await _freshPrefs(homeSpot: _kHomeSpotUuid);
+      final _FakeSpotApi spotApi = _FakeSpotApi({
+        'id': _kHomeSpotUuid,
+        'name': 'Lo Stagnone',
+        'lat': 37.86,
+        'lon': 12.46,
+        'country': 'IT',
+      });
+      final _HangingWeatherApi weatherApi = _HangingWeatherApi();
+      addTearDown(() {
+        if (!weatherApi.gate.isCompleted) weatherApi.gate.complete(WeatherPayload.empty);
+      });
+
+      await tester.pumpWidget(
+        _appWith(
+          db,
+          prefs,
+          extraOverrides: [
+            spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi)),
+            weatherRepositoryProvider.overrideWithValue(
+              WeatherRepository(weatherApi, SpotRepository(spotApi)),
+            ),
+          ],
+        ),
+      );
+      // Lo spot si risolve, il meteo no.
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Lo Stagnone'), findsOneWidget);
+      expect(find.text('Caricamento…'), findsOneWidget);
+      expect(find.text('Meteo non disponibile'), findsNothing);
+      expect(find.byType(WindRose), findsNothing);
+
+      // Risposta vuota = nessun dato: ora (e solo ora) la caption onesta.
+      weatherApi.gate.complete(WeatherPayload.empty);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Caricamento…'), findsNothing);
+      expect(find.text('Meteo non disponibile'), findsOneWidget);
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'N294: l\'avatar della Home è un bottone reale, non solo un\'etichetta',
+    (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(_appWith(db, prefs));
+      await tester.pumpAndSettle();
+
+      final SemanticsNode node = tester.getSemantics(
+        find.byKey(const ValueKey('home-profile-avatar')),
+      );
+      // `hasFlag`/`SemanticsFlag` are deprecated as of Flutter 3.32 and no
+      // longer match `flags`' bitmask (`flag.index` is now a plain enum
+      // position, not the bit `_toBitMask` sets) — `flagsCollection` is the
+      // supported replacement.
+      expect(node.getSemanticsData().flagsCollection.isButton, isTrue);
+      expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+      expect(node.label, 'Profile');
+
+      handle.dispose();
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'N189: una sessione di 25 minuti non diventa "0 H" nella riga 30 giorni',
+    (tester) async {
+      await db.sessionDao.insertFullSession(
+        summary: SessionSummary(
+          id: 'short-session',
+          sport: Sport.wing,
+          startedAt: DateTime.now().subtract(const Duration(hours: 2)),
+          durationS: 1500, // 25 minuti
+        ),
+        metrics: const SessionMetrics(
+          speed: SpeedStats(maxSpeedMs: 9, avgMovingSpeedMs: 6, distanceM: 4000, movingTimeS: 1200),
+          jumps: [],
+          maneuvers: [],
+          foil: null,
+          issues: [],
+        ),
+        cleanedTrack: const [],
+        spotName: 'Lo Stagnone',
+      );
+      final KitePreferences prefs = await _freshPrefs();
+      await tester.pumpWidget(_appWith(db, prefs));
+      await tester.pumpAndSettle();
+
+      expect(find.text('25 MIN'), findsOneWidget);
+      expect(find.text('0 H'), findsNothing);
+
+      await _settle(tester);
+    },
+  );
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -74,6 +76,16 @@ class _FakeWeatherApi implements WeatherApi {
     utcOffsetSeconds: _kSpotOffsetSeconds,
     timezone: 'Europe/Rome',
   );
+}
+
+/// Meteo che non risolve finché il test non apre il cancello — serve a
+/// osservare lo stato di caricamento, che prima era indistinguibile
+/// dall'errore.
+class _HangingWeatherApi implements WeatherApi {
+  final Completer<WeatherPayload> gate = Completer<WeatherPayload>();
+
+  @override
+  Future<WeatherPayload> fetchHourly({required double lat, required double lon}) => gate.future;
 }
 
 /// Fake [SpotGroupApi] — no network, same technique
@@ -427,6 +439,40 @@ void main() {
       expect(find.text('Lo Stagnone'), findsOneWidget);
       expect(find.textContaining('Meteo non disponibile'), findsWidgets);
       expect(find.text('22'), findsNothing);
+    });
+
+    testWidgets('N71: meteo in caricamento → "Caricamento…" nella hero e nel grafico', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _FakeSpotApi spotApi = _FakeSpotApi(spotRow());
+      final _HangingWeatherApi weatherApi = _HangingWeatherApi();
+      addTearDown(() {
+        if (!weatherApi.gate.isCompleted) weatherApi.gate.complete(WeatherPayload.empty);
+      });
+
+      await tester.pumpWidget(
+        _wrap(
+          _kSpotUuid,
+          prefs,
+          overrides: [
+            spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi)),
+            weatherRepositoryProvider.overrideWithValue(
+              WeatherRepository(weatherApi, SpotRepository(spotApi)),
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Lo Stagnone'), findsOneWidget);
+      expect(find.text('Caricamento…'), findsNWidgets(2)); // hero + card previsioni
+      expect(find.text('Meteo non disponibile'), findsNothing);
+
+      weatherApi.gate.complete(WeatherPayload.empty);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Caricamento…'), findsNothing);
+      expect(find.text('Meteo non disponibile'), findsNWidgets(2));
     });
 
     testWidgets('switching the TOMORROW day tab swaps the forecast bar data to the real bucketed hours', (

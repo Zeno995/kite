@@ -47,4 +47,38 @@ void main() {
       }
     });
   });
+
+  group('formatHours (N189)', () {
+    test('sotto l\'ora mostra i minuti reali, mai "0 H"', () {
+      expect(formatHours(25 / 60), '25 MIN');
+      expect(formatHours(1 / 60), '1 MIN');
+      expect(formatHours(0.99), '59 MIN');
+    });
+
+    test('fra 1 e 10 ore usa un decimale', () {
+      expect(formatHours(1.8), '1.8 H');
+      expect(formatHours(7.1833), '7.2 H');
+      expect(formatHours(9.95), '9.9 H');
+    });
+
+    test('sopra le 10 ore arrotonda all\'intero', () {
+      expect(formatHours(10.4), '10 H');
+      expect(formatHours(31.2), '31 H');
+    });
+
+    test('zero resta "0 H" (nessuna sessione è uno stato dati legittimo)', () {
+      expect(formatHours(0), '0 H');
+    });
+
+    test('valore non finito → segnaposto, mai un numero inventato', () {
+      expect(formatHours(double.nan), '—');
+      expect(formatHours(double.infinity), '—');
+    });
+
+    test('valore e unità separati combaciano con la stringa intera', () {
+      expect('${formatHoursValue(25 / 60)} ${formatHoursUnit(25 / 60)}', formatHours(25 / 60));
+      expect('${formatHoursValue(1.8)} ${formatHoursUnit(1.8)}', formatHours(1.8));
+      expect('${formatHoursValue(31.2)} ${formatHoursUnit(31.2)}', formatHours(31.2));
+    });
+  });
 }

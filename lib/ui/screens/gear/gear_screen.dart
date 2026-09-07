@@ -3,9 +3,11 @@
 /// route `/gear`, reached from Profile's gear/settings icon).
 ///
 /// REAL per ui-spec §3 9.1's own classification — every value comes from
-/// `data/session_providers.dart`'s `gearRollupProvider` (`GearItems` ↔
-/// `SessionGear` ↔ `Sessions` join) and `profileStatsProvider` (all-time PB
-/// height, total hours on water), both already REAL/frozen providers. One
+/// `data/session_providers.dart`'s `gearRollupAsyncProvider` (`GearItems` ↔
+/// `SessionGear` ↔ `Sessions` join, kept as an `AsyncValue` so this screen
+/// can tell "still loading" from "genuinely empty", N311) and
+/// `profileStatsProvider` (all-time PB height, total hours on water), both
+/// already REAL/frozen providers. One
 /// additive extension was needed and made here: `GearRollupItem` gained a
 /// new `sessionStartDates` field (every linked session's `startedAt`,
 /// unordered) so this screen can bucket sessions per month for its
@@ -127,7 +129,8 @@ class _GearScreenState extends ConsumerState<GearScreen> {
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = context.kiteColors;
-    final List<GearRollupItem> rollups = ref.watch(gearRollupProvider);
+    final AsyncValue<List<GearRollupItem>> rollupsAsync = ref.watch(gearRollupAsyncProvider);
+    final List<GearRollupItem> rollups = rollupsAsync.valueOrNull ?? const [];
     final ProfileStats profile = ref.watch(profileStatsProvider);
     final double gearLinkedHours = ref.watch(gearLinkedHoursProvider);
 
@@ -165,8 +168,10 @@ class _GearScreenState extends ConsumerState<GearScreen> {
             children: [
               _Header(
                 colors: colors,
-                itemCount: rollups.length,
-                hoursTracked: gearLinkedHours,
+                // null finché gli stream non hanno emesso: "0 ITEMS · 0 H"
+                // durante il caricamento era una bugia (N311).
+                itemCount: rollupsAsync.hasValue ? rollups.length : null,
+                hoursTracked: rollupsAsync.hasValue ? gearLinkedHours : null,
                 onBack: () => _goBack(context),
                 onAdd: () => showGearEditSheet(context, ref),
               ),
@@ -180,69 +185,79 @@ class _GearScreenState extends ConsumerState<GearScreen> {
               ),
               const SizedBox(height: KiteSpacing.s5),
               Expanded(
-                child: rollups.isEmpty
-                    ? _EmptyState(
-                        colors: colors,
-                        onAdd: () => showGearEditSheet(context, ref),
-                      )
-                    : SingleChildScrollView(
-                        padding: const EdgeInsets.only(
-                          bottom: KiteSpacing.s8,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (featured != null) ...[
-                              _FeaturedCard(
-                                colors: colors,
-                                item: featured,
-                                allTimeBestHeight: profile.bestHeightM,
-                                now: ref.watch(clockProvider)(),
-                                onTap: () => showGearEditSheet(
-                                  context,
-                                  ref,
-                                  existing: featured.gear,
-                                ),
-                              ),
-                              const SizedBox(height: KiteSpacing.s3),
-                            ],
-                            if (filtered.isEmpty)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 24,
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    'No gear in this category',
-                                    style: KiteText.note(
-                                      color: colors.textTertiary,
-                                    ),
-                                  ),
-                                ),
-                              )
-                            else
-                              for (var i = 0; i < plainRows.length; i++) ...[
-                                if (i > 0) const SizedBox(height: KiteSpacing.s2),
-                                _GearRow(
+                child: rollupsAsync.when(
+                  // N311: nessun frame "0 ITEMS" / empty state prima che
+                  // gear, link e sessioni abbiano emesso almeno una volta.
+                  loading: () => const SizedBox.shrink(),
+                  error: (Object error, StackTrace stack) => _EmptyState(
+                    colors: colors,
+                    onAdd: () => showGearEditSheet(context, ref),
+                    text: 'Quiver non disponibile — riapri l\'app',
+                  ),
+                  data: (List<GearRollupItem> items) => items.isEmpty
+                      ? _EmptyState(
+                          colors: colors,
+                          onAdd: () => showGearEditSheet(context, ref),
+                        )
+                      : SingleChildScrollView(
+                          padding: const EdgeInsets.only(
+                            bottom: KiteSpacing.s8,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (featured != null) ...[
+                                _FeaturedCard(
                                   colors: colors,
-                                  item: plainRows[i],
+                                  item: featured,
                                   allTimeBestHeight: profile.bestHeightM,
+                                  now: ref.watch(clockProvider)(),
                                   onTap: () => showGearEditSheet(
                                     context,
                                     ref,
-                                    existing: plainRows[i].gear,
+                                    existing: featured.gear,
                                   ),
                                 ),
+                                const SizedBox(height: KiteSpacing.s3),
                               ],
-                            const SizedBox(height: KiteSpacing.s4),
-                            _RecommendationFootnote(
-                              colors: colors,
-                              rollups: rollups,
-                              allTimeBestHeight: profile.bestHeightM,
-                            ),
-                          ],
+                              if (filtered.isEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 24,
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      'No gear in this category',
+                                      style: KiteText.note(
+                                        color: colors.textTertiary,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else
+                                for (var i = 0; i < plainRows.length; i++) ...[
+                                  if (i > 0) const SizedBox(height: KiteSpacing.s2),
+                                  _GearRow(
+                                    colors: colors,
+                                    item: plainRows[i],
+                                    allTimeBestHeight: profile.bestHeightM,
+                                    onTap: () => showGearEditSheet(
+                                      context,
+                                      ref,
+                                      existing: plainRows[i].gear,
+                                    ),
+                                  ),
+                                ],
+                              const SizedBox(height: KiteSpacing.s4),
+                              _RecommendationFootnote(
+                                colors: colors,
+                                rollups: rollups,
+                                allTimeBestHeight: profile.bestHeightM,
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
+                ),
               ),
             ],
           ),
@@ -264,13 +279,18 @@ class _Header extends StatelessWidget {
   });
 
   final KiteColors colors;
-  final int itemCount;
+
+  /// `null` finché `gearRollupAsyncProvider` non ha ancora emesso (N311):
+  /// senza questo stato distinto la riga mostrava "0 ITEMS · 0 H TRACKED"
+  /// durante il caricamento, indistinguibile da un quiver davvero vuoto.
+  final int? itemCount;
 
   /// Hours across only the sessions that have *any* gear linked
   /// ([gearLinkedHoursProvider]) — not [ProfileStats.hoursOnWater]'s
   /// all-sessions total, which would over-count hours the quiver was never
-  /// actually used for (e.g. a jump-less/no-gear session).
-  final double hoursTracked;
+  /// actually used for (e.g. a jump-less/no-gear session). `null` insieme a
+  /// [itemCount] durante il caricamento.
+  final double? hoursTracked;
   final VoidCallback onBack;
   final VoidCallback onAdd;
 
@@ -289,7 +309,9 @@ class _Header extends StatelessWidget {
               Text('Quiver', style: KiteText.titleLg(color: colors.textPrimary)),
               const SizedBox(height: 8),
               Text(
-                '$itemCount ITEMS · ${hoursTracked.round()} H TRACKED',
+                itemCount == null || hoursTracked == null
+                    ? '— ITEMS · — H TRACKED'
+                    : '$itemCount ITEMS · ${formatHours(hoursTracked!)} TRACKED',
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,
@@ -346,10 +368,19 @@ class _AddButton extends StatelessWidget {
 // ── Empty state ─────────────────────────────────────────────────────────
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.colors, required this.onAdd});
+  const _EmptyState({
+    required this.colors,
+    required this.onAdd,
+    this.text = 'No gear yet — add your quiver',
+  });
 
   final KiteColors colors;
   final VoidCallback onAdd;
+
+  /// N311: il ramo `error` di `gearRollupAsyncProvider` riusa questo stato
+  /// con una copy diversa ("Quiver non disponibile — riapri l'app") invece
+  /// di un secondo widget quasi identico.
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -360,7 +391,7 @@ class _EmptyState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'No gear yet — add your quiver',
+              text,
               textAlign: TextAlign.center,
               style: KiteText.note(color: colors.textTertiary),
             ),
@@ -527,8 +558,8 @@ class _StatsGrid extends StatelessWidget {
       ),
       _StatCell(
         colors: colors,
-        value: '${item.hoursTracked.round()}',
-        unit: 'H',
+        value: formatHoursValue(item.hoursTracked),
+        unit: formatHoursUnit(item.hoursTracked),
         label: 'Time',
       ),
     ];
@@ -746,8 +777,8 @@ class _GearRow extends StatelessWidget {
       valueColor = isPb ? colors.signal : colors.textSecondary;
     }
 
-    final String caption = '${item.sessionCount} SESSIONS · '
-        '${item.hoursTracked.round()} H';
+    final String caption =
+        '${item.sessionCount} SESSIONS · ${formatHours(item.hoursTracked)}';
 
     return Semantics(
       button: true,

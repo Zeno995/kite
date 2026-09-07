@@ -366,20 +366,47 @@ final _sessionGearStreamProvider = StreamProvider<List<SessionGearData>>((ref) {
   return db.select(db.sessionGear).watch();
 });
 
-/// Synchronous and fully reactive: rebuilds whenever gear items, gear↔
-/// session links, or the session list itself change — no loading state for
-/// screens to special-case, same shape as [profileStatsProvider].
-final gearRollupProvider = Provider<List<GearRollupItem>>((ref) {
-  final List<GearRow> gearRows =
-      ref.watch(_gearItemsStreamProvider).valueOrNull ?? const [];
-  final List<SessionGearData> links =
-      ref.watch(_sessionGearStreamProvider).valueOrNull ?? const [];
-  final List<SessionListItem> sessions =
-      ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
-  final sessionById = {for (final s in sessions) s.id: s};
+/// Come [gearRollupProvider], ma conservando lo stato degli stream sotto
+/// (N311): `AsyncLoading` finché gear, link e sessioni non hanno emesso
+/// almeno una volta, così S10 non può mostrare "0 ITEMS" e l'empty state
+/// "No gear yet" durante il caricamento — indistinguibili da un quiver
+/// davvero vuoto quando si legge solo `valueOrNull ?? const []`.
+final gearRollupAsyncProvider = Provider<AsyncValue<List<GearRollupItem>>>((
+  ref,
+) {
+  final AsyncValue<List<GearRow>> gearRows = ref.watch(_gearItemsStreamProvider);
+  final AsyncValue<List<SessionGearData>> links = ref.watch(
+    _sessionGearStreamProvider,
+  );
+  final AsyncValue<List<SessionListItem>> sessions = ref.watch(
+    sessionsStreamProvider,
+  );
 
-  return [for (final gear in gearRows) _rollupFor(gear, links, sessionById)];
+  for (final AsyncValue<Object> source in [gearRows, links, sessions]) {
+    if (source.hasError) {
+      return AsyncValue<List<GearRollupItem>>.error(
+        source.error!,
+        source.stackTrace ?? StackTrace.empty,
+      );
+    }
+  }
+  if (!gearRows.hasValue || !links.hasValue || !sessions.hasValue) {
+    return const AsyncValue<List<GearRollupItem>>.loading();
+  }
+
+  final List<SessionGearData> linkRows = links.requireValue;
+  final sessionById = {for (final s in sessions.requireValue) s.id: s};
+  return AsyncValue<List<GearRollupItem>>.data([
+    for (final gear in gearRows.requireValue)
+      _rollupFor(gear, linkRows, sessionById),
+  ]);
 });
+
+/// Sincrono, per i chiamanti che non distinguono il caricamento (E4.4/E4.5
+/// lo usano per popolare le sheet gear).
+final gearRollupProvider = Provider<List<GearRollupItem>>(
+  (ref) => ref.watch(gearRollupAsyncProvider).valueOrNull ?? const [],
+);
 
 GearRollupItem _rollupFor(
   GearRow gear,

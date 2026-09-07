@@ -1075,8 +1075,8 @@ class _PbGrid extends ConsumerWidget {
             Expanded(
               child: _PbCell(
                 colors: colors,
-                value: '${stats.hoursOnWater.round()}',
-                unit: 'H',
+                value: formatHoursValue(stats.hoursOnWater),
+                unit: formatHoursUnit(stats.hoursOnWater),
                 label: 'On water',
               ),
             ),

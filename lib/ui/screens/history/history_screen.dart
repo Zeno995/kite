@@ -610,7 +610,7 @@ class _Header extends StatelessWidget {
               Text(
                 totalSessions == null
                     ? '— SESSIONS · — H ON WATER'
-                    : '$totalSessions SESSIONS · ${totalHours.round()} H ON WATER',
+                    : '$totalSessions SESSIONS · ${formatHours(totalHours)} ON WATER',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

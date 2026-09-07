@@ -58,6 +58,13 @@ const String _kNotFoundText = 'Spot non trovato.';
 const String _kLoadErrorText = 'Impossibile caricare lo spot.';
 const String _kNoWeatherCaption = 'Meteo non disponibile';
 
+/// Fetch ancora in corso — distinto dall'assenza di dato e dall'errore
+/// (N71): senza questo stato la hero e la card previsioni mostravano
+/// "Meteo non disponibile" fin dal primo frame, come se il fetch fosse già
+/// fallito. Stessa stringa di `home_screen.dart`'s `kWeatherLoadingCaption`,
+/// ridefinita qui (non importata) per non incrociare le due schermate.
+const String _kWeatherLoadingCaption = 'Caricamento…';
+
 /// Distinto da [_kNoWeatherCaption]: il meteo non manca, la richiesta è
 /// fallita — e il pull-to-refresh è il modo per riprovare (A10).
 const String _kWeatherErrorCaption = 'Meteo non caricato — trascina per riprovare.';
@@ -187,6 +194,7 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
         final AsyncValue<WeatherSnapshot?> weatherAsync = ref.watch(weatherProvider(widget.spotId));
         final WeatherSnapshot? weather = weatherAsync.valueOrNull;
         final bool weatherFailed = weatherAsync.hasError;
+        final bool weatherLoading = weatherAsync.isLoading;
         final List<List<HourlyForecast>> dayForecasts = weather == null
             ? const [<HourlyForecast>[], <HourlyForecast>[], <HourlyForecast>[]]
             : [weather.hourly, weather.hourlyDay1, weather.hourlyDay2];
@@ -217,7 +225,12 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
                   children: [
                     _Header(colors: colors, spot: spot),
                     const SizedBox(height: KiteSpacing.s5),
-                    _NowHeroCard(colors: colors, wind: weather?.now, weatherFailed: weatherFailed),
+                    _NowHeroCard(
+                      colors: colors,
+                      wind: weather?.now,
+                      weatherFailed: weatherFailed,
+                      loading: weatherLoading,
+                    ),
                     const SizedBox(height: KiteSpacing.s3),
                     _ForecastCard(
                       colors: colors,
@@ -225,6 +238,7 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
                       dayIndex: _dayIndex,
                       dayLabels: dayLabels,
                       weatherFailed: weatherFailed,
+                      loading: weatherLoading,
                       onDayChanged: (int i) => setState(() => _dayIndex = i),
                     ),
                     const SizedBox(height: KiteSpacing.s4),
@@ -353,10 +367,19 @@ class _SavedBadge extends StatelessWidget {
 /// request failed — renders the honest "—" placeholder (T11 contract: never
 /// a fabricated wind number).
 class _NowHeroCard extends StatelessWidget {
-  const _NowHeroCard({required this.colors, required this.wind, this.weatherFailed = false});
+  const _NowHeroCard({
+    required this.colors,
+    required this.wind,
+    required this.loading,
+    this.weatherFailed = false,
+  });
 
   final KiteColors colors;
   final WindNow? wind;
+
+  /// Fetch meteo in corso (N71) — controllato prima di [weatherFailed]:
+  /// mentre la richiesta è in volo non c'è ancora né un dato né un errore.
+  final bool loading;
 
   /// La fetch è fallita (non "non c'è meteo per questo spot"): la caption lo
   /// dice e indirizza al pull-to-refresh invece di lasciar credere che lo
@@ -366,14 +389,16 @@ class _NowHeroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final WindNow? w = wind;
-    final String caption = w == null
-        ? (weatherFailed ? _kWeatherErrorCaption : _kNoWeatherCaption)
-        : [
+    final String caption = w != null
+        ? [
             'GUST ${w.gustKt}',
             if (w.dirDeg != null) '${w.dirLabel} ${w.dirDeg}°' else w.dirLabel,
             if (w.tempC != null) '${w.tempC}°C',
             if (w.tideM != null) '${w.tideM} M TIDE',
-          ].join(' · ');
+          ].join(' · ')
+        : (loading
+              ? _kWeatherLoadingCaption
+              : (weatherFailed ? _kWeatherErrorCaption : _kNoWeatherCaption));
 
     return KiteCard(
       colors: colors,
@@ -445,11 +470,14 @@ class _NowHeroCard extends StatelessWidget {
               ],
             ),
           ),
-          WindRose(
-            colors: colors,
-            directionDegrees: w?.dirDeg?.toDouble() ?? (w != null ? (_kCompass[w.dirLabel] ?? 0) : 0),
-            size: 58,
-          ),
+          if (w != null)
+            WindRose(
+              colors: colors,
+              directionDegrees: w.dirDeg?.toDouble() ?? (_kCompass[w.dirLabel] ?? 0),
+              size: 58,
+            )
+          else
+            const SizedBox(width: 58, height: 58),
         ],
       ),
     );
@@ -465,6 +493,7 @@ class _ForecastCard extends StatelessWidget {
     required this.dayIndex,
     required this.dayLabels,
     required this.onDayChanged,
+    required this.loading,
     this.weatherFailed = false,
   });
 
@@ -476,6 +505,9 @@ class _ForecastCard extends StatelessWidget {
   /// `dayTabLabels`, mai fisso.
   final List<String> dayLabels;
   final ValueChanged<int> onDayChanged;
+
+  /// Vedi [_NowHeroCard.loading].
+  final bool loading;
 
   /// Vedi [_NowHeroCard.weatherFailed].
   final bool weatherFailed;
@@ -534,7 +566,9 @@ class _ForecastCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                weatherFailed ? _kWeatherErrorCaption : _kNoWeatherCaption,
+                loading
+                    ? _kWeatherLoadingCaption
+                    : (weatherFailed ? _kWeatherErrorCaption : _kNoWeatherCaption),
                 style: KiteText.note(color: colors.textTertiary),
               ),
             )

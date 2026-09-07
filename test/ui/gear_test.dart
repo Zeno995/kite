@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
+import 'package:kite/data/session_providers.dart';
 import 'package:kite/data/sync/outbox_dao.dart';
 import 'package:kite/data/sync/sync_api.dart';
 import 'package:kite/data/sync/sync_service.dart';
@@ -217,7 +220,7 @@ void main() {
       // "North Reach 9.0" is the one item that lands as a plain row (not
       // featured) in this fixture — 1 session, ~1h48 ≈ 2h rounded.
       expect(find.byKey(const ValueKey('gear-row-g-kite-90')), findsOneWidget);
-      expect(find.text('1 SESSIONS · 2 H'), findsOneWidget);
+      expect(find.text('1 SESSIONS · 1.8 H'), findsOneWidget);
 
       // No wind data exists anywhere in this schema (BINDING CONTROLLER
       // DECISION, gear_screen.dart's file doc comment) — assert the
@@ -279,8 +282,8 @@ void main() {
       await tester.pumpWidget(_appWith(db));
       await tester.pumpAndSettle();
 
-      expect(find.text('3 ITEMS · 7 H TRACKED'), findsOneWidget);
-      expect(find.text('3 ITEMS · 8 H TRACKED'), findsNothing);
+      expect(find.text('3 ITEMS · 7.2 H TRACKED'), findsOneWidget);
+      expect(find.text('3 ITEMS · 8.2 H TRACKED'), findsNothing);
 
       await _settle(tester);
     },
@@ -486,4 +489,38 @@ void main() {
     expect(find.textContaining('under-used'), findsNothing);
     await _settle(tester);
   });
+
+  testWidgets(
+    'N311: finché gli stream non hanno emesso, niente empty state né "0 ITEMS"',
+    (tester) async {
+      // `sessionsStreamProvider` guidato a mano: gli altri due stream drift
+      // emettono da soli, ma il rollup resta in caricamento finché manca
+      // questo — esattamente il primo frame reale.
+      final controller = StreamController<List<SessionListItem>>();
+      addTearDown(controller.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            kiteDbProvider.overrideWithValue(db),
+            sessionsStreamProvider.overrideWith((ref) => controller.stream),
+          ],
+          child: MaterialApp(theme: kiteDarkTheme, home: const GearScreen()),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('No gear yet — add your quiver'), findsNothing);
+      expect(find.textContaining('0 ITEMS'), findsNothing);
+      expect(find.text('— ITEMS · — H TRACKED'), findsOneWidget);
+
+      controller.add(const []);
+      await tester.pumpAndSettle();
+
+      expect(find.text('No gear yet — add your quiver'), findsOneWidget);
+      expect(find.text('0 ITEMS · 0 H TRACKED'), findsOneWidget);
+
+      await _settle(tester);
+    },
+  );
 }

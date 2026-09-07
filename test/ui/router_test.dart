@@ -8,6 +8,7 @@ import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/dev/dev_seed.dart';
 import 'package:kite/ui/screens/history/history_screen.dart';
+import 'package:kite/ui/screens/home/home_screen.dart';
 import 'package:kite/ui/screens/session/jump_replay_screen.dart';
 import 'package:kite/ui/screens/session/session_detail_screen.dart';
 import 'package:kite/ui/shell/router.dart';
@@ -278,6 +279,40 @@ void main() {
 
     expect(find.byType(JumpReplayScreen), findsOneWidget);
     expect(find.textContaining('JUMP 1 OF'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets('N294: l\'avatar della Home porta al profilo', (tester) async {
+    SharedPreferences.setMockInitialValues({'onboarding_done': true});
+    final prefs = await SharedPreferences.getInstance();
+
+    final GoRouter router = GoRouter(
+      initialLocation: KiteRoutes.home,
+      routes: [
+        GoRoute(path: KiteRoutes.home, builder: (context, state) => const HomeScreen()),
+        GoRoute(
+          path: KiteRoutes.profile,
+          builder: (context, state) => const Scaffold(body: Center(child: Text('PROFILE STUB'))),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          preferencesProvider.overrideWithValue(KitePreferences(prefs)),
+          kiteDbProvider.overrideWithValue(db),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('home-profile-avatar')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('PROFILE STUB'), findsOneWidget);
 
     await _settle(tester);
   });

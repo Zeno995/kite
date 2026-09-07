@@ -59,6 +59,34 @@ DateTime monthsAgo(DateTime from, int months) {
   return DateTime(year, month, day, from.hour, from.minute, from.second);
 }
 
+/// Ore in acqua in forma leggibile — mai `0 H` per una sessione reale
+/// (N189): sotto l'ora si mostrano i minuti, fra 1 e 10 ore un decimale,
+/// oltre le 10 l'intero (a quel punto il decimale è rumore). `0` resta
+/// `'0 H'`: nessuna sessione è uno stato dati legittimo, non un dato
+/// mancante. Un valore non finito non è un dato: `'—'`.
+String formatHours(double hours) {
+  if (hours.isNaN || hours.isInfinite) return '—';
+  return '${formatHoursValue(hours)} ${formatHoursUnit(hours)}';
+}
+
+/// Solo il numero — per le celle che rendono l'unità con uno stile proprio
+/// (`MetricTile.delta`, `_PbCell`, `_StatCell`).
+String formatHoursValue(double hours) {
+  if (hours.isNaN || hours.isInfinite) return '—';
+  if (hours <= 0) return '0';
+  final int minutes = (hours * 60).round();
+  if (minutes < 60) return '$minutes';
+  if (hours < 10) return hours.toStringAsFixed(1);
+  return '${hours.round()}';
+}
+
+/// `'MIN'` o `'H'`, coerente con [formatHoursValue] sullo stesso input.
+String formatHoursUnit(double hours) {
+  if (hours.isNaN || hours.isInfinite) return 'H';
+  if (hours <= 0) return 'H';
+  return (hours * 60).round() < 60 ? 'MIN' : 'H';
+}
+
 /// Epsilon-equality between a candidate jump height and the current
 /// all-time-best height — floating point heights are never compared with
 /// `==`. This is the same comparison `data/session_providers.dart`'s
