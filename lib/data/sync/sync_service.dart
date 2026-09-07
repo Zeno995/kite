@@ -650,7 +650,9 @@ class SyncService {
   Future<void> unpublishSession(String id) async {
     var didEnqueue = false;
     await db.transaction(() async {
-      final SessionRow? row = await db.sessionDao.sessionById(id);
+      // `metaById` come ogni altro percorso di sync: qui servono tre colonne,
+      // e la riga intera porterebbe traccia e payload grezzo (qualche MB).
+      final SessionMeta? row = await db.sessionDao.metaById(id);
       if (row == null || (row.publishedAt == null && row.syncStatus == 'local')) return;
       final String? owner = row.publishedByUserId ?? _currentUserId();
       final DateTime now = _now();

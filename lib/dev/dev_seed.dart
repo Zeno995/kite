@@ -43,8 +43,7 @@ import '../metrics/metrics_engine.dart';
 /// (mai duplicare dati reali dell'utente con dati sintetici).
 Future<void> seedDevDataIfEmpty(KiteDb db) async {
   if (!kDebugMode) return;
-  final existing = await db.sessionDao.allSessions();
-  if (existing.isNotEmpty) return;
+  if (await db.sessionDao.hasAnySession()) return;
 
   for (final seed in buildDevSeedSessions(DateTime.now())) {
     final analyzed = analyzeSession(seed.payload);

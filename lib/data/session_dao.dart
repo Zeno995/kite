@@ -24,10 +24,11 @@ part 'session_dao.g.dart';
 /// percorso la riscarica.
 const int kTrackPendingVersion = 0;
 
-/// Riga `Sessions` senza `trackJson`: tutto ciò che lista, Home, sync dei
-/// metadati e dettaglio (prima di aprire la traccia) leggono. Il blob della
-/// traccia (~1,3 MB per 3 h) viaggia solo via [SessionDao.trackJsonById] e
-/// [SessionDao.sessionById].
+/// Riga `Sessions` senza i due blob grossi (`trackJson` e `rawPayloadJson`):
+/// tutto ciò che lista, Home, sync dei metadati e dettaglio (prima di aprire
+/// la traccia) leggono. La traccia (~1,3 MB per 3 h) viaggia solo via
+/// [SessionDao.trackJsonById], il payload grezzo (più grande ancora) solo via
+/// [SessionDao.rawPayloadById].
 class SessionMeta {
   const SessionMeta({
     required this.id,
@@ -229,10 +230,28 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
     }
   }
 
+  /// `SELECT *` su tutte le righe, blob compresi: test e diagnostica. In
+  /// produzione la lista passa da [watchSessionMetas].
   Future<List<SessionRow>> allSessions() => (select(sessions)
         ..orderBy([(t) => OrderingTerm.desc(t.startedAt)]))
       .get();
 
+  /// C'è almeno una sessione? Una colonna, una riga: il seed di debug faceva
+  /// questa domanda con [allSessions], cioè materializzando tracce e payload
+  /// grezzi dell'intero storico a ogni avvio.
+  Future<bool> hasAnySession() async =>
+      await (selectOnly(sessions)
+            ..addColumns([sessions.id])
+            ..limit(1))
+          .getSingleOrNull() !=
+      null;
+
+  /// `SELECT *`: si tira dietro **entrambi** i blob grossi (`track_json` e
+  /// `raw_payload_json`, qualche MB per una sessione lunga). Nessun percorso
+  /// di produzione la usa — Session Detail, il sync e la cancellazione
+  /// leggono [metaById] + [trackJsonById], il crop [rawPayloadById]. Resta
+  /// per i test e la diagnostica, dove la riga intera è proprio ciò che si
+  /// vuole ispezionare.
   Future<SessionRow?> sessionById(String id) =>
       (select(sessions)..where((t) => t.id.equals(id))).getSingleOrNull();
 
@@ -281,12 +300,16 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
   /// (`UnsupportedMetricsVersion`). Vale lo stesso per `trackVersion`, che
   /// db.dart documenta come versione di formato del blob traccia. La
   /// revisione la marca `clientUpdatedAt`.
-  Future<void> replaceTrackAndMetrics({
+  ///
+  /// Come [insertFullSessionEncoded], prende i blob **già serializzati**:
+  /// il ricalcolo di un crop gira in `Isolate.run`, e l'isolate UI non paga
+  /// né l'encode né la copia di metriche e traccia.
+  Future<void> replaceTrackAndMetricsEncoded({
     required String id,
     required DateTime startedAt,
     required int durationS,
-    required SessionMetrics metrics,
-    required List<TrackPoint> cleanedTrack,
+    required String metricsJson,
+    required String trackJson,
     required int cropFromMs,
     required int cropToMs,
   }) async {
@@ -297,9 +320,9 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
               SessionsCompanion(
                 startedAt: Value(startedAt),
                 durationS: Value(durationS),
-                metricsJson: Value(jsonEncode(metrics.toJson())),
+                metricsJson: Value(metricsJson),
                 metricsVersion: const Value(SessionMetrics.currentVersion),
-                trackJson: Value(encodeTrackCompact(cleanedTrack)),
+                trackJson: Value(trackJson),
                 cropFromMs: Value(cropFromMs),
                 cropToMs: Value(cropToMs),
                 clientUpdatedAt: Value(DateTime.now()),
@@ -483,5 +506,34 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
           ..where(sessions.id.equals(id)))
         .getSingleOrNull();
     return r?.read(sessions.trackJson);
+  }
+
+  /// Solo il payload grezzo del watch e la finestra dell'ultimo crop — la
+  /// colonna più grande della tabella, letta unicamente da chi il crop lo fa
+  /// davvero (`SessionRepository.rawSession`/`reanalyze`) e una sola volta
+  /// per operazione.
+  ///
+  /// `null` sia per la sessione inesistente sia per quella scritta senza raw
+  /// (righe pre-v4 e righe scaricate dal server): per il chiamante i due casi
+  /// sono lo stesso, «di questa sessione non esiste una registrazione da
+  /// ritagliare».
+  Future<({String json, int? cropFromMs, int? cropToMs})?> rawPayloadById(
+    String id,
+  ) async {
+    final TypedResult? r = await (selectOnly(sessions)
+          ..addColumns([
+            sessions.rawPayloadJson,
+            sessions.cropFromMs,
+            sessions.cropToMs,
+          ])
+          ..where(sessions.id.equals(id)))
+        .getSingleOrNull();
+    final String? json = r?.read(sessions.rawPayloadJson);
+    if (json == null) return null;
+    return (
+      json: json,
+      cropFromMs: r!.read(sessions.cropFromMs),
+      cropToMs: r.read(sessions.cropToMs),
+    );
   }
 }

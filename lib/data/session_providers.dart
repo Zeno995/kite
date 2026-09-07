@@ -199,8 +199,12 @@ class SessionDetail {
   /// sessione può non avere gear annotato).
   final List<GearRow> gear;
 
-  factory SessionDetail.fromRow(
-    SessionRow row, {
+  /// Metadati e traccia arrivano da due letture proiettate ([SessionDao.metaById]
+  /// e [SessionDao.trackJsonById]), mai da un `SELECT *`: la riga porta anche
+  /// il payload grezzo del watch (qualche MB), che il dettaglio non usa.
+  factory SessionDetail.fromMeta(
+    SessionMeta row, {
+    required String trackJson,
     required List<GearRow> gear,
   }) => SessionDetail(
     id: row.id,
@@ -213,7 +217,7 @@ class SessionDetail {
       (jsonDecode(row.metricsJson) as Map).cast<String, dynamic>(),
       version: row.metricsVersion,
     ),
-    track: decodeTrack(row.trackJson),
+    track: decodeTrack(trackJson),
     gear: gear,
     conditions: _decodeConditions(row.id, row.conditionsJson),
   );
@@ -235,7 +239,8 @@ class SessionDetail {
 /// `null` se l'id non esiste (sessione cancellata/mai esistita) — le
 /// schermate mostrano uno stato "non trovata" invece di un errore.
 ///
-/// Solo `await` one-shot (`sessionById` + due `.get()` per il gear), nessun
+/// Solo `await` one-shot (`metaById` + `trackJsonById` + due `.get()` per il
+/// gear — mai la riga intera, che porterebbe anche il payload grezzo), nessun
 /// `ref.watch` su uno [StreamProvider] qui dentro — vedi il doc comment su
 /// [gearRollupProvider] per perché quel mix specifico va evitato in un
 /// [FutureProvider].
@@ -251,8 +256,10 @@ final sessionDetailProvider = FutureProvider.autoDispose
   ref.onDispose(() => timer?.cancel());
 
   final KiteDb db = ref.watch(kiteDbProvider);
-  final SessionRow? row = await db.sessionDao.sessionById(id);
+  final SessionMeta? row = await db.sessionDao.metaById(id);
   if (row == null) return null;
+  final String? trackJson = await db.sessionDao.trackJsonById(id);
+  if (trackJson == null) return null;
 
   final List<SessionGearData> links = await (db.select(
     db.sessionGear,
@@ -263,7 +270,7 @@ final sessionDetailProvider = FutureProvider.autoDispose
           db.gearItems,
         )..where((t) => t.id.isIn(links.map((l) => l.gearId)))).get();
 
-  return SessionDetail.fromRow(row, gear: gear);
+  return SessionDetail.fromMeta(row, trackJson: trackJson, gear: gear);
 });
 
 /// Solo la traccia dell'ultima sessione, sottocampionata per la thumbnail

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'db.dart';
 import 'providers.dart';
 import 'remote/supabase_providers.dart';
+import 'session_dao.dart';
 import 'session_providers.dart';
 import 'sync/sync_service.dart';
 
@@ -12,7 +13,9 @@ import 'sync/sync_service.dart';
 /// configurato una sessione non può mai essere stata pubblicata.
 Future<void> deleteSessionAction(WidgetRef ref, String sessionId) async {
   final KiteDb db = ref.read(kiteDbProvider);
-  final SessionRow? row = await db.sessionDao.sessionById(sessionId);
+  // `metaById` e non la riga intera: qui servono due colonne, e un `SELECT *`
+  // materializzerebbe traccia e payload grezzo della sessione da cancellare.
+  final SessionMeta? row = await db.sessionDao.metaById(sessionId);
   if (row == null) return;
   final SyncService? sync = ref.read(syncServiceProvider);
   if (sync != null && (row.publishedAt != null || row.syncStatus != 'local')) {

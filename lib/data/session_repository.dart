@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../core/kite_log.dart';
 import '../domain/imu_window.dart';
 import '../domain/jump.dart';
@@ -12,6 +14,7 @@ import '../domain/track_point.dart';
 import '../domain/watch_payload.dart';
 import '../metrics/metrics_engine.dart';
 import 'db.dart';
+import 'session_dao.dart';
 
 /// Risultato serializzato dell'analisi, unico oggetto che attraversa il
 /// confine dell'isolate (solo stringhe e valori primitivi).
@@ -51,8 +54,68 @@ class RawSession {
   final int? cropToMs;
 
   /// Durata dell'intera registrazione (ms), cioè l'estensione massima
-  /// selezionabile.
-  int get durationMs => payload.summary.durationS * 1000;
+  /// selezionabile: è lo stesso valore contro cui [SessionRepository.reanalyze]
+  /// valida la finestra, così l'editor non può proporre un intervallo che il
+  /// ricalcolo poi rifiuta.
+  int get durationMs => recordingExtentMs(payload);
+}
+
+/// Estensione della registrazione (ms): la durata dichiarata dal watch, mai
+/// inferiore all'ultimo campione presente. I due valori normalmente
+/// coincidono; l'orologio della traccia può però essere sfasato rispetto al
+/// confine di secondo (`ImuAggregator` allinea le finestre IMU, i fix GPS
+/// arrivano quando arrivano), e un campione registrato non deve mai cadere
+/// fuori dall'intervallo selezionabile.
+int recordingExtentMs(WatchPayload p) {
+  var extent = p.summary.durationS * 1000;
+  for (final TrackPoint t in p.track) {
+    if (t.tMs > extent) extent = t.tMs;
+  }
+  for (final ImuWindow w in p.imu) {
+    if (w.tMs > extent) extent = w.tMs;
+  }
+  for (final Jump j in p.jumpsOnDevice) {
+    final int end = j.tTakeoffMs + j.airtimeMs;
+    if (end > extent) extent = end;
+  }
+  return extent;
+}
+
+/// Perché una finestra di crop è stata rifiutata. Entrambi i casi
+/// scriverebbero nella riga numeri che nessuno ha misurato, ed è la stessa
+/// regola che l'ingest applica a monte (N231: payload senza campioni →
+/// nessuna riga, mai una sessione 0:00 / 0 km).
+enum CropRejection {
+  /// La finestra esce dalla registrazione. `durationS` verrebbe dalla
+  /// finestra richiesta, quindi una coda senza dati si leggerebbe come
+  /// tempo in acqua reale.
+  outOfRange,
+
+  /// Finestra dentro la registrazione ma senza nessun campione (buco GPS,
+  /// watch in tasca): traccia e salti vuoti, distanza e velocità a 0.
+  noSamples,
+}
+
+/// Esito del ricalcolo su un intervallo, unico oggetto che attraversa il
+/// confine dell'isolate (stringhe, primitivi, un enum e una data).
+class CropOutcome {
+  const CropOutcome({
+    required this.recordingMs,
+    this.rejection,
+    this.startedAt,
+    this.durationS,
+    this.metricsJson,
+    this.trackJson,
+  });
+
+  /// Estensione della registrazione grezza (ms), sempre valorizzata: serve
+  /// anche al messaggio d'errore del rifiuto.
+  final int recordingMs;
+  final CropRejection? rejection;
+  final DateTime? startedAt;
+  final int? durationS;
+  final String? metricsJson;
+  final String? trackJson;
 }
 
 /// Pipeline di ingest: payload JSON dal watch → parse (con controllo schema)
@@ -112,16 +175,67 @@ class SessionRepository {
   /// stata scritta senza raw — le righe importate prima dello schema v4 e
   /// quelle scaricate dal server. Per loro il crop non è disponibile: mai
   /// ricostruito per stima dalla traccia già pulita.
+  ///
+  /// Legge la sola colonna del raw (mai `SELECT *`) e la decodifica in
+  /// `Isolate.run`: sono gli stessi MB di JSON dell'ingest, e l'editor di
+  /// crop (E4.10) la chiama all'apertura.
   Future<RawSession?> rawSession(String id) async {
-    final SessionRow? row = await db.sessionDao.sessionById(id);
-    final String? raw = row?.rawPayloadJson;
-    if (row == null || raw == null) return null;
-    return RawSession(
-      payload: WatchPayload.fromJson(
-        (jsonDecode(raw) as Map).cast<String, dynamic>(),
+    final ({String json, int? cropFromMs, int? cropToMs})? raw =
+        await db.sessionDao.rawPayloadById(id);
+    if (raw == null) return null;
+    final String json = raw.json;
+    final WatchPayload payload = await Isolate.run(
+      () => WatchPayload.fromJson(
+        (jsonDecode(json) as Map).cast<String, dynamic>(),
       ),
-      cropFromMs: row.cropFromMs,
-      cropToMs: row.cropToMs,
+    );
+    return RawSession(
+      payload: payload,
+      cropFromMs: raw.cropFromMs,
+      cropToMs: raw.cropToMs,
+    );
+  }
+
+  /// Decodifica del raw, ritaglio, analisi ed encode dei due blob: tutto in
+  /// un colpo solo perché è tutto ciò che deve girare fuori dall'isolate UI
+  /// (A42, come [analyzeForIngest] — è la stessa pipeline sugli stessi MB).
+  ///
+  /// Non scrive e non legge il DB: prende il raw già letto e restituisce
+  /// stringhe.
+  static CropOutcome analyzeForCrop(
+    String rawPayloadJson, {
+    required int fromMs,
+    required int toMs,
+    required double? forecastWindFromDeg,
+  }) {
+    final WatchPayload full = WatchPayload.fromJson(
+      (jsonDecode(rawPayloadJson) as Map).cast<String, dynamic>(),
+    );
+    final int recordingMs = recordingExtentMs(full);
+    if (fromMs >= recordingMs || toMs > recordingMs) {
+      return CropOutcome(
+        recordingMs: recordingMs,
+        rejection: CropRejection.outOfRange,
+      );
+    }
+    final WatchPayload cropped = cropPayload(full, fromMs, toMs);
+    // Stesso gate dell'ingest (N231): senza campioni non c'è niente da
+    // misurare, e riscrivere la riga darebbe distanza e velocità a 0 come
+    // se il rider fosse rimasto fermo.
+    if (cropped.track.isEmpty && cropped.jumpsOnDevice.isEmpty) {
+      return CropOutcome(
+        recordingMs: recordingMs,
+        rejection: CropRejection.noSamples,
+      );
+    }
+    final ({SessionMetrics metrics, List<TrackPoint> cleanedTrack}) result =
+        analyzeSession(cropped, forecastWindFromDeg: forecastWindFromDeg);
+    return CropOutcome(
+      recordingMs: recordingMs,
+      startedAt: cropped.summary.startedAt,
+      durationS: cropped.summary.durationS,
+      metricsJson: jsonEncode(result.metrics.toJson()),
+      trackJson: encodeTrackCompact(result.cleanedTrack),
     );
   }
 
@@ -132,41 +246,83 @@ class SessionRepository {
   ///
   /// Rifiuta le sessioni pubblicate: sono immutabili (spec §4.2). Il
   /// percorso è `unpublishSession` (E4.7) → crop → ripubblicazione.
+  ///
+  /// Rifiuta anche ogni finestra che non è misurata per intero — più corta
+  /// di un secondo, fuori dalla registrazione, o senza nessun campione: la
+  /// riga verrebbe riscritta con la durata *richiesta* e metriche a zero,
+  /// cioè lo stesso dato inventato che l'ingest scarta a monte (N231).
+  /// L'estensione massima selezionabile è [RawSession.durationMs].
   Future<void> reanalyze(
     String id, {
     required int fromMs,
     required int toMs,
   }) async {
+    if (fromMs < 0) {
+      throw ArgumentError.value(fromMs, 'fromMs', 'deve essere >= 0');
+    }
     if (toMs <= fromMs) {
       throw ArgumentError.value(toMs, 'toMs', 'deve essere > fromMs ($fromMs)');
     }
-    final SessionRow? row = await db.sessionDao.sessionById(id);
+    if (toMs - fromMs < Duration.millisecondsPerSecond) {
+      // `durationS` è troncato ai secondi: sotto il secondo la sessione
+      // salvata direbbe 0:00 pur avendo dei campioni dentro.
+      throw ArgumentError.value(
+        toMs,
+        'toMs',
+        'finestra di ${toMs - fromMs} ms: la durata salvata sarebbe 0 s',
+      );
+    }
+    final SessionMeta? row = await db.sessionDao.metaById(id);
     if (row == null) throw StateError('sessione $id inesistente');
     if (row.publishedAt != null || row.syncStatus != 'local') {
       throw StateError(
         'sessione $id già pubblicata: immutabile (spec §4.2)',
       );
     }
-    final RawSession? raw = await rawSession(id);
+    final ({String json, int? cropFromMs, int? cropToMs})? raw =
+        await db.sessionDao.rawPayloadById(id);
     if (raw == null) throw StateError('payload grezzo assente per $id');
 
-    final WatchPayload cropped = _crop(raw.payload, fromMs, toMs);
-    final ({SessionMetrics metrics, List<TrackPoint> cleanedTrack}) result =
-        analyzeSession(
-      cropped,
-      // Il vento è già stato risolto per questa sessione: senza ripassarlo
-      // il ricalcolo perderebbe `wind`, le etichette tack/gybe e la bolina,
-      // e `SessionEnricher` non rimetterebbe la riga in coda (spot e
-      // condizioni ci sono già). Un crop non deve far dimenticare un dato
-      // che l'app conosce.
-      forecastWindFromDeg: _forecastWindFromDeg(id, row.conditionsJson),
+    final String rawJson = raw.json;
+    // Il vento è già stato risolto per questa sessione: senza ripassarlo il
+    // ricalcolo perderebbe `wind`, le etichette tack/gybe e la bolina, e
+    // `SessionEnricher` non rimetterebbe la riga in coda (spot e condizioni
+    // ci sono già). Un crop non deve far dimenticare un dato che l'app
+    // conosce. La lettura è su un blob di poche centinaia di byte, quindi
+    // resta qui e attraversa l'isolate come un `double`.
+    final double? wind = _forecastWindFromDeg(id, row.conditionsJson);
+    final CropOutcome out = await Isolate.run(
+      () => analyzeForCrop(
+        rawJson,
+        fromMs: fromMs,
+        toMs: toMs,
+        forecastWindFromDeg: wind,
+      ),
     );
-    await db.sessionDao.replaceTrackAndMetrics(
+    switch (out.rejection) {
+      case CropRejection.outOfRange:
+        throw ArgumentError.value(
+          toMs,
+          'toMs',
+          'finestra [$fromMs, $toMs] fuori dalla registrazione di $id '
+              '(0..${out.recordingMs} ms)',
+        );
+      case CropRejection.noSamples:
+        throw ArgumentError.value(
+          fromMs,
+          'fromMs',
+          'nessun campione in [$fromMs, $toMs] per $id: '
+              'il ricalcolo scriverebbe metriche a zero',
+        );
+      case null:
+        break;
+    }
+    await db.sessionDao.replaceTrackAndMetricsEncoded(
       id: id,
-      startedAt: cropped.summary.startedAt,
-      durationS: cropped.summary.durationS,
-      metrics: result.metrics,
-      cleanedTrack: result.cleanedTrack,
+      startedAt: out.startedAt!,
+      durationS: out.durationS!,
+      metricsJson: out.metricsJson!,
+      trackJson: out.trackJson!,
       cropFromMs: fromMs,
       cropToMs: toMs,
     );
@@ -196,7 +352,11 @@ class SessionRepository {
   /// finestre IMU viaggiano intatti: senza il primo il motore crederebbe di
   /// avere altezze misurate su un watch senza barometro, senza i secondi
   /// `refineJumps` perderebbe la baseline pre-stacco (N315).
-  static WatchPayload _crop(WatchPayload full, int fromMs, int toMs) {
+  ///
+  /// Pubblica solo per il test che asserisce quel trasporto campione per
+  /// campione: l'unico chiamante di produzione è [analyzeForCrop].
+  @visibleForTesting
+  static WatchPayload cropPayload(WatchPayload full, int fromMs, int toMs) {
     bool inRange(int t) => t >= fromMs && t <= toMs;
     return WatchPayload(
       summary: SessionSummary(
