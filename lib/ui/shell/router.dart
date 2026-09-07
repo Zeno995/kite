@@ -25,6 +25,7 @@ import '../screens/home/home_screen.dart';
 import '../screens/leaderboard/leaderboard_screen.dart';
 import '../screens/onboarding/onboarding_flow.dart';
 import '../screens/paywall/paywall_screen.dart';
+import '../screens/profile/blocked_users_screen.dart';
 import '../screens/profile/profile_screen.dart';
 import '../screens/session/jump_replay_screen.dart';
 import '../screens/session/session_detail_screen.dart';
@@ -43,6 +44,9 @@ abstract final class KiteRoutes {
   static const String coach = '/coach';
   static const String coachChat = '/coach/chat';
   static const String profile = '/profile';
+
+  /// Lista utenti bloccati, con sblocco (A56).
+  static const String blockedUsers = '/profile/blocked';
   static const String leaderboard = '/leaderboard';
   static const String gear = '/gear';
   static const String paywall = '/paywall';
@@ -145,6 +149,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/post/:id',
         builder: (context, state) =>
             PostDetailScreen(postId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: KiteRoutes.blockedUsers,
+        builder: (context, state) => const BlockedUsersScreen(),
       ),
       GoRoute(
         path: KiteRoutes.leaderboard,

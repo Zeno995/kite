@@ -98,6 +98,14 @@ class _FakeProfileApi implements ProfileApi {
     blocks.add((blockerId, blockedId));
     onBlockRecorded?.call(blockerId, blockedId);
   }
+
+  @override
+  Future<void> unblock({required String blockerId, required String blockedId}) async {
+    blocks.remove((blockerId, blockedId));
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchBlockedProfiles(String blockerId) async => const [];
 }
 
 /// [AuthClient] fixture pilotabile — the "SEND IT"/composer mutation tests

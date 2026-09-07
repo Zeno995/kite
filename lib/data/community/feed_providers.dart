@@ -21,7 +21,8 @@ import '../../domain/community_models.dart';
 import '../remote/supabase_providers.dart';
 import 'feed_repository.dart';
 import 'post_realtime.dart';
-import 'profile_repository.dart' show blockAction, miniProfileProvider, profileCountsProvider;
+import 'profile_repository.dart'
+    show blockAction, blockedProfilesProvider, miniProfileProvider, profileCountsProvider, unblockAction;
 import 'spot_repository.dart' show homeSpotIdProvider;
 
 const int _kFeedPageSize = FeedRepository.pageSize;
@@ -548,6 +549,15 @@ Future<void> blockUserAndRefreshFeed(WidgetRef ref, String targetUserId) async {
     ref.invalidate(miniProfileProvider(me));
     ref.invalidate(profileCountsProvider(me));
   }
+}
+
+/// Speculare a [blockUserAndRefreshFeed]: sblocca e invalida le stesse
+/// cache più la lista bloccati.
+Future<void> unblockUserAndRefreshFeed(WidgetRef ref, String targetUserId) async {
+  await unblockAction(ref, targetUserId);
+  ref.invalidate(blockedProfilesProvider);
+  ref.invalidate(blockedUserIdsProvider);
+  ref.invalidate(feedPostsProvider);
 }
 
 /// Realtime del solo post aperto (contratto: "Realtime nel post aperto …

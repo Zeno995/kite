@@ -320,7 +320,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 color: colors.textTertiary,
               ),
               const SizedBox(height: KiteSpacing.s3),
-              _SettingsCard(colors: colors),
+              _SettingsCard(colors: colors, signedIn: authUser != null),
               const SizedBox(height: KiteSpacing.s4),
               _SubscriptionCard(colors: colors, subscription: subscription),
               const SizedBox(height: KiteSpacing.s4),
@@ -1062,9 +1062,14 @@ class _PbCell extends StatelessWidget {
 // ── Settings list (REAL rows + 1 additive Gear/Quiver link) ────────────
 
 class _SettingsCard extends ConsumerWidget {
-  const _SettingsCard({required this.colors});
+  const _SettingsCard({required this.colors, required this.signedIn});
 
   final KiteColors colors;
+
+  /// A56: la riga "Blocked users" ha senso solo con una sessione — da
+  /// sloggati `blockedProfilesProvider` restituirebbe `[]` comunque, ma
+  /// mostrare la riga inviterebbe a un tap che non porta a niente di nuovo.
+  final bool signedIn;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1198,6 +1203,13 @@ class _SettingsCard extends ConsumerWidget {
         trailingText: 'GPX · JSON',
         onTap: () => _runExportAll(context, ref, colors),
       ),
+      if (signedIn)
+        _SettingsRow(
+          key: const ValueKey('profile-blocked-row'),
+          colors: colors,
+          label: 'Blocked users',
+          onTap: () => context.push(KiteRoutes.blockedUsers),
+        ),
       _SettingsRow(
         key: const ValueKey('profile-gear-row'),
         colors: colors,

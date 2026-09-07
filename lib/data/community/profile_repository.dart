@@ -148,6 +148,14 @@ abstract interface class ProfileApi {
   });
 
   Future<void> block({required String blockerId, required String blockedId});
+
+  Future<void> unblock({required String blockerId, required String blockedId});
+
+  /// `blocked_users?select=blocked_id,profiles!blocked_users_blocked_id_fkey(id,username,display_name,avatar_url)&blocker_id=eq.<me>`
+  /// — il vincolo va nominato: `blocked_users` ha DUE FK verso `profiles`
+  /// (blocker/blocked) e PostgREST risponderebbe 300 PGRST201 (stesso caso
+  /// di `_kFeedSelect` in feed_repository.dart).
+  Future<List<Map<String, dynamic>>> fetchBlockedProfiles(String blockerId);
 }
 
 /// La RLS rifiuta un follow verso un utente bloccato (policy `follows_own`
@@ -269,6 +277,20 @@ class SupabaseProfileApi implements ProfileApi {
     } on PostgrestException catch (e) {
       if (e.code != '23505') rethrow;
     }
+  }
+
+  @override
+  Future<void> unblock({required String blockerId, required String blockedId}) async {
+    await _client.from('blocked_users').delete().eq('blocker_id', blockerId).eq('blocked_id', blockedId);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchBlockedProfiles(String blockerId) async {
+    return _client
+        .from('blocked_users')
+        .select('blocked_id,profiles!blocked_users_blocked_id_fkey(id,username,display_name,avatar_url)')
+        .eq('blocker_id', blockerId)
+        .order('created_at', ascending: false);
   }
 }
 
@@ -454,6 +476,17 @@ class ProfileRepository {
 
   Future<void> block({required String blockerId, required String blockedId}) =>
       _api.block(blockerId: blockerId, blockedId: blockedId);
+
+  Future<void> unblock({required String blockerId, required String blockedId}) =>
+      _api.unblock(blockerId: blockerId, blockedId: blockedId);
+
+  Future<List<Profile>> blockedProfiles(String blockerId) async {
+    final List<Map<String, dynamic>> rows = await _api.fetchBlockedProfiles(blockerId);
+    return [
+      for (final Map<String, dynamic> row in rows)
+        _parseProfile({'id': row['blocked_id'], ...((row['profiles'] as Map?)?.cast<String, dynamic>() ?? const {})}),
+    ];
+  }
 
   /// Idempotent "push onboarding profile on first login" (contract: "update
   /// profiles con i campi da prefs SOLO se i campi remoti sono null — non
@@ -663,6 +696,22 @@ Future<void> blockAction(WidgetRef ref, String targetUserId) async {
   final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
   if (repo == null || userId == null) return;
   await repo.block(blockerId: userId, blockedId: targetUserId);
+}
+
+/// Rider bloccati dall'utente corrente — `[]` da sloggati/offline. Errori
+/// propagati: la schermata mostra retry, niente lista vuota finta.
+final blockedProfilesProvider = FutureProvider<List<Profile>>((ref) async {
+  final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
+  final String? me = ref.watch(authUserProvider).valueOrNull?.id;
+  if (repo == null || me == null) return const [];
+  return repo.blockedProfiles(me);
+});
+
+Future<void> unblockAction(WidgetRef ref, String targetUserId) async {
+  final ProfileRepository? repo = ref.read(profileRepositoryProvider);
+  final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
+  if (repo == null || userId == null) return;
+  await repo.unblock(blockerId: userId, blockedId: targetUserId);
 }
 
 /// Registers a one-shot(ish), idempotent listener on [authUserProvider]:

@@ -133,7 +133,7 @@ class _ReportBlockSheetState extends ConsumerState<ReportBlockSheet> {
         backgroundColor: colors.bgRaised,
         title: Text('Blocca utente', style: KiteText.titleSm(color: colors.textPrimary)),
         content: Text(
-          'Non vedrai più i suoi contenuti. Puoi sbloccarlo in seguito dalle impostazioni.',
+          'Non vedrai più i suoi contenuti. Puoi sbloccarlo in seguito da Profilo → Blocked users.',
           style: KiteText.body(color: colors.textSecondary),
         ),
         actions: [

@@ -143,6 +143,12 @@ class _FakeProfileApi implements ProfileApi {
 
   @override
   Future<void> block({required String blockerId, required String blockedId}) async {}
+
+  @override
+  Future<void> unblock({required String blockerId, required String blockedId}) async {}
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchBlockedProfiles(String blockerId) async => const [];
 }
 
 User _fakeUser(String id) => User(

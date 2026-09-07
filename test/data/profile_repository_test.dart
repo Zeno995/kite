@@ -110,6 +110,19 @@ class FakeProfileApi implements ProfileApi {
   Future<void> block({required String blockerId, required String blockedId}) async {
     blocks.add((blockerId, blockedId));
   }
+
+  @override
+  Future<void> unblock({required String blockerId, required String blockedId}) async {
+    callLog.add('unblock:$blockerId:$blockedId');
+    blocks.remove((blockerId, blockedId));
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchBlockedProfiles(String blockerId) async => [
+    for (final (String blocker, String blocked) in blocks)
+      if (blocker == blockerId)
+        {'blocked_id': blocked, 'profiles': profiles[blocked] ?? {'id': blocked}},
+  ];
 }
 
 /// Fake che riproduce la sola cosa che conta di una RLS che rifiuta il
@@ -385,6 +398,21 @@ void main() {
       await repo.block(blockerId: 'me', blockedId: 'them');
 
       expect(api.blocks, contains(('me', 'them')));
+    });
+
+    test('blockedProfiles lists the blocked riders and unblock removes the pair', () async {
+      final FakeProfileApi api = FakeProfileApi();
+      api.profiles['u2'] = {'id': 'u2', 'username': 'sofia', 'display_name': 'Sofia Marino'};
+      final ProfileRepository repo = ProfileRepository(api);
+      await repo.block(blockerId: 'me', blockedId: 'u2');
+
+      final List<Profile> blocked = await repo.blockedProfiles('me');
+      expect(blocked.single.id, 'u2');
+      expect(blocked.single.displayLabel, 'Sofia Marino');
+
+      await repo.unblock(blockerId: 'me', blockedId: 'u2');
+      expect(await repo.blockedProfiles('me'), isEmpty);
+      expect(api.callLog, contains('unblock:me:u2'));
     });
   });
 
