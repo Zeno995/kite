@@ -245,6 +245,19 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
         ..orderBy([(t) => OrderingTerm.desc(t.startedAt)]))
       .get();
 
+  /// Solo gli id, dal più recente: una colonna per riga, nessun blob. Serve a
+  /// chi deve scorrere **tutto** lo storico una sessione alla volta — l'export
+  /// GPX/JSON — senza il picco di RAM di [allSessions], che di ogni riga si
+  /// tira dietro `track_json` e `raw_payload_json` e le tiene tutte insieme.
+  /// Il chiamante poi legge per id con [metaById] + [trackJsonById].
+  Future<List<String>> allSessionIds() async {
+    final List<TypedResult> rows = await (selectOnly(sessions)
+          ..addColumns([sessions.id])
+          ..orderBy([OrderingTerm.desc(sessions.startedAt)]))
+        .get();
+    return [for (final TypedResult r in rows) r.read(sessions.id)!];
+  }
+
   /// C'è almeno una sessione? Una colonna, una riga: il seed di debug faceva
   /// questa domanda con [allSessions], cioè materializzando tracce e payload
   /// grezzi dell'intero storico a ogni avvio.

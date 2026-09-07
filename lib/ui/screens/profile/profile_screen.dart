@@ -1196,19 +1196,7 @@ class _SettingsCard extends ConsumerWidget {
         label: 'Export my data',
         subtitle: 'Every session as GPX + JSON, plus your profile',
         trailingText: 'GPX · JSON',
-        onTap: () async {
-          try {
-            await exportAllDataAction(ref);
-          } catch (e, st) {
-            debugPrintStack(stackTrace: st, label: 'exportAllDataAction: $e');
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text('Export failed. Try again.', style: KiteText.note(color: colors.textPrimary)),
-                backgroundColor: colors.bgRaised,
-              ));
-            }
-          }
-        },
+        onTap: () => _runExportAll(context, ref, colors),
       ),
       _SettingsRow(
         key: const ValueKey('profile-gear-row'),
@@ -1232,6 +1220,104 @@ class _SettingsCard extends ConsumerWidget {
             rows[i],
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Export completo con avanzamento reale: lo storico può contenere centinaia
+/// di sessioni e la scrittura di ognuna è I/O su file, quindi il tap non può
+/// restare senza risposta finché non si apre la share sheet. Il dialogo mostra
+/// `done / total` così com'è riportato da [SessionExporter.writeAll] (finché
+/// il primo conteggio non arriva, `—`: nessuna percentuale inventata) e viene
+/// chiuso da `onWritten`, cioè prima del foglio di sistema, per non restarci
+/// sotto per tutta la condivisione.
+Future<void> _runExportAll(BuildContext context, WidgetRef ref, KiteColors colors) async {
+  final ValueNotifier<(int, int)> progress = ValueNotifier<(int, int)>((0, 0));
+  final NavigatorState navigator = Navigator.of(context, rootNavigator: true);
+  bool dialogOpen = true;
+  void closeDialog() {
+    if (!dialogOpen) return;
+    dialogOpen = false;
+    navigator.pop();
+  }
+
+  unawaited(
+    showDialog<void>(
+      context: context,
+      useRootNavigator: true,
+      barrierDismissible: false,
+      builder: (BuildContext _) => _ExportProgressDialog(colors: colors, progress: progress),
+    ).then((_) => dialogOpen = false),
+  );
+  try {
+    await exportAllDataAction(
+      ref,
+      onProgress: (int done, int total) => progress.value = (done, total),
+      onWritten: closeDialog,
+    );
+  } catch (e, st) {
+    debugPrintStack(stackTrace: st, label: 'exportAllDataAction: $e');
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Export failed. Try again.', style: KiteText.note(color: colors.textPrimary)),
+        backgroundColor: colors.bgRaised,
+      ));
+    }
+  } finally {
+    closeDialog();
+    progress.dispose();
+  }
+}
+
+class _ExportProgressDialog extends StatelessWidget {
+  const _ExportProgressDialog({required this.colors, required this.progress});
+
+  final KiteColors colors;
+  final ValueNotifier<(int, int)> progress;
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: colors.bgRaised,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(KiteRadii.r2)),
+      child: Padding(
+        padding: const EdgeInsets.all(KiteSpacing.s5),
+        child: ValueListenableBuilder<(int, int)>(
+          valueListenable: progress,
+          builder: (BuildContext context, (int, int) value, Widget? _) {
+            final int done = value.$1;
+            final int total = value.$2;
+            return Column(
+              key: const ValueKey('export-progress-dialog'),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Exporting your data', style: KiteText.titleSm(color: colors.textPrimary)),
+                const SizedBox(height: KiteSpacing.s2),
+                Text(
+                  'GPX + JSON per session, plus your profile',
+                  style: KiteText.note(color: colors.textSecondary),
+                ),
+                const SizedBox(height: KiteSpacing.s4),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(KiteRadii.r1),
+                  child: LinearProgressIndicator(
+                    value: total == 0 ? null : done / total,
+                    minHeight: 4,
+                    backgroundColor: colors.hairlineSubtle,
+                    valueColor: AlwaysStoppedAnimation<Color>(colors.textPrimary),
+                  ),
+                ),
+                const SizedBox(height: KiteSpacing.s3),
+                Text(
+                  total == 0 ? '—' : '$done / $total',
+                  style: KiteText.metricMd(color: colors.textSecondary),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
