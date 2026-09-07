@@ -39,23 +39,42 @@ const String kToleranceNoteInline =
 
 /// Nota sotto l'arco di altitudine del jump replay. L'arco è una parabola
 /// stilizzata costruita dai valori del salto (altezza e airtime), non una
-/// traiettoria ricostruita da sensori, e l'area ombreggiata è decorazione:
-/// chiamarla "ricostruita da GPS + fusione accelerometro" o allegarle una
-/// banda di tolleranza in metri attribuiva alla figura una provenienza e
-/// una precisione che non ha (N178/N221).
+/// traiettoria ricostruita da sensori: chiamarla "ricostruita da GPS +
+/// fusione accelerometro" attribuiva alla figura una provenienza che non ha
+/// (N178).
 ///
-/// Il brief di E5.7 chiedeva una seconda frase con un valore di tolleranza
-/// in metri sulla banda ombreggiata: quel numero non è mai stato misurato
-/// (vedi sopra) e il guard N221 in `test/ui/tolerance_note_test.dart` fa
-/// fallire l'intera suite se un numero così compare in `lib/`. La round 1
-/// del fix E5.7 aveva omesso la frase; qui viene riformulata per nominare
-/// comunque la banda ombreggiata — così l'utente sa che esiste ed è
-/// decorativa — senza allegarle un numero inventato (review E5.7 round 1,
-/// rilievo 1).
-const String kJumpArcNote =
-    'Stylised arc from measured height and airtime — not a sensor trace. '
-    'Shaded band is decorative, not a measurement band — tolerance not '
-    'yet measured.';
+/// La seconda frase dipende dal dato, non dal mockup. Il brief di E5.7
+/// chiedeva di descrivere la banda ombreggiata come una banda di tolleranza
+/// con un valore in metri: quel valore è [kJumpHeightToleranceM], che resta
+/// `null` finché il field test (E13) non lo misura (N221). Finché è `null`
+/// la banda viene dichiarata per quello che è — decorazione — e nessun
+/// numero compare; appena E13 popola la costante, la frase del brief esce
+/// da sola con la tolleranza vera, senza altre modifiche a questo file.
+///
+/// [toleranceM] è un parametro solo per poter esercitare entrambi i rami
+/// nei test: in app il valore è sempre quello del profilo di misura.
+String jumpArcNote({double? toleranceM = kJumpHeightToleranceM}) {
+  const String head =
+      'Stylised arc from measured height and airtime — not a sensor trace.';
+  if (toleranceM == null) {
+    return '$head Shaded band is decorative, not a measurement band — '
+        'tolerance not yet measured.';
+  }
+  return '$head Shaded band = ${_formatMetres(toleranceM)} m tolerance.';
+}
+
+/// Il valore di tolleranza col segno, senza zeri decimali inutili
+/// (`0.20` → `0.2`), nella forma usata dal copy.
+String _formatMetres(double m) {
+  final String fixed = m.toStringAsFixed(2);
+  final String trimmed = fixed.contains('.')
+      ? fixed.replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '')
+      : fixed;
+  return '\u00b1$trimmed';
+}
+
+/// La nota mostrata in app, derivata da [kJumpHeightToleranceM].
+String get kJumpArcNote => jumpArcNote();
 
 class ToleranceNote extends StatelessWidget {
   /// Dashed-border box variant — `1px dashed rgba(255,255,255,.16–.18)`

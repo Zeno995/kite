@@ -40,6 +40,28 @@ void main() {
     expect(kJumpArcNote.toLowerCase(), contains('not yet measured'));
   });
 
+  test('la nota del jump replay segue il dato, non il mockup (N178)', () {
+    // Ramo di oggi: nessuna tolleranza misurata, nessun numero in copy, e la
+    // banda ombreggiata dichiarata per quello che è.
+    final String senzaTolleranza = jumpArcNote(toleranceM: null);
+    expect(senzaTolleranza, kJumpArcNote);
+    expect(senzaTolleranza, contains('not a sensor trace'));
+    expect(senzaTolleranza, contains('Shaded band is decorative'));
+    expect(senzaTolleranza, isNot(contains('\u00b1')));
+    expect(RegExp(r'[0-9]').hasMatch(senzaTolleranza), isFalse);
+
+    // Ramo dopo E13: la frase chiesta dal brief di E5.7 esce da sola appena
+    // `kJumpHeightToleranceM` porta un valore misurato — nessun altro
+    // intervento sul copy. Il numero vive solo qui, nel test, mai in `lib/`.
+    expect(
+      jumpArcNote(toleranceM: 0.2),
+      'Stylised arc from measured height and airtime — not a sensor trace. '
+      'Shaded band = \u00b10.2 m tolerance.',
+    );
+    expect(jumpArcNote(toleranceM: 0.35), endsWith('\u00b10.35 m tolerance.'));
+    expect(jumpArcNote(toleranceM: 1), endsWith('\u00b11 m tolerance.'));
+  });
+
   test('il valore di kImuSampleHz è quello imposto dal watch', () {
     // ios/KiteWatch/Sensors/MotionProvider.swift, `interval(for:)`: la cadenza
     // dipende dalla modalità di campionamento (N152). Il copy parla di 50 Hz e
