@@ -28,13 +28,17 @@ import 'harness/phone.dart';
 /// tree down + settles once more so Drift's `.watch()` teardown timer fires
 /// inside the test body (see those files' identical doc comments for why
 /// `flutter_test`'s "no pending Timer" assertion requires this).
-Future<Widget> _appWith(KiteDb db) async {
+Future<Widget> _appWith(
+  KiteDb db, {
+  List<Override> extraOverrides = const [],
+}) async {
   SharedPreferences.setMockInitialValues(const {});
   final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
   return ProviderScope(
     overrides: [
       kiteDbProvider.overrideWithValue(db),
       preferencesProvider.overrideWithValue(prefs),
+      ...extraOverrides,
     ],
     child: MaterialApp(theme: kiteDarkTheme, home: const HistoryScreen()),
   );
@@ -42,6 +46,15 @@ Future<Widget> _appWith(KiteDb db) async {
 
 Future<void> _settle(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
+}
+
+/// La lista dell'archivio è pigra (A65): una riga fuori dal viewport non è
+/// costruita affatto, quindi un test che la cerca deve prima scorrere fino a
+/// lei. Va chiamata nell'ordine in cui le righe compaiono (dalla più recente
+/// alla più vecchia): scorre solo verso il basso e si ferma appena la trova.
+Future<void> _scrollTo(WidgetTester tester, Finder target) async {
+  await tester.scrollUntilVisible(target, 120);
   await tester.pumpAndSettle();
 }
 
@@ -180,19 +193,27 @@ void main() {
     await tester.tap(find.text('ALL TIME'));
     await tester.pumpAndSettle();
 
+    // Ordine della lista: intestazione del mese corrente, le sue 3 sessioni
+    // (dalla più recente), poi l'intestazione del mese di 45 giorni fa e la
+    // sua unica sessione. Si scorre riga per riga perché sotto la lista
+    // pigra le righe in fondo non esistono finché non entrano in viewport.
     expect(find.text(_monthYearLabel(now)), findsOneWidget);
-    expect(
-      find.text(_monthYearLabel(now.subtract(const Duration(days: 45)))),
-      findsOneWidget,
-    );
     expect(find.byKey(const ValueKey('history-row-pb-session')), findsOneWidget);
-    expect(
+    await _scrollTo(
+      tester,
       find.byKey(const ValueKey('history-row-no-jump-session')),
-      findsOneWidget,
     );
-    expect(
+    await _scrollTo(
+      tester,
       find.byKey(const ValueKey('history-row-second-wing-session')),
-      findsOneWidget,
+    );
+    await _scrollTo(
+      tester,
+      find.text(_monthYearLabel(now.subtract(const Duration(days: 45)))),
+    );
+    await _scrollTo(
+      tester,
+      find.byKey(const ValueKey('history-row-old-session')),
     );
     expect(find.byKey(const ValueKey('history-row-old-session')), findsOneWidget);
 
@@ -221,35 +242,67 @@ void main() {
     SparkArc arcIn(String rowId) => tester.widget<SparkArc>(
       find.descendant(of: find.byKey(ValueKey('history-row-$rowId')), matching: find.byType(SparkArc)),
     );
+    // Lista pigra: si legge una riga alla volta, scorrendo nell'ordine in cui
+    // compaiono (pb → no-jump → second-wing).
     expect(arcIn('pb-session').apexScale, 1.0);
-    expect(arcIn('second-wing-session').apexScale, closeTo(5.5 / 8.42, 1e-9));
+    await _scrollTo(
+      tester,
+      find.byKey(const ValueKey('history-row-no-jump-session')),
+    );
     expect(arcIn('no-jump-session').apexScale, 0.0);
+    await _scrollTo(
+      tester,
+      find.byKey(const ValueKey('history-row-second-wing-session')),
+    );
+    expect(arcIn('second-wing-session').apexScale, closeTo(5.5 / 8.42, 1e-9));
 
     await _settle(tester);
   });
 
-  testWidgets('no-jump row is dimmed to 55% opacity with NO JUMPS', (
-    tester,
-  ) async {
-    await seedFixtures();
-    await tester.pumpWidget(await _appWith(db));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'N288: la riga senza salti attenua solo lo sparkline — data, meta e '
+    '"NO JUMPS" restano a piena opacità',
+    (tester) async {
+      await seedFixtures();
+      await tester.pumpWidget(await _appWith(db));
+      await tester.pumpAndSettle();
 
-    expect(find.text('NO JUMPS'), findsOneWidget);
+      expect(find.text('NO JUMPS'), findsOneWidget);
 
-    final Finder rowFinder = find.byKey(
-      const ValueKey('history-row-no-jump-session'),
-    );
-    expect(rowFinder, findsOneWidget);
-    final Finder opacityAncestor = find.ancestor(
-      of: rowFinder,
-      matching: find.byType(Opacity),
-    );
-    expect(opacityAncestor, findsOneWidget);
-    expect(tester.widget<Opacity>(opacityAncestor).opacity, 0.55);
+      final Finder rowFinder = find.byKey(
+        const ValueKey('history-row-no-jump-session'),
+      );
+      expect(rowFinder, findsOneWidget);
 
-    await _settle(tester);
-  });
+      // Nessun Opacity avvolge più l'intera riga…
+      expect(
+        find.ancestor(of: rowFinder, matching: find.byType(Opacity)),
+        findsNothing,
+      );
+      // …e nessuno avvolge i testi.
+      expect(
+        find.ancestor(of: find.text('NO JUMPS'), matching: find.byType(Opacity)),
+        findsNothing,
+      );
+      // L'unico Opacity rimasto dentro la riga è quello dello sparkline.
+      final Finder sparkOpacity = find.descendant(
+        of: rowFinder,
+        matching: find.byType(Opacity),
+      );
+      expect(sparkOpacity, findsOneWidget);
+      expect(tester.widget<Opacity>(sparkOpacity).opacity, 0.55);
+
+      // La riga con salti non attenua nulla.
+      final Finder pbRow = find.byKey(const ValueKey('history-row-pb-session'));
+      final Finder pbOpacity = find.descendant(
+        of: pbRow,
+        matching: find.byType(Opacity),
+      );
+      expect(tester.widget<Opacity>(pbOpacity).opacity, 1.0);
+
+      await _settle(tester);
+    },
+  );
 
   testWidgets(
     'segmented switch changes the visible range — old session appears '
@@ -269,10 +322,11 @@ void main() {
       await tester.tap(find.text('ALL TIME'));
       await tester.pumpAndSettle();
 
-      expect(
-        find.byKey(const ValueKey('history-row-old-session')),
-        findsOneWidget,
+      final Finder oldRow = find.byKey(
+        const ValueKey('history-row-old-session'),
       );
+      await _scrollTo(tester, oldRow);
+      expect(oldRow, findsOneWidget);
 
       await _settle(tester);
     },
@@ -515,4 +569,80 @@ void main() {
 
     await _settle(tester);
   });
+
+  testWidgets(
+    'A65: con 300 sessioni la lista costruisce solo le righe visibili',
+    (tester) async {
+      usePhoneSurface(tester);
+      // 300 sessioni una ogni 2 ore all'indietro = ~25 giorni: stanno tutte
+      // dentro la finestra MONTH di default, quindi la lista è davvero
+      // lunga senza dover cambiare segmento.
+      for (var i = 0; i < 300; i++) {
+        await _insertSession(
+          db,
+          id: 's-${i.toString().padLeft(3, '0')}',
+          sport: Sport.wing,
+          startedAt: now.subtract(Duration(hours: 2 * i)),
+          spotName: 'Lo Stagnone',
+          durationS: 3600,
+          jumps: [
+            Jump(
+              tTakeoffMs: 1000,
+              airtimeMs: 2000,
+              heightM: 4 + (i % 5) * 0.1,
+              landingPeakG: 1.5,
+            ),
+          ],
+        );
+      }
+
+      await tester.pumpWidget(await _appWith(db));
+      await tester.pumpAndSettle();
+
+      // La prima riga è a schermo…
+      expect(find.byKey(const ValueKey('history-row-s-000')), findsOneWidget);
+      // …l'ultima (la più vecchia) non è mai stata costruita: prima del fix
+      // la Column dentro il SingleChildScrollView le istanziava tutte e 300,
+      // ognuna con il suo CustomPaint.
+      expect(find.byKey(const ValueKey('history-row-s-299')), findsNothing);
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'A99: il 31 agosto SEASON include ancora le sessioni di inizio marzo',
+    (tester) async {
+      // monthsAgo(2026-08-31, 6) senza clamp calcola DateTime(2026, 2, 31),
+      // che Dart normalizza in 2026-03-03: la finestra partiva DOPO questa
+      // sessione, che spariva da grafico, gruppi e medie.
+      final DateTime fixedNow = DateTime(2026, 8, 31, 10);
+      await _insertSession(
+        db,
+        id: 'edge-session',
+        sport: Sport.wing,
+        startedAt: DateTime(2026, 3, 1, 9),
+        spotName: 'Lo Stagnone',
+        durationS: 3600,
+      );
+
+      await tester.pumpWidget(
+        await _appWith(
+          db,
+          extraOverrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('SEASON'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('history-row-edge-session')),
+        findsOneWidget,
+      );
+
+      await _settle(tester);
+    },
+  );
 }

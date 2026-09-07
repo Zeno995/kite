@@ -31,29 +31,32 @@ const List<String> kMonthAbbrevs = [
   'DEC',
 ];
 
-/// [months] calendar months before [from], preserving day-of-month/time-of-
-/// day — manual month arithmetic (not `Duration`, months aren't a fixed
-/// length) so e.g. "6 months ago" lands on the same day-of-month rather than
-/// drifting via an approximate day count. Promoted from
-/// `screens/history/history_screen.dart`'s private `_monthsAgo`, which this
-/// matches verbatim.
+/// [months] mesi di calendario prima di [from], preservando giorno e ora —
+/// aritmetica manuale sui mesi (non `Duration`: i mesi non hanno lunghezza
+/// fissa), così "6 mesi fa" cade sullo stesso giorno del mese invece di
+/// derivare con un conteggio approssimato di giorni. Promossa dal
+/// `_monthsAgo` privato di `screens/history/history_screen.dart`.
 ///
-/// `screens/gear/gear_screen.dart` had a second, subtly different private
-/// `_monthsAgo` that always truncated to the 1st of the resulting month
-/// (`DateTime(year, month, 1)`) — that truncation matters there: preserving
-/// [from]'s real day-of-month would let a month-end `from` (e.g. the 31st)
-/// overflow into the *next* month when the target month is shorter (Dart's
-/// `DateTime` normalizes day overflow), silently shifting which calendar
-/// month a bucket lands in. Gear's call site now gets the identical result
-/// by passing a day-less `from` (`DateTime(now.year, now.month)`, i.e. day
-/// 1) into this shared function instead — day 1 never overflows, and the
-/// month arithmetic below only ever reads [from]'s year/month, so the
-/// computed year/month is unchanged either way.
+/// Quando il mese di destinazione è più corto di [from], il giorno viene
+/// **clampato all'ultimo giorno di quel mese** (A99): senza clamp Dart
+/// normalizza l'overflow (`DateTime(2026, 2, 31)` → `2026-03-03`) e la
+/// finestra "6 mesi fa" partirebbe dopo la fine di febbraio, perdendo le
+/// sessioni di fine mese e falsando il confronto con la finestra
+/// precedente. Con il clamp `previousEnd == currentStart` resta esatto in
+/// `history_screen.dart`'s `_rangeFor`.
+///
+/// `screens/gear/gear_screen.dart` passa un [from] già senza giorno
+/// (`DateTime(now.year, now.month)`, cioè giorno 1) per bucketizzare i mesi:
+/// il giorno 1 esiste in ogni mese, quindi il clamp non lo tocca e il
+/// comportamento di quel chiamante è invariato.
 DateTime monthsAgo(DateTime from, int months) {
   final int totalMonths = from.year * 12 + (from.month - 1) - months;
   final int year = totalMonths ~/ 12;
   final int month = totalMonths % 12 + 1;
-  return DateTime(year, month, from.day, from.hour, from.minute, from.second);
+  // Giorno 0 del mese successivo = ultimo giorno del mese di destinazione.
+  final int daysInMonth = DateTime(year, month + 1, 0).day;
+  final int day = from.day <= daysInMonth ? from.day : daysInMonth;
+  return DateTime(year, month, day, from.hour, from.minute, from.second);
 }
 
 /// Epsilon-equality between a candidate jump height and the current

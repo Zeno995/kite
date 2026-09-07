@@ -614,11 +614,11 @@ class _MonthBucket {
 /// 6 calendar-month buckets, oldest → newest (this month last), counting how
 /// many of [dates] fall in each — real data, no fabricated wind axis.
 List<_MonthBucket> _sessionsPerMonth(List<DateTime> dates, DateTime now) {
-  // Foundation's `monthsAgo` preserves day-of-month, which would let a
-  // month-end `now` (day 29-31) overflow into the wrong calendar month on a
-  // shorter target month (see that function's doc comment) — this bucketing
-  // only ever needs year/month, so a day-less anchor (day 1, which never
-  // overflows) is passed in instead of `now` directly.
+  // Foundation's `monthsAgo` preserves day-of-month (clamping it to the
+  // target month's last day, see that function's doc comment) — this
+  // bucketing only ever needs year/month, so a day-less anchor (day 1) is
+  // passed in instead of `now` directly and the buckets never depend on
+  // today's day at all.
   final DateTime monthAnchor = DateTime(now.year, now.month);
   return [
     for (var i = 5; i >= 0; i--)

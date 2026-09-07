@@ -8,9 +8,10 @@
 /// trend chart/delta tiles, matching what's actually drawn. No separate
 /// Trends screen is built.
 ///
-/// REAL, sourced entirely from `sessionsStreamProvider`/`profileStatsProvider`/
-/// `isAllTimePbProvider` (`data/session_providers.dart`) — no new shared
-/// provider was needed: every period rollup below (chart window, avg
+/// REAL, sourced entirely from `sessionsStreamProvider`/`profileStatsProvider`
+/// (`data/session_providers.dart`; il flag PB per riga è un confronto diretto
+/// con `isPbHeight`, non un `Provider.family` per sessione — A65) — no new
+/// shared provider was needed: every period rollup below (chart window, avg
 /// foil/pump deltas, month grouping) is computed locally from the already
 /// -existing session list, the same "pure helper over the real list" pattern
 /// `session_detail_screen.dart` already uses for its own per-screen
@@ -140,6 +141,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     }
 
     final List<_MonthGroup> groups = _groupByMonth(periodSessions);
+    final List<_HistoryEntry> entries = _flattenGroups(groups);
 
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -175,52 +177,60 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                           text:
                               'No sessions yet — your first ride will land here',
                         )
-                      : SingleChildScrollView(
-                          padding: const EdgeInsets.only(
-                            bottom: KiteSpacing.s8,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              KiteSegmentedControl(
-                                colors: colors,
-                                labels: const ['MONTH', 'SEASON', 'ALL TIME'],
-                                selectedIndex: _period.index,
-                                onChanged: (i) => setState(
-                                  () => _period = _Period.values[i],
-                                ),
-                              ),
-                              const SizedBox(height: KiteSpacing.s4),
-                              _MaxHeightChartCard(
-                                colors: colors,
-                                heights: chartHeights,
-                                dates: chartDates,
-                                pb: profile.bestHeightM,
-                                pct: pct,
-                              ),
-                              const SizedBox(height: KiteSpacing.s3),
-                              Row(
+                      : CustomScrollView(
+                          slivers: [
+                            SliverToBoxAdapter(
+                              child: Column(
+                                crossAxisAlignment:
+                                    CrossAxisAlignment.stretch,
                                 children: [
-                                  Expanded(
-                                    child: _foilTile(
-                                      colors,
-                                      currentAvg.avgFoilPct,
-                                      previousAvg?.avgFoilPct,
+                                  KiteSegmentedControl(
+                                    colors: colors,
+                                    labels: const [
+                                      'MONTH',
+                                      'SEASON',
+                                      'ALL TIME',
+                                    ],
+                                    selectedIndex: _period.index,
+                                    onChanged: (i) => setState(
+                                      () => _period = _Period.values[i],
                                     ),
                                   ),
-                                  const SizedBox(width: KiteSpacing.s2),
-                                  Expanded(
-                                    child: _pumpTile(
-                                      colors,
-                                      currentAvg.avgPumpPerMin,
-                                      previousAvg?.avgPumpPerMin,
-                                    ),
+                                  const SizedBox(height: KiteSpacing.s4),
+                                  _MaxHeightChartCard(
+                                    colors: colors,
+                                    heights: chartHeights,
+                                    dates: chartDates,
+                                    pb: profile.bestHeightM,
+                                    pct: pct,
                                   ),
+                                  const SizedBox(height: KiteSpacing.s3),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: _foilTile(
+                                          colors,
+                                          currentAvg.avgFoilPct,
+                                          previousAvg?.avgFoilPct,
+                                        ),
+                                      ),
+                                      const SizedBox(width: KiteSpacing.s2),
+                                      Expanded(
+                                        child: _pumpTile(
+                                          colors,
+                                          currentAvg.avgPumpPerMin,
+                                          previousAvg?.avgPumpPerMin,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: KiteSpacing.s6),
                                 ],
                               ),
-                              const SizedBox(height: KiteSpacing.s6),
-                              if (groups.isEmpty)
-                                Padding(
+                            ),
+                            if (entries.isEmpty)
+                              SliverToBoxAdapter(
+                                child: Padding(
                                   padding: const EdgeInsets.symmetric(
                                     vertical: 24,
                                   ),
@@ -232,76 +242,106 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                       ),
                                     ),
                                   ),
-                                )
-                              else
-                                for (final group in groups) ...[
-                                  MonoLabel(group.label, color: colors.textTertiary),
-                                  const SizedBox(height: KiteSpacing.s3),
-                                  for (
-                                    var i = 0;
-                                    i < group.sessions.length;
-                                    i++
-                                  ) ...[
-                                    if (i > 0)
-                                      const SizedBox(height: KiteSpacing.s2),
-                                    Dismissible(
-                                      key: ValueKey(
-                                        'history-dismiss-${group.sessions[i].id}',
-                                      ),
-                                      direction: DismissDirection.endToStart,
-                                      background: Container(
-                                        alignment: Alignment.centerRight,
-                                        padding: const EdgeInsets.only(
-                                          right: 18,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: colors.alert.withValues(
-                                            alpha: 0.15,
-                                          ),
-                                          borderRadius: BorderRadius.circular(
-                                            KiteRadii.r2,
-                                          ),
-                                        ),
-                                        child: MonoLabel(
-                                          'Elimina',
-                                          color: colors.alert,
-                                        ),
-                                      ),
-                                      confirmDismiss: (_) =>
-                                          confirmAndDeleteSession(
-                                        context,
-                                        ref,
-                                        sessionId: group.sessions[i].id,
-                                        published:
-                                            group.sessions[i].publishedAt !=
-                                                null,
-                                        leaveScreen: false,
-                                      ),
-                                      child: _SessionRow(
-                                        colors: colors,
-                                        session: group.sessions[i],
-                                        isPB: ref.watch(
-                                          isAllTimePbProvider(
-                                            group.sessions[i].id,
-                                          ),
-                                        ),
-                                        pbHeightM: profile.bestHeightM,
-                                        // push, not go — keeps History on the
-                                        // stack so back from Session Detail
-                                        // returns here instead of replacing
-                                        // the stack up to Home.
-                                        onTap: () => context.push(
-                                          KiteRoutes.sessionDetail(
-                                            group.sessions[i].id,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                  const SizedBox(height: KiteSpacing.s5),
-                                ],
-                            ],
-                          ),
+                                ),
+                              )
+                            else
+                              SliverList.builder(
+                                itemCount: entries.length,
+                                itemBuilder:
+                                    (BuildContext context, int index) {
+                                      final _HistoryEntry entry =
+                                          entries[index];
+                                      switch (entry) {
+                                        case _MonthHeaderEntry(:final label):
+                                          return Padding(
+                                            padding: EdgeInsets.only(
+                                              top: index == 0
+                                                  ? 0
+                                                  : KiteSpacing.s5,
+                                              bottom: KiteSpacing.s3,
+                                            ),
+                                            child: MonoLabel(
+                                              label,
+                                              color: colors.textTertiary,
+                                            ),
+                                          );
+                                        case _SessionEntry(
+                                          :final session,
+                                          :final isFirstOfMonth,
+                                        ):
+                                          return Padding(
+                                            padding: EdgeInsets.only(
+                                              top: isFirstOfMonth
+                                                  ? 0
+                                                  : KiteSpacing.s2,
+                                            ),
+                                            child: Dismissible(
+                                              key: ValueKey(
+                                                'history-dismiss-${session.id}',
+                                              ),
+                                              direction:
+                                                  DismissDirection.endToStart,
+                                              background: Container(
+                                                alignment:
+                                                    Alignment.centerRight,
+                                                padding:
+                                                    const EdgeInsets.only(
+                                                      right: 18,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: colors.alert
+                                                      .withValues(alpha: 0.15),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        KiteRadii.r2,
+                                                      ),
+                                                ),
+                                                child: MonoLabel(
+                                                  'Elimina',
+                                                  color: colors.alert,
+                                                ),
+                                              ),
+                                              confirmDismiss: (_) =>
+                                                  confirmAndDeleteSession(
+                                                    context,
+                                                    ref,
+                                                    sessionId: session.id,
+                                                    published:
+                                                        session.publishedAt !=
+                                                        null,
+                                                    leaveScreen: false,
+                                                  ),
+                                              child: _SessionRow(
+                                                colors: colors,
+                                                session: session,
+                                                // Un solo confronto per riga
+                                                // sul PB già calcolato (A65):
+                                                // niente `Provider.family` per
+                                                // sessione, che rileggeva
+                                                // l'intera lista ogni volta.
+                                                isPB: isPbHeight(
+                                                  _bestHeight(session),
+                                                  profile.bestHeightM,
+                                                ),
+                                                pbHeightM: profile.bestHeightM,
+                                                // push, non go — tiene History
+                                                // sullo stack, così il back da
+                                                // Session Detail torna qui.
+                                                onTap: () => context.push(
+                                                  KiteRoutes.sessionDetail(
+                                                    session.id,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                      }
+                                    },
+                              ),
+                            const SliverToBoxAdapter(
+                              child: SizedBox(height: KiteSpacing.s8),
+                            ),
+                          ],
                         ),
                 ),
               ),
@@ -369,6 +409,9 @@ _PeriodRange _rangeFor(_Period period, DateTime now) {
         previousEnd: currentStart,
       );
     case _Period.season:
+      // `monthsAgo` clampa il giorno all'ultimo del mese di destinazione
+      // (A99), quindi il 31 agosto la finestra parte dal 28/29 febbraio e
+      // non "scivola" al 3 marzo.
       final DateTime currentStart = monthsAgo(now, 6);
       final DateTime previousStart = monthsAgo(now, 12);
       return _PeriodRange(
@@ -447,6 +490,40 @@ List<_MonthGroup> _groupByMonth(List<SessionListItem> sessions) {
     }
   }
   return groups;
+}
+
+/// Riga della lista: un'intestazione di mese oppure una sessione. Serve a
+/// costruire l'archivio con un solo `SliverList.builder` pigro (A65) invece
+/// della `Column` che istanziava eagerly una `_SessionRow` (con il suo
+/// `CustomPaint`) per ogni sessione a ogni frame.
+sealed class _HistoryEntry {
+  const _HistoryEntry();
+}
+
+final class _MonthHeaderEntry extends _HistoryEntry {
+  const _MonthHeaderEntry(this.label);
+
+  final String label;
+}
+
+final class _SessionEntry extends _HistoryEntry {
+  const _SessionEntry(this.session, {required this.isFirstOfMonth});
+
+  final SessionListItem session;
+
+  /// Prima riga del suo gruppo: non aggiunge la spaziatura fra righe.
+  final bool isFirstOfMonth;
+}
+
+List<_HistoryEntry> _flattenGroups(List<_MonthGroup> groups) {
+  final List<_HistoryEntry> entries = [];
+  for (final _MonthGroup group in groups) {
+    entries.add(_MonthHeaderEntry(group.label));
+    for (var i = 0; i < group.sessions.length; i++) {
+      entries.add(_SessionEntry(group.sessions[i], isFirstOfMonth: i == 0));
+    }
+  }
+  return entries;
 }
 
 // ── Delta tiles ─────────────────────────────────────────────────────────
@@ -854,8 +931,10 @@ class _MaxHeightPainter extends CustomPainter {
 // ── Session row ─────────────────────────────────────────────────────────
 
 /// ui-spec §2 "List rows w/ sparkline (History)": date block + mini
-/// sparkline + title/subtitle + trailing value. No-jump sessions render at
-/// 55% opacity with `—`/`NO JUMPS`.
+/// sparkline + title/subtitle + trailing value. Nelle sessioni senza salti
+/// solo lo sparkline (vuoto) è attenuato al 55% (N288): data, spot, meta e
+/// `NO JUMPS` restano a piena opacità, il valore assente (`—`) usa
+/// `textMuted`.
 class _SessionRow extends ConsumerWidget {
   const _SessionRow({
     required this.colors,
@@ -885,117 +964,49 @@ class _SessionRow extends ConsumerWidget {
     final String metaCaption =
         '${session.sport.name.toUpperCase()} · ${_durationLabel(session.durationS)}';
 
-    return Opacity(
-      opacity: hasJumps ? 1.0 : 0.55,
-      child: Semantics(
-        button: true,
-        label: '$spotLabel, $valueStr metres',
-        child: GestureDetector(
-          key: ValueKey('history-row-${session.id}'),
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: isPB ? colors.bgSurface : Colors.transparent,
-              border: Border.all(
-                color: isPB
-                    ? colors.signal.withValues(alpha: 0.35)
-                    : colors.hairline,
-              ),
-              borderRadius: BorderRadius.circular(KiteRadii.r2),
+    // N288: attenuare l'intera riga portava le caption a 8-9px sotto il 2.5:1
+    // (ui-spec §1.3 chiede ≥4.5:1) — proprio il rider wing, che non salta
+    // mai, si ritrovava tutto lo storico illeggibile. L'attenuazione resta
+    // solo sullo sparkline vuoto; i testi restano a piena opacità e il
+    // valore assente usa `textMuted`.
+    return Semantics(
+      button: true,
+      label: '$spotLabel, $valueStr metres',
+      child: GestureDetector(
+        key: ValueKey('history-row-${session.id}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: isPB ? colors.bgSurface : Colors.transparent,
+            border: Border.all(
+              color: isPB
+                  ? colors.signal.withValues(alpha: 0.35)
+                  : colors.hairline,
             ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 34,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        dayStr,
-                        style: TextStyle(
-                          fontFamily: 'IBMPlexMono',
-                          fontWeight: FontWeight.w600,
-                          fontSize: 17,
-                          color: colors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        monthAbbrev,
-                        style: TextStyle(
-                          fontFamily: 'IBMPlexMono',
-                          fontWeight: FontWeight.w400,
-                          fontSize: 9,
-                          color: colors.textTertiary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 13),
-                SizedBox(
-                  width: 54,
-                  height: 30,
-                  child: SparkArc(
-                    color: colors.measure,
-                    progress: hasJumps ? 1.0 : 0.0,
-                    showApexDot: hasJumps,
-                    strokeWidth: 1.4,
-                    apexScale: _apexScale(bestHeight, pbHeightM),
-                  ),
-                ),
-                const SizedBox(width: 13),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        spotLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'Archivo',
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                          color: colors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        metaCaption,
-                        style: TextStyle(
-                          fontFamily: 'IBMPlexMono',
-                          fontWeight: FontWeight.w400,
-                          fontSize: 9,
-                          color: colors.textTertiary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+            borderRadius: BorderRadius.circular(KiteRadii.r2),
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 34,
+                child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      valueStr,
+                      dayStr,
                       style: TextStyle(
                         fontFamily: 'IBMPlexMono',
                         fontWeight: FontWeight.w600,
                         fontSize: 17,
-                        color: hasJumps && isPB
-                            ? colors.signal
-                            : colors.textPrimary,
+                        color: colors.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      unitCaption,
+                      monthAbbrev,
                       style: TextStyle(
                         fontFamily: 'IBMPlexMono',
                         fontWeight: FontWeight.w400,
@@ -1005,8 +1016,81 @@ class _SessionRow extends ConsumerWidget {
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 13),
+              SizedBox(
+                width: 54,
+                height: 30,
+                child: Opacity(
+                  opacity: hasJumps ? 1.0 : 0.55,
+                  child: SparkArc(
+                    color: colors.measure,
+                    progress: hasJumps ? 1.0 : 0.0,
+                    showApexDot: hasJumps,
+                    strokeWidth: 1.4,
+                    apexScale: _apexScale(bestHeight, pbHeightM),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      spotLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Archivo',
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      metaCaption,
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexMono',
+                        fontWeight: FontWeight.w400,
+                        fontSize: 9,
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    valueStr,
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w600,
+                      fontSize: 17,
+                      color: !hasJumps
+                          ? colors.textMuted
+                          : (isPB ? colors.signal : colors.textPrimary),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    unitCaption,
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w400,
+                      fontSize: 9,
+                      color: colors.textTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
