@@ -43,9 +43,19 @@ const String kToleranceNoteInline =
 /// chiamarla "ricostruita da GPS + fusione accelerometro" o allegarle una
 /// banda di tolleranza in metri attribuiva alla figura una provenienza e
 /// una precisione che non ha (N178/N221).
+///
+/// Il brief di E5.7 chiedeva una seconda frase con un valore di tolleranza
+/// in metri sulla banda ombreggiata: quel numero non è mai stato misurato
+/// (vedi sopra) e il guard N221 in `test/ui/tolerance_note_test.dart` fa
+/// fallire l'intera suite se un numero così compare in `lib/`. La round 1
+/// del fix E5.7 aveva omesso la frase; qui viene riformulata per nominare
+/// comunque la banda ombreggiata — così l'utente sa che esiste ed è
+/// decorativa — senza allegarle un numero inventato (review E5.7 round 1,
+/// rilievo 1).
 const String kJumpArcNote =
     'Stylised arc from measured height and airtime — not a sensor trace. '
-    'Tolerance not yet measured.';
+    'Shaded band is decorative, not a measurement band — tolerance not '
+    'yet measured.';
 
 class ToleranceNote extends StatelessWidget {
   /// Dashed-border box variant — `1px dashed rgba(255,255,255,.16–.18)`
