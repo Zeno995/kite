@@ -236,7 +236,10 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                           colors: colors,
                           isSignedIn: isSignedIn,
                           onSignIn: _handleSignIn,
-                          onGoToSessions: () => context.push(KiteRoutes.history),
+                          // go, non push: /history è la root di un altro
+                          // branch dello StatefulShellRoute — una push lo
+                          // impilerebbe DENTRO il branch Feed (A15).
+                          onGoToSessions: () => context.go(KiteRoutes.history),
                         );
                       }
                       return Column(

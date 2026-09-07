@@ -172,6 +172,24 @@ void main() {
     expect(find.text('What do you ride?'), findsOneWidget);
   });
 
+  testWidgets('N75: il back di sistema allo step 2 torna allo step 1, non chiude il flusso', (
+    tester,
+  ) async {
+    final KitePreferences prefs = await _freshPrefs();
+    await tester.pumpWidget(_appWith(prefs, _freshDb()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('CONTINUE'));
+    await tester.pumpAndSettle();
+    expect(find.text('Where are you now?'), findsOneWidget);
+
+    final bool handled = await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(handled, isTrue);
+    expect(find.text('What do you ride?'), findsOneWidget);
+  });
+
   testWidgets('SKIP on step 2 and step 3 advances without a selection change', (
     tester,
   ) async {

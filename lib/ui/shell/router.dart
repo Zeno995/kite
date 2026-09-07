@@ -33,6 +33,7 @@ import '../screens/session/jump_replay_screen.dart';
 import '../screens/session/session_detail_screen.dart';
 import '../screens/spot/spot_screen.dart';
 import 'app_shell.dart';
+import 'route_error_screen.dart';
 
 /// Route paths as constants — screens navigate via these instead of
 /// hand-typed strings, so a typo becomes a compile error, not a silent
@@ -78,6 +79,10 @@ abstract final class KiteRoutes {
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: KiteRoutes.home,
+    // A108: ogni path non mappato (deep link corrotto, typo) atterra qui
+    // con una via d'uscita reale invece dell'error screen di go_router.
+    errorBuilder: (BuildContext context, GoRouterState state) =>
+        KiteRouteErrorScreen(onHome: () => context.go(KiteRoutes.home)),
     redirect: (BuildContext context, GoRouterState state) {
       final bool onboardingDone = ref.read(preferencesProvider).onboardingDone;
       final bool goingToOnboarding =
@@ -146,7 +151,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/session/:id/replay/:jumpIndex',
         builder: (context, state) => JumpReplayScreen(
           sessionId: state.pathParameters['id']!,
-          jumpIndex: int.parse(state.pathParameters['jumpIndex']!),
+          // `-1` → JumpReplayScreen mostra già "Jump not found." per un
+          // indice fuori range (nessun crash su parametro non numerico).
+          jumpIndex: int.tryParse(state.pathParameters['jumpIndex'] ?? '') ?? -1,
         ),
       ),
       GoRoute(

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,6 +31,8 @@ import 'ui/shell/router.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // N216/N132: UI disegnata solo portrait (ui-spec §1.6: 402×874).
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   final BackendMode backendMode = currentBackendMode;
   if (backendMode == BackendMode.releaseMisconfigured) {
     // A46: una release senza define era una build "sana" all'apparenza ma

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:kite/core/kite_log.dart';
 import 'package:kite/data/community/feed_providers.dart';
 import 'package:kite/data/community/feed_repository.dart';
 import 'package:kite/data/community/profile_repository.dart';
+import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
@@ -19,6 +21,7 @@ import 'package:kite/ui/foundation/widgets/kite_card.dart';
 import 'package:kite/ui/foundation/widgets/mini_profile_sheet.dart';
 import 'package:kite/ui/screens/feed/feed_screen.dart';
 import 'package:kite/ui/screens/feed/post_detail_screen.dart';
+import 'package:kite/ui/screens/history/history_screen.dart';
 import 'package:kite/ui/screens/leaderboard/leaderboard_screen.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -301,6 +304,46 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('HISTORY SCREEN'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'A15: "VAI ALLE SESSIONI" usa go → branch STATS attivo, non una push dentro il branch Feed',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({'onboarding_done': true});
+        final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
+        final KiteDb db = KiteDb(NativeDatabase.memory());
+        final FakeFeedApi api = FakeFeedApi();
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              preferencesProvider.overrideWithValue(prefs),
+              kiteDbProvider.overrideWithValue(db),
+              ...repoOverride(api),
+              ..._signedInOverrides('me'),
+            ],
+            child: Consumer(
+              builder: (context, ref, _) =>
+                  MaterialApp.router(theme: kiteDarkTheme, routerConfig: ref.watch(routerProvider)),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('FEED'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('VAI ALLE SESSIONI'));
+        await tester.pumpAndSettle();
+
+        final StatefulNavigationShell shell = tester.widget(find.byType(StatefulNavigationShell));
+        expect(shell.currentIndex, 1);
+        expect(find.byType(HistoryScreen), findsOneWidget);
+
+        // Teardown esplicito dello stream Drift (vedi router_test.dart `_settle`).
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await db.close();
       },
     );
 

@@ -7,6 +7,7 @@ import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/dev/dev_seed.dart';
 import 'package:kite/ui/screens/history/history_screen.dart';
+import 'package:kite/ui/screens/session/jump_replay_screen.dart';
 import 'package:kite/ui/screens/session/session_detail_screen.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -183,4 +184,75 @@ void main() {
       await _settle(tester);
     },
   );
+
+  Future<GoRouter> pumpApp(WidgetTester tester, KiteDb db) async {
+    SharedPreferences.setMockInitialValues({'onboarding_done': true});
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(_appWith(KitePreferences(prefs), db));
+    await tester.pumpAndSettle();
+    return GoRouter.of(tester.element(find.byType(Scaffold).first));
+  }
+
+  testWidgets('A108: /session/:id/replay/abc non lancia — mostra "Jump not found."', (
+    tester,
+  ) async {
+    await seedDevDataIfEmpty(db);
+    final GoRouter router = await pumpApp(tester, db);
+
+    router.go('/session/dev-seed-wing-pb/replay/abc');
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Jump not found.'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets('A108: path sconosciuto → pagina errore con CTA Home che porta a /home', (
+    tester,
+  ) async {
+    final GoRouter router = await pumpApp(tester, db);
+
+    router.go('/nope');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pagina non trovata.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'HOME'));
+    await tester.pumpAndSettle();
+
+    // `Hi, Rider` e non `Wind's up, Rider`: senza backend meteo la Home non
+    // afferma nulla sul vento (N182).
+    expect(find.text('Hi, Rider'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets('N16: /onboarding con onboarding_done=true reindirizza a Home', (
+    tester,
+  ) async {
+    final GoRouter router = await pumpApp(tester, db);
+
+    router.go(KiteRoutes.onboarding);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Hi, Rider'), findsOneWidget);
+    expect(find.text('What do you ride?'), findsNothing);
+
+    await _settle(tester);
+  });
+
+  testWidgets('N16: la rotta replay reale monta JumpReplayScreen sul salto 0', (
+    tester,
+  ) async {
+    await seedDevDataIfEmpty(db);
+    final GoRouter router = await pumpApp(tester, db);
+
+    router.go(KiteRoutes.jumpReplay('dev-seed-wing-pb', 0));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(JumpReplayScreen), findsOneWidget);
+    expect(find.textContaining('JUMP 1 OF'), findsOneWidget);
+
+    await _settle(tester);
+  });
 }

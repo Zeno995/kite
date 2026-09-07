@@ -83,41 +83,45 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   @override
   Widget build(BuildContext context) {
     final colors = context.kiteColors;
-    switch (_step) {
-      case 1:
-        return SportStep(
-          colors: colors,
-          selectedSport: _sport,
-          onSelect: (String v) => setState(() => _sport = v),
-          onContinue: _next,
-        );
-      case 2:
-        return LevelStep(
-          colors: colors,
-          selectedLevel: _level,
-          onSelect: (String v) => setState(() => _level = v),
-          onContinue: _next,
-          onSkip: _next,
-          onBack: _back,
-        );
-      case 3:
-        return HomeSpotStep(
-          colors: colors,
-          selectedSpotId: _homeSpotId,
-          onSelect: (String v) => setState(() => _homeSpotId = v),
-          onContinue: _next,
-          onSkip: _next,
-          onBack: _back,
-        );
-      case 4:
-      default:
-        return PermissionsStep(
-          colors: colors,
-          displayName: _displayName,
-          onDisplayNameChanged: (String v) => _displayName = v,
-          onFinish: _finish,
-          onBack: _back,
-        );
-    }
+    final Widget step = switch (_step) {
+      1 => SportStep(
+        colors: colors,
+        selectedSport: _sport,
+        onSelect: (String v) => setState(() => _sport = v),
+        onContinue: _next,
+      ),
+      2 => LevelStep(
+        colors: colors,
+        selectedLevel: _level,
+        onSelect: (String v) => setState(() => _level = v),
+        onContinue: _next,
+        onSkip: _next,
+        onBack: _back,
+      ),
+      3 => HomeSpotStep(
+        colors: colors,
+        selectedSpotId: _homeSpotId,
+        onSelect: (String v) => setState(() => _homeSpotId = v),
+        onContinue: _next,
+        onSkip: _next,
+        onBack: _back,
+      ),
+      _ => PermissionsStep(
+        colors: colors,
+        displayName: _displayName,
+        onDisplayNameChanged: (String v) => _displayName = v,
+        onFinish: _finish,
+        onBack: _back,
+      ),
+    };
+    // N75: il back di sistema (Android, gesto iOS) torna allo step
+    // precedente invece di chiudere l'app e perdere lo stato locale.
+    return PopScope(
+      canPop: _step == 1,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop) _back();
+      },
+      child: step,
+    );
   }
 }
