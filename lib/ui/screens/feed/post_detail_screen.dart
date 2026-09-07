@@ -51,6 +51,12 @@ const String _kLoadErrorText = 'Non è stato possibile caricare il post.';
 
 const String _kNotFoundText = 'Post non trovato.';
 
+/// A62 — invio commento fallito per rete/RLS.
+const String _kCommentErrorText = 'Non è stato possibile inviare il commento. Riprova.';
+
+/// A63 — la lista commenti non ha caricato. Non è "nessun commento".
+const String _kCommentsUnavailableText = 'Commenti non disponibili.';
+
 void _goBack(BuildContext context) {
   if (context.canPop()) {
     context.pop();
@@ -143,8 +149,10 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     } catch (e, st) {
       // Prima esisteva solo il ramo di validazione: una rete caduta lasciava
       // un'eccezione async non gestita e nessun segnale all'utente (N297).
+      // A62: il testo resta nel composer (nessuna `clear` in questo ramo) per
+      // un nuovo tentativo.
       KiteLog.w('feed', 'invio commento fallito su ${widget.postId}', error: e, stackTrace: st);
-      if (mounted) _showToast(context, 'Commento non inviato. Riprova.');
+      if (mounted) _showToast(context, _kCommentErrorText);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -207,126 +215,157 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
       data: (PostDetail? detail) {
         if (detail == null) return _statusScaffold(colors, _kNotFoundText);
 
-        final CommentsState comments =
-            ref.watch(postCommentsProvider(widget.postId)).valueOrNull ?? CommentsState.empty;
+        // A63: loading ed errore restano distinti da "nessun commento" — la
+        // lista ha i suoi stati sotto, e il contatore qui sopra è sempre
+        // quello del server (embed `comments(count)`), mai la lunghezza di
+        // una pagina che non ha caricato (N257).
+        final AsyncValue<CommentsState> commentsAsync = ref.watch(
+          postCommentsProvider(widget.postId),
+        );
         final FeedPost post = detail.post;
 
         return Scaffold(
           backgroundColor: colors.bgInk,
           body: SafeArea(
-            bottom: false,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(
-                KiteSpacing.s5,
-                6,
-                KiteSpacing.s5,
-                KiteSpacing.s8,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Header(
-                    colors: colors,
-                    post: post,
-                    onBack: () => _goBack(context),
-                    onAvatarTap: () => showMiniProfileSheet(context, ref, userId: post.authorId),
-                    // `blockUserAndRefreshFeed` is the one centralized
-                    // "block" entry point (fix round 1, Critical 1) — it
-                    // performs the remote block *and* invalidates every
-                    // cache the block affects (`blockedUserIdsProvider` +
-                    // `feedPostsProvider`), so the blocked author's posts
-                    // are actually gone once the rider goes back to the
-                    // feed list, not just superficially refreshed against
-                    // the same stale blocked set. Deliberately no
-                    // navigation here — `_goBack` depends on a `GoRouter`
-                    // ancestor, which every real route into this screen has,
-                    // but nothing about "refresh feed" requires leaving the
-                    // post the rider is currently looking at.
-                    onMore: () => showReportOrBlockSheet(
-                      context,
-                      ref,
-                      targetKind: 'session',
-                      targetId: post.id,
-                      targetUserId: post.authorId,
-                      onBlock: () => blockUserAndRefreshFeed(ref, post.authorId),
+            // N320: il composer vive nel body, ultimo figlio della Column,
+            // non nel `bottomNavigationBar` — così il resize del body per
+            // `viewInsets` lo porta *sopra* la tastiera invece di lasciarlo
+            // sotto, e si vede quel che si sta scrivendo.
+            child: Column(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(
+                      KiteSpacing.s5,
+                      6,
+                      KiteSpacing.s5,
+                      KiteSpacing.s8,
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                  _RecordCard(
-                    colors: colors,
-                    post: post,
-                    onReplay: () => _showToast(context, _kReplayToastText),
-                  ),
-                  const SizedBox(height: 14),
-                  _StatsRow(colors: colors, post: post),
-                  const SizedBox(height: 16),
-                  _ReactionBar(
-                    colors: colors,
-                    sendItCount: post.sendItCount,
-                    commentCount: post.commentCount,
-                    onSendIt: _reacting ? null : () => _handleSendIt(detail.reacted),
-                  ),
-                  const SizedBox(height: 22),
-                  MonoLabel('${post.commentCount} comments', color: colors.textTertiary),
-                  const SizedBox(height: 14),
-                  if (comments.hasOlder) ...[
-                    Semantics(
-                      button: true,
-                      child: InkWell(
-                        key: const ValueKey('post-load-older-comments'),
-                        onTap: _handleLoadOlderComments,
-                        child: Container(
-                          alignment: Alignment.center,
-                          constraints: const BoxConstraints(minHeight: 48),
-                          child: Text(
-                            'COMMENTI PRECEDENTI',
-                            style: TextStyle(
-                              fontFamily: 'IBMPlexMono',
-                              fontWeight: FontWeight.w500,
-                              fontSize: 10,
-                              color: colors.textTertiary,
-                            ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _Header(
+                          colors: colors,
+                          post: post,
+                          onBack: () => _goBack(context),
+                          onAvatarTap: () => showMiniProfileSheet(context, ref, userId: post.authorId),
+                          // `blockUserAndRefreshFeed` is the one centralized
+                          // "block" entry point (fix round 1, Critical 1) — it
+                          // performs the remote block *and* invalidates every
+                          // cache the block affects (`blockedUserIdsProvider` +
+                          // `feedPostsProvider`), so the blocked author's posts
+                          // are actually gone once the rider goes back to the
+                          // feed list, not just superficially refreshed against
+                          // the same stale blocked set. Deliberately no
+                          // navigation here — `_goBack` depends on a `GoRouter`
+                          // ancestor, which every real route into this screen has,
+                          // but nothing about "refresh feed" requires leaving the
+                          // post the rider is currently looking at.
+                          onMore: () => showReportOrBlockSheet(
+                            context,
+                            ref,
+                            targetKind: 'session',
+                            targetId: post.id,
+                            targetUserId: post.authorId,
+                            onBlock: () => blockUserAndRefreshFeed(ref, post.authorId),
                           ),
                         ),
-                      ),
+                        const SizedBox(height: 18),
+                        _RecordCard(
+                          colors: colors,
+                          post: post,
+                          onReplay: () => _showToast(context, _kReplayToastText),
+                        ),
+                        const SizedBox(height: 14),
+                        _StatsRow(colors: colors, post: post),
+                        const SizedBox(height: 16),
+                        _ReactionBar(
+                          colors: colors,
+                          sendItCount: post.sendItCount,
+                          commentCount: post.commentCount,
+                          reacted: detail.reacted,
+                          onSendIt: _reacting ? null : () => _handleSendIt(detail.reacted),
+                        ),
+                        const SizedBox(height: 22),
+                        MonoLabel('${post.commentCount} comments', color: colors.textTertiary),
+                        const SizedBox(height: 14),
+                        commentsAsync.when(
+                          // Un refresh (nuovo commento, evento realtime) non
+                          // deve far sparire la lista dietro lo scheletro:
+                          // quello è per la *prima* lettura.
+                          skipLoadingOnReload: true,
+                          loading: () => _CommentsSkeleton(colors: colors),
+                          error: (Object error, StackTrace stack) => _CommentsError(
+                            colors: colors,
+                            onRetry: () => ref.invalidate(postCommentsProvider(widget.postId)),
+                          ),
+                          data: (CommentsState comments) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (comments.hasOlder) ...[
+                                Semantics(
+                                  button: true,
+                                  child: InkWell(
+                                    key: const ValueKey('post-load-older-comments'),
+                                    onTap: _handleLoadOlderComments,
+                                    child: Container(
+                                      alignment: Alignment.center,
+                                      constraints: const BoxConstraints(minHeight: 48),
+                                      child: Text(
+                                        'COMMENTI PRECEDENTI',
+                                        style: TextStyle(
+                                          fontFamily: 'IBMPlexMono',
+                                          fontWeight: FontWeight.w500,
+                                          fontSize: 10,
+                                          color: colors.textTertiary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                              ],
+                              for (int i = 0; i < comments.comments.length; i++) ...[
+                                if (i > 0) const SizedBox(height: 14),
+                                _CommentRow(
+                                  colors: colors,
+                                  comment: comments.comments[i],
+                                  // Same centralized `blockUserAndRefreshFeed`
+                                  // as the post-level "⋯" above, plus this open
+                                  // post's own comment list — the commenter's
+                                  // own visibility rule (`comments_select` RLS,
+                                  // `blocked_users`-aware) means the server
+                                  // already stops returning their comments here
+                                  // once blocked; the local
+                                  // `postCommentsProvider` cache just needs
+                                  // telling to re-fetch.
+                                  onMore: () => showReportOrBlockSheet(
+                                    context,
+                                    ref,
+                                    targetKind: 'comment',
+                                    targetId: comments.comments[i].id,
+                                    targetUserId: comments.comments[i].authorId,
+                                    onBlock: () async {
+                                      await blockUserAndRefreshFeed(ref, comments.comments[i].authorId);
+                                      ref.invalidate(postCommentsProvider(widget.postId));
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 14),
-                  ],
-                  for (int i = 0; i < comments.comments.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 14),
-                    _CommentRow(
-                      colors: colors,
-                      comment: comments.comments[i],
-                      // Same centralized `blockUserAndRefreshFeed` as the
-                      // post-level "⋯" above, plus this open post's own
-                      // comment list — the commenter's own visibility rule
-                      // (`comments_select` RLS, `blocked_users`-aware) means
-                      // the server already stops returning their comments
-                      // here once blocked; the local `postCommentsProvider`
-                      // cache just needs telling to re-fetch.
-                      onMore: () => showReportOrBlockSheet(
-                        context,
-                        ref,
-                        targetKind: 'comment',
-                        targetId: comments.comments[i].id,
-                        targetUserId: comments.comments[i].authorId,
-                        onBlock: () async {
-                          await blockUserAndRefreshFeed(ref, comments.comments[i].authorId);
-                          ref.invalidate(postCommentsProvider(widget.postId));
-                        },
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          bottomNavigationBar: SafeArea(
-            top: false,
-            child: _Composer(
-              colors: colors,
-              controller: _composerController,
-              onSend: _handleSend,
+                  ),
+                ),
+                _Composer(
+                  colors: colors,
+                  controller: _composerController,
+                  sending: _sending,
+                  onSend: _handleSend,
+                ),
+              ],
             ),
           ),
         );
@@ -603,17 +642,25 @@ class _StatCell extends StatelessWidget {
 /// reflects the server's count after that mutation invalidates the post.
 /// [onSendIt] is `null` while a reaction request is already in flight
 /// (disables the button — no double-toggle from a fast double tap).
+///
+/// N322: con [reacted] a `true` il bottone diventa un outline "▲ sent it",
+/// non più il primario ambra "△ send it" — prima erano indistinguibili, così
+/// non si sapeva se si aveva già reagito e un secondo tap toglieva la
+/// reazione a sorpresa. L'ambra resta quindi su un solo elemento per
+/// schermata anche da reagiti (ui-spec §1.3).
 class _ReactionBar extends StatelessWidget {
   const _ReactionBar({
     required this.colors,
     required this.sendItCount,
     required this.commentCount,
+    required this.reacted,
     required this.onSendIt,
   });
 
   final KiteColors colors;
   final int sendItCount;
   final int commentCount;
+  final bool reacted;
   final VoidCallback? onSendIt;
 
   @override
@@ -621,11 +668,17 @@ class _ReactionBar extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: KitePrimaryButton(
-            colors: colors,
-            label: '▲ send it · $sendItCount',
-            onPressed: onSendIt,
-          ),
+          child: reacted
+              ? KiteOutlineButton(
+                  colors: colors,
+                  label: '▲ sent it · $sendItCount',
+                  onPressed: onSendIt,
+                )
+              : KitePrimaryButton(
+                  colors: colors,
+                  label: '△ send it · $sendItCount',
+                  onPressed: onSendIt,
+                ),
         ),
         const SizedBox(width: 8),
         _ReactionCountChip(colors: colors, text: '◻ $commentCount'),
@@ -672,6 +725,55 @@ class _ReactionCountChip extends StatelessWidget {
 }
 
 // ── Comments ────────────────────────────────────────────────────────────
+
+/// A63 — tre righe placeholder mentre `postCommentsProvider` è alla prima
+/// lettura: una lista che sta caricando non deve sembrare una lista vuota.
+class _CommentsSkeleton extends StatelessWidget {
+  const _CommentsSkeleton({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (int i = 0; i < 3; i++) ...[
+          if (i > 0) const SizedBox(height: 14),
+          Container(
+            height: 30,
+            decoration: BoxDecoration(
+              color: colors.bgRaised,
+              borderRadius: BorderRadius.circular(KiteRadii.r2),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A63 — la lettura dei commenti è fallita (rete/RLS): lo si dice, con un
+/// retry, invece di lasciare lo spazio vuoto che si legge come "nessun
+/// commento".
+class _CommentsError extends StatelessWidget {
+  const _CommentsError({required this.colors, required this.onRetry});
+
+  final KiteColors colors;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(_kCommentsUnavailableText, style: KiteText.note(color: colors.textTertiary)),
+        const SizedBox(height: KiteSpacing.s3),
+        KiteOutlineButton(colors: colors, label: 'Riprova', onPressed: onRetry),
+      ],
+    );
+  }
+}
 
 class _CommentRow extends StatelessWidget {
   const _CommentRow({required this.colors, required this.comment, required this.onMore});
@@ -790,18 +892,24 @@ class _AuthorBadge extends StatelessWidget {
 // ── Composer ────────────────────────────────────────────────────────────
 
 /// Sticky comment input — ui-spec §3 5.2: "sticky comment composer input +
-/// send button". Appends a local-only, ephemeral comment on send (see
-/// `_PostDetailScreenState._handleSend`'s doc comment) — nothing here is
-/// persisted or sent anywhere.
+/// send button". Il commento va davvero su `comments` (T10), via
+/// `_PostDetailScreenState._handleSend`.
+///
+/// N82: [sending] è `true` per tutta la durata della scrittura — il bottone
+/// ↑ si disabilita e mostra lo spinner al posto della freccia, così un invio
+/// lento non sembra un tap ignorato (né si manda due volte lo stesso
+/// commento).
 class _Composer extends StatelessWidget {
   const _Composer({
     required this.colors,
     required this.controller,
+    required this.sending,
     required this.onSend,
   });
 
   final KiteColors colors;
   final TextEditingController controller;
+  final bool sending;
   final VoidCallback onSend;
 
   @override
@@ -824,6 +932,7 @@ class _Composer extends StatelessWidget {
             Expanded(
               child: TextField(
                 controller: controller,
+                enabled: !sending,
                 onSubmitted: (_) => onSend(),
                 textInputAction: TextInputAction.send,
                 style: TextStyle(
@@ -861,27 +970,41 @@ class _Composer extends StatelessWidget {
             const SizedBox(width: 10),
             Semantics(
               button: true,
-              label: 'Send comment',
+              enabled: !sending,
+              label: sending ? 'Invio in corso' : 'Send comment',
+              excludeSemantics: true,
               child: GestureDetector(
                 key: const Key('postDetailSendButton'),
                 behavior: HitTestBehavior.opaque,
-                onTap: onSend,
-                child: Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: colors.bgRaised,
-                    borderRadius: BorderRadius.circular(KiteRadii.r1),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    '↑',
-                    style: TextStyle(
-                      fontFamily: 'IBMPlexMono',
-                      fontWeight: FontWeight.w500,
-                      fontSize: 14,
-                      color: colors.textTertiary,
+                onTap: sending ? null : onSend,
+                child: Opacity(
+                  opacity: sending ? 0.5 : 1,
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: colors.bgRaised,
+                      borderRadius: BorderRadius.circular(KiteRadii.r1),
                     ),
+                    alignment: Alignment.center,
+                    child: sending
+                        ? SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: colors.textTertiary,
+                            ),
+                          )
+                        : Text(
+                            '↑',
+                            style: TextStyle(
+                              fontFamily: 'IBMPlexMono',
+                              fontWeight: FontWeight.w500,
+                              fontSize: 14,
+                              color: colors.textTertiary,
+                            ),
+                          ),
                   ),
                 ),
               ),

@@ -206,6 +206,11 @@ class FakeFeedApi implements FeedApi {
   /// caduta lasciava un'eccezione async non gestita (N297).
   bool throwOnComment = false;
 
+  /// N82 — se non nullo, [addComment] resta in volo finché il test non
+  /// completa questo gate: serve a osservare il composer *durante* l'invio
+  /// (bottone disabilitato + spinner), non solo prima e dopo.
+  Completer<void>? commentGate;
+
   /// Quante scritture di reazione sono partite davvero — un doppio tap sulla
   /// stessa cella send-it deve fermarsi a 1 (fix round 1): la seconda
   /// `addReaction` con lo stesso `(session_id, user_id)` urterebbe l'unicità
@@ -237,6 +242,7 @@ class FakeFeedApi implements FeedApi {
     if (body.toLowerCase().contains('banned')) {
       throw const FeedModerationException('violates check constraint "comments_clean"');
     }
+    await commentGate?.future;
     final String authorId = sessions.firstWhere((s) => s['id'] == sessionId)['user_id'] as String;
     (commentsBySession[sessionId] ??= []).add({
       'id': 'comment-${commentsBySession[sessionId]!.length}',

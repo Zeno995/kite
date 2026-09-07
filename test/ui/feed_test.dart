@@ -1173,10 +1173,10 @@ void main() {
       await tester.tap(find.textContaining('SEND IT · 168'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('SEND IT · 169'), findsOneWidget);
+      expect(find.textContaining('SENT IT · 169'), findsOneWidget);
       expect(api.reactions['feed-sofia-1'], contains('me'));
 
-      await tester.tap(find.textContaining('SEND IT · 169'));
+      await tester.tap(find.textContaining('SENT IT · 169'));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('SEND IT · 168'), findsOneWidget);
@@ -1338,25 +1338,128 @@ void main() {
       expect(logged, isEmpty, reason: 'nessun errore dopo lo smontaggio: il container è ancora vivo');
     });
 
-    testWidgets('commento fallito per rete: toast, nessuna eccezione non gestita (N297)', (tester) async {
-      final FakeFeedApi api = FakeFeedApi()
-        ..sessions.add(fakeFeedRow(id: 'p1', userId: 'marco-id', startedAt: fixedNow))
-        ..throwOnComment = true;
+    testWidgets(
+      'A62 (già N297): commento fallito per rete → SnackBar, testo conservato nel composer, '
+      'nessuna eccezione non gestita',
+      (tester) async {
+        final FakeFeedApi api = apiWithSofia()..throwOnComment = true;
 
+        await tester.pumpWidget(
+          _wrap(
+            const PostDetailScreen(postId: 'feed-sofia-1'),
+            overrides: [...repoOverride(api), ..._signedInOverrides('me')],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField), 'sono offline');
+        await tester.tap(find.byKey(const Key('postDetailSendButton')));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Non è stato possibile inviare il commento. Riprova.'), findsOneWidget);
+        // A62: quel che si è scritto non va perso — resta nel campo per un
+        // secondo tentativo, come già succede per il rifiuto di moderazione.
+        expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'sono offline');
+      },
+    );
+
+    testWidgets('N320: con la tastiera aperta (viewInsets 300) il composer resta visibile sopra', (
+      tester,
+    ) async {
+      final FakeFeedApi api = apiWithSofia();
       await tester.pumpWidget(
         _wrap(
-          const PostDetailScreen(postId: 'p1'),
+          MediaQuery(
+            data: const MediaQueryData(viewInsets: EdgeInsets.only(bottom: 300)),
+            child: const PostDetailScreen(postId: 'feed-sofia-1'),
+          ),
+          overrides: repoOverride(api),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final Rect send = tester.getRect(find.byKey(const Key('postDetailSendButton')));
+      final double screenHeight = tester.getSize(find.byType(Scaffold)).height;
+      expect(send.bottom, lessThanOrEqualTo(screenHeight - 300));
+    });
+
+    testWidgets(
+      'A63: commenti in errore → copy + RIPROVA, contatore dal post (2), mai "0 comments"',
+      (tester) async {
+        final FakeFeedApi api = apiWithSofia()..failNextFetchComments = Exception('rls');
+        await tester.pumpWidget(
+          _wrap(const PostDetailScreen(postId: 'feed-sofia-1'), overrides: repoOverride(api)),
+        );
+        await tester.pumpAndSettle();
+
+        // Il contatore resta quello del server (embed `comments(count)`):
+        // una lista che non ha caricato non è una lista vuota.
+        expect(find.text('0 COMMENTS'), findsNothing);
+        expect(find.text('2 COMMENTS'), findsOneWidget);
+        expect(find.text('Commenti non disponibili.'), findsOneWidget);
+        expect(find.text('Mostruoso. Che kite avevi su?'), findsNothing);
+
+        await tester.tap(find.text('RIPROVA'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Commenti non disponibili.'), findsNothing);
+        expect(find.text('Mostruoso. Che kite avevi su?'), findsOneWidget);
+        expect(find.text('2 COMMENTS'), findsOneWidget);
+      },
+    );
+
+    testWidgets('N82: durante l\'invio il bottone ↑ è disabilitato e mostra lo spinner', (
+      tester,
+    ) async {
+      final FakeFeedApi api = apiWithSofia()..commentGate = Completer<void>();
+      await tester.pumpWidget(
+        _wrap(
+          const PostDetailScreen(postId: 'feed-sofia-1'),
           overrides: [...repoOverride(api), ..._signedInOverrides('me')],
         ),
       );
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField), 'bella sessione');
+      await tester.enterText(find.byType(TextField), 'Grande!');
       await tester.tap(find.byKey(const Key('postDetailSendButton')));
+      await tester.pump();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('postDetailSendButton')),
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+      // Un secondo tap mentre l'invio è in volo non parte: niente doppio
+      // commento.
+      await tester.tap(find.byKey(const Key('postDetailSendButton')));
+      await tester.pump();
+
+      api.commentGate!.complete();
       await tester.pumpAndSettle();
 
-      expect(find.text('Commento non inviato. Riprova.'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('Grande!'), findsOneWidget);
+      expect(api.commentsBySession['feed-sofia-1'], hasLength(3));
+    });
+
+    testWidgets('N322: post già reagito → "▲ SENT IT · N" in outline, non il primario ambra', (
+      tester,
+    ) async {
+      final FakeFeedApi api = apiWithSofia()..reactions['feed-sofia-1'] = {'me'};
+      await tester.pumpWidget(
+        _wrap(
+          const PostDetailScreen(postId: 'feed-sofia-1'),
+          overrides: [...repoOverride(api), ..._signedInOverrides('me')],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('▲ SENT IT · 169'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, '▲ SENT IT · 169'), findsOneWidget);
+      expect(find.widgetWithText(ElevatedButton, '▲ SENT IT · 169'), findsNothing);
     });
   });
 

@@ -29,6 +29,8 @@
 /// `foundation/widgets/preview_banner.dart` — this screen's own text below).
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -72,6 +74,7 @@ final class CoachChatScreen extends ConsumerStatefulWidget {
 class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
   late List<CoachMessage> _messages;
   final TextEditingController _inputController = TextEditingController();
+  final ScrollController _scroll = ScrollController();
 
   @override
   void initState() {
@@ -82,6 +85,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
   @override
   void dispose() {
     _inputController.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -97,6 +101,19 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
         CoachMessage(role: CoachMessageRole.user, text: trimmed),
         const CoachMessage(role: CoachMessageRole.coach, text: _kThinkingReply),
       ];
+    });
+    // A97: a layout del nuovo contenuto avvenuto, scorri in fondo — la bolla
+    // appena inviata (e la risposta) devono essere visibili senza che sia
+    // l'utente a scorrere a mano.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      unawaited(
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: KiteDurations.tick,
+          curve: kiteCurve,
+        ),
+      );
     });
   }
 
@@ -120,7 +137,6 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     return Scaffold(
       backgroundColor: colors.bgInk,
       body: SafeArea(
-        bottom: false,
         child: Column(
           children: [
             _Header(
@@ -130,6 +146,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
             ),
             Expanded(
               child: SingleChildScrollView(
+                controller: _scroll,
                 padding: const EdgeInsets.fromLTRB(
                   KiteSpacing.s5,
                   16,
@@ -167,15 +184,15 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
                 ),
               ),
             ),
+            // Come in `post_detail_screen.dart` (N320): la barra di input sta
+            // nel body, non nel `bottomNavigationBar`, così il resize per
+            // `viewInsets` la porta sopra la tastiera.
+            _InputBar(
+              colors: colors,
+              controller: _inputController,
+              onSend: _handleSend,
+            ),
           ],
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: _InputBar(
-          colors: colors,
-          controller: _inputController,
-          onSend: _handleSend,
         ),
       ),
     );

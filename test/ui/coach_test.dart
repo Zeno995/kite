@@ -222,5 +222,36 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets('A97: dopo l\'invio la vista scorre in fondo (bolla utente visibile)', (
+      tester,
+    ) async {
+      // Superficie corta apposta (larghezza di default): la conversazione
+      // seminata deborda già in verticale, così `maxScrollExtent` è davvero
+      // > 0 e "in fondo" significa qualcosa. La larghezza resta 800 perché a
+      // 402 l'header di questa schermata va in overflow — difetto suo, fuori
+      // da E6.7, che qui maschererebbe l'asserzione.
+      tester.view.physicalSize = const Size(800, 400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(_wrap(const CoachChatScreen()));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'Perché atterro duro?');
+      await tester.tap(find.byKey(const Key('coachChatSendButton')));
+      await tester.pumpAndSettle();
+
+      final ScrollableState scrollable = tester.state(
+        find.descendant(
+          of: find.byType(SingleChildScrollView),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(scrollable.position.maxScrollExtent, greaterThan(0));
+      expect(scrollable.position.pixels, scrollable.position.maxScrollExtent);
+    });
   });
 }
