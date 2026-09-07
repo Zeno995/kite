@@ -23,6 +23,7 @@ import 'package:kite/ui/screens/gear/gear_screen.dart';
 import 'package:kite/ui/screens/paywall/paywall_screen.dart';
 import 'package:kite/ui/screens/profile/profile_screen.dart';
 import 'package:kite/ui/shell/router.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -329,6 +330,16 @@ void main() {
 
     setUp(() {
       db = KiteDb(NativeDatabase.memory());
+      // Reale da bundle in produzione (`PackageInfo.fromPlatform`); qui un
+      // valore mock fisso così il footer verifica la stringa esatta invece
+      // di un formato generico (N173).
+      PackageInfo.setMockInitialValues(
+        appName: 'Kite',
+        packageName: 'com.enzocorsiero.kite',
+        version: '1.0.0',
+        buildNumber: '3',
+        buildSignature: '',
+      );
     });
 
     tearDown(() async {
@@ -384,11 +395,13 @@ void main() {
         // Identity caption — REAL, from `preferencesProvider`.
         // `'lo-stagnone'` è un id legacy non-uuid: `validHomeSpotId` lo
         // scarta, quindi nessun nome spot reale esiste e la caption lo dice
-        // invece di inventarne uno (A17).
+        // invece di inventarne uno (A17) — mai il vecchio fallback "LO
+        // STAGNONE" (A74).
         expect(
           find.text('WING + KITE · ADVANCED · NO HOME SPOT'),
           findsOneWidget,
         );
+        expect(find.textContaining('LO STAGNONE'), findsNothing);
 
         // 2×2 PB grid — REAL, from `profileStatsProvider`.
         expect(find.text('8.42'), findsOneWidget); // best height
@@ -426,6 +439,67 @@ void main() {
         await _settle(tester);
       },
     );
+
+    testWidgets('identity caption resolves the real home spot name by uuid (A74)', (tester) async {
+      final KitePreferences prefs = await _prefsWith({'pref_home_spot': _kSpotUuid});
+
+      await tester.pumpWidget(
+        _profileApp(
+          prefs,
+          db,
+          extraOverrides: [
+            spotRepositoryProvider.overrideWithValue(SpotRepository(_FakeSpotApi())),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // `_FakeSpotApi`'s one fixture row: `_kSpotUuid` → 'Lo Stagnone'.
+      expect(find.text('WING · INTERMEDIATE · LO STAGNONE'), findsOneWidget);
+      expect(find.textContaining(_kSpotUuid.toUpperCase()), findsNothing);
+
+      await _settle(tester);
+    });
+
+    testWidgets('footer reads the real version/build and never mentions iCloud (N173)', (tester) async {
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(_profileApp(prefs, db));
+      await tester.pumpAndSettle();
+
+      expect(find.text('v1.0.0 (3) · Sessions are stored on this device.'), findsOneWidget);
+      expect(find.textContaining('iCloud'), findsNothing);
+      expect(find.textContaining('v0.1.0'), findsNothing);
+
+      await _settle(tester);
+    });
+
+    testWidgets('signed-in account row: no "in arrivo" subtitle and no dead chevron (N85)', (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      final User signedInUser = User(
+        id: 'u1',
+        appMetadata: const {},
+        userMetadata: const {},
+        aud: 'authenticated',
+        email: 'rider@example.com',
+        createdAt: '2026-08-04T00:00:00.000Z',
+      );
+      await tester.pumpWidget(
+        _profileApp(
+          prefs,
+          db,
+          extraOverrides: [authUserProvider.overrideWith((ref) => Stream.value(signedInUser))],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Community collegata'), findsOneWidget);
+      expect(find.textContaining('in arrivo'), findsNothing);
+      final Finder row = find.byKey(const ValueKey('profile-account-row'));
+      expect(find.descendant(of: row, matching: find.text('›')), findsNothing);
+
+      await _settle(tester);
+    });
 
     testWidgets('Sport row opens a picker and persists the choice into prefs', (tester) async {
       _useTallSurface(tester);

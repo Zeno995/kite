@@ -19,12 +19,11 @@
 /// (`KitePreferences.displayName`), altrimenti `kRiderFallbackName` —
 /// stessa regola di Home (A67).
 ///
-/// **App version placeholder**: the mockup's footnote literal is
-/// `v2.4.0 (418)` — a fabricated high build number that would misrepresent
-/// this codebase's actual state. Task rule: use `v0.1.0 (1)` instead,
-/// documented here as a placeholder until a real release-versioning scheme
-/// exists (this is *not* read from `pubspec.yaml`'s `1.0.0+1`, which is the
-/// Flutter package version, not a shipped build number).
+/// **App version**: `appVersionLabelProvider` (package_info_plus) — real
+/// `CFBundleShortVersionString`/`CFBundleVersion` from the bundle, never a
+/// hardcoded literal (N173; the mockup's own footnote, `v2.4.0 (418)`, was
+/// a fabricated build number that would have misrepresented this
+/// codebase's actual state).
 ///
 /// **Gear/Quiver link (S10's flagged gap)**: `gear_screen.dart`'s own report
 /// explicitly deferred "wiring Profile → `/gear`" to this task ("still S11's
@@ -64,6 +63,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../../../core/kite_log.dart';
+import '../../../data/app_info_providers.dart';
 import '../../../data/community/profile_repository.dart';
 import '../../../data/community/spot_repository.dart';
 // E4.2: di questo file resta solo il *tipo* della card abbonamento mock —
@@ -94,14 +94,14 @@ import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
 
-/// See the library doc comment's "App version placeholder" note.
+/// Footer: solo affermazioni vere — le sessioni vivono nel DB locale (nessun
+/// backup iCloud esiste: `Runner.entitlements` non ha ubiquity). La versione
+/// arriva da [appVersionLabelProvider] (N173).
 ///
 /// E4.1: il footer non promette più una cancellazione account che non
-/// esiste (E9 la aggiunge davvero e ripristina la frase). Nessun iCloud: le
-/// sessioni stanno sul device e, se pubblicate, sul backend.
-const String _kFootnote =
-    'v0.1.0 (1) · Sessions are stored on this device; published sessions '
-    'are also kept on our servers.';
+/// esiste (E9 aggiungerà davvero "Elimina account" e potrà estendere questa
+/// frase per spiegare cosa succede ai dati pubblicati).
+const String kFootnoteBody = 'Sessions are stored on this device.';
 
 /// Stesso testo del banner del Paywall: la card abbonamento resta mock
 /// finché E10 non collega StoreKit (A19).
@@ -339,7 +339,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               _SubscriptionCard(colors: colors, subscription: subscription),
               const SizedBox(height: KiteSpacing.s4),
               Text(
-                _kFootnote,
+                '${ref.watch(appVersionLabelProvider).when(
+                  data: (String v) => v,
+                  loading: () => '—',
+                  error: (Object e, StackTrace st) => '—',
+                )} · $kFootnoteBody',
                 style: KiteText.note(color: colors.textTertiary),
               ),
             ],
@@ -517,10 +521,15 @@ class _AccountRow extends StatelessWidget {
         colors: colors,
         // Exact guest copy per task spec — do not reword.
         label: signedIn ? (user!.email ?? 'Account Apple collegato') : 'OSPITE',
-        subtitle: signedIn
-            ? 'Community collegata · tocca per uscire'
-            : 'Accedi per pubblicare e seguire altri rider',
+        subtitle: signedIn ? 'Community collegata' : 'Accedi per pubblicare e seguire altri rider',
         trailingDotColor: signedIn ? colors.ok : null,
+        // N85: la vecchia copy "profilo completo in arrivo" prometteva uno
+        // schermo che non esiste; il chevron da solo non fa meglio — non
+        // *naviga* da nessuna parte (apre lo sheet di logout sulla stessa
+        // schermata), quindi non lo mostriamo più per lo stato collegato.
+        // Il tap resta reale (onSignOutTap, E4.1): sparisce solo il segno
+        // grafico, non la funzione.
+        showChevron: !signedIn,
         onTap: signedIn ? onSignOutTap : onSignInTap,
       ),
     );
@@ -1429,6 +1438,7 @@ class _SettingsRow extends StatelessWidget {
     this.trailingColor,
     this.trailingDotColor,
     this.onTap,
+    this.showChevron = true,
   });
 
   final KiteColors colors;
@@ -1439,11 +1449,21 @@ class _SettingsRow extends StatelessWidget {
   final Color? trailingDotColor;
   final VoidCallback? onTap;
 
+  /// `true` (default) keeps every existing row's behaviour: a `›` only ever
+  /// appears alongside a real [onTap] (see `build`'s `hasChevron`). `false`
+  /// lets a caller keep [onTap] real while hiding the chevron glyph — the
+  /// account row (N85) is tappable (opens the sign-out sheet) but doesn't
+  /// *navigate*, so it stopped drawing one.
+  final bool showChevron;
+
   @override
   Widget build(BuildContext context) {
     final Color valueColor =
         trailingColor ??
         (trailingText != null ? colors.textMuted : colors.textTertiary);
+    // Un chevron implica sempre un `onTap` reale (mai un affordance morto);
+    // `showChevron: false` lascia il tap ma toglie solo il segno grafico.
+    final bool hasChevron = onTap != null && showChevron;
 
     return Semantics(
       button: onTap != null,
@@ -1499,9 +1519,9 @@ class _SettingsRow extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
               ],
-              if (trailingText != null || onTap != null)
+              if (trailingText != null || hasChevron)
                 Text(
-                  onTap == null ? trailingText! : (trailingText == null ? '›' : '$trailingText ›'),
+                  !hasChevron ? trailingText! : (trailingText == null ? '›' : '$trailingText ›'),
                   style: TextStyle(
                     fontFamily: trailingText == null ? 'Archivo' : 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
