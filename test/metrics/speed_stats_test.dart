@@ -17,10 +17,13 @@ void main() {
     // 3 punti a 1s di distanza, spostamento 0.001° lat ≈ 111.2 m ciascuno.
     // Il punto fermo (0.5 m/s) non conta né per la media, né per il tempo in
     // movimento, né per la DISTANZA: quel tratto è jitter, non strada fatta.
+    // `accuracyM` dichiarata: `null` significa "coordinata non valida" per il
+    // producer (cfr. `cleanTrack`), e da N165 la distanza lo rispetta anche
+    // quando la traccia arriva qui senza passare da `cleanTrack`.
     final List<TrackPoint> track = <TrackPoint>[
-      const TrackPoint(tMs: 0, lat: 43.000, lon: 10.0, speedMs: 10),
-      const TrackPoint(tMs: 1000, lat: 43.001, lon: 10.0, speedMs: 14),
-      const TrackPoint(tMs: 2000, lat: 43.002, lon: 10.0, speedMs: 0.5),
+      const TrackPoint(tMs: 0, lat: 43.000, lon: 10.0, speedMs: 10, accuracyM: 5),
+      const TrackPoint(tMs: 1000, lat: 43.001, lon: 10.0, speedMs: 14, accuracyM: 5),
+      const TrackPoint(tMs: 2000, lat: 43.002, lon: 10.0, speedMs: 0.5, accuracyM: 5),
     ];
     final SpeedStats s = computeSpeedStats(track);
     expect(s.maxSpeedMs, 14);
@@ -50,5 +53,19 @@ void main() {
     expect(stats.movingTimeS, s.expectedMovingTimeS); // 1798, non 2398
     expect(stats.distanceM, closeTo(17980, 50),
         reason: 'i due tratti a 10 m/s, senza inventare il tratto mancante');
+  });
+
+  // N165 — la distanza e' la stessa regola condivisa col watch
+  test('dropout GPS: il segmento oltre soglia non entra nella distanza', () {
+    // Stessa geometria del test 'max, media...' ma con 91 s di buco in mezzo:
+    // la distanza resta quella dei due tratti misurati (N165).
+    final track = [
+      const TrackPoint(tMs: 0, lat: 43.000, lon: 10.0, speedMs: 10, accuracyM: 5),
+      const TrackPoint(tMs: 1000, lat: 43.001, lon: 10.0, speedMs: 10, accuracyM: 5),
+      const TrackPoint(tMs: 92000, lat: 43.010, lon: 10.0, speedMs: 10, accuracyM: 5),
+      const TrackPoint(tMs: 93000, lat: 43.011, lon: 10.0, speedMs: 10, accuracyM: 5),
+    ];
+    final s = computeSpeedStats(track);
+    expect(s.distanceM, closeTo(222.4, 2), reason: '111.2 m + 111.2 m, il buco non conta');
   });
 }

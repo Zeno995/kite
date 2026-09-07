@@ -31,9 +31,10 @@ public enum LocationSampleMapper {
   /// `dist/dt` sarebbe una media sul buco, non una velocità istantanea
   /// misurata, con semantica diversa dagli altri punti (data honesty).
   public static let maxDerivationGapS = maxFixAgeS
-  /// Velocità derivata oltre questa soglia = fix implausibile (speculare a
-  /// kMaxPlausibleSpeedMs Dart).
-  public static let maxPlausibleSpeedMs = 40.0
+  /// Velocità derivata oltre questa soglia = fix implausibile. Una sola
+  /// dichiarazione del valore, in `WatchThresholds` (gemello di
+  /// kMaxPlausibleSpeedMs Dart): la stessa soglia filtra anche la distanza.
+  public static let maxPlausibleSpeedMs = WatchThresholds.maxPlausibleSpeedMs
 
   public static func map(fixes: [GpsFix], startDate: Date, now: Date,
                          previous: LocationSample?) -> [LocationSample] {

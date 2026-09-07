@@ -49,15 +49,22 @@ public enum WatchThresholds {
   public static let gpsLostAfterMs = 30_000
   /// Intervallo minimo fra due feedback aptici di salto (ms).
   public static let jumpHapticMinIntervalMs = 1_000
-  /// Buco fra due fix consecutivi oltre cui la distanza percorsa nel mezzo
-  /// NON è deducibile dalla velocità (ms). Stesso valore di
-  /// `gpsFixStaleAfterMs` e per la stessa ragione: se un fix è troppo vecchio
-  /// perché la UI ne mostri la velocità, è troppo vecchio anche per
-  /// integrarla su tutto il buco. Oltre la soglia la distanza resta ferma —
-  /// sotto-stimare è una perdita di dato, sovra-stimare è un dato inventato
-  /// (fix round 1, rilievo 2: con un buco di 60 s a 9 m/s si aggiungevano
-  /// 540 m mai percorsi).
-  public static let distanceMaxGapMs = gpsFixStaleAfterMs
+  /// Buco fra due fix consecutivi oltre cui il segmento NON entra nella
+  /// distanza (ms; gemello di `kMaxSampleGapMs` Dart): del tratto mancante
+  /// non si sa nulla, e la corda fra i due capi non ne è una stima — sotto-
+  /// stimare è una perdita di dato, sovra-stimare è un dato inventato (fix
+  /// round 1, rilievo 2: con un buco di 60 s a 9 m/s si aggiungevano 540 m
+  /// mai percorsi). Cinque volte la cadenza nominale a 1 Hz: assorbe un fix
+  /// saltato senza mai coprire un buco reale.
+  public static let maxSampleGapMs = 5_000
+  /// Accuratezza orizzontale oltre cui il fix è ignorato dalla distanza (m;
+  /// gemello di `kMaxGpsAccuracyM` Dart, il filtro di `cleanTrack`). Distinta
+  /// da `gpsGoodAccuracyM`, che dice alla UI se il GPS è agganciato: stesso
+  /// numero oggi, due ragioni diverse per cambiarlo.
+  public static let maxGpsAccuracyM = 20.0
+  /// Velocità oltre cui il fix è considerato spurio (m/s; gemello di
+  /// `kMaxPlausibleSpeedMs` Dart).
+  public static let maxPlausibleSpeedMs = 40.0
   /// Fermo continuo (sotto `idleSpeedMs`) oltre cui si scende a cadenza eco
   /// (ms). Spec §4.1 "autonomia 5h+: campionamento adattivo", §12 "requisito,
   /// non ottimizzazione". Un minuto: più lungo di qualsiasi pausa di manovra,

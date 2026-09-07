@@ -5,11 +5,14 @@ import KiteWatchCore
 /// (contratto Task 7).
 ///
 /// `WatchPayload` non porta un campo distanza aggregato (decisione Task 6:
-/// non persistita, derivabile dai track point). Riusiamo qui il valore live
-/// già accumulato da `AppModel` durante la sessione (`model.live.distanceM`,
-/// ultimo snapshot prima dello Stop) invece di ricalcolarlo dai `track` del
-/// payload: stessa cifra vista dall'utente in `InSessionView`, nessuna
-/// logica di aggregazione duplicata nella view.
+/// non persistita, derivabile dai track point). La distanza NON viene letta
+/// dal contatore live: è ricalcolata qui dai `track` del payload con
+/// `DistanceAccumulator.totalM(track:)`, la stessa funzione pura che alimenta
+/// il contatore durante la sessione e la stessa regola di
+/// `lib/metrics/track_distance.dart` sull'iPhone (N165). Così il riassunto è
+/// una funzione della traccia che parte davvero per l'iPhone: qualunque sia il
+/// percorso che ha prodotto la sessione (live o ripresa post-crash), la cifra
+/// al polso è quella che l'app ricalcolerà dagli stessi punti.
 struct SummaryView: View {
   let model: AppModel
   let payload: WatchPayload
@@ -101,7 +104,7 @@ struct SummaryView: View {
   }
 
   private var distanceText: String {
-    String(format: "%.2f km", model.live.distanceM / 1000)
+    String(format: "%.2f km", DistanceAccumulator.totalM(track: payload.track) / 1000)
   }
 
   /// Salto "massimo" = altezza più alta registrata (coerente col formato

@@ -18,9 +18,11 @@ const double kMovingSpeedMs = 1.5;
 /// mancante non si sa nulla, quindi non viene accreditato né come tempo in
 /// movimento né come distanza né come tempo sul foil. 5 s = cinque volte la
 /// cadenza nominale a 1 Hz, abbastanza per assorbire un fix saltato senza
-/// mai coprire un buco reale. Soglia solo Dart: il watch non calcola
-/// distanza o tempo persistiti (cfr. `SessionRecorder.swift:170-178`, valore
-/// live mai incluso nel payload).
+/// mai coprire un buco reale. Da N165 non è più una soglia solo Dart: il
+/// contatore live del watch applica la stessa regola alla distanza, e il suo
+/// gemello è `WatchThresholds.maxSampleGapMs`
+/// (ios/KiteWatchCore/Sources/KiteWatchCore/WatchThresholds.swift) — i due
+/// valori sono verificati uguali da test/metrics/track_distance_test.dart.
 const int kMaxSampleGapMs = 5000;
 
 /// Airtime minimo perché un candidato salto sia valido (ms). Speculare a

@@ -108,13 +108,11 @@ public final class SessionRecorder {
   private var lastTMs = 0
   private var lastFlushTMs = 0
 
-  private var distanceM: Double = 0
-  private var lastLocationTMs: Int?
+  private var distance = DistanceAccumulator()
 
   /// Ultimo fix GPS ricevuto, come lo vede la UI: istante sulla timeline della
-  /// sessione, velocità e accuratezza dichiarate. Separati da `lastLocationTMs`
-  /// (che serve all'integrazione della distanza) perché qui conta l'ETÀ del
-  /// fix, non l'intervallo fra due fix.
+  /// sessione, velocità e accuratezza dichiarate. Separati dall'ancora di
+  /// `distance` perché qui conta l'ETÀ del fix, non l'intervallo fra due fix.
   private var lastFixTMs: Int?
   private var lastFixSpeedMs: Double?
   private var lastFixAccuracyM: Double?
@@ -205,11 +203,12 @@ public final class SessionRecorder {
       case .track(let p):
         trackPoints.append(p)
         updateLastTMs(p.tMs)
-        // La distanza va RICOSTRUITA dai fix recuperati con la stessa formula
+        // La distanza va RICOSTRUITA dai fix recuperati con la stessa regola
         // del percorso live: senza, dopo una ripresa `onLive` ripartirebbe da
         // 0 metri mentre il cronometro continua, e la InSessionView mostrerebbe
         // un numero che contraddice la sessione (0,2 km su una da 15 km).
-        accumulateDistance(tMs: p.tMs, speedMs: p.speedMs)
+        distance.add(tMs: p.tMs, lat: p.lat, lon: p.lon,
+                     speedMs: p.speedMs, accuracyM: p.accuracyM)
         if p.baroAltM != nil { sawBaro = true }
       case .imu(let w):
         imuWindows.append(w); updateLastTMs(w.tMs)
@@ -257,11 +256,11 @@ public final class SessionRecorder {
     // perderebbe proprio la rete di sicurezza crash-safe fino a `stop()`.
     lastFlushTMs = tMsOffset
 
-    // La distanza percorsa mentre l'app era morta non è misurabile: il primo
-    // fix dopo la ripresa integra da QUI, non dall'ultimo fix pre-crash —
-    // altrimenti moltiplicheremmo la velocità corrente per l'intero buco,
-    // inventando metri mai percorsi.
-    lastLocationTMs = tMsOffset
+    // Nessuna ri-ancora della distanza: l'ancora resta l'ultimo fix recuperato
+    // (posizione + istante), e il buco del crash viene scartato dalla regola
+    // di `DistanceAccumulator` come qualsiasi altro dropout oltre
+    // `maxSampleGapMs`. Il tratto percorso mentre l'app era morta non è
+    // misurabile e la corda che lo scavalca non ne è una stima.
 
     workout.resume(recovered: recovered)
     attachSensors()
@@ -278,8 +277,7 @@ public final class SessionRecorder {
     lastAltM = nil
     lastTMs = 0
     lastFlushTMs = 0
-    distanceM = 0
-    lastLocationTMs = nil
+    distance.reset()
     lastFixTMs = nil
     lastFixSpeedMs = nil
     lastFixAccuracyM = nil
@@ -409,7 +407,8 @@ public final class SessionRecorder {
     trackPoints.append(point)
     store.append(.track(point))
 
-    accumulateDistance(tMs: tMs, speedMs: sample.speedMs)
+    distance.add(tMs: tMs, lat: sample.lat, lon: sample.lon,
+                 speedMs: sample.speedMs, accuracyM: sample.accuracyM)
 
     lastFixTMs = tMs
     lastFixSpeedMs = sample.speedMs
@@ -469,29 +468,6 @@ public final class SessionRecorder {
     maybeFlush(tMs)
   }
 
-  /// Distanza: accumulo speedMs * dt tra fix successivi. Scelta deliberata
-  /// rispetto a un haversine su lat/lon: più semplice, deterministica nei
-  /// test e già "smoothed" dal GPS stesso (speed) invece di derivare da
-  /// coordinate rumorose; sufficiente per il feedback live di onLive (non
-  /// persistito nel payload). Condivisa fra il percorso live e il replay dei
-  /// fix recuperati in `resume`, così i due non possono divergere.
-  ///
-  /// Il buco fra due fix è integrato solo fino a `distanceMaxGapMs`: oltre,
-  /// la velocità dell'ultimo fix non dice più nulla su quanto il rider ha
-  /// percorso nel mezzo. Il caso non è teorico — un dropout in acqua, la
-  /// consegna che si dirada, una ripresa post-crash — e senza tetto un
-  /// minuto di silenzio a 9 m/s scriveva 540 m mai percorsi sul quadrante
-  /// (fix round 1, rilievo 2). La distanza che resta ferma è un dato
-  /// mancante, non un dato falso: il quadrante mostra già `GpsQuality`
-  /// `.weak`/`.lost` per lo stesso buco.
-  private func accumulateDistance(tMs: Int, speedMs: Double) {
-    defer { lastLocationTMs = tMs }
-    guard let prev = lastLocationTMs else { return }
-    let gapMs = tMs - prev
-    guard gapMs > 0, gapMs <= WatchThresholds.distanceMaxGapMs else { return }
-    distanceM += speedMs * Double(gapMs) / 1000.0
-  }
-
   private func updateLastTMs(_ tMs: Int) {
     if tMs > lastTMs { lastTMs = tMs }
   }
@@ -518,7 +494,7 @@ public final class SessionRecorder {
     onLive?(LiveSnapshot(
       elapsedS: second,
       speedMs: fresh ? lastFixSpeedMs : nil,
-      distanceM: distanceM,
+      distanceM: distance.totalM,
       gps: GpsQuality.evaluate(lastFixAgeMs: ageMs, accuracyM: lastFixAccuracyM)))
   }
 

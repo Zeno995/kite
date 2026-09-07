@@ -1,6 +1,6 @@
 import '../domain/track_point.dart';
-import 'geo.dart';
 import 'thresholds.dart';
+import 'track_distance.dart';
 
 class SpeedStats {
   final double maxSpeedMs;
@@ -36,7 +36,6 @@ SpeedStats computeSpeedStats(List<TrackPoint> track) {
         maxSpeedMs: 0, avgMovingSpeedMs: 0, distanceM: 0, movingTimeS: 0);
   }
   var maxS = 0.0;
-  var distance = 0.0;
   var movingMs = 0;
   var movingSpeedSum = 0.0;
   var movingCount = 0;
@@ -47,11 +46,8 @@ SpeedStats computeSpeedStats(List<TrackPoint> track) {
       final TrackPoint prev = track[i - 1];
       final int dtMs = p.tMs - prev.tMs;
       // Un intervallo conta solo se è stato davvero misurato (niente buchi,
-      // A53) e solo se il rider si stava muovendo (A54): da fermo il jitter
-      // GPS a 1 Hz somma chilometri mai percorsi, e quel valore finisce nel
-      // tile distanza e nel backend community (`sync_api.dart` `distance_m`).
+      // A53) e solo se il rider si stava muovendo (A54).
       if (dtMs > 0 && dtMs <= kMaxSampleGapMs && p.speedMs >= kMovingSpeedMs) {
-        distance += haversineM(prev.lat, prev.lon, p.lat, p.lon);
         movingMs += dtMs;
       }
     }
@@ -63,7 +59,10 @@ SpeedStats computeSpeedStats(List<TrackPoint> track) {
   return SpeedStats(
     maxSpeedMs: maxS,
     avgMovingSpeedMs: movingCount == 0 ? 0 : movingSpeedSum / movingCount,
-    distanceM: distance,
+    // Regola unica, condivisa con il watch (`DistanceAccumulator`): mai
+    // sommare un segmento che scavalca un buco GPS o un fermo, mai un fix con
+    // coordinata non valida. Passata separata sulla stessa lista: O(N).
+    distanceM: trackDistanceM(track),
     movingTimeS: movingMs ~/ 1000,
   );
 }
