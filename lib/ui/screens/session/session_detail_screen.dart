@@ -1245,7 +1245,7 @@ class _HeroJumpCard extends StatelessWidget {
                               fontWeight: FontWeight.w600,
                               fontSize: 10,
                               letterSpacing: 0.14 * 10,
-                              color: colors.bgInk,
+                              color: colors.onSignal,
                             ),
                           ),
                         ),
@@ -1352,7 +1352,7 @@ void _showJumpsSheet(
             children: [
               MonoLabel(
                 'All ${jumps.length} jumps',
-                color: colors.textTertiary,
+                color: colors.textMuted,
               ),
               const SizedBox(height: KiteSpacing.s4),
               for (var i = 0; i < jumps.length; i++) ...[
@@ -1411,7 +1411,7 @@ class _JumpRow extends StatelessWidget {
                       fontFamily: 'IBMPlexMono',
                       fontWeight: FontWeight.w500,
                       fontSize: 11,
-                      color: colors.textTertiary,
+                      color: colors.textMuted,
                     ),
                   ),
                 ),
@@ -1438,7 +1438,7 @@ class _JumpRow extends StatelessWidget {
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
                     fontSize: 11,
-                    color: colors.textTertiary,
+                    color: colors.textMuted,
                   ),
                 ),
                 const SizedBox(width: 10),

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/ui/foundation/tokens.dart';
@@ -16,7 +18,7 @@ void main() {
     test(
       'light signal (amber, darkened for contrast) matches ui-spec §1.2',
       () {
-        expect(KiteColors.light.signal, const Color(0xFFB87500));
+        expect(KiteColors.light.signal, const Color(0xFF8A5800));
       },
     );
 
@@ -29,8 +31,8 @@ void main() {
       // Compile-time guarantee: KiteColors has no `textFaint` field. This
       // test documents the contrast fix from ui-spec §1.1 (promoting fine
       // print away from the undocumented, sub-4.5:1 "faint" tier).
-      expect(KiteColors.dark.textTertiary, const Color(0xFF6E8188));
-      expect(KiteColors.light.textTertiary, const Color(0xFF6B7A80));
+      expect(KiteColors.dark.textTertiary, const Color(0xFF7A8D94));
+      expect(KiteColors.light.textTertiary, const Color(0xFF556369));
     });
 
     test(
@@ -113,4 +115,51 @@ void main() {
       expect(style.fontSize, 25);
     });
   });
+
+  group('WCAG — ui-spec §1.5: ≥4.5:1 testo, ≥3:1 confini dei controlli', () {
+    for (final (String name, KiteColors c) in [
+      ('dark', KiteColors.dark),
+      ('light', KiteColors.light),
+    ]) {
+      test('$name: textTertiary ≥4.5 su bgInk e bgSurface', () {
+        expect(contrastRatio(c.textTertiary, c.bgInk), greaterThanOrEqualTo(4.5));
+        expect(contrastRatio(c.textTertiary, c.bgSurface), greaterThanOrEqualTo(4.5));
+      });
+
+      test('$name: textMuted ≥4.5 su bgRaised (testo dei bottom sheet)', () {
+        expect(contrastRatio(c.textMuted, c.bgRaised), greaterThanOrEqualTo(4.5));
+      });
+
+      test('$name: signal ≥4.5 su bgInk/bgSurface, onSignal ≥4.5 su signal', () {
+        expect(contrastRatio(c.signal, c.bgInk), greaterThanOrEqualTo(4.5));
+        expect(contrastRatio(c.signal, c.bgSurface), greaterThanOrEqualTo(4.5));
+        expect(contrastRatio(c.onSignal, c.signal), greaterThanOrEqualTo(4.5));
+      });
+
+      test('$name: hairlineStrong composto su bgInk ≥3:1 (WCAG 1.4.11)', () {
+        final Color composed = Color.alphaBlend(c.hairlineStrong, c.bgInk);
+        expect(contrastRatio(composed, c.bgInk), greaterThanOrEqualTo(3.0));
+      });
+
+      test('$name: badge C — alert su alert@10% sopra bgSurface ≥4.5', () {
+        final Color bg = Color.alphaBlend(c.alert.withValues(alpha: 0.10), c.bgSurface);
+        expect(contrastRatio(c.alert, bg), greaterThanOrEqualTo(4.5));
+      });
+    }
+  });
+}
+
+double _luminance(Color c) {
+  double channel(double v) =>
+      v <= 0.03928 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+  return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+}
+
+/// Rapporto di contrasto WCAG 2.1 fra due colori opachi.
+double contrastRatio(Color a, Color b) {
+  final double la = _luminance(a);
+  final double lb = _luminance(b);
+  final double hi = math.max(la, lb);
+  final double lo = math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
 }

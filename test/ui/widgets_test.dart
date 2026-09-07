@@ -294,4 +294,21 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(KiteIcon), findsNWidgets(icons.length));
   });
+
+  testWidgets('KitePrimaryButton light usa onSignal (bianco) sul fondo ambra', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        KitePrimaryButton(
+          colors: KiteColors.light,
+          label: 'Continue',
+          onPressed: () {},
+        ),
+      ),
+    );
+    final Text label = tester.widget<Text>(find.text('CONTINUE'));
+    expect(label.style?.color, KiteColors.light.onSignal);
+    expect(KiteColors.light.onSignal, const Color(0xFFFFFFFF));
+  });
 }

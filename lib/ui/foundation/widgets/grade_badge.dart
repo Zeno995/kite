@@ -23,7 +23,7 @@ class GradeBadge extends StatelessWidget {
       JumpGrade.b => (Colors.transparent, colors.textSecondary),
       // Never `colors.signal` — grade C must never read as the PB/jump
       // amber signal (ui-spec §2's explicit rule).
-      JumpGrade.c => (colors.alert.withValues(alpha: 0.16), colors.alert),
+      JumpGrade.c => (colors.alert.withValues(alpha: 0.10), colors.alert),
     };
     return Container(
       width: 18,

@@ -52,8 +52,8 @@ Other dark-mode-only hexes seen only in the iPhone screens file (not in the desi
 | `bg.map` | `#E7EDEE` | Map/chart plate |
 | `text.primary` | `#0B0F12` | 16.1:1 |
 | `text.secondary` | `#40525A` | 7.6:1 |
-| `text.tertiary` | `#6B7A80` | 4.6:1 (documented, unlike dark mode) |
-| `signal` (amber) | `#B87500` | Darkened from `#FFC24B` for 4.5:1 on white |
+| `text.tertiary` | `#556369` | 5.7:1 on `bg.ink` (E6.2 re-tune — `#6B7A80` measured 4.06:1, below the header's ≥4.5:1 rule) |
+| `signal` (amber) | `#8A5800` | Darkened for ≥4.5:1 on `bg.ink` and white; white text on it (`on-signal`) — `#B87500` measured 3.4–3.8:1 |
 | `measure` (cyan) | `#0E7C88` | |
 | `ok` (green) | `#0F7A46` | |
 | `alert` (red) | `#C4362F` | |

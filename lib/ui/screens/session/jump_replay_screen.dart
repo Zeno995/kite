@@ -1119,7 +1119,7 @@ class _ScrubAndTransport extends StatelessWidget {
                             fontWeight: FontWeight.w600,
                             fontSize: 11,
                             letterSpacing: 0.16 * 11,
-                            color: colors.bgInk,
+                            color: colors.onSignal,
                           ),
                         ),
                       ),

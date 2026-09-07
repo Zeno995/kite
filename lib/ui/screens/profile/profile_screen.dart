@@ -999,7 +999,7 @@ class _EditField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        MonoLabel(label, color: colors.textTertiary),
+        MonoLabel(label, color: colors.textMuted),
         const SizedBox(height: 6),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14),

@@ -180,7 +180,7 @@ class _ReportBlockSheetState extends ConsumerState<ReportBlockSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: _mode == _Mode.menu
               ? [
-                  MonoLabel('Azioni', color: colors.textTertiary),
+                  MonoLabel('Azioni', color: colors.textMuted),
                   const SizedBox(height: KiteSpacing.s3),
                   _SheetRow(
                     colors: colors,
