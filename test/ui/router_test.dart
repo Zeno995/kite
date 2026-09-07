@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kite/core/kite_log.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/dev/dev_seed.dart';
@@ -226,6 +227,31 @@ void main() {
 
     await _settle(tester);
   });
+
+  testWidgets(
+    'A108: la rotta non risolta lascia un log strutturato, non solo la pagina',
+    (tester) async {
+      final List<KiteLogRecord> records = <KiteLogRecord>[];
+      void sink(KiteLogRecord record) => records.add(record);
+      KiteLog.addSink(sink);
+      addTearDown(() => KiteLog.removeSink(sink));
+
+      final GoRouter router = await pumpApp(tester, db);
+
+      router.go('/nope');
+      await tester.pumpAndSettle();
+
+      final KiteLogRecord record = records.firstWhere(
+        (KiteLogRecord r) => r.tag == 'router',
+        orElse: () => throw StateError('nessun log dal router: $records'),
+      );
+      expect(record.level, KiteLogLevel.error);
+      expect(record.message, contains('/nope'));
+      expect(record.error, isNotNull);
+
+      await _settle(tester);
+    },
+  );
 
   testWidgets('N16: /onboarding con onboarding_done=true reindirizza a Home', (
     tester,

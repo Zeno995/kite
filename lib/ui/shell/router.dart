@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/kite_log.dart';
 import '../../data/providers.dart';
 import '../screens/coach/coach_chat_screen.dart';
 import '../screens/coach/coach_screen.dart';
@@ -81,8 +82,18 @@ final routerProvider = Provider<GoRouter>((ref) {
     initialLocation: KiteRoutes.home,
     // A108: ogni path non mappato (deep link corrotto, typo) atterra qui
     // con una via d'uscita reale invece dell'error screen di go_router.
-    errorBuilder: (BuildContext context, GoRouterState state) =>
-        KiteRouteErrorScreen(onHome: () => context.go(KiteRoutes.home)),
+    errorBuilder: (BuildContext context, GoRouterState state) {
+      // Mai un errore inghiottito: prima della pagina utente resta una
+      // traccia strutturata (tag `router`, con l'URI che ha fallito e
+      // l'eccezione di go_router). Il sink Sentry di E0.8 la inoltra, così
+      // un deep link corrotto in produzione è diagnosticabile.
+      KiteLog.e(
+        'router',
+        'rotta non risolta: ${state.uri}',
+        error: state.error ?? 'nessun match per ${state.uri}',
+      );
+      return KiteRouteErrorScreen(onHome: () => context.go(KiteRoutes.home));
+    },
     redirect: (BuildContext context, GoRouterState state) {
       final bool onboardingDone = ref.read(preferencesProvider).onboardingDone;
       final bool goingToOnboarding =
