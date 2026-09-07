@@ -745,12 +745,33 @@ class _MapPlateState extends State<_MapPlate> {
   List<TrackPoint>? _plottedSource;
   List<TrackPoint> _plotted = const <TrackPoint>[];
 
-  List<TrackPoint> get _plottedTrack {
+  /// Punti di stacco dei salti, calcolati sulla traccia **intera** (fix round
+  /// 1: sulla sottocampionata il marker scivolava fino a mezzo passo di
+  /// campionamento dal takeoff reale). Memoizzati come il sottocampionamento.
+  List<Jump>? _jumpSource;
+  List<TrackPoint> _jumpPoints = const <TrackPoint>[];
+
+  void _rebuildPlot() {
+    if (identical(_plottedSource, widget.track) &&
+        identical(_jumpSource, widget.jumps)) {
+      return;
+    }
     if (!identical(_plottedSource, widget.track)) {
       _plottedSource = widget.track;
       _plotted = subsampleTrack(widget.track);
     }
+    _jumpSource = widget.jumps;
+    _jumpPoints = jumpTakeoffPoints(widget.track, widget.jumps);
+  }
+
+  List<TrackPoint> get _plottedTrack {
+    _rebuildPlot();
     return _plotted;
+  }
+
+  List<TrackPoint> get _jumpTakeoffPoints {
+    _rebuildPlot();
+    return _jumpPoints;
   }
 
   @override
@@ -787,7 +808,8 @@ class _MapPlateState extends State<_MapPlate> {
                     // Sottocampionata: un plate da 170px non può mostrare
                     // più di ~400 segmenti (N254).
                     track: _plottedTrack,
-                    jumps: widget.jumps,
+                    // I marker no: posizione presa dalla traccia intera.
+                    jumpPoints: _jumpTakeoffPoints,
                     mode: _mode,
                     trackColor: colors.measure,
                     offColor: colors.textTertiary,
@@ -971,7 +993,7 @@ class _GridPainter extends CustomPainter {
 class _TrackPainter extends CustomPainter {
   _TrackPainter({
     required this.track,
-    required this.jumps,
+    required this.jumpPoints,
     required this.mode,
     required this.trackColor,
     required this.offColor,
@@ -982,9 +1004,14 @@ class _TrackPainter extends CustomPainter {
     required this.textScale,
   });
 
-  /// Già sottocampionata dal chiamante (`_MapPlateState._plottedTrack`).
+  /// Già sottocampionata dal chiamante (`_MapPlateState._plottedTrack`):
+  /// serve solo a disegnare la polilinea.
   final List<TrackPoint> track;
-  final List<Jump> jumps;
+
+  /// Punti di stacco già risolti sulla traccia **intera**
+  /// (`jumpTakeoffPoints`), non su [track]: un marker fattuale non può
+  /// scivolare sul punto sottocampionato più vicino.
+  final List<TrackPoint> jumpPoints;
   final _MapMode mode;
   final Color trackColor;
   final Color offColor;
@@ -1010,7 +1037,10 @@ class _TrackPainter extends CustomPainter {
 
     double minLat = track.first.lat, maxLat = track.first.lat;
     double minLon = track.first.lon, maxLon = track.first.lon;
-    for (final TrackPoint p in track) {
+    // I punti di stacco entrano nel bounding box: vengono dalla traccia
+    // intera, quindi possono cadere appena fuori da quella disegnata e
+    // finirebbero sopra il padding del plate.
+    for (final TrackPoint p in track.followedBy(jumpPoints)) {
       if (p.lat < minLat) minLat = p.lat;
       if (p.lat > maxLat) maxLat = p.lat;
       if (p.lon < minLon) minLon = p.lon;
@@ -1024,12 +1054,12 @@ class _TrackPainter extends CustomPainter {
         : maxLon - minLon;
 
     // Una sola proiezione per paint, riusata da polilinea, salti e start.
+    Offset project(TrackPoint p) => Offset(
+      _pad + ((p.lon - minLon) / lonSpan) * (size.width - 2 * _pad),
+      _pad + (1 - (p.lat - minLat) / latSpan) * (size.height - 2 * _pad),
+    );
     final List<Offset> pts = <Offset>[
-      for (final TrackPoint p in track)
-        Offset(
-          _pad + ((p.lon - minLon) / lonSpan) * (size.width - 2 * _pad),
-          _pad + (1 - (p.lat - minLat) / latSpan) * (size.height - 2 * _pad),
-        ),
+      for (final TrackPoint p in track) project(p),
     ];
 
     if (mode == _MapMode.speed) {
@@ -1056,9 +1086,8 @@ class _TrackPainter extends CustomPainter {
     }
 
     final Paint jumpPaint = Paint()..color = jumpColor;
-    for (final Jump jump in jumps) {
-      final int i = nearestTrackIndex(track, jump.tTakeoffMs);
-      if (i >= 0) canvas.drawCircle(pts[i], 4, jumpPaint);
+    for (final TrackPoint p in jumpPoints) {
+      canvas.drawCircle(project(p), 4, jumpPaint);
     }
     canvas.drawCircle(pts.first, 3.5, Paint()..color = startColor);
 
@@ -1118,7 +1147,7 @@ class _TrackPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _TrackPainter oldDelegate) =>
       !identical(track, oldDelegate.track) ||
-      !identical(jumps, oldDelegate.jumps) ||
+      !identical(jumpPoints, oldDelegate.jumpPoints) ||
       mode != oldDelegate.mode ||
       trackColor != oldDelegate.trackColor ||
       offColor != oldDelegate.offColor ||
@@ -1758,7 +1787,7 @@ class _ConditionCell extends StatelessWidget {
 /// `private`/`followers`/`public` in `Sessions.visibility`'s own order —
 /// [SyncApi]/the server expect these exact lowercase strings, never the
 /// Italian labels below.
-const List<String> _kVisibilityValues = ['private', 'followers', 'public'];
+const List<String> kVisibilityValues = ['private', 'followers', 'public'];
 const List<String> _kVisibilityLabels = ['Privata', 'Follower', 'Pubblica'];
 
 /// A23: una sessione mai pubblicata ha `visibility: 'private'` solo per il
@@ -1768,6 +1797,12 @@ const List<String> _kVisibilityLabels = ['Privata', 'Follower', 'Pubblica'];
 /// (RLS). Il default di prodotto è "Follower": condivide, resta ristretto.
 /// Vale solo quando in Profilo non è stata scelta una privacy di default
 /// (A75): una "Privata" scelta davvero resta rispettata.
+///
+/// È l'indice di [kDefaultVisibility] in [kVisibilityValues] — la stessa
+/// risposta che Profilo mostra ed export scrive (fix round 1: prima Profilo
+/// dichiarava PRIVATE mentre il selettore partiva da Follower). Il test
+/// `A23: il default … è lo stesso che il Profilo dichiara` tiene le due
+/// costanti allineate.
 const int kPublishDefaultVisibilityIndex = 1;
 
 /// Didascalia sotto il selettore: dice cosa vede chi, per ciascuna opzione.
@@ -2033,23 +2068,19 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
   void initState() {
     super.initState();
     // Già pubblicata: mostra la visibilità reale della riga. Mai
-    // pubblicata: la privacy di default scelta in Profilo (A75) e, se
-    // nessuna scelta è mai stata fatta, il default di prodotto (A23) —
-    // mai il `private` che la colonna si porta dietro da sola.
+    // pubblicata: la privacy di default (A75) — scelta in Profilo, oppure
+    // `kDefaultVisibility` se nessuna scelta è mai stata fatta (A23) — mai
+    // il `private` che la colonna si porta dietro da sola.
     final bool neverPublished = widget.syncStatus == 'local';
-    if (!neverPublished) {
-      _segmentIndex = _indexForVisibility(widget.visibility);
-      return;
-    }
-    final String? chosen =
-        ref.read(preferencesProvider).chosenDefaultVisibility;
-    _segmentIndex = chosen == null
-        ? kPublishDefaultVisibilityIndex
-        : _indexForVisibility(chosen);
+    _segmentIndex = _indexForVisibility(
+      neverPublished
+          ? ref.read(preferencesProvider).defaultVisibility
+          : widget.visibility,
+    );
   }
 
   int _indexForVisibility(String visibility) {
-    final int i = _kVisibilityValues.indexOf(visibility);
+    final int i = kVisibilityValues.indexOf(visibility);
     return i < 0 ? 0 : i;
   }
 
@@ -2090,7 +2121,7 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
       await saveSessionMeta(
         ref,
         widget.sessionId,
-        visibility: _kVisibilityValues[i],
+        visibility: kVisibilityValues[i],
       );
     } catch (e, st) {
       KiteLog.e(
@@ -2140,7 +2171,7 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
 
       await sync.publishSession(
         widget.sessionId,
-        _kVisibilityValues[_segmentIndex],
+        kVisibilityValues[_segmentIndex],
       );
     } catch (e, st) {
       // N89: la transazione Drift + enqueue outbox può fallire (DB

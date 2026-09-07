@@ -4,6 +4,7 @@
 /// (10.800 punti, 20 salti → 2,7 ms per frame di solo calcolo).
 library;
 
+import '../../domain/jump.dart';
 import '../../domain/track_point.dart';
 
 /// Al massimo [maxPoints] punti, equispaziati per indice, con primo e ultimo
@@ -41,4 +42,24 @@ int nearestTrackIndex(List<TrackPoint> track, int tMs) {
     return lo - 1;
   }
   return lo;
+}
+
+/// Punti di stacco dei salti, cercati **sulla traccia intera** e non su quella
+/// sottocampionata da [subsampleTrack].
+///
+/// Fix round 1 (review E6.10): agganciare i pallini alla polilinea disegnata
+/// li spostava fino a mezzo passo di campionamento. Su 2 h a 1 Hz ridotte a
+/// 400 punti il passo è 18 s: ±9 s, cioè ~100 m a 12 m/s, ~10–20 px su un
+/// plate da 170 px (peggio sulla Home, che campiona a 200). Una polilinea si
+/// può semplificare senza perdite visibili, la posizione di un marker
+/// fattuale no: l'indice si calcola sempre su [track] completa, poi il punto
+/// risultante viene proiettato con la stessa proiezione della polilinea.
+///
+/// Costo O(J·log N) una volta sola, non per frame. I salti fuori da una
+/// traccia vuota vengono semplicemente omessi (nessun marker inventato).
+List<TrackPoint> jumpTakeoffPoints(List<TrackPoint> track, List<Jump> jumps) {
+  if (track.isEmpty || jumps.isEmpty) return const <TrackPoint>[];
+  return <TrackPoint>[
+    for (final Jump jump in jumps) track[nearestTrackIndex(track, jump.tTakeoffMs)],
+  ];
 }

@@ -143,7 +143,7 @@ const List<ChoiceOption> kLevelOptions = [
   ChoiceOption('advanced', 'Advanced'),
 ];
 
-/// Stessi valori wire di `_kVisibilityValues` in session_detail_screen.dart.
+/// Stessi valori wire di `kVisibilityValues` in session_detail_screen.dart.
 const List<ChoiceOption> kVisibilityOptions = [
   ChoiceOption('private', 'Privata', caption: 'Solo tu'),
   ChoiceOption('followers', 'Follower', caption: 'Chi ti segue'),

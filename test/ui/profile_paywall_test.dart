@@ -614,24 +614,28 @@ void main() {
       await _settle(tester);
     });
 
-    testWidgets('Session privacy row shows the real default (PRIVATE) and persists a change', (
+    testWidgets('Session privacy row shows the real default (FOLLOWERS) and persists a change', (
       tester,
     ) async {
+      // A23, fix round 1: senza scelta esplicita la riga mostrava PRIVATE
+      // mentre il selettore di publish partiva da Follower — l'app dichiarava
+      // un default più restrittivo di quello che poi applicava. Ora entrambe
+      // leggono `kDefaultVisibility`.
       _useTallSurface(tester);
       final KitePreferences prefs = await _prefsWith({});
       await tester.pumpWidget(_profileApp(prefs, db));
       await tester.pumpAndSettle();
 
-      expect(find.text('FOLLOWERS ›'), findsNothing);
-      expect(find.text('PRIVATE ›'), findsOneWidget);
+      expect(find.text('PRIVATE ›'), findsNothing);
+      expect(find.text('FOLLOWERS ›'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('profile-privacy-row')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Follower'));
+      await tester.tap(find.text('Privata'));
       await tester.pumpAndSettle();
 
-      expect(prefs.defaultVisibility, 'followers');
-      expect(find.text('FOLLOWERS ›'), findsOneWidget);
+      expect(prefs.defaultVisibility, 'private');
+      expect(find.text('PRIVATE ›'), findsOneWidget);
       await _settle(tester);
     });
 

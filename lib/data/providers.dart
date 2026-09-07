@@ -23,6 +23,14 @@ final kiteDbProvider = Provider<KiteDb>((ref) {
   throw UnimplementedError('kiteDbProvider non è stato sovrascritto');
 });
 
+/// Privacy proposta al publish finché l'utente non ne sceglie un'altra in
+/// Profilo (A23). Unica risposta dell'app alla domanda "qual è il mio default
+/// di privacy": la legge la riga Profilo, la esporta `session_export.dart` e
+/// la preseleziona il selettore di publish, che la traduce nel suo indice
+/// (`kPublishDefaultVisibilityIndex` in `session_detail_screen.dart`).
+/// Condivide, ma resta ristretto ai follower.
+const String kDefaultVisibility = 'followers';
+
 /// Wrapper tipizzato su [SharedPreferences] — l'unica superficie da cui le
 /// schermate leggono/scrivono preferenze locali (onboarding, sport/livello
 /// dichiarati, spot di casa, unità, lingua). Ogni getter legge live
@@ -74,17 +82,18 @@ class KitePreferences {
   String? get homeSpot => _prefs.getString(_kHomeSpot);
   Future<void> setHomeSpot(String value) => _prefs.setString(_kHomeSpot, value);
 
-  /// Visibilità proposta al primo publish di una sessione:
-  /// `'private'` (default, allineato a `Sessions.visibility` in db.dart),
+  /// Visibilità proposta al primo publish di una sessione: `'private'`,
   /// `'followers'` o `'public'`. Solo un default del selettore — non cambia
   /// mai da sola la visibilità di una sessione già pubblicata.
-  String get defaultVisibility => chosenDefaultVisibility ?? 'private';
-
-  /// La stessa preferenza senza fallback: `null` finché l'utente non l'ha
-  /// scelta in Profilo. Serve al selettore di publish, che deve distinguere
-  /// una "Privata" scelta davvero da "nessuna scelta" (A23): nel secondo
-  /// caso parte dal default di prodotto, non da quello di colonna.
-  String? get chosenDefaultVisibility => _prefs.getString(_kDefaultVisibility);
+  ///
+  /// Fallback: [kDefaultVisibility]. Non è `'private'` (il default di colonna
+  /// di `Sessions.visibility` in db.dart): quello descrive una sessione non
+  /// ancora pubblicata, non una scelta dell'utente. Con `'private'` qui,
+  /// Profilo e export dichiaravano un default più restrittivo di quello che
+  /// il selettore di publish applicava davvero (A23, fix round 1) — una
+  /// contraddizione sulla privacy, e nella direzione peggiore.
+  String get defaultVisibility =>
+      _prefs.getString(_kDefaultVisibility) ?? kDefaultVisibility;
   Future<void> setDefaultVisibility(String value) =>
       _prefs.setString(_kDefaultVisibility, value);
 

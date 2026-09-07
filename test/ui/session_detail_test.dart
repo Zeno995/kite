@@ -990,6 +990,83 @@ void main() {
     await _settle(tester);
   });
 
+  testWidgets(
+    'A23: "Privata" scelta davvero in Profilo resta selezionata al publish',
+    (tester) async {
+      // Fix round 1, rilievo 3: il test qui sopra non discrimina — 'followers'
+      // è anche il fallback, quindi passerebbe identico se la preferenza
+      // venisse ignorata del tutto. Questo è il caso che conta: il suo
+      // fallimento pubblicherebbe più largamente di quanto l'utente ha
+      // chiesto.
+      usePhoneSurface(tester);
+      await seedDevDataIfEmpty(db);
+      await tester.pumpWidget(
+        _appWith(
+          db,
+          'dev-seed-wing-pb',
+          prefs: await _prefs({'pref_default_visibility': 'private'}),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final Finder control = find.byKey(
+        const ValueKey('publish-visibility-control'),
+      );
+      await tester.ensureVisible(control);
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<KiteSegmentedControl>(control).selectedIndex, 0);
+      expect(
+        find.text('Privata: solo tu. Non compare nel feed né in classifica.'),
+        findsOneWidget,
+      );
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'A23: "Pubblica" scelta in Profilo non viene retrocessa a Follower',
+    (tester) async {
+      usePhoneSurface(tester);
+      await seedDevDataIfEmpty(db);
+      await tester.pumpWidget(
+        _appWith(
+          db,
+          'dev-seed-wing-pb',
+          prefs: await _prefs({'pref_default_visibility': 'public'}),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final Finder control = find.byKey(
+        const ValueKey('publish-visibility-control'),
+      );
+      await tester.ensureVisible(control);
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<KiteSegmentedControl>(control).selectedIndex, 2);
+      expect(
+        find.text(
+          'Pubblica: la vedono tutti e conta per la classifica dello spot.',
+        ),
+        findsOneWidget,
+      );
+
+      await _settle(tester);
+    },
+  );
+
+  test(
+    'A23: il default preselezionato dal publish è quello che Profilo dichiara',
+    () {
+      // Le due costanti vivono in file diversi (UI e data layer) e prima
+      // divergevano: Profilo/export dicevano PRIVATE, il selettore partiva da
+      // Follower. Questo test è il vincolo che le tiene allineate.
+      expect(kVisibilityValues[kPublishDefaultVisibilityIndex], kDefaultVisibility);
+    },
+  );
+
   testWidgets('N89: publishSession che lancia mostra la SnackBar, non un errore async muto', (
     tester,
   ) async {

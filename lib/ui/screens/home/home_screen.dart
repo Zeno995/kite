@@ -939,7 +939,10 @@ class _LastSessionCard extends ConsumerWidget {
                               // Plate da 88px: 200 punti sono già più dei
                               // pixel di larghezza disponibili.
                               track: subsampleTrack(track, maxPoints: 200),
-                              jumps: jumps,
+                              // I marker restano ancorati al takeoff reale:
+                              // cercati sulla traccia intera, non sui 200
+                              // punti disegnati (fix round 1).
+                              jumpPoints: jumpTakeoffPoints(track, jumps),
                               trackColor: colors.measure,
                               jumpColor: colors.signal,
                               gridColor: colors.hairlineSubtle,
@@ -1120,14 +1123,19 @@ class _SportBadge extends StatelessWidget {
 class _SessionMapPainter extends CustomPainter {
   const _SessionMapPainter({
     required this.track,
-    required this.jumps,
+    required this.jumpPoints,
     required this.trackColor,
     required this.jumpColor,
     required this.gridColor,
   });
 
+  /// Sottocampionata: serve solo alla polilinea.
   final List<TrackPoint> track;
-  final List<Jump> jumps;
+
+  /// Punti di stacco già risolti sulla traccia **intera**
+  /// (`jumpTakeoffPoints`): il marker sta dove il salto è avvenuto, non sul
+  /// punto disegnato più vicino.
+  final List<TrackPoint> jumpPoints;
   final Color trackColor;
   final Color jumpColor;
 
@@ -1153,7 +1161,9 @@ class _SessionMapPainter extends CustomPainter {
 
     double minLat = track.first.lat, maxLat = track.first.lat;
     double minLon = track.first.lon, maxLon = track.first.lon;
-    for (final TrackPoint p in track) {
+    // I punti di stacco entrano nel bounding box: vengono dalla traccia
+    // intera e potrebbero cadere appena fuori da quella disegnata.
+    for (final TrackPoint p in track.followedBy(jumpPoints)) {
       if (p.lat < minLat) minLat = p.lat;
       if (p.lat > maxLat) maxLat = p.lat;
       if (p.lon < minLon) minLon = p.lon;
@@ -1193,18 +1203,15 @@ class _SessionMapPainter extends CustomPainter {
     );
 
     final Paint jumpPaint = Paint()..color = jumpColor;
-    for (final Jump jump in jumps) {
-      // Ricerca binaria invece del `reduce` lineare ripetuto per salto
-      // (N254): la traccia è ordinata per tempo per costruzione.
-      final int i = nearestTrackIndex(track, jump.tTakeoffMs);
-      if (i >= 0) canvas.drawCircle(project(track[i]), 3.4, jumpPaint);
+    for (final TrackPoint p in jumpPoints) {
+      canvas.drawCircle(project(p), 3.4, jumpPaint);
     }
   }
 
   @override
   bool shouldRepaint(covariant _SessionMapPainter oldDelegate) =>
       !identical(track, oldDelegate.track) ||
-      !identical(jumps, oldDelegate.jumps) ||
+      !identical(jumpPoints, oldDelegate.jumpPoints) ||
       trackColor != oldDelegate.trackColor ||
       jumpColor != oldDelegate.jumpColor ||
       gridColor != oldDelegate.gridColor;
