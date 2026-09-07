@@ -161,12 +161,19 @@ void main() {
     final String id = await repo.ingestWatchPayload(s.payload.toJson());
     await (db.update(db.sessions)..where((t) => t.id.equals(id)))
         .write(SessionsCompanion(publishedAt: Value(DateTime.now())));
-    expect(() => repo.reanalyze(id, fromMs: 0, toMs: 1000), throwsStateError);
+    // Tipo dedicato: è l'unica causa per cui la UI può dire «rimuovila dalla
+    // community». Resta uno StateError per i chiamanti generici.
+    expect(() => repo.reanalyze(id, fromMs: 0, toMs: 1000),
+        throwsA(isA<SessionPublishedError>()));
 
     await (db.update(db.sessions)..where((t) => t.id.equals(id))).write(
         const SessionsCompanion(
             publishedAt: Value(null), rawPayloadJson: Value(null)));
-    expect(() => repo.reanalyze(id, fromMs: 0, toMs: 1000), throwsStateError);
+    // Senza raw non è «pubblicata»: la UI deve dare il messaggio generico.
+    expect(
+        () => repo.reanalyze(id, fromMs: 0, toMs: 1000),
+        throwsA(allOf(
+            isA<StateError>(), isNot(isA<SessionPublishedError>()))));
   });
 
   test('reanalyze rifiuta una finestra vuota o invertita', () async {

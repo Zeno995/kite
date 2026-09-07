@@ -63,6 +63,17 @@ class _TrackEditSheetState extends ConsumerState<TrackEditSheet> {
 
   Future<void> _apply(RawSession raw) async {
     final RangeValues range = _range!;
+    // Il container è quello della `ProviderScope` sopra la sheet, e sopravvive
+    // alla sheet: catturarlo *prima* dell'await è ciò che tiene valido
+    // l'invalidate anche se l'utente chiude il bottom sheet (drag o scrim,
+    // sempre possibili) mentre gira «Ricalcolo…». Con `ref` disposto
+    // l'invalidate lancerebbe, il DB avrebbe le metriche nuove e il dettaglio
+    // sotto continuerebbe a mostrare durata e metriche pre-crop
+    // (`sessionDetailProvider` è un FutureProvider, non uno stream).
+    final ProviderContainer container = ProviderScope.containerOf(
+      context,
+      listen: false,
+    );
     setState(() {
       _applying = true;
       _error = null;
@@ -75,9 +86,9 @@ class _TrackEditSheetState extends ConsumerState<TrackEditSheet> {
             fromMs: range.start.round(),
             toMs: range.end.round(),
           );
-      ref.invalidate(sessionDetailProvider(widget.sessionId));
+      container.invalidate(sessionDetailProvider(widget.sessionId));
       if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
-    } on StateError catch (e, st) {
+    } on SessionPublishedError catch (e, st) {
       debugPrintStack(stackTrace: st, label: 'reanalyze: $e');
       if (mounted) {
         setState(
@@ -86,6 +97,10 @@ class _TrackEditSheetState extends ConsumerState<TrackEditSheet> {
         );
       }
     } catch (e, st) {
+      // Ogni altra causa (riga sparita, payload grezzo assente, errore del
+      // motore): messaggio generico con retry. Dedurre «pubblicata» dal solo
+      // tipo `StateError` darebbe all'utente una spiegazione falsa e
+      // un'azione che non risolve nulla.
       debugPrintStack(stackTrace: st, label: 'reanalyze: $e');
       if (mounted) setState(() => _error = 'Modifica non riuscita. Riprova.');
     } finally {
@@ -165,8 +180,16 @@ class _TrackEditSheetState extends ConsumerState<TrackEditSheet> {
                   max: total.toDouble(),
                   divisions: total >= 1000 ? total ~/ 1000 : null,
                   values: range,
-                  activeColor: colors.signal,
-                  inactiveColor: colors.bgRaised,
+                  // L'amber di questa schermata è già speso da «Applica»
+                  // (ui-spec §1.3 one signal): la finestra selezionata usa
+                  // `measure`, lo stesso colore con cui l'anteprima disegna
+                  // la traccia dentro la finestra. La parte fuori finestra usa
+                  // `textTertiary` — come la traccia scartata nell'anteprima —
+                  // e non `bgRaised`, che è esattamente lo sfondo della sheet
+                  // in entrambi i temi: la barra inattiva sarebbe invisibile e
+                  // l'utente non vedrebbe quanto sta tagliando.
+                  activeColor: colors.measure,
+                  inactiveColor: colors.textTertiary,
                   onChanged: (RangeValues v) {
                     if (v.end - v.start < 10000) return; // minimo 10 s
                     setState(() => _range = v);

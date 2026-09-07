@@ -96,6 +96,18 @@ enum CropRejection {
   noSamples,
 }
 
+/// La sessione è già pubblicata, quindi immutabile (spec §4.2): l'unico
+/// percorso è `unpublishSession` (E4.7) → crop → ripubblicazione. Ha un tipo
+/// proprio perché la UI deve poter distinguere *questa* causa dalle altre
+/// («sessione inesistente», «payload grezzo assente»): senza distinzione
+/// l'utente riceverebbe l'invito a rimuovere dalla community anche quando la
+/// community non c'entra nulla. Resta uno [StateError] — è pur sempre uno
+/// stato della riga che rende illegale la chiamata — così i chiamanti che
+/// già trattano il caso generico continuano a funzionare.
+class SessionPublishedError extends StateError {
+  SessionPublishedError(super.message);
+}
+
 /// Esito del ricalcolo su un intervallo, unico oggetto che attraversa il
 /// confine dell'isolate (stringhe, primitivi, un enum e una data).
 class CropOutcome {
@@ -275,7 +287,7 @@ class SessionRepository {
     final SessionMeta? row = await db.sessionDao.metaById(id);
     if (row == null) throw StateError('sessione $id inesistente');
     if (row.publishedAt != null || row.syncStatus != 'local') {
-      throw StateError(
+      throw SessionPublishedError(
         'sessione $id già pubblicata: immutabile (spec §4.2)',
       );
     }
