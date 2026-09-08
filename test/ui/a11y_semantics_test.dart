@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/domain/community_models.dart';
 import 'package:kite/domain/weather_utils.dart';
@@ -59,7 +60,7 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('N272: WindRose annuncia direzione e gradi, MetricTile.progress espone label e valore', (
+  testWidgets('N272/N281: WindRose annuncia direzione e gradi, MetricTile.progress non raddoppia label e valore', (
     tester,
   ) async {
     final SemanticsHandle handle = tester.ensureSemantics();
@@ -85,13 +86,17 @@ void main() {
         ),
       ),
     );
-    // Il valore è quello che LinearProgressIndicator pubblica da sé sul
-    // ruolo progressBar (0..100, quindi '71' e non '71%'); la label è la
-    // parte che mancava.
-    expect(
-      tester.getSemantics(find.byType(LinearProgressIndicator)),
-      isSemantics(label: 'Foil time', value: '71'),
-    );
+    // Fix round 1 — N281: il tile progress non si legge due volte. La barra
+    // è una ridondanza visiva di numeri già scritti come testo ('71', '71%',
+    // 'FOIL TIME'): etichettarla faceva annunciare la caption due volte e il
+    // valore due volte ('71%' come testo, '71 per cento' come progressBar).
+    // Ora la barra è fuori dall'albero, i suoi dati restano dentro.
+    expect(find.bySemanticsLabel(RegExp('foil time', caseSensitive: false)), findsOneWidget);
+    expect(find.bySemanticsLabel('71'), findsOneWidget);
+    expect(find.bySemanticsLabel('71%'), findsOneWidget);
+    final SemanticsNode barNode = tester.getSemantics(find.byType(LinearProgressIndicator));
+    expect(barNode.label, isNot(contains('Foil time')));
+    expect(barNode.value, isEmpty);
     handle.dispose();
   });
 

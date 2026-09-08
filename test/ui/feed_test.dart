@@ -225,6 +225,11 @@ Widget _wrapWithRouter({required Widget home, List<Override> overrides = const [
         path: KiteRoutes.history,
         builder: (context, state) => const Scaffold(body: Text('HISTORY SCREEN')),
       ),
+      GoRoute(
+        path: '/post/:id',
+        builder: (context, state) =>
+            Scaffold(body: Text('POST ${state.pathParameters['id']}')),
+      ),
     ],
   );
   return ProviderScope(
@@ -938,6 +943,50 @@ void main() {
         );
         expect(find.text('Good Rider'), findsOneWidget);
         expect(find.text('Bad Rider'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'la card è un bottone con nome accessibile e VoiceOver la può aprire (N281)',
+      (tester) async {
+        // Il tap "apri il post" è la navigazione primaria del Feed. Il nodo
+        // che lo porta deve avere un nome (WCAG 4.1.2) ed essere una foglia:
+        // un contenitore con figli non-merged, su iOS, non è esposto come
+        // accessibility element e il tap diventa irraggiungibile.
+        final SemanticsHandle handle = tester.ensureSemantics();
+        final FakeFeedApi api = FakeFeedApi()
+          ..sessions.add(
+            fakeFeedRow(
+              id: 'p1',
+              userId: 'u1',
+              authorName: 'Marco Fadda',
+              startedAt: fixedNow,
+            ),
+          );
+
+        await tester.pumpWidget(
+          _wrapWithRouter(home: const FeedScreen(), overrides: repoOverride(api)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.getSemantics(find.bySemanticsLabel('Apri il post di Marco Fadda')),
+          isSemantics(
+            isButton: true,
+            hasTapAction: true,
+            label: 'Apri il post di Marco Fadda',
+          ),
+        );
+        // …e il contenuto della card resta leggibile riga per riga: la label
+        // del bottone non si è anteposta a autore/spot/metriche (N281).
+        expect(find.bySemanticsLabel('Marco Fadda — open profile'), findsOneWidget);
+        expect(find.text('LO STAGNONE · NOW'), findsOneWidget);
+
+        tester.semantics.tap(find.semantics.byLabel('Apri il post di Marco Fadda'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('POST p1'), findsOneWidget);
+        handle.dispose();
       },
     );
 

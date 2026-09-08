@@ -221,21 +221,24 @@ class MetricTile extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(2),
-          child: SizedBox(
-            height: 3,
-            child: LinearProgressIndicator(
-              value: progress ?? 0,
-              backgroundColor: colors.bgRaised,
-              valueColor: AlwaysStoppedAnimation<Color>(colors.measure),
-              // N272 — senza la label la barra è un nodo anonimo: dice
-              // "71 per cento" senza dire di *cosa*. Il valore lo mette già
-              // [LinearProgressIndicator] ('71', role progressBar 0..100) e
-              // non va sovrascritto: il ruolo progressBar pretende un
-              // numero, quindi un `semanticsValue: '71%'` fa asserire il
-              // framework.
-              semanticsLabel: label,
+        // N281 — la barra è una *ridondanza visiva* di numeri che il tile
+        // scrive già come testo: il valore (`_buildValueWithUnit`, '86%'),
+        // la frazione ('12/14') e la caption ('GYBES LANDED') sono tutti
+        // nell'ordine di lettura. Etichettarla (`semanticsLabel: label`)
+        // faceva annunciare due volte la caption e due volte il valore
+        // ('86%' come testo, '86 per cento' come ruolo progressBar), che è
+        // esattamente la doppia lettura N281. Nessun dato resta muto: la
+        // barra esce dall'albero semantico, i suoi numeri no.
+        ExcludeSemantics(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: SizedBox(
+              height: 3,
+              child: LinearProgressIndicator(
+                value: progress ?? 0,
+                backgroundColor: colors.bgRaised,
+                valueColor: AlwaysStoppedAnimation<Color>(colors.measure),
+              ),
             ),
           ),
         ),

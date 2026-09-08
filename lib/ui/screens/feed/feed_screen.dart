@@ -511,49 +511,67 @@ class _FeedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      // N281 — nessuna `label`: la card ha contenuto informativo (autore,
-      // spot, metriche) e una label qui si sarebbe letta *prima* di tutte
-      // le righe che poi lo ripetono.
-      onTap: onTap,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(KiteRadii.r3),
-          child: KiteCard(
-            colors: colors,
-            padding: EdgeInsets.zero,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _CardHeader(colors: colors, post: post, onAvatarTap: onAvatarTap),
-                if (post.isSpotRecord)
-                  _HeroRecordInline(colors: colors, post: post)
-                else ...[
-                  _MetricRow(colors: colors, post: post),
-                  if (post.captionIt != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 13),
-                      child: Text(
-                        post.captionIt!,
-                        style: TextStyle(
-                          fontFamily: 'Archivo',
-                          fontWeight: FontWeight.w400,
-                          fontSize: 12.5,
-                          height: 1.5,
-                          color: colors.textSecondary,
+    return Stack(
+      children: [
+        // Il tap "apri il post" vive su un nodo semantico *dedicato* e
+        // foglia, non su un contenitore attorno alla card:
+        // - un `Semantics(button: true, onTap:)` senza `label` è un bottone
+        //   senza nome accessibile (WCAG 4.1.2);
+        // - un nodo con figli non-merged non è esposto come accessibility
+        //   element su iOS, quindi la navigazione primaria del Feed
+        //   diventerebbe irraggiungibile a VoiceOver.
+        // Mettergli invece una `label` sopra la card intera concatenerebbe
+        // il riassunto a tutte le righe che poi lo ripetono (N281): il nodo
+        // dedicato tiene le due cose separate — qui il nome e l'azione, nel
+        // contenuto sotto le righe da leggere così come sono.
+        // È solo un nodo: `SizedBox.expand` non disegna e non assorbe tap,
+        // quindi avatar e cella SEND IT restano tap target a sé.
+        Positioned.fill(
+          child: Semantics(
+            button: true,
+            label: 'Apri il post di ${post.authorName}',
+            onTap: onTap,
+            child: const SizedBox.expand(),
+          ),
+        ),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(KiteRadii.r3),
+            child: KiteCard(
+              colors: colors,
+              padding: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _CardHeader(colors: colors, post: post, onAvatarTap: onAvatarTap),
+                  if (post.isSpotRecord)
+                    _HeroRecordInline(colors: colors, post: post)
+                  else ...[
+                    _MetricRow(colors: colors, post: post),
+                    if (post.captionIt != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 13),
+                        child: Text(
+                          post.captionIt!,
+                          style: TextStyle(
+                            fontFamily: 'Archivo',
+                            fontWeight: FontWeight.w400,
+                            fontSize: 12.5,
+                            height: 1.5,
+                            color: colors.textSecondary,
+                          ),
                         ),
                       ),
-                    ),
+                  ],
+                  _ActionBar(colors: colors, post: post, onSendIt: onSendIt, reacting: reacting),
                 ],
-                _ActionBar(colors: colors, post: post, onSendIt: onSendIt, reacting: reacting),
-              ],
+              ),
             ),
           ),
         ),
-      ),
+      ],
     );
   }
 }
