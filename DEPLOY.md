@@ -61,6 +61,23 @@ Solo build locale, senza upload:
 Lo script fa preflight, build, verifica del pacchetto, upload, e **solo a
 upload riuscito** incrementa il build number in `pubspec.yaml`.
 
+## Segreti delle Edge Function
+
+`delete-account` revoca il token Sign in with Apple e per farlo firma un
+client secret ES256 con la key `.p8` del Developer Portal. I quattro segreti
+si caricano una volta sola e non stanno mai nel repo:
+
+```bash
+supabase secrets set APPLE_TEAM_ID=25T7KR6CEZ \
+  APPLE_CLIENT_ID=com.enzocorsiero.kite \
+  APPLE_KEY_ID=<KEY_ID> \
+  APPLE_PRIVATE_KEY="$(cat ~/Downloads/AuthKey_<KEY_ID>.p8)"
+supabase functions deploy delete-account
+```
+
+Senza di essi la cancellazione funziona comunque (dati e file spariscono) ma
+la risposta riporta `appleRevoked: false` e l'app lo dice all'utente.
+
 ## Prima del field test
 
 La build debug (`flutter run`) usa il DB `kite-dev` con 4 sessioni finte
