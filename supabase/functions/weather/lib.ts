@@ -104,18 +104,81 @@ export interface OpenMeteoResponse {
 }
 
 /**
- * `timezone=auto` in Open-Meteo restituisce orari locali dello spot SENZA
- * offset nell'ISO (es. "2026-08-04T14:00"). Interpretando la stringa naive
- * come se fosse UTC otteniamo lo stesso valore di orologio del locale;
- * sottraendo l'offset (locale = UTC + offset => UTC = locale - offset)
- * arriviamo all'istante UTC corretto. La stringa naive viene comunque
- * propagata come `localTime`: il client ne ha bisogno per etichettare e
- * raggruppare le ore nel fuso dello spot.
+ * Offset in secondi della timezone IANA `timeZone` **in quell'istante**.
+ * `Intl.DateTimeFormat` con `timeZone` formatta l'istante nel fuso richiesto:
+ * reinterpretando quei campi come se fossero UTC e sottraendo l'istante di
+ * partenza si ottiene l'offset del momento, DST inclusa. `null` quando la tz
+ * non è riconosciuta dal runtime: il chiamante ricade sull'offset scalare.
  */
-function localNaiveToUtcIso(localTime: string, utcOffsetSeconds: number): string {
-  const asIfUtc = new Date(`${localTime}:00Z`);
-  const utcMs = asIfUtc.getTime() - utcOffsetSeconds * 1000;
-  return new Date(utcMs).toISOString();
+export function tzOffsetSeconds(timeZone: string, utcMs: number): number | null {
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).formatToParts(new Date(utcMs));
+  } catch {
+    // Unica eccezione alla regola "mai un catch muto": qui il fallimento è
+    // l'informazione (tz sconosciuta) e il chiamante la gestisce.
+    return null;
+  }
+  const field = (type: string): number => Number(parts.find((p) => p.type === type)?.value);
+  const hour = field('hour') === 24 ? 0 : field('hour'); // alcuni runtime rendono mezzanotte come 24
+  const asUtc = Date.UTC(
+    field('year'),
+    field('month') - 1,
+    field('day'),
+    hour,
+    field('minute'),
+    field('second'),
+  );
+  if (!Number.isFinite(asUtc)) return null;
+  return Math.round((asUtc - utcMs) / 1000);
+}
+
+/**
+ * `timezone=auto` in Open-Meteo restituisce orari locali dello spot SENZA
+ * offset nell'ISO (es. "2026-10-25T14:00"). Interpretando la stringa naive
+ * come se fosse UTC otteniamo lo stesso valore di orologio del locale;
+ * sottraendo l'offset arriviamo all'istante UTC (locale = UTC + offset).
+ *
+ * L'offset però non può essere lo scalare `utc_offset_seconds`: vale al
+ * momento della richiesta, mentre la finestra è di 3 giorni e può contenere
+ * una transizione DST — dopo la quale ogni ora risulterebbe etichettata
+ * un'ora prima del reale (A109). Con la tz IANA l'offset si ricalcola per
+ * ogni riga. Due iterazioni bastano: l'offset dipende dall'istante che
+ * stiamo cercando, quindi si parte dalla stima con l'offset noto e si itera
+ * fino al punto fisso, raggiunto in ≤2 passi per qualunque transizione
+ * reale. Nell'ora "doppia" del ritorno all'ora solare (02:00 esiste due
+ * volte) si sceglie deterministicamente la prima occorrenza.
+ */
+export function localNaiveToUtcIso(
+  localTime: string,
+  utcOffsetSeconds: number,
+  timeZone?: string,
+): string {
+  const asIfUtc = new Date(`${localTime}:00Z`).getTime();
+  if (Number.isNaN(asIfUtc)) {
+    throw new Error(`malformed hourly: time "${localTime}" non parsabile`);
+  }
+  const scalar = (): string => new Date(asIfUtc - utcOffsetSeconds * 1000).toISOString();
+  if (!timeZone) return scalar();
+
+  let guess = asIfUtc - utcOffsetSeconds * 1000;
+  for (let i = 0; i < 2; i++) {
+    const offset = tzOffsetSeconds(timeZone, guess);
+    if (offset === null) return scalar();
+    const next = asIfUtc - offset * 1000;
+    if (next === guess) break;
+    guess = next;
+  }
+  return new Date(guess).toISOString();
 }
 
 function finiteOrNull(value: unknown): number | null {
@@ -183,7 +246,7 @@ export function mapOpenMeteoResponse(
       continue;
     }
     hourly.push({
-      time: localNaiveToUtcIso(localTime, data.utc_offset_seconds),
+      time: localNaiveToUtcIso(localTime, data.utc_offset_seconds, data.timezone),
       localTime,
       windKn,
       gustKn,

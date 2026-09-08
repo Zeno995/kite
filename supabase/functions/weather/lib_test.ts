@@ -3,9 +3,11 @@ import {
   CACHE_TTL_MS,
   cacheKey,
   isFresh,
+  localNaiveToUtcIso,
   mapOpenMeteoResponse,
   type OpenMeteoResponse,
   roundCoord,
+  tzOffsetSeconds,
   validateCoords,
 } from './lib.ts';
 
@@ -163,10 +165,11 @@ Deno.test('mapOpenMeteoResponse: temperature_2m assente => tempC null, il resto 
 });
 
 Deno.test('mapOpenMeteoResponse gestisce offset negativo', () => {
-  // Un punto fittizio a UTC-5.
+  // Un punto fittizio a UTC-5. Bogotá non ha ora legale: l'offset scalare e
+  // quello ricavato dalla tz IANA coincidono tutto l'anno.
   const raw = {
     utc_offset_seconds: -18000,
-    timezone: 'America/New_York',
+    timezone: 'America/Bogota',
     hourly: {
       time: ['2026-08-04T09:00'],
       wind_speed_10m: [10],
@@ -256,4 +259,72 @@ Deno.test('mapOpenMeteoResponse: timezone/offset assenti => throw (il client con
   } as unknown as OpenMeteoResponse;
 
   assertThrows(() => mapOpenMeteoResponse(raw, '2026-08-04T10:00:00.000Z'), Error, 'timezone');
+});
+
+// --- fuso dello spot e DST (A109) ---
+
+Deno.test('tzOffsetSeconds segue la transizione DST e tollera una tz sconosciuta', () => {
+  // Domenica 25 ottobre 2026: l'Europa torna all'ora solare alle 03:00
+  // locali, cioè alle 01:00 UTC.
+  assertEquals(tzOffsetSeconds('Europe/Rome', Date.parse('2026-10-25T00:00:00Z')), 7200);
+  assertEquals(tzOffsetSeconds('Europe/Rome', Date.parse('2026-10-25T02:00:00Z')), 3600);
+  assertEquals(tzOffsetSeconds('America/Fortaleza', Date.parse('2026-08-04T12:00:00Z')), -10800);
+  assertEquals(tzOffsetSeconds('Not/AZone', Date.parse('2026-10-25T02:00:00Z')), null);
+});
+
+Deno.test('localNaiveToUtcIso usa la tz IANA quando c\'è, l\'offset scalare quando manca', () => {
+  // 14:00 del 25/10 sono CET (+1): l'offset scalare +2, catturato al momento
+  // della richiesta di sabato, darebbe un'ora in meno.
+  assertEquals(localNaiveToUtcIso('2026-10-25T14:00', 7200, 'Europe/Rome'), '2026-10-25T13:00:00.000Z');
+  assertEquals(localNaiveToUtcIso('2026-10-25T14:00', 7200), '2026-10-25T12:00:00.000Z');
+  assertEquals(localNaiveToUtcIso('2026-10-25T14:00', 7200, 'Not/AZone'), '2026-10-25T12:00:00.000Z');
+});
+
+Deno.test('mapOpenMeteoResponse: la fine del DST non sposta le ore successive (A109)', () => {
+  const raw = {
+    // Offset catturato da Open-Meteo al momento della richiesta (sabato,
+    // ancora ora legale): vale solo per le prime ore della finestra.
+    utc_offset_seconds: 7200,
+    timezone: 'Europe/Rome',
+    hourly: {
+      time: ['2026-10-25T01:00', '2026-10-25T14:00', '2026-10-26T09:00'],
+      wind_speed_10m: [12, 18, 14],
+      wind_gusts_10m: [15, 24, 19],
+      wind_direction_10m: [270, 280, 290],
+      temperature_2m: [16, 19, 15],
+    },
+  };
+  const result = mapOpenMeteoResponse(raw, '2026-10-24T09:00:00.000Z');
+
+  assertEquals(result.hourly.map((h) => h.time), [
+    '2026-10-24T23:00:00.000Z', // 01:00 CEST (+2), prima della transizione
+    '2026-10-25T13:00:00.000Z', // 14:00 CET  (+1), dopo la transizione
+    '2026-10-26T08:00:00.000Z', // 09:00 CET  (+1)
+  ]);
+  // Le etichette locali restano quelle di Open-Meteo, già DST-aware.
+  assertEquals(result.hourly.map((h) => h.localTime), [
+    '2026-10-25T01:00',
+    '2026-10-25T14:00',
+    '2026-10-26T09:00',
+  ]);
+});
+
+Deno.test('mapOpenMeteoResponse: fuori dalle transizioni il risultato è identico a prima', () => {
+  const raw = {
+    utc_offset_seconds: 7200,
+    timezone: 'Europe/Rome',
+    hourly: {
+      time: ['2026-08-04T14:00', '2026-08-04T15:00'],
+      wind_speed_10m: [14.2, 15.0],
+      wind_gusts_10m: [19.8, 20.1],
+      wind_direction_10m: [305, 310],
+      temperature_2m: [28.4, 27.9],
+    },
+  };
+  const result = mapOpenMeteoResponse(raw, '2026-08-04T10:00:00.000Z');
+
+  assertEquals(result.hourly.map((h) => h.time), [
+    '2026-08-04T12:00:00.000Z',
+    '2026-08-04T13:00:00.000Z',
+  ]);
 });
