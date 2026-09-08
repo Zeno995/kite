@@ -129,6 +129,12 @@ abstract interface class ProfileApi {
   /// Il profilo **completo** dell'utente autenticato, via RPC security
   /// definer `get_my_profile()` (nessun parametro: la funzione usa
   /// `auth.uid()`). `null` se non c'è sessione o la riga non esiste.
+  ///
+  /// Da `20260908190000_reports_resolved_at_and_consent_read.sql` la mappa
+  /// contiene anche `consent_at` e `age_confirmed_at` (ISO-8601 o `null` se
+  /// mai raccolti): è l'unico modo per leggerle, perché il `grant select` per
+  /// colonna su `profiles` non le include e `profiles_select` è `using (true)`
+  /// — concederle in SELECT le esporrebbe a chiunque, per chiunque.
   Future<Map<String, dynamic>?> fetchMyProfile();
 
   /// Throws [ProfileUsernameConflictException]/[ProfileUsernameRejectedException]

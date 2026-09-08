@@ -79,6 +79,17 @@ Applicate di recente:
   era già nullable con `on delete set null` da `20260908110000` — quella parte
   non si ripete, ma resta verificata dallo smoke.
   Smoke: `tool/sql/smoke_account_privacy.sql`.
+- `20260908190000_reports_resolved_at_and_consent_read.sql` — fix della
+  precedente. `get_my_profile()` ritorna anche `consent_at`/`age_confirmed_at`
+  (via RPC, non con un `grant select` per colonna: `profiles_select` è
+  `using (true)`, un grant esporrebbe le date di consenso di tutti a tutti).
+  Nuova colonna `reports.resolved_at`, stampigliata dal trigger
+  `reports_stamp_resolved_at` al passaggio a `resolved` e azzerata alla
+  riapertura: il job `purge-expired-reports` conta ora i 90 giorni **dalla
+  risoluzione** — come dice `docs/legal/privacy.html` — e non più dalla
+  creazione. Le righe risolte prima di questa migration non hanno una data di
+  risoluzione nota e ricadono su `created_at` (sul progetto reale non ce n'è
+  nessuna: `reports` era vuota). Stesso smoke, esteso.
 
 ## Bucket Storage
 
