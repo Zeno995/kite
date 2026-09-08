@@ -9,6 +9,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../foundation/icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/typography.dart';
@@ -47,12 +48,14 @@ class _KiteTabItem {
   final Widget Function({Key? key, Color? color, double size}) icon;
 }
 
-final List<_KiteTabItem> _kTabItems = [
-  _KiteTabItem('Home', KiteIcon.kiteMark),
-  _KiteTabItem('Stats', KiteIcon.trends),
-  _KiteTabItem('Feed', KiteIcon.community),
-  _KiteTabItem('Coach', KiteIcon.coach),
-  _KiteTabItem('You', KiteIcon.profile),
+/// Funzione e non lista const (E7.1): le cinque label vengono dall'ARB, e
+/// una const non può leggerle dal `BuildContext`.
+List<_KiteTabItem> _tabItems(AppLocalizations l10n) => [
+  _KiteTabItem(l10n.tabHome, KiteIcon.kiteMark),
+  _KiteTabItem(l10n.tabStats, KiteIcon.trends),
+  _KiteTabItem(l10n.tabFeed, KiteIcon.community),
+  _KiteTabItem(l10n.tabCoach, KiteIcon.coach),
+  _KiteTabItem(l10n.tabYou, KiteIcon.profile),
 ];
 
 /// ui-spec §1.6: "5 equal-width columns, icon 21×21, label Plex Mono 500
@@ -74,6 +77,7 @@ class _KiteTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final List<_KiteTabItem> items = _tabItems(AppLocalizations.of(context));
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.bgInk,
@@ -85,8 +89,8 @@ class _KiteTabBar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(4, 10, 4, 8),
           child: Row(
             children: [
-              for (int i = 0; i < _kTabItems.length; i++)
-                Expanded(child: _buildItem(context, i)),
+              for (int i = 0; i < items.length; i++)
+                Expanded(child: _buildItem(items[i], i)),
             ],
           ),
         ),
@@ -94,8 +98,7 @@ class _KiteTabBar extends StatelessWidget {
     );
   }
 
-  Widget _buildItem(BuildContext context, int index) {
-    final _KiteTabItem item = _kTabItems[index];
+  Widget _buildItem(_KiteTabItem item, int index) {
     final bool active = index == currentIndex;
     final Color color = active ? colors.signal : colors.textTertiary;
     return Semantics(

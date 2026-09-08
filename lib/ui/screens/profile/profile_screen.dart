@@ -81,6 +81,7 @@ import '../../../data/session_providers.dart';
 import '../../../domain/community_models.dart';
 import '../../../domain/units.dart';
 import '../../../export/session_export.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../platform/watch_status.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
@@ -209,13 +210,70 @@ final homeSpotLabelProvider = Provider<HomeSpotLabel>((ref) {
 String _unitsLabel(String units) =>
     units == 'imperial' ? 'FEET · MPH' : 'METRES · KNOTS';
 
-/// `KitePreferences.locale` is an explicit `'it'`/`'en'` override or `null`
-/// (follows system) — `null` reads as `ITALIANO`, matching ui-spec §3
-/// 10.1's exact sample value. Note: no ARB/l10n wiring exists yet anywhere
-/// in this codebase (every S1-S10 screen ships hardcoded English UI text
-/// regardless of this setting) — this row is a real, persisted preference
-/// target for that future work, not a working language switch today.
-String _localeLabel(String? locale) => locale == 'en' ? 'ENGLISH' : 'ITALIANO';
+/// `KitePreferences.locale` is `null` (follow the system) or an explicit
+/// `'it'`/`'en'` override — resolved to its localized name; the trailing
+/// value is mono uppercase like every other settings row.
+String _localeLabel(AppLocalizations l10n, String? locale) => switch (locale) {
+  'it' => l10n.languageItalian,
+  'en' => l10n.languageEnglish,
+  _ => l10n.languageSystem,
+}.toUpperCase();
+
+/// Selettore lingua della riga "Lingua" (E7.1): scrive l'override in
+/// [KitePreferences] via [localeProvider], che `KiteApp` osserva — la
+/// `MaterialApp` risolve di nuovo la sua locale e l'intera UI cambia lingua
+/// senza riavvio.
+///
+/// Stesso [showChoiceSheet] di Sport/Livello/Privacy/Unità (spunta, stato
+/// `selected` annunciato, tap target 48): l'assenza di override è il valore
+/// sentinella `'system'`, così `null` di ritorno resta "foglio chiuso senza
+/// scegliere" e non si confonde con "segui il sistema".
+Future<void> _showLanguageSheet(BuildContext context, WidgetRef ref) async {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final Locale? current = ref.read(localeProvider);
+  final String? choice = await showChoiceSheet(
+    context,
+    title: l10n.languageSheetTitle,
+    options: [
+      ChoiceOption(
+        'system',
+        l10n.languageSystem,
+        key: const ValueKey('language-option-system'),
+      ),
+      ChoiceOption(
+        'it',
+        l10n.languageItalian,
+        key: const ValueKey('language-option-it'),
+      ),
+      ChoiceOption(
+        'en',
+        l10n.languageEnglish,
+        key: const ValueKey('language-option-en'),
+      ),
+    ],
+    selected: current?.languageCode ?? 'system',
+  );
+  if (choice == null) return;
+
+  try {
+    await ref
+        .read(localeProvider.notifier)
+        .set(choice == 'system' ? null : Locale(choice));
+  } catch (e, st) {
+    KiteLog.e('profile', 'locale.set fallita', error: e, stackTrace: st);
+    if (!context.mounted) return;
+    final KiteColors colors = context.kiteColors;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '${l10n.errorSaveFailed} ${l10n.commonRetry}.',
+          style: KiteText.note(color: colors.textPrimary),
+        ),
+        backgroundColor: colors.bgRaised,
+      ),
+    );
+  }
+}
 
 void _showToleranceSheet(BuildContext context, KiteColors colors) {
   unawaited(showModalBottomSheet<void>(
@@ -1222,6 +1280,7 @@ class _SettingsCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KitePreferences prefs = ref.watch(preferencesProvider);
     final HomeSpotLabel homeSpot = ref.watch(homeSpotLabelProvider);
 
@@ -1322,12 +1381,12 @@ class _SettingsCard extends ConsumerWidget {
           ),
         ),
       ),
-      // Inerte finché E7 non cabla `setLocale` a una localizzazione reale:
-      // niente onTap ⇒ niente chevron (vedi _SettingsRow).
       _SettingsRow(
+        key: const ValueKey('profile-language-row'),
         colors: colors,
-        label: 'Lingua / Language',
-        trailingText: _localeLabel(prefs.locale),
+        label: l10n.profileSettingsLanguage,
+        trailingText: _localeLabel(l10n, prefs.locale),
+        onTap: () => unawaited(_showLanguageSheet(context, ref)),
       ),
       // 'Appearance' rimossa: il tema segue il sistema (main.dart
       // `ThemeMode.system`) e non esiste alcuna preferenza da mostrare.

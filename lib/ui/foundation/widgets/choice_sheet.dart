@@ -10,11 +10,15 @@ import 'kite_context.dart';
 import 'mono_label.dart';
 
 class ChoiceOption {
-  const ChoiceOption(this.value, this.label, {this.caption});
+  const ChoiceOption(this.value, this.label, {this.caption, this.key});
 
   final String value;
   final String label;
   final String? caption;
+
+  /// Chiave del nodo di scelta, per i test che tappano una riga precisa
+  /// invece della sua copy (che è localizzata, e cambia con la lingua).
+  final Key? key;
 }
 
 Future<String?> showChoiceSheet(
@@ -41,6 +45,7 @@ Future<String?> showChoiceSheet(
             const SizedBox(height: KiteSpacing.s3),
             for (final ChoiceOption option in options)
               Semantics(
+                key: option.key,
                 button: true,
                 selected: option.value == selected,
                 label: option.label,

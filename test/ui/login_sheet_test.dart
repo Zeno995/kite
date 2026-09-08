@@ -5,12 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
-import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/ui/foundation/widgets/login_sheet.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:sign_in_with_apple_platform_interface/sign_in_with_apple_platform_interface.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../support/pump_localized.dart';
 
 /// Seam ufficiale del plugin federato: `SignInWithApple.getAppleIDCredential`
 /// delega a `SignInWithApplePlatform.instance`. Il Completer permette di
@@ -122,25 +124,22 @@ Widget _harness({
   required List<Override> overrides,
   required void Function(bool) onResult,
 }) {
-  return ProviderScope(
+  return localizedApp(
     overrides: overrides,
-    child: MaterialApp(
-      theme: kiteDarkTheme,
-      home: Consumer(
-        builder: (BuildContext context, WidgetRef ref, _) {
-          return Scaffold(
-            body: Center(
-              child: ElevatedButton(
-                onPressed: () async {
-                  final bool result = await ensureSignedIn(context, ref);
-                  onResult(result);
-                },
-                child: const Text('trigger'),
-              ),
+    home: Consumer(
+      builder: (BuildContext context, WidgetRef ref, _) {
+        return Scaffold(
+          body: Center(
+            child: ElevatedButton(
+              onPressed: () async {
+                final bool result = await ensureSignedIn(context, ref);
+                onResult(result);
+              },
+              child: const Text('trigger'),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     ),
   );
 }
@@ -178,11 +177,12 @@ void main() {
         await tester.tap(find.text('trigger'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Accedi'), findsOneWidget);
-        expect(find.textContaining('compilata senza backend'), findsOneWidget);
+        final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+        expect(find.text(l10n.loginTitle), findsOneWidget);
+        expect(find.text(l10n.loginOfflineExplainer), findsOneWidget);
         // A46: nessun check di rete esiste, quindi "serve una connessione"
         // sarebbe una bugia — la copy deve parlare della build.
-        expect(find.textContaining('Serve una connessione'), findsNothing);
+        expect(find.textContaining('connection'), findsNothing);
         expect(find.byType(SignInWithAppleButton), findsNothing);
 
         await tester.tapAt(const Offset(20, 20));
@@ -211,10 +211,9 @@ void main() {
         await tester.tap(find.text('trigger'));
         await tester.pumpAndSettle();
 
+        final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
         expect(
-          find.textContaining(
-            'Serve un account per pubblicare e seguire altri rider',
-          ),
+          find.textContaining(l10n.loginExplainer.substring(0, 20)),
           findsOneWidget,
         );
         expect(find.byType(SignInWithAppleButton), findsOneWidget);
@@ -257,7 +256,7 @@ void main() {
       expect(result, isTrue);
     });
 
-    testWidgets('errore Apple non-cancel: SnackBar "Accesso non riuscito. Riprova." senza azione', (tester) async {
+    testWidgets('errore Apple non-cancel: SnackBar loginRetryMessage senza azione', (tester) async {
       final AuthRepository repo = AuthRepository.withAuthClient(
         _FakeAuthClient(),
         getAppleCredential: ({required String nonce}) async =>
@@ -279,11 +278,15 @@ void main() {
       await tester.tap(find.byType(SignInWithAppleButton));
       await tester.pumpAndSettle();
 
-      expect(find.text('Accesso non riuscito. Riprova.'), findsOneWidget);
+      final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+      expect(
+        find.text('${l10n.loginRetryMessage} ${l10n.commonRetry}.'),
+        findsOneWidget,
+      );
       // A95/A96: nessuna SnackBarAction — la SnackBar vive nello Scaffold
       // sottostante e sopravvivrebbe alla chiusura del foglio; si riprova con
       // un secondo tap sul bottone Apple, che resta nel foglio.
-      expect(find.text('RIPROVA'), findsNothing);
+      expect(find.byType(SnackBarAction), findsNothing);
     });
   });
 
@@ -369,7 +372,7 @@ void main() {
     );
 
     testWidgets(
-      'A95/A96: sign-in fallito → SnackBar senza RIPROVA, foglio ancora aperto, '
+      'A95/A96: sign-in fallito → SnackBar senza azione, foglio ancora aperto, '
       'nessuna eccezione anche dopo la chiusura',
       (tester) async {
         apple.credential.complete(_kCredential);
@@ -393,8 +396,12 @@ void main() {
         auth.signIn.completeError(const AuthException('rejected'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Accesso non riuscito. Riprova.'), findsOneWidget);
-        expect(find.text('RIPROVA'), findsNothing);
+        final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+        expect(
+          find.text('${l10n.loginRetryMessage} ${l10n.commonRetry}.'),
+          findsOneWidget,
+        );
+        expect(find.byType(SnackBarAction), findsNothing);
         expect(find.byType(LoginSheet), findsOneWidget);
 
         await tester.tapAt(const Offset(20, 20));

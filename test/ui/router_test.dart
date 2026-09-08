@@ -7,6 +7,7 @@ import 'package:kite/core/kite_log.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/dev/dev_seed.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/ui/screens/history/history_screen.dart';
 import 'package:kite/ui/screens/home/home_screen.dart';
 import 'package:kite/ui/screens/session/jump_replay_screen.dart';
@@ -27,8 +28,11 @@ Widget _appWith(KitePreferences prefs, KiteDb db) {
       kiteDbProvider.overrideWithValue(db),
     ],
     child: Consumer(
-      builder: (context, ref, _) =>
-          MaterialApp.router(routerConfig: ref.watch(routerProvider)),
+      builder: (context, ref, _) => MaterialApp.router(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        routerConfig: ref.watch(routerProvider),
+      ),
     ),
   );
 }
@@ -92,7 +96,10 @@ void main() {
     // stub's `MonoLabel('HomeScreen')` placeholder.
     expect(find.text('Hi, Rider'), findsOneWidget);
     // Tab bar (ui-spec §2): 5 items, mono labels uppercased.
-    expect(find.text('HOME'), findsOneWidget);
+    expect(
+      find.text(lookupAppLocalizations(const Locale('en')).tabHome.toUpperCase()),
+      findsOneWidget,
+    );
     expect(find.text('STATS'), findsOneWidget);
     expect(find.text('FEED'), findsOneWidget);
     expect(find.text('COACH'), findsOneWidget);
@@ -162,7 +169,11 @@ void main() {
               KitePreferences(await SharedPreferences.getInstance()),
             ),
           ],
-          child: MaterialApp.router(routerConfig: router),
+          child: MaterialApp.router(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            routerConfig: router,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -304,7 +315,11 @@ void main() {
           preferencesProvider.overrideWithValue(KitePreferences(prefs)),
           kiteDbProvider.overrideWithValue(db),
         ],
-        child: MaterialApp.router(routerConfig: router),
+        child: MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
       ),
     );
     await tester.pumpAndSettle();

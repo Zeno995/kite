@@ -1818,9 +1818,8 @@ const List<String> kVisibilityCaptions = [
   'Pubblica: la vedono tutti e conta per la classifica dello spot.',
 ];
 
-/// Publish CTA + visibility picker + sync status row — Italian copy (T8/T9
-/// convention: community-facing UI is Italian even though the rest of this
-/// app is English) and mono uppercase labels, matching the rest of this
+/// Publish CTA + visibility picker + sync status row — copy from
+/// AppLocalizations (E7), mono uppercase labels matching the rest of this
 /// screen. One-amber rule: this screen's amber is already spent on the hero
 /// jump card above (accent border + REPLAY fill), so the publish CTA is
 /// [KiteOutlineButton] — outline, never [colors.signal] — and the status row

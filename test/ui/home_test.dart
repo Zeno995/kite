@@ -17,11 +17,11 @@ import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/platform/watch_status.dart';
-import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/widgets/wind_rose.dart';
 import 'package:kite/ui/screens/home/home_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/pump_localized.dart';
 import 'harness/phone.dart';
 
 const String _kHomeSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
@@ -106,13 +106,13 @@ Map<String, dynamic> _hourAtSpot(
 /// these tests tap a nav link/card, and `context.go(...)`/`context.push(...)`
 /// calls only run inside `onTap` closures, never during build.
 Widget _appWith(KiteDb db, KitePreferences prefs, {List<Override> extraOverrides = const []}) {
-  return ProviderScope(
+  return localizedApp(
     overrides: [
       kiteDbProvider.overrideWithValue(db),
       preferencesProvider.overrideWithValue(prefs),
       ...extraOverrides,
     ],
-    child: MaterialApp(theme: kiteDarkTheme, home: const HomeScreen()),
+    home: const HomeScreen(),
   );
 }
 

@@ -12,24 +12,10 @@ import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import '../../../core/kite_log.dart';
 import '../../../data/remote/auth_repository.dart';
 import '../../../data/remote/supabase_providers.dart';
+import '../../../l10n/app_localizations.dart';
 import '../tokens.dart';
 import '../typography.dart';
 import 'kite_context.dart';
-
-const String _kTitle = 'Accedi';
-const String _kExplainer =
-    'Serve un account per pubblicare e seguire altri rider — il tracking '
-    'resta libero';
-
-/// Data-honesty copy (global-constraints.md) for when
-/// [supabaseClientProvider] is `null`. That is a compile-time fact (no
-/// `--dart-define`), NOT a network state — the app has no reachability check
-/// (A46), so the copy names the build, never "offline".
-const String _kBackendMissingExplainer =
-    'Accesso non disponibile: questa build è stata compilata senza backend. '
-    'Il tracking resta libero.';
-
-const String _kRetryMessage = 'Accesso non riuscito. Riprova.';
 
 /// `true` immediately if already signed in (no UI shown). Otherwise opens
 /// [LoginSheet] and returns its outcome: `true` on a completed sign-in,
@@ -102,12 +88,13 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
   void _showRetry() {
     if (!mounted) return;
     final KiteColors colors = context.kiteColors;
+    final AppLocalizations l10n = AppLocalizations.of(context);
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(
         SnackBar(
           content: Text(
-            _kRetryMessage,
+            '${l10n.loginRetryMessage} ${l10n.commonRetry}.',
             style: KiteText.note(color: colors.textPrimary),
           ),
           backgroundColor: colors.bgRaised,
@@ -118,6 +105,7 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = context.kiteColors;
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final AuthRepository? repo = ref.watch(authRepositoryProvider);
     final bool backendMissing = repo == null;
@@ -139,10 +127,18 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(_kTitle, style: KiteText.titleSm(color: colors.textPrimary)),
+              Text(
+                l10n.loginTitle,
+                style: KiteText.titleSm(color: colors.textPrimary),
+              ),
               const SizedBox(height: KiteSpacing.s3),
               Text(
-                backendMissing ? _kBackendMissingExplainer : _kExplainer,
+                // Data-honesty (global-constraints.md): senza
+                // `--dart-define` il backend manca a compile time, NON è uno
+                // stato di rete — l'app non ha alcun check di raggiungibilità
+                // (A46), quindi `loginOfflineExplainer` nomina la build, mai
+                // "offline".
+                backendMissing ? l10n.loginOfflineExplainer : l10n.loginExplainer,
                 style: KiteText.body(color: colors.textSecondary),
               ),
               if (!backendMissing) ...[

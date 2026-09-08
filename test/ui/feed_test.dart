@@ -15,6 +15,7 @@ import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/domain/community_models.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/widgets/kite_avatar.dart';
 import 'package:kite/ui/foundation/widgets/kite_card.dart';
@@ -28,6 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../fixtures/fake_feed_api.dart';
+import '../support/pump_localized.dart';
 import 'harness/phone.dart';
 
 /// Fake [ProfileApi] — no network, same technique
@@ -204,10 +206,7 @@ List<Override> _authOverrides(_FakeAuthClient client) => [
 ];
 
 Widget _wrap(Widget child, {List<Override> overrides = const []}) {
-  return ProviderScope(
-    overrides: overrides,
-    child: MaterialApp(theme: kiteDarkTheme, home: child),
-  );
+  return localizedApp(overrides: overrides, home: child);
 }
 
 /// A minimal real `GoRouter` — needed by the tests that actually navigate
@@ -232,10 +231,7 @@ Widget _wrapWithRouter({required Widget home, List<Override> overrides = const [
       ),
     ],
   );
-  return ProviderScope(
-    overrides: overrides,
-    child: MaterialApp.router(theme: kiteDarkTheme, routerConfig: router),
-  );
+  return localizedRouterApp(overrides: overrides, routerConfig: router);
 }
 
 /// Il minimo che serve ad aprire il mini profilo fuori dal feed: un bottone
@@ -345,8 +341,12 @@ void main() {
               ..._signedInOverrides('me'),
             ],
             child: Consumer(
-              builder: (context, ref, _) =>
-                  MaterialApp.router(theme: kiteDarkTheme, routerConfig: ref.watch(routerProvider)),
+              builder: (context, ref, _) => MaterialApp.router(
+                theme: kiteDarkTheme,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                routerConfig: ref.watch(routerProvider),
+              ),
             ),
           ),
         );
@@ -1203,7 +1203,10 @@ void main() {
       await tester.tap(find.textContaining('SEND IT · 168'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Accedi'), findsOneWidget);
+      expect(
+        find.text(lookupAppLocalizations(const Locale('en')).loginTitle),
+        findsOneWidget,
+      );
       expect(api.reactions['feed-sofia-1'], isNull);
     });
 

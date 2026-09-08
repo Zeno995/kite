@@ -24,6 +24,7 @@ import 'data/session_repository.dart';
 import 'data/sync/sync_scheduler.dart';
 import 'data/sync/sync_service.dart';
 import 'dev/dev_seed.dart';
+import 'l10n/app_localizations.dart';
 import 'platform/watch_sync.dart';
 import 'ui/foundation/theme.dart';
 import 'ui/screens/misconfigured_build_screen.dart';
@@ -191,11 +192,18 @@ class _KiteAppState extends ConsumerState<KiteApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final GoRouter router = ref.watch(routerProvider);
+    final Locale? locale = ref.watch(localeProvider);
     return MaterialApp.router(
-      title: 'Kite',
+      onGenerateTitle: (BuildContext context) =>
+          AppLocalizations.of(context).appTitle,
       theme: kiteLightTheme,
       darkTheme: kiteDarkTheme,
       themeMode: ThemeMode.system,
+      // `null` (default): la lingua segue il sistema, con fallback su `en`
+      // (primo di `supportedLocales`) per ogni lingua diversa da it/en.
+      locale: locale,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       routerConfig: router,
       // N278: rete di sicurezza. Sotto 1.6× ogni schermata deve reggere da
       // sola (i widget test girano SENZA questo clamp); oltre, numerali

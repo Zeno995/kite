@@ -13,6 +13,7 @@ import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
@@ -29,6 +30,8 @@ import 'package:kite/ui/shell/router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../support/pump_localized.dart';
 
 const String _kSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
 
@@ -269,13 +272,13 @@ Widget _profileApp(
       ),
     ],
   );
-  return ProviderScope(
+  return localizedRouterAppFollowingProvider(
+    routerConfig: router,
     overrides: [
       preferencesProvider.overrideWithValue(prefs),
       kiteDbProvider.overrideWithValue(db),
       ...extraOverrides,
     ],
-    child: MaterialApp.router(theme: kiteDarkTheme, routerConfig: router),
   );
 }
 
@@ -440,9 +443,12 @@ void main() {
         // Settings rows.
         expect(find.text('Units'), findsOneWidget);
         expect(find.text('METRES · KNOTS ›'), findsOneWidget); // Units è tappabile
-        expect(find.text('Lingua / Language'), findsOneWidget);
-        expect(find.text('ITALIANO'), findsOneWidget); // Lingua è inerte: niente chevron
-        expect(find.text('ITALIANO ›'), findsNothing);
+        final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+        expect(find.text(l10n.profileSettingsLanguage), findsOneWidget);
+        // E7.1: la riga è tappabile (apre il selettore) ⇒ chevron; senza
+        // override la lingua segue il sistema, mai "ITALIANO" per default.
+        expect(find.text('${l10n.languageSystem.toUpperCase()} ›'), findsOneWidget);
+        expect(find.textContaining('ITALIANO'), findsNothing);
         expect(find.text('Appearance'), findsNothing);
         expect(find.text('GPX · JSON ›'), findsOneWidget);
         expect(find.text('Watch app'), findsOneWidget);
@@ -931,7 +937,10 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('profile-account-row')));
         await tester.pumpAndSettle();
 
-        expect(find.text('Accedi'), findsOneWidget);
+        expect(
+          find.text(lookupAppLocalizations(const Locale('en')).loginTitle),
+          findsOneWidget,
+        );
 
         // Dismiss the sheet before tearing the tree down.
         await tester.tapAt(const Offset(20, 20));
@@ -1358,6 +1367,74 @@ void main() {
         await _settle(tester);
       },
     );
+
+    group('language row (E7.1)', () {
+      testWidgets('null preference reads SYSTEM, not ITALIANO', (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+        await tester.pumpWidget(_profileApp(prefs, db));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining(l10n.languageSystem.toUpperCase()), findsOneWidget);
+        expect(find.textContaining('ITALIANO'), findsNothing);
+        await _settle(tester);
+      });
+
+      testWidgets('picking Italiano persists pref_locale=it and rebuilds the app in Italian',
+          (tester) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final AppLocalizations en = lookupAppLocalizations(const Locale('en'));
+        final AppLocalizations it = lookupAppLocalizations(const Locale('it'));
+        await tester.pumpWidget(_profileApp(prefs, db));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('profile-language-row')));
+        await tester.pumpAndSettle();
+        // Il titolo del foglio passa da `MonoLabel`, che maiuscola: non si
+        // confonde con la riga "Language" sotto, che resta natural case.
+        expect(find.text(en.languageSheetTitle.toUpperCase()), findsOneWidget);
+        // La scelta corrente è annunciata come tale, non solo disegnata
+        // (stesso contratto degli altri picker delle impostazioni).
+        expect(
+          tester.getSemantics(
+            find.byKey(const ValueKey('language-option-system')),
+          ),
+          isSemantics(isSelected: true, isButton: true),
+        );
+        expect(
+          tester.getSemantics(find.byKey(const ValueKey('language-option-it'))),
+          isSemantics(isSelected: false, isButton: true),
+        );
+        handle.dispose();
+
+        await tester.tap(find.byKey(const ValueKey('language-option-it')));
+        await tester.pumpAndSettle();
+
+        expect(prefs.locale, 'it');
+        // The whole MaterialApp re-resolved its locale: the row label is now Italian.
+        expect(find.text(it.profileSettingsLanguage), findsOneWidget);
+        expect(find.textContaining(it.languageItalian.toUpperCase()), findsOneWidget);
+        await _settle(tester);
+      });
+
+      testWidgets('picking Sistema clears the override', (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({'pref_locale': 'en'});
+        await tester.pumpWidget(_profileApp(prefs, db));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('profile-language-row')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('language-option-system')));
+        await tester.pumpAndSettle();
+
+        expect(prefs.locale, isNull);
+        await _settle(tester);
+      });
+    });
   });
 
   group('PaywallScreen (ui-spec §3 11.1)', () {

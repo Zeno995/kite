@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/ui/foundation/widgets/kite_toggle.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -87,7 +88,11 @@ Widget _appWith(KitePreferences prefs, KiteDb db, {List<Override> extraOverrides
       ...extraOverrides,
     ],
     child: Consumer(
-      builder: (context, ref, _) => MaterialApp.router(routerConfig: ref.watch(routerProvider)),
+      builder: (context, ref, _) => MaterialApp.router(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        routerConfig: ref.watch(routerProvider),
+      ),
     ),
   );
 }
@@ -623,7 +628,10 @@ void main() {
       // inside the tab shell — Home is real now (ui-spec §3 2.1), same
       // greeting header router_test.dart asserts on.
       expect(find.text('Hi, Rider'), findsOneWidget);
-      expect(find.text('HOME'), findsOneWidget);
+      expect(
+        find.text(lookupAppLocalizations(const Locale('en')).tabHome.toUpperCase()),
+        findsOneWidget,
+      );
       expect(find.text('What do you ride?'), findsNothing);
 
       await _settle(tester);

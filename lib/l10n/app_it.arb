@@ -1,0 +1,21 @@
+{
+  "@@locale": "it",
+  "appTitle": "Kite",
+  "tabHome": "Home",
+  "tabStats": "Stat",
+  "tabFeed": "Feed",
+  "tabCoach": "Coach",
+  "tabYou": "Tu",
+  "loginTitle": "Accedi",
+  "loginExplainer": "Serve un account per pubblicare e seguire altri rider — il tracking resta libero",
+  "loginOfflineExplainer": "Accesso non disponibile: questa build è stata compilata senza backend. Il tracking resta libero.",
+  "loginRetryMessage": "Accesso non riuscito.",
+  "profileSettingsLanguage": "Lingua",
+  "languageSheetTitle": "Lingua",
+  "languageSystem": "Sistema",
+  "languageItalian": "Italiano",
+  "languageEnglish": "English",
+  "errorSaveFailed": "Salvataggio non riuscito.",
+  "commonCancel": "Annulla",
+  "commonRetry": "Riprova"
+}

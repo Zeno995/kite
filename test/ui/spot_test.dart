@@ -8,11 +8,13 @@ import 'package:kite/data/community/weather_providers.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
-import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/ui/foundation/widgets/forecast_bars.dart';
 import 'package:kite/ui/screens/spot/spot_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../support/pump_localized.dart';
 
 const String _kSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
 
@@ -206,9 +208,9 @@ Future<KitePreferences> _freshPrefs({String? homeSpot}) async {
 }
 
 Widget _wrap(String spotId, KitePreferences prefs, {List<Override> overrides = const []}) {
-  return ProviderScope(
+  return localizedApp(
     overrides: [preferencesProvider.overrideWithValue(prefs), ...overrides],
-    child: MaterialApp(theme: kiteDarkTheme, home: SpotScreen(spotId: spotId)),
+    home: SpotScreen(spotId: spotId),
   );
 }
 
@@ -649,7 +651,10 @@ void main() {
       await tester.tap(find.text('JOIN'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Accedi'), findsOneWidget);
+      expect(
+        find.text(lookupAppLocalizations(const Locale('en')).loginTitle),
+        findsOneWidget,
+      );
       expect(groupApi.groupsBySpot, isEmpty);
     });
 

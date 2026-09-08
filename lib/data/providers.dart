@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -103,7 +104,8 @@ class KitePreferences {
 
   /// Override lingua esplicito (`'it'`/`'en'`); `null` = segue il sistema.
   String? get locale => _prefs.getString(_kLocale);
-  Future<void> setLocale(String value) => _prefs.setString(_kLocale, value);
+  Future<void> setLocale(String? value) =>
+      value == null ? _prefs.remove(_kLocale) : _prefs.setString(_kLocale, value);
 
   /// Nome visualizzato scelto in onboarding/profilo, usato dalla community
   /// (feed, leaderboard) una volta pubblicata la prima sessione. `null`
@@ -140,3 +142,24 @@ final unitsProvider = Provider<UnitFormat>(
 /// month) legge `ref.watch(clockProvider)()` invece di `DateTime.now()`,
 /// così i test fissano la data (bordi di mese, cambio anno) con un override.
 final clockProvider = Provider<DateTime Function()>((_) => DateTime.now);
+
+/// Lingua effettiva dell'app (E7.1): `null` lascia decidere a
+/// `MaterialApp.localeListResolutionCallback` sulla base della lingua di
+/// sistema; `Locale('it')`/`Locale('en')` sono gli override espliciti scelti
+/// dalla riga "Lingua" del profilo. Persistito in [KitePreferences.locale].
+final localeProvider = NotifierProvider<LocaleNotifier, Locale?>(
+  LocaleNotifier.new,
+);
+
+class LocaleNotifier extends Notifier<Locale?> {
+  @override
+  Locale? build() {
+    final String? code = ref.watch(preferencesProvider).locale;
+    return code == null ? null : Locale(code);
+  }
+
+  Future<void> set(Locale? locale) async {
+    await ref.read(preferencesProvider).setLocale(locale?.languageCode);
+    state = locale;
+  }
+}

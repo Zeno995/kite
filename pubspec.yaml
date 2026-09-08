@@ -31,6 +31,13 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # E7.1: delegate Material/Widgets/Cupertino per le locale supportate (it/en)
+  # e dati di locale per intl (DateFormat/NumberFormat).
+  flutter_localizations:
+    sdk: flutter
+  # flutter_localizations pinna intl 0.20.2 (su pub.dev l'ultima è 0.20.3, ma
+  # il pin del SDK vince): dichiarata perché la importiamo direttamente.
+  intl: ^0.20.2
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -109,6 +116,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # E7.1: genera `AppLocalizations` dagli ARB di `lib/l10n` (vedi l10n.yaml).
+  generate: true
 
   # To add assets to your application, add an assets section, like this:
   # assets:

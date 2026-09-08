@@ -1,0 +1,21 @@
+{
+  "@@locale": "en",
+  "appTitle": "Kite",
+  "tabHome": "Home",
+  "tabStats": "Stats",
+  "tabFeed": "Feed",
+  "tabCoach": "Coach",
+  "tabYou": "You",
+  "loginTitle": "Sign in",
+  "loginExplainer": "You need an account to publish and follow other riders — tracking stays free",
+  "loginOfflineExplainer": "Sign-in unavailable: this build was compiled without a backend. Tracking stays free.",
+  "loginRetryMessage": "Sign-in failed.",
+  "profileSettingsLanguage": "Language",
+  "languageSheetTitle": "Language",
+  "languageSystem": "System",
+  "languageItalian": "Italiano",
+  "languageEnglish": "English",
+  "errorSaveFailed": "Couldn’t save.",
+  "commonCancel": "Cancel",
+  "commonRetry": "Retry"
+}
