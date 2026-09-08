@@ -289,33 +289,6 @@ class _Header extends StatelessWidget {
   /// porta al Profilo (`go`, non `push`: è un'altra tab, non uno stack).
   final VoidCallback onProfileTap;
 
-  static const List<String> _weekdays = [
-    'MONDAY',
-    'TUESDAY',
-    'WEDNESDAY',
-    'THURSDAY',
-    'FRIDAY',
-    'SATURDAY',
-    'SUNDAY',
-  ];
-  static const List<String> _months = [
-    'JANUARY',
-    'FEBRUARY',
-    'MARCH',
-    'APRIL',
-    'MAY',
-    'JUNE',
-    'JULY',
-    'AUGUST',
-    'SEPTEMBER',
-    'OCTOBER',
-    'NOVEMBER',
-    'DECEMBER',
-  ];
-
-  String get _dateLabel =>
-      '${_weekdays[now.weekday - 1]} ${now.day} ${_months[now.month - 1]}';
-
   /// "Wind's up" solo quando c'è un forecast reale sopra [kWindsUpMinKt];
   /// altrimenti un saluto che non afferma nulla sul vento (N182).
   String get _greeting {
@@ -328,6 +301,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String initial = riderName.isEmpty ? '?' : riderName[0].toUpperCase();
+    final String dateLabel = KiteFormat.dateHeader(Localizations.localeOf(context), now);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -337,7 +311,7 @@ class _Header extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                _dateLabel,
+                dateLabel,
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,

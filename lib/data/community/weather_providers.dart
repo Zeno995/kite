@@ -18,6 +18,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/kite_log.dart';
 import '../../domain/community_models.dart';
 import '../../domain/session_conditions.dart';
+import '../../domain/time_format.dart';
 import '../../domain/weather_utils.dart';
 import '../remote/supabase_providers.dart';
 import 'spot_repository.dart';
@@ -329,8 +330,7 @@ class WeatherRepository implements SessionConditionsSource {
     ];
   }
 
-  static String _hourLabel(DateTime t) =>
-      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  static String _hourLabel(DateTime t) => formatHm24(t);
 }
 
 // ── Riverpod wiring ─────────────────────────────────────────────────────

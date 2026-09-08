@@ -87,6 +87,8 @@ Font families: **Archivo** (400/500/600/700) for all language/UI text, **IBM Ple
 
 Additional sizes observed in the iPhone screens not in the design-system's canonical table (treat as valid variants of the same tokens at different screen contexts, not new tokens): onboarding H1 `Archivo 700 30/1.08 -.03em`, jump-replay giant numeral `Plex Mono 600 90px/.82 -.055em`, jump-card hero `Plex Mono 600 44–62px` depending on card size, tab bar label `Plex Mono 500 8px +.08em`.
 
+**Numerali, date e orari (decisione E7.2).** I valori misurati (`8.42`, `24.8 KT`, `4.11 S`) usano sempre il punto decimale e cifre tabulari, in ogni lingua: sono "strumento", non prosa. Gli orari sono sempre `HH:mm` a 24 ore (`15:00–18:00`), indipendentemente dall'impostazione 12/24h del dispositivo. Le date (`VENERDÌ 4 SETTEMBRE`, `SEP 4`, `SETTEMBRE 2026`) seguono il locale via `KiteFormat`/`DateFormat`. I prezzi arrivano localizzati da StoreKit (`ProductDetails.price`); finché il paywall è ANTEPRIMA, `KiteFormat.euro` (`4,99 €` / `€4.99`).
+
 ### 1.5 Space / grid / radius / elevation
 
 **4pt spacing scale**: `s-1`=4, `s-2`=8, `s-3`=12, `s-4`=16, `s-5`=20 (screen gutter), `s-6`=24, `s-8`=32 (section break), `s-10`=40.

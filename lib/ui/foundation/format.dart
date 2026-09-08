@@ -6,30 +6,60 @@
 /// promoted small widgets).
 library;
 
+import 'dart:ui' show Locale;
+
+import 'package:intl/intl.dart';
+
+import '../../domain/time_format.dart';
+
 /// m/s → nodi (1 m/s = 1.9438444924 kt). Promoted from 4 duplicated private
 /// `_msToKt` constants of the same value (`data/session_providers.dart`,
 /// `screens/home/home_screen.dart`, `screens/session/session_detail_screen.
 /// dart`, `screens/session/jump_replay_screen.dart`).
 const double kMsToKt = 1.9438444924;
 
-/// JAN..DEC — promoted from 3 duplicated private `_monthAbbrevs` lists of
-/// the same 12 strings (`screens/gear/gear_screen.dart`,
-/// `screens/history/history_screen.dart`,
-/// `screens/session/session_detail_screen.dart`).
-const List<String> kMonthAbbrevs = [
-  'JAN',
-  'FEB',
-  'MAR',
-  'APR',
-  'MAY',
-  'JUN',
-  'JUL',
-  'AUG',
-  'SEP',
-  'OCT',
-  'NOV',
-  'DEC',
-];
+/// Locale-aware date/number formatting for the UI (E7.2). Every date
+/// helper returns the mono-caption uppercase form the screens render
+/// (`VENERDÌ 4 SETTEMBRE`, `SEP 4`, `SETTEMBRE 2026`). Measured numerals
+/// (`8.42`, `24.8`) are NOT routed through here on purpose: ui-spec §1.4
+/// fixes them to `.` decimal, tabular mono, in every language.
+abstract final class KiteFormat {
+  static String _tag(Locale locale) => locale.toLanguageTag();
+
+  /// Home greeting caption — `MONDAY, AUGUST 3` (en) / `LUNEDÌ 3 AGOSTO` (it).
+  static String dateHeader(Locale locale, DateTime d) =>
+      DateFormat.MMMMEEEEd(_tag(locale)).format(d).toUpperCase();
+
+  /// History month group — `SEPTEMBER 2026` / `SETTEMBRE 2026`.
+  static String monthYear(Locale locale, DateTime d) =>
+      DateFormat.yMMMM(_tag(locale)).format(d).toUpperCase();
+
+  /// Session row/caption — `SEP 4` (en) / `4 SET` (it).
+  static String dayMonth(Locale locale, DateTime d) =>
+      _stripDots(DateFormat.MMMd(_tag(locale)).format(d)).toUpperCase();
+
+  /// Histogram bucket — `SEP` / `SET` (intl's Italian abbreviations carry a
+  /// trailing `.`, which the 3-letter mono column has no room for).
+  static String monthAbbrev(Locale locale, DateTime d) =>
+      _stripDots(DateFormat.MMM(_tag(locale)).format(d)).toUpperCase();
+
+  /// `15:07` — see [formatHm24].
+  static String hm(DateTime t) => formatHm24(t);
+
+  /// `4,99 €` (it) / `€4.99` (en); whole amounts without decimals. Mock
+  /// paywall only — E10 replaces the call sites with `ProductDetails.price`,
+  /// which StoreKit already localises.
+  static String euro(Locale locale, double value) {
+    final bool isWhole = value == value.roundToDouble();
+    return NumberFormat.currency(
+      locale: _tag(locale),
+      symbol: '€',
+      decimalDigits: isWhole ? 0 : 2,
+    ).format(value).trim();
+  }
+
+  static String _stripDots(String s) => s.replaceAll('.', '');
+}
 
 /// [months] mesi di calendario prima di [from], preservando giorno e ora —
 /// aritmetica manuale sui mesi (non `Duration`: i mesi non hanno lunghezza

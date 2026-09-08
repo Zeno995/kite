@@ -662,7 +662,7 @@ class _MonthBucket {
 
 /// 6 calendar-month buckets, oldest → newest (this month last), counting how
 /// many of [dates] fall in each — real data, no fabricated wind axis.
-List<_MonthBucket> _sessionsPerMonth(List<DateTime> dates, DateTime now) {
+List<_MonthBucket> _sessionsPerMonth(List<DateTime> dates, DateTime now, Locale locale) {
   // Foundation's `monthsAgo` preserves day-of-month (clamping it to the
   // target month's last day, see that function's doc comment) — this
   // bucketing only ever needs year/month, so a day-less anchor (day 1) is
@@ -676,7 +676,7 @@ List<_MonthBucket> _sessionsPerMonth(List<DateTime> dates, DateTime now) {
         final int count = dates
             .where((d) => d.year == m.year && d.month == m.month)
             .length;
-        return _MonthBucket(kMonthAbbrevs[m.month - 1], count);
+        return _MonthBucket(KiteFormat.monthAbbrev(locale, m), count);
       }(),
   ];
 }
@@ -694,7 +694,8 @@ class _SessionsPerMonthChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final List<_MonthBucket> buckets = _sessionsPerMonth(sessionStartDates, now);
+    final List<_MonthBucket> buckets =
+        _sessionsPerMonth(sessionStartDates, now, Localizations.localeOf(context));
     final int maxCount = buckets.fold(
       0,
       (int m, _MonthBucket b) => b.count > m ? b.count : m,

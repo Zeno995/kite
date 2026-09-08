@@ -56,21 +56,6 @@ import '../../foundation/widgets/spark_arc.dart';
 import '../../shell/router.dart';
 import '../session/session_more_sheet.dart';
 
-const List<String> _monthNames = [
-  'JANUARY',
-  'FEBRUARY',
-  'MARCH',
-  'APRIL',
-  'MAY',
-  'JUNE',
-  'JULY',
-  'AUGUST',
-  'SEPTEMBER',
-  'OCTOBER',
-  'NOVEMBER',
-  'DECEMBER',
-];
-
 final class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
 
@@ -141,7 +126,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       previousAvg = _wingAverages(previousSlice);
     }
 
-    final List<_MonthGroup> groups = _groupByMonth(periodSessions);
+    final List<_MonthGroup> groups =
+        _groupByMonth(periodSessions, Localizations.localeOf(context));
     final List<_HistoryEntry> entries = _flattenGroups(groups);
 
     return Scaffold(
@@ -375,10 +361,6 @@ String _durationLabel(int durationS) {
   return '${h}H${m.toString().padLeft(2, '0')}';
 }
 
-String _dayMonthLabel(DateTime d) => '${d.day} ${kMonthAbbrevs[d.month - 1]}';
-
-String _monthYearLabel(DateTime d) => '${_monthNames[d.month - 1]} ${d.year}';
-
 List<SessionListItem> _filterFrom(List<SessionListItem> sessions, DateTime? cutoff) {
   if (cutoff == null) return sessions;
   return sessions.where((s) => !s.startedAt.isBefore(cutoff)).toList();
@@ -480,10 +462,10 @@ class _MonthGroup {
 /// [sessions] must already be sorted newest-first (the DAO's own order) —
 /// same-month sessions are always contiguous under that order, so a single
 /// sequential pass groups them correctly with no extra sort/bucket map.
-List<_MonthGroup> _groupByMonth(List<SessionListItem> sessions) {
+List<_MonthGroup> _groupByMonth(List<SessionListItem> sessions, Locale locale) {
   final List<_MonthGroup> groups = [];
   for (final s in sessions) {
-    final String label = _monthYearLabel(s.startedAt);
+    final String label = KiteFormat.monthYear(locale, s.startedAt);
     if (groups.isNotEmpty && groups.last.label == label) {
       groups.last.sessions.add(s);
     } else {
@@ -712,6 +694,7 @@ class _MaxHeightChartCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final Locale locale = Localizations.localeOf(context);
     final bool hasData = heights.isNotEmpty;
     String? badge;
     if (pb != null) {
@@ -791,7 +774,7 @@ class _MaxHeightChartCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  _dayMonthLabel(dates.first),
+                  KiteFormat.dayMonth(locale, dates.first),
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
@@ -800,7 +783,7 @@ class _MaxHeightChartCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  _dayMonthLabel(dates.last),
+                  KiteFormat.dayMonth(locale, dates.last),
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
@@ -960,7 +943,8 @@ class _SessionRow extends ConsumerWidget {
     final String valueStr = bestHeight == null ? '—' : units.height(bestHeight);
     final String unitCaption = !hasJumps ? 'NO JUMPS' : (isPB ? '${units.heightUnit} · PB' : units.heightUnit);
     final String dayStr = session.startedAt.day.toString().padLeft(2, '0');
-    final String monthAbbrev = kMonthAbbrevs[session.startedAt.month - 1];
+    final String monthAbbrev =
+        KiteFormat.monthAbbrev(Localizations.localeOf(context), session.startedAt);
     final String spotLabel = session.spotName ?? 'Unnamed spot';
     final String metaCaption =
         '${session.sport.name.toUpperCase()} · ${_durationLabel(session.durationS)}';

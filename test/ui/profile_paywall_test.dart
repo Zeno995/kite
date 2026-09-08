@@ -1439,11 +1439,8 @@ void main() {
   });
 
   group('PaywallScreen (ui-spec §3 11.1)', () {
-    Widget wrap(Widget child) {
-      return ProviderScope(
-        child: MaterialApp(theme: kiteDarkTheme, home: child),
-      );
-    }
+    Widget wrap(Widget child, {Locale locale = const Locale('en')}) =>
+        localizedApp(home: child, locale: locale, theme: kiteDarkTheme);
 
     testWidgets(
       'renders the free-tier banner verbatim + both price cards + ANTEPRIMA',
@@ -1460,12 +1457,13 @@ void main() {
         );
         expect(find.textContaining('GPX export.'), findsNothing);
 
-        // Prezzi decisi dal founder: 4,99 €/mese, 34,99 €/anno.
+        // Prezzi decisi dal founder: 4,99 €/mese, 34,99 €/anno — resi qui
+        // nella forma inglese, `KiteFormat.euro` segue il locale dell'albero.
         expect(find.byKey(const ValueKey('paywall-monthly-card')), findsOneWidget);
         expect(find.byKey(const ValueKey('paywall-yearly-card')), findsOneWidget);
-        expect(find.text('4,99 €'), findsOneWidget);
-        expect(find.text('34,99 €'), findsOneWidget);
-        expect(find.text('39 €'), findsNothing);
+        expect(find.text('€4.99'), findsOneWidget);
+        expect(find.text('€34.99'), findsOneWidget);
+        expect(find.text('€39'), findsNothing);
         expect(find.textContaining('−42%'), findsOneWidget);
 
         // Benefit grid allineata alla spec §9 (coach, trend, spot

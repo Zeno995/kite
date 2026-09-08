@@ -13,12 +13,14 @@ import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/foil_metrics.dart';
 import 'package:kite/metrics/speed_stats.dart';
+import 'package:kite/ui/foundation/format.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/tokens.dart';
 import 'package:kite/ui/foundation/widgets/spark_arc.dart';
 import 'package:kite/ui/screens/history/history_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/pump_localized.dart';
 import 'harness/phone.dart';
 
 /// Same rationale as `test/ui/home_test.dart`/`session_detail_test.dart` —
@@ -31,16 +33,19 @@ import 'harness/phone.dart';
 Future<Widget> _appWith(
   KiteDb db, {
   List<Override> extraOverrides = const [],
+  Locale locale = const Locale('en'),
 }) async {
   SharedPreferences.setMockInitialValues(const {});
   final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
-  return ProviderScope(
+  return localizedApp(
+    home: const HistoryScreen(),
+    locale: locale,
+    theme: kiteDarkTheme,
     overrides: [
       kiteDbProvider.overrideWithValue(db),
       preferencesProvider.overrideWithValue(prefs),
       ...extraOverrides,
     ],
-    child: MaterialApp(theme: kiteDarkTheme, home: const HistoryScreen()),
   );
 }
 
@@ -57,23 +62,6 @@ Future<void> _scrollTo(WidgetTester tester, Finder target) async {
   await tester.scrollUntilVisible(target, 120);
   await tester.pumpAndSettle();
 }
-
-const List<String> _monthNames = [
-  'JANUARY',
-  'FEBRUARY',
-  'MARCH',
-  'APRIL',
-  'MAY',
-  'JUNE',
-  'JULY',
-  'AUGUST',
-  'SEPTEMBER',
-  'OCTOBER',
-  'NOVEMBER',
-  'DECEMBER',
-];
-
-String _monthYearLabel(DateTime d) => '${_monthNames[d.month - 1]} ${d.year}';
 
 /// Inserts a session directly via the DAO (no need to run the full
 /// watch-payload → metrics-engine pipeline, same shortcut
@@ -197,7 +185,7 @@ void main() {
     // (dalla più recente), poi l'intestazione del mese di 45 giorni fa e la
     // sua unica sessione. Si scorre riga per riga perché sotto la lista
     // pigra le righe in fondo non esistono finché non entrano in viewport.
-    expect(find.text(_monthYearLabel(now)), findsOneWidget);
+    expect(find.text(KiteFormat.monthYear(const Locale('en'), now)), findsOneWidget);
     expect(find.byKey(const ValueKey('history-row-pb-session')), findsOneWidget);
     await _scrollTo(
       tester,
@@ -209,13 +197,27 @@ void main() {
     );
     await _scrollTo(
       tester,
-      find.text(_monthYearLabel(now.subtract(const Duration(days: 45)))),
+      find.text(KiteFormat.monthYear(const Locale('en'), now.subtract(const Duration(days: 45)))),
     );
     await _scrollTo(
       tester,
       find.byKey(const ValueKey('history-row-old-session')),
     );
     expect(find.byKey(const ValueKey('history-row-old-session')), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets('group header follows the locale (it)', (tester) async {
+    await seedFixtures();
+    await tester.pumpWidget(await _appWith(db, locale: const Locale('it')));
+    await tester.pumpAndSettle();
+
+    // Il nome del mese italiano differisce da quello inglese per tutti e 12
+    // i mesi, quindi la presenza dell'uno e l'assenza dell'altro provano che
+    // l'intestazione segue davvero la lingua e non una lista fissa in EN.
+    expect(find.text(KiteFormat.monthYear(const Locale('it'), now)), findsOneWidget);
+    expect(find.text(KiteFormat.monthYear(const Locale('en'), now)), findsNothing);
 
     await _settle(tester);
   });
@@ -403,7 +405,7 @@ void main() {
     (tester) async {
       // Fixed calendar dates (not relative to `now`) so this test is
       // independent of when it runs — both land under ALL TIME regardless.
-      // `_groupByMonth`'s label includes the year (`_monthYearLabel`), so a
+      // `_groupByMonth`'s label includes the year (`KiteFormat.monthYear`), so a
       // December/January pair a year apart must never collapse into one
       // group even though a sequential same-month-name bug could plausibly
       // merge adjacent December-only or January-only runs.
@@ -534,12 +536,13 @@ void main() {
     addTearDown(controller.close);
 
     await tester.pumpWidget(
-      ProviderScope(
+      localizedApp(
+        home: const HistoryScreen(),
+        theme: kiteDarkTheme,
         overrides: [
           kiteDbProvider.overrideWithValue(db),
           sessionsStreamProvider.overrideWith((ref) => controller.stream),
         ],
-        child: MaterialApp(theme: kiteDarkTheme, home: const HistoryScreen()),
       ),
     );
     await tester.pump();

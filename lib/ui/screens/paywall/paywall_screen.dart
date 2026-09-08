@@ -30,6 +30,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../data/mock/mock_data.dart';
 import '../../../data/mock/mock_providers.dart';
+import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
@@ -408,18 +409,6 @@ class _BenefitCard extends StatelessWidget {
 
 // ── Sticky footer: pricing cards + CTA ──────────────────────────────────
 
-/// `4,99` (comma decimal) for a fractional price, whole-number formatting
-/// (no decimals) if a price ever lands on an integer — E5.1's founder-set
-/// listino (`4,99 €` monthly, `34,99 €` yearly) exercises the fractional
-/// branch for both.
-String _euroLabel(double value) {
-  final bool isWhole = value == value.roundToDouble();
-  final String number = isWhole
-      ? value.toStringAsFixed(0)
-      : value.toStringAsFixed(2).replaceAll('.', ',');
-  return '$number €';
-}
-
 class _Footer extends StatelessWidget {
   const _Footer({required this.colors, required this.pricing});
 
@@ -428,6 +417,7 @@ class _Footer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final Locale locale = Localizations.localeOf(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.bgInk,
@@ -446,7 +436,7 @@ class _Footer extends StatelessWidget {
                   child: _PriceCard(
                     colors: colors,
                     label: 'MONTHLY',
-                    price: _euroLabel(pricing.monthlyPriceEur),
+                    price: KiteFormat.euro(locale, pricing.monthlyPriceEur),
                     highlighted: false,
                   ),
                 ),
@@ -455,7 +445,7 @@ class _Footer extends StatelessWidget {
                   child: _PriceCard(
                     colors: colors,
                     label: 'YEARLY · −${pricing.yearlyDiscountPct}%',
-                    price: _euroLabel(pricing.yearlyPriceEur),
+                    price: KiteFormat.euro(locale, pricing.yearlyPriceEur),
                     highlighted: true,
                   ),
                 ),

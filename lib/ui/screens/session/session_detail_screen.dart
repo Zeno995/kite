@@ -392,12 +392,10 @@ double? _previousBestExcluding(
   return best;
 }
 
-String _dateCaption(DateTime startedAt, int durationS) {
+String _dateCaption(Locale locale, DateTime startedAt, int durationS) {
   final DateTime end = startedAt.add(Duration(seconds: durationS));
-  final String day = '${startedAt.day} ${kMonthAbbrevs[startedAt.month - 1]}';
-  String hm(DateTime t) =>
-      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-  return '$day · ${hm(startedAt)}–${hm(end)} · ${_durationLabel(durationS)}';
+  return '${KiteFormat.dayMonth(locale, startedAt)} · '
+      '${KiteFormat.hm(startedAt)}–${KiteFormat.hm(end)} · ${_durationLabel(durationS)}';
 }
 
 String _durationLabel(int durationS) {
@@ -635,7 +633,7 @@ class _Header extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                _dateCaption(startedAt, durationS),
+                _dateCaption(Localizations.localeOf(context), startedAt, durationS),
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,
@@ -1177,8 +1175,7 @@ class _BestJumpRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String hm =
-        '${takeoffAt.hour.toString().padLeft(2, '0')}:${takeoffAt.minute.toString().padLeft(2, '0')}';
+    final String hm = KiteFormat.hm(takeoffAt);
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [

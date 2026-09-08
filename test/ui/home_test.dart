@@ -289,8 +289,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 31 agosto 2026 è un lunedì — `_Header._dateLabel` in home_screen.dart.
-    expect(find.text('MONDAY 31 AUGUST'), findsOneWidget);
+    // 31 agosto 2026 è un lunedì — `_Header` formatta con `KiteFormat
+    // .dateHeader` sul locale dell'albero (`en` in questo harness).
+    expect(find.text('MONDAY, AUGUST 31'), findsOneWidget);
 
     await _settle(tester);
   });

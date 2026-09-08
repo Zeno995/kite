@@ -1,7 +1,64 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:kite/domain/time_format.dart';
 import 'package:kite/ui/foundation/format.dart';
 
 void main() {
+  setUpAll(() async {
+    await initializeDateFormatting('it');
+    await initializeDateFormatting('en');
+  });
+
+  const Locale it = Locale('it');
+  const Locale en = Locale('en');
+  final DateTime d = DateTime(2026, 9, 4, 15, 7); // venerdì 4 settembre 2026
+
+  group('KiteFormat.dateHeader (Home greeting caption)', () {
+    test('it: weekday day month, uppercase', () {
+      expect(KiteFormat.dateHeader(it, d), 'VENERDÌ 4 SETTEMBRE');
+    });
+    test('en: weekday, month day (US order), uppercase', () {
+      expect(KiteFormat.dateHeader(en, d), 'FRIDAY, SEPTEMBER 4');
+    });
+  });
+
+  group('KiteFormat.monthYear (History group header)', () {
+    test('it', () => expect(KiteFormat.monthYear(it, d), 'SETTEMBRE 2026'));
+    test('en', () => expect(KiteFormat.monthYear(en, d), 'SEPTEMBER 2026'));
+  });
+
+  group('KiteFormat.dayMonth (History row / session caption)', () {
+    test('it', () => expect(KiteFormat.dayMonth(it, d), '4 SET'));
+    test('en', () => expect(KiteFormat.dayMonth(en, d), 'SEP 4'));
+  });
+
+  group('KiteFormat.monthAbbrev (Gear histogram)', () {
+    test('it strips the trailing dot intl adds', () {
+      expect(KiteFormat.monthAbbrev(it, d), 'SET');
+    });
+    test('en', () => expect(KiteFormat.monthAbbrev(en, d), 'SEP'));
+  });
+
+  group('hours are 24h HH:mm in every locale (ui-spec §1.4 decision)', () {
+    test('formatHm24 pads', () => expect(formatHm24(DateTime(2026, 1, 1, 9, 5)), '09:05'));
+    test('KiteFormat.hm delegates', () => expect(KiteFormat.hm(d), '15:07'));
+  });
+
+  group('KiteFormat.euro (mock paywall until E10)', () {
+    test('it: comma decimal, symbol after', () {
+      expect(KiteFormat.euro(it, 4.99), '4,99\u00a0€');
+      expect(KiteFormat.euro(it, 34.99), '34,99\u00a0€');
+    });
+    test('en: dot decimal, symbol before', () {
+      expect(KiteFormat.euro(en, 4.99), '€4.99');
+    });
+    test('whole amounts drop decimals', () {
+      expect(KiteFormat.euro(it, 39), '39\u00a0€');
+      expect(KiteFormat.euro(en, 39), '€39');
+    });
+  });
+
   test('dayTabLabels: TODAY, TOMORROW, then the real weekday of +2 (A24)', () {
     // 2026-08-07 è venerdì → +2 = domenica.
     expect(dayTabLabels(DateTime(2026, 8, 7)), ['TODAY', 'TOMORROW', 'SUN']);
