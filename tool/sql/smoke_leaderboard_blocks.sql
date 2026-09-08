@@ -1,16 +1,94 @@
 -- Smoke test per 20260906103000_leaderboard_blocks_enums.sql +
 -- 20260906103001_leaderboard_nan_filter_fix.sql (A25, N330).
--- Gira come ruolo "postgres" via
---   tool/db.sh psql -v ON_ERROR_STOP=1 -f tool/sql/smoke_leaderboard_blocks.sql
 --
--- Stessa struttura di tool/sql/smoke_leaderboard.sql e per la stessa
--- ragione: `refresh materialized view concurrently` non è ammesso dentro un
--- blocco di transazione esplicito, quindi il seed è reale (id riconoscibili
--- 'smoke-lbb-*' / uuid 'ffffffff-…'), con DELETE di pulizia sia in testa
--- (ripara un run precedente interrotto) sia in coda, e le sole verifiche che
--- richiedono l'impersonazione stanno in transazioni brevi con rollback.
+-- ⚠️  SOLO SU UN'ISTANZA USA-E-GETTA. Questo file semina utenti, uno spot e
+-- sessioni finti e — per fabbricare la riga con `value` NaN da cui A25
+-- difende — droppa temporaneamente il CHECK
+-- `session_metrics_max_jump_plausible` e fa un `refresh materialized view`
+-- NON concurrently (ACCESS EXCLUSIVE sulla matview). Su un database con
+-- utenti veri sarebbero, nell'ordine: rider e spot inventati visibili in
+-- Classifica e nella ricerca spot senza banner ANTEPRIMA (violazione della
+-- data honesty), un vincolo di integrità assente per tutta la durata del
+-- run e ogni lettura di classifica bloccata. Il blocco di guardia qui sotto
+-- rende il rifiuto automatico, non una raccomandazione.
+--
+-- Come eseguirlo:
+--   supabase start                # oppure supabase db reset
+--   psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+--        -v ON_ERROR_STOP=1 -v smoke_disposable=yes \
+--        -f tool/sql/smoke_leaderboard_blocks.sql
+-- In CI è il job "db" di E8.9 (migration applicate da zero) a eseguirlo.
+-- Senza `-v smoke_disposable=yes` il file si ferma prima di scrivere
+-- qualunque cosa: la variabile è la dichiarazione esplicita di "questo
+-- database è sacrificabile".
+--
+-- Sul DB live gira invece tool/sql/smoke_leaderboard_enums.sql, che copre
+-- la parte di A25 verificabile in sola lettura (enum fuori dominio → 22023,
+-- p_limit clampato, funzioni installate nella versione giusta).
+--
+-- Struttura: il seed è committato (e non avvolto in una transazione)
+-- perché `refresh materialized view concurrently` non è ammesso dentro un
+-- blocco di transazione esplicito; gli id sono riconoscibili
+-- ('smoke-lbb-*' / uuid 'ffffffff-…') e il DELETE di pulizia sta sia in
+-- testa (ripara un run precedente interrotto) sia in coda. Le sole
+-- verifiche che richiedono l'impersonazione stanno in transazioni brevi
+-- con rollback.
 
 \set ON_ERROR_STOP on
+
+-- ============================================================
+-- 0. Guardia a tre strati, tutti obbligatori. Nessuno da solo basta:
+--    a) opt-in esplicito `-v smoke_disposable=yes` — dichiarazione di
+--       intenzione dell'operatore, che `tool/db.sh psql -f …` non passa;
+--    b) l'host NON è un progetto Supabase gestito (`*.supabase.co` /
+--       `*.supabase.com`) — il livello che regge anche se qualcuno copia
+--       la riga di comando con l'opt-in dentro;
+--    c) nessun dato reale nel database (un utente che non sia
+--       un'identità smoke, o una sessione senza id 'smoke-%').
+--    (c) da solo NON protegge: il progetto live oggi è a zero utenti e
+--    zero sessioni, quindi passerebbe — verificato, ed è il motivo per cui
+--    (a) e (b) esistono.
+-- ============================================================
+\if :{?smoke_disposable}
+\else
+  \set smoke_disposable no
+\endif
+
+-- psql non interpola le variabili dentro il dollar-quoting di un blocco DO:
+-- passano di qui, via GUC di sessione.
+select set_config('kite.smoke_optin', :'smoke_disposable', false);
+select set_config('kite.smoke_host', :'HOST', false);
+
+do $$
+declare
+  v_optin text := coalesce(current_setting('kite.smoke_optin', true), '');
+  v_host  text := coalesce(current_setting('kite.smoke_host', true), '');
+  n_users bigint;
+  n_sessions bigint;
+begin
+  if v_optin <> 'yes' then
+    raise exception
+      'smoke_leaderboard_blocks: RIFIUTATO — manca l''opt-in. Questo smoke semina rider e spot finti e droppa temporaneamente il CHECK session_metrics_max_jump_plausible: gira solo su un''istanza usa-e-getta, con -v smoke_disposable=yes. Sul DB live usare tool/sql/smoke_leaderboard_enums.sql.';
+  end if;
+
+  if v_host ilike '%.supabase.co' or v_host ilike '%.supabase.com' then
+    raise exception
+      'smoke_leaderboard_blocks: RIFIUTATO — host % è un progetto Supabase gestito, non un''istanza usa-e-getta.', v_host;
+  end if;
+
+  select count(*) into n_users
+    from auth.users
+   where coalesce(email, '') not like '%@smoke.test';
+  select count(*) into n_sessions
+    from public.sessions
+   where id not like 'smoke-%';
+
+  if n_users > 0 or n_sessions > 0 then
+    raise exception
+      'smoke_leaderboard_blocks: RIFIUTATO — il database contiene dati reali (% utenti, % sessioni).',
+      n_users, n_sessions;
+  end if;
+end $$;
 
 -- ============================================================
 -- Cleanup pre-run.
@@ -47,42 +125,12 @@ values
 refresh materialized view concurrently public.leaderboard_mv;
 
 -- ============================================================
--- 1. Enum fuori dominio: 22023 (invalid_parameter_value), non una pagina
---    vuota che il client interpreterebbe come "nessuno in classifica".
+-- 1. p_limit fuori scala viene clampato, non propagato. Qui la forma è
+--    esatta (2 righe) perché lo spot smoke ha solo i due rider finti;
+--    smoke_leaderboard_enums.sql ne verifica la versione debole ("mai più
+--    di 200") sul live, dove i dati non sono controllati.
+--    La validazione degli enum sta tutta in quel file: non richiede dati.
 -- ============================================================
-do $$
-begin
-  perform * from public.get_leaderboard('anno', 'kite', 'max_jump_m', null, 50);
-  raise exception 'get_leaderboard: periodo ''anno'' accettato';
-exception when invalid_parameter_value then
-  null;
-end $$;
-
-do $$
-begin
-  perform * from public.get_leaderboard('all', 'surf', 'max_jump_m', null, 50);
-  raise exception 'get_leaderboard: sport ''surf'' accettato';
-exception when invalid_parameter_value then
-  null;
-end $$;
-
-do $$
-begin
-  perform * from public.get_leaderboard('all', 'kite', 'drop_privileges', null, 50);
-  raise exception 'get_leaderboard: metrica arbitraria accettata';
-exception when invalid_parameter_value then
-  null;
-end $$;
-
-do $$
-begin
-  perform * from public.get_my_rank('all', 'kite', 'nope', null);
-  raise exception 'get_my_rank: metrica arbitraria accettata';
-exception when invalid_parameter_value then
-  null;
-end $$;
-
--- p_limit fuori scala viene clampato, non propagato.
 do $$
 declare n int;
 begin
@@ -119,11 +167,18 @@ rollback;
 --    il bloccato non può nemmeno vedere nella propria RLS).
 -- ============================================================
 begin;
-set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"ffffffff-1111-4111-8111-111111111111","role":"authenticated"}', true);
 
+-- Il blocco è il dato di partenza, non l'asserzione: lo inserisce postgres
+-- prima di impersonare, così lo smoke non dipende dai GRANT impliciti su
+-- public.blocked_users — che sul progetto live esistono (creato quando
+-- l'auto-esposizione delle nuove tabelle era il default) ma su un'istanza
+-- creata da zero con `auto_expose_new_tables` non impostato NON esistono,
+-- e `insert ... as authenticated` fallirebbe con 42501.
 insert into public.blocked_users (blocker_id, blocked_id)
 values ('ffffffff-1111-4111-8111-111111111111', 'ffffffff-2222-4222-8222-222222222222');
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"ffffffff-1111-4111-8111-111111111111","role":"authenticated"}', true);
 
 do $$
 declare n int;
@@ -186,11 +241,13 @@ rollback;
 -- ============================================================
 -- 5. A25 — una riga con value non finito non entra in classifica. Il CHECK
 --    di session_metrics la rifiuterebbe: è esattamente la riga storica da
---    cui difendersi, quindi va tolto il vincolo per fabbricarla. TUTTO
---    dentro una transazione con rollback (drop del vincolo compreso: se
---    un'asserzione fallisce a metà, il DB live non resta senza CHECK), e
---    con `refresh materialized view` NON concurrently, che è l'unica forma
---    ammessa dentro un blocco di transazione esplicito.
+--    cui difendersi, quindi va tolto il vincolo per fabbricarla. È IL
+--    motivo per cui l'intero file gira solo su un'istanza usa-e-getta (la
+--    guardia in testa). Il tutto resta comunque dentro una transazione con
+--    rollback — così anche sull'istanza usa-e-getta il resto della suite
+--    riparte da uno stato sano — e con `refresh materialized view` NON
+--    concurrently, l'unica forma ammessa dentro un blocco di transazione
+--    esplicito.
 -- ============================================================
 begin;
 
