@@ -85,6 +85,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../platform/watch_status.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/choice_sheet.dart';
@@ -931,8 +932,9 @@ class _CountTapTarget extends StatelessWidget {
 /// Avatar picker + display name/username fields, one "Salva". Errors from
 /// [ProfileValidationException] (unique/banned username, name length) show
 /// inline under the relevant field rather than a generic SnackBar — the
-/// contract's exact required copy ("Nome già in uso"/"Non consentito") is
-/// specific enough per-field to warrant that.
+/// contract's exact required copy (`errorUsernameTaken`/`errorUsernameRejected`
+/// in the ARB, mapped by `KiteL10n.profileError`) is specific enough
+/// per-field to warrant that.
 class _EditProfileSheet extends ConsumerStatefulWidget {
   const _EditProfileSheet({required this.userId, required this.profile});
 
@@ -983,7 +985,9 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
       final Uint8List bytes = await file.readAsBytes();
       await uploadAvatarAction(ref, bytes);
     } on ProfileValidationException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) {
+        setState(() => _error = AppLocalizations.of(context).profileError(e.code));
+      }
     } catch (e, st) {
       // Fix round 1, Important 3 — network/storage failures (upload to the
       // `avatars` bucket, the follow-up `profiles` write) weren't caught at
@@ -1016,7 +1020,9 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
       }
       if (mounted) Navigator.of(context).pop();
     } on ProfileValidationException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) {
+        setState(() => _error = AppLocalizations.of(context).profileError(e.code));
+      }
     } catch (e, st) {
       // Fix round 1, Important 3 — same reasoning as `_pickAvatar`'s
       // identical broadened catch.

@@ -95,7 +95,7 @@ void main() {
       // Queue the publish, then drain once with the upload set to fail as a
       // 401 — mirrors `sync_service_test.dart`'s own "401 pauses the
       // worker" test.
-      api.failNextCall('uploadTrack', const SyncAuthException('expired'));
+      api.failNextCall('uploadTrack', const SyncAuthException(SyncErrorCode.unauthorized, 'expired'));
       await sync.publishSession(sessionId, 'public');
       await sync.drainOnce();
       expect(sync.authPaused, isTrue);
@@ -153,7 +153,7 @@ void main() {
     final FakeSyncApi api = FakeSyncApi();
     final SyncService sync = SyncService(db: db, api: api, currentUserId: () => 'user-1', autoDrain: false);
 
-    api.failNextCall('uploadTrack', const SyncAuthException('expired'));
+    api.failNextCall('uploadTrack', const SyncAuthException(SyncErrorCode.unauthorized, 'expired'));
     await sync.publishSession(sessionId, 'public');
     await sync.drainOnce();
     expect(sync.authPaused, isTrue);
@@ -205,7 +205,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     // Token scaduto: il drain va in pausa.
-    api.failNextCall('uploadTrack', const SyncAuthException('expired'));
+    api.failNextCall('uploadTrack', const SyncAuthException(SyncErrorCode.unauthorized, 'expired'));
     await sync.publishSession(sessionId, 'public');
     await sync.drainOnce();
     expect(sync.authPaused, isTrue);

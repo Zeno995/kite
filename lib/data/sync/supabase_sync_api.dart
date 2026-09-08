@@ -37,10 +37,14 @@ Object classifySyncError(Object error) {
   // sottotipo di AuthException, ma è un problema di rete, non di sessione
   // (N143).
   if (error is AuthRetryableFetchException) return error;
-  if (error is AuthException) return SyncAuthException(error.message);
+  if (error is AuthException) {
+    return SyncAuthException(SyncErrorCode.unauthorized, error.message);
+  }
   if (error is PostgrestException) {
     final String? code = error.code;
-    if (code != null && kSyncAuthCodes.contains(code)) return SyncAuthException(error.message);
+    if (code != null && kSyncAuthCodes.contains(code)) {
+      return SyncAuthException(SyncErrorCode.unauthorized, error.message);
+    }
     if (code != null && kSyncPermanentCodes.contains(code)) {
       return SyncPermanentException(code, error.message);
     }
@@ -48,7 +52,7 @@ Object classifySyncError(Object error) {
   }
   if (error is StorageException) {
     final String? status = error.statusCode;
-    if (status == '401') return SyncAuthException(error.message);
+    if (status == '401') return SyncAuthException(SyncErrorCode.unauthorized, error.message);
     if (status == '400' || status == '403' || status == '413' || status == '415') {
       return SyncPermanentException('storage_$status', error.message);
     }

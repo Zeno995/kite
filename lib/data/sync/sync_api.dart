@@ -128,18 +128,28 @@ abstract interface class SyncApi {
   Future<List<int>> downloadTrack(String trackRef);
 }
 
+/// [SyncErrorCode.notAuthenticated]: nobody is signed in on this device;
+/// [SyncErrorCode.unauthorized]: the server refused the session we do have
+/// (401). The UI maps either to copy via `AppLocalizations.syncError`
+/// (E7.3); `data/` never carries prose.
+enum SyncErrorCode { notAuthenticated, unauthorized }
+
 /// Thrown by a [SyncApi] implementation when a request failed because the
 /// user's session is invalid/expired (HTTP 401) — distinct from every other
 /// failure. [SyncService] treats this specially: it pauses the *entire*
 /// worker (no backoff bump on the entry that hit it, since the problem isn't
 /// that entry) until a fresh sign-in calls `SyncService.resumeAfterAuth()`.
 class SyncAuthException implements Exception {
-  const SyncAuthException([this.message]);
+  const SyncAuthException(this.code, [this.detail]);
 
-  final String? message;
+  final SyncErrorCode code;
+
+  /// Server-side text (Supabase `AuthException.message`) for logs only —
+  /// never shown to the user.
+  final String? detail;
 
   @override
-  String toString() => 'SyncAuthException: ${message ?? 'unauthorized'}';
+  String toString() => 'SyncAuthException(${code.name}${detail == null ? '' : ': $detail'})';
 }
 
 /// Errore che nessun retry potrà mai risolvere (CHECK violato, RLS, id già

@@ -49,5 +49,71 @@
   "commonRetry": "Retry",
   "@commonRetry": {
     "description": "Button label, not a sentence: never concatenated into a longer message (see loginRetryMessage / errorSaveFailedRetry)."
-  }
+  },
+  "timeAgoNow": "NOW",
+  "@timeAgoNow": {
+    "description": "Feed/comment timestamp caption, less than a minute old: already uppercase mono, rendered verbatim."
+  },
+  "timeAgoMinutes": "{n}M AGO",
+  "@timeAgoMinutes": {
+    "description": "Feed/comment timestamp caption, minutes bucket. Caption style: already uppercase.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "timeAgoHours": "{n}H AGO",
+  "@timeAgoHours": {
+    "description": "Feed/comment timestamp caption, hours bucket.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "timeAgoDays": "{n}D AGO",
+  "@timeAgoDays": {
+    "description": "Feed/comment timestamp caption, days bucket (under a week).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "timeAgoWeeks": "{n}W AGO",
+  "@timeAgoWeeks": {
+    "description": "Feed/comment timestamp caption, weeks bucket (a week and older).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "relativeDayToday": "TODAY",
+  "@relativeDayToday": {
+    "description": "Home last-session badge, caption style: already uppercase."
+  },
+  "relativeDayYesterday": "YESTERDAY",
+  "relativeDayDaysAgo": "{n, plural, =1{1 DAY AGO} other{{n} DAYS AGO}}",
+  "@relativeDayDaysAgo": {
+    "description": "Home last-session badge, two days and older.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "errorCommentLength": "Comments must be 1 to 500 characters.",
+  "errorCommentModerated": "That language isn’t allowed.",
+  "errorUsernameFormat": "Invalid username — 3-20 characters, lowercase letters, digits, underscore.",
+  "errorUsernameTaken": "Username already taken",
+  "errorUsernameRejected": "Not allowed",
+  "errorDisplayNameLength": "The name must be 1 to 40 characters.",
+  "errorInvalidImage": "Invalid image.",
+  "errorImageTooLarge": "Image too large — pick a smaller one.",
+  "errorInvalidReport": "Invalid report.",
+  "errorNoIdentityToken": "Apple didn’t return an identity token.",
+  "errorNotAuthenticated": "Not signed in.",
+  "errorUnauthorized": "Session expired — sign in again."
 }

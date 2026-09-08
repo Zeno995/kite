@@ -735,7 +735,7 @@ void main() {
       () async {
         final String id = await seedSession();
         final FakeSyncApi fake = FakeSyncApi();
-        fake.failNextCall('uploadTrack', const SyncAuthException('expired'));
+        fake.failNextCall('uploadTrack', const SyncAuthException(SyncErrorCode.unauthorized, 'expired'));
         final SyncService service = SyncService(
           db: db,
           api: fake,

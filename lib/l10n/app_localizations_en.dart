@@ -87,4 +87,81 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get commonRetry => 'Retry';
+
+  @override
+  String get timeAgoNow => 'NOW';
+
+  @override
+  String timeAgoMinutes(int n) {
+    return '${n}M AGO';
+  }
+
+  @override
+  String timeAgoHours(int n) {
+    return '${n}H AGO';
+  }
+
+  @override
+  String timeAgoDays(int n) {
+    return '${n}D AGO';
+  }
+
+  @override
+  String timeAgoWeeks(int n) {
+    return '${n}W AGO';
+  }
+
+  @override
+  String get relativeDayToday => 'TODAY';
+
+  @override
+  String get relativeDayYesterday => 'YESTERDAY';
+
+  @override
+  String relativeDayDaysAgo(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n DAYS AGO',
+      one: '1 DAY AGO',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get errorCommentLength => 'Comments must be 1 to 500 characters.';
+
+  @override
+  String get errorCommentModerated => 'That language isn’t allowed.';
+
+  @override
+  String get errorUsernameFormat =>
+      'Invalid username — 3-20 characters, lowercase letters, digits, underscore.';
+
+  @override
+  String get errorUsernameTaken => 'Username already taken';
+
+  @override
+  String get errorUsernameRejected => 'Not allowed';
+
+  @override
+  String get errorDisplayNameLength => 'The name must be 1 to 40 characters.';
+
+  @override
+  String get errorInvalidImage => 'Invalid image.';
+
+  @override
+  String get errorImageTooLarge => 'Image too large — pick a smaller one.';
+
+  @override
+  String get errorInvalidReport => 'Invalid report.';
+
+  @override
+  String get errorNoIdentityToken => 'Apple didn’t return an identity token.';
+
+  @override
+  String get errorNotAuthenticated => 'Not signed in.';
+
+  @override
+  String get errorUnauthorized => 'Session expired — sign in again.';
 }

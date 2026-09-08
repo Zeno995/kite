@@ -113,7 +113,7 @@ const String mockSpotBestWindowGrade = 'A+';
 
 /// Onboarding 1.3 sample rows, esatti: Lo Stagnone (pre-selezionato,
 /// amber-highlighted) · Marsala IT · 4.2 KM · 840 RIDERS · 22 KT NOW.
-const SpotInfo mockSpotLoStagnone = SpotInfo(
+final SpotInfo mockSpotLoStagnone = SpotInfo(
   id: 'lo-stagnone',
   name: 'Lo Stagnone',
   cityRegion: 'Marsala, IT',
@@ -160,7 +160,7 @@ const SpotInfo mockSpotTorreSibiliana = SpotInfo(
   liveWindKt: 8,
 );
 
-const List<SpotInfo> mockNearbySpots = [
+final List<SpotInfo> mockNearbySpots = [
   mockSpotLoStagnone,
   mockSpotPuntaSanTeodoro,
   mockSpotTorreSibiliana,
@@ -179,13 +179,13 @@ final Map<String, SpotInfo> mockSpotsById = {
 /// Feed 5.1 card 1, valori esatti: WING · 2H AGO ·
 /// `7.90 M MAX / 31:02 FOIL / 24.8 KT TOP / 44 PUMP/MIN` ·
 /// caption IT · `△42 / ◻7 / ⤴`.
-const FeedPost mockFeedPostMarco = FeedPost(
+final FeedPost mockFeedPostMarco = FeedPost(
   id: 'feed-marco-1',
   authorId: 'mock-user-marco',
   authorName: 'Marco Fadda',
   sport: Sport.wing,
   spotName: 'Lo Stagnone',
-  timeAgoLabel: '2H AGO',
+  startedAt: DateTime.utc(2026, 8, 2, 8),
   isSpotRecord: false,
   heightM: 7.90,
   foilTimeS: 1862, // 31:02
@@ -199,38 +199,38 @@ const FeedPost mockFeedPostMarco = FeedPost(
 /// Feed 5.1 card 2 / Post detail 5.2, valori esatti: KITE · 5H AGO ·
 /// `13.2 M · SPOT RECORD` · airtime `4.11 S` · dettaglio `31 JUMPS`,
 /// `34.2 KT TOP`, `2H04 RIDING` · `▲168 / ◻34 / ⤴`.
-const FeedPost mockFeedPostSofia = FeedPost(
+final FeedPost mockFeedPostSofia = FeedPost(
   id: 'feed-sofia-1',
   authorId: 'mock-user-sofia',
   authorName: 'Sofia Marino',
   sport: Sport.kite,
   spotName: 'Lo Stagnone',
-  timeAgoLabel: '5H AGO',
+  startedAt: DateTime.utc(2026, 8, 2, 5),
   isSpotRecord: true,
   heightM: 13.2,
   airtimeS: 4.11,
   jumpsCount: 31,
   topSpeedKt: 34.2,
-  ridingTimeLabel: '2H04',
+  durationS: 7440, // 2H04
   sendItCount: 168,
   commentCount: 34,
 );
 
-const List<FeedPost> mockFeedPosts = [mockFeedPostMarco, mockFeedPostSofia];
+final List<FeedPost> mockFeedPosts = [mockFeedPostMarco, mockFeedPostSofia];
 
 /// Spot 7.1 "TODAY AT THIS SPOT" row 2 — Giulia Rossi, WING · 22:40 FOIL ·
 /// 5.60 M, ui-spec's exact sample values for that row. Not part of
 /// [mockFeedPosts] (a separate, Feed-screen-only sample set) so this rider
-/// doesn't also show up in 5.1/5.2. `timeAgoLabel`/`sendItCount`/
+/// doesn't also show up in 5.1/5.2. `startedAt`/`sendItCount`/
 /// `commentCount` aren't shown by the mini session row so are left at
 /// placeholder/zero values rather than fabricated ones.
-const FeedPost mockSpotSessionGiulia = FeedPost(
+final FeedPost mockSpotSessionGiulia = FeedPost(
   id: 'spot-session-giulia',
   authorId: 'mock-user-giulia',
   authorName: 'Giulia Rossi',
   sport: Sport.wing,
   spotName: 'Lo Stagnone',
-  timeAgoLabel: '',
+  startedAt: DateTime.utc(2026, 8, 2, 9),
   isSpotRecord: false,
   heightM: 5.60,
   foilTimeS: 1360, // 22:40
@@ -242,7 +242,7 @@ const FeedPost mockSpotSessionGiulia = FeedPost(
 /// [mockFeedPostMarco] verbatim (`WING · 31:02 FOIL`, `7.90` — identical
 /// fields, no need to duplicate the sample), row 2 is
 /// [mockSpotSessionGiulia].
-const List<FeedPost> mockSpotTodaySessions = [
+final List<FeedPost> mockSpotTodaySessions = [
   mockFeedPostMarco,
   mockSpotSessionGiulia,
 ];
@@ -260,13 +260,13 @@ const ({int riderCount, String spotName}) mockFeedPresence = (
 /// campione). Il secondo è la risposta dell'autrice del post (Sofia,
 /// `isAuthor: true`), coerente col fatto che risponde alla domanda sul kite
 /// del primo commento.
-const List<Comment> mockPostComments = [
+final List<Comment> mockPostComments = [
   Comment(
     id: 'comment-1',
     authorId: 'mock-user-luca',
     authorName: 'Luca Ferrari',
     isAuthor: false,
-    timeAgoLabel: '4H AGO',
+    createdAt: DateTime.utc(2026, 8, 2, 6),
     bodyText: 'Mostruoso. Che kite avevi su?',
   ),
   Comment(
@@ -274,7 +274,7 @@ const List<Comment> mockPostComments = [
     authorId: 'mock-user-sofia',
     authorName: 'Sofia Marino',
     isAuthor: true,
-    timeAgoLabel: '3H AGO',
+    createdAt: DateTime.utc(2026, 8, 2, 7),
     bodyText: '9 m North Reach, con 24 nodi era al limite 🙂',
   ),
   Comment(
@@ -282,7 +282,7 @@ const List<Comment> mockPostComments = [
     authorId: 'mock-user-kim',
     authorName: 'Kim Larsen',
     isAuthor: false,
-    timeAgoLabel: '2H AGO',
+    createdAt: DateTime.utc(2026, 8, 2, 8),
     bodyText: 'That landing grade though. Textbook.',
   ),
 ];

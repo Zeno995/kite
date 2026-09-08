@@ -26,10 +26,13 @@ import 'package:go_router/go_router.dart';
 import '../../../core/kite_log.dart';
 import '../../../data/community/feed_providers.dart';
 import '../../../data/community/spot_repository.dart' show homeSpotIdProvider;
+import '../../../data/providers.dart' show clockProvider;
 import '../../../data/remote/supabase_providers.dart';
 import '../../../domain/community_models.dart';
 import '../../../domain/sport.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/kite_avatar.dart';
@@ -353,6 +356,10 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
             return _FeedCard(
               colors: colors,
               post: post,
+              // Il "2H AGO" della card si calcola al build da
+              // `post.startedAt` (E7.3): l'orologio arriva da
+              // [clockProvider] (N12) così un test lo può fissare.
+              now: ref.watch(clockProvider)(),
               // push, not go — preserves the Feed stack so back from Post
               // Detail returns here.
               onTap: () => context.push(KiteRoutes.post(post.id)),
@@ -483,6 +490,7 @@ class _FeedCard extends StatelessWidget {
   const _FeedCard({
     required this.colors,
     required this.post,
+    required this.now,
     required this.onTap,
     required this.onAvatarTap,
     required this.onSendIt,
@@ -491,6 +499,10 @@ class _FeedCard extends StatelessWidget {
 
   final KiteColors colors;
   final FeedPost post;
+
+  /// Istante di riferimento del "2H AGO" dell'header — iniettato dal parent
+  /// ([clockProvider]) invece di leggere `DateTime.now()` qui dentro.
+  final DateTime now;
   final VoidCallback onTap;
 
   /// T12 — tap avatar → mini profile sheet (contract: "tap avatar → mini
@@ -545,7 +557,12 @@ class _FeedCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _CardHeader(colors: colors, post: post, onAvatarTap: onAvatarTap),
+                  _CardHeader(
+                    colors: colors,
+                    post: post,
+                    now: now,
+                    onAvatarTap: onAvatarTap,
+                  ),
                   if (post.isSpotRecord)
                     _HeroRecordInline(colors: colors, post: post)
                   else ...[
@@ -577,10 +594,16 @@ class _FeedCard extends StatelessWidget {
 }
 
 class _CardHeader extends StatelessWidget {
-  const _CardHeader({required this.colors, required this.post, required this.onAvatarTap});
+  const _CardHeader({
+    required this.colors,
+    required this.post,
+    required this.now,
+    required this.onAvatarTap,
+  });
 
   final KiteColors colors;
   final FeedPost post;
+  final DateTime now;
   final VoidCallback onAvatarTap;
 
   @override
@@ -621,7 +644,8 @@ class _CardHeader extends StatelessWidget {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  '${post.spotName.toUpperCase()} · ${post.timeAgoLabel}',
+                  '${post.spotName.toUpperCase()} · '
+                  '${AppLocalizations.of(context).timeAgo(post.startedAt, now)}',
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,

@@ -21,6 +21,7 @@ import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/platform/watch_status.dart';
 import 'package:kite/ui/foundation/icons.dart';
+import 'package:kite/ui/foundation/l10n_ext.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/tokens.dart';
 import 'package:kite/ui/screens/gear/gear_screen.dart';
@@ -1301,7 +1302,15 @@ void main() {
         await tester.tap(find.text('SALVA'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Nome già in uso'), findsOneWidget);
+        // L'harness monta `en`: la copy esce dall'ARB, non da `data/`.
+        expect(
+          find.text(
+            lookupAppLocalizations(
+              const Locale('en'),
+            ).profileError(ProfileErrorCode.usernameTaken),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Modifica profilo'), findsOneWidget); // sheet still open
 
         // Dismiss before teardown.

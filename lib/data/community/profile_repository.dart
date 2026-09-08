@@ -73,15 +73,28 @@ class ProfileCounts {
   final int following;
 }
 
-/// Ready-to-show Italian copy a screen shows verbatim — same shape as
-/// `feed_repository.dart`'s `FeedValidationException`.
-class ProfileValidationException implements Exception {
-  const ProfileValidationException(this.message);
+/// Why a profile edit (or an avatar/report) was refused — the screen maps it
+/// to copy via `AppLocalizations.profileError` (E7.3); `data/` never carries
+/// prose.
+enum ProfileErrorCode {
+  usernameFormat,
+  usernameTaken,
+  usernameRejected,
+  displayNameLength,
+  invalidImage,
+  imageTooLarge,
+  invalidReport,
+}
 
-  final String message;
+/// Typed failure a screen maps to copy via `AppLocalizations.profileError` —
+/// same shape as `feed_repository.dart`'s `FeedValidationException`.
+class ProfileValidationException implements Exception {
+  const ProfileValidationException(this.code);
+
+  final ProfileErrorCode code;
 
   @override
-  String toString() => 'ProfileValidationException: $message';
+  String toString() => 'ProfileValidationException(${code.name})';
 }
 
 /// Thrown by [ProfileApi.claimUsername] on `profiles.username`'s unique
@@ -356,8 +369,8 @@ class SupabaseProfileApi implements ProfileApi {
 /// sniffers don't all fail gracefully on garbage input (some throw
 /// mid-parse, e.g. a `RangeError` from a truncated PSD-shaped header, rather
 /// than returning `null`), so every decode failure is caught here and
-/// re-thrown as the one honest, ready-to-show exception this function ever
-/// produces.
+/// re-thrown as the one honest, typed exception this function ever
+/// produces ([ProfileErrorCode.invalidImage]).
 Uint8List compressAvatarBytes(
   Uint8List sourceBytes, {
   int maxDimension = 512,
@@ -371,7 +384,7 @@ Uint8List compressAvatarBytes(
     decoded = null;
   }
   if (decoded == null) {
-    throw const ProfileValidationException('Immagine non valida.');
+    throw const ProfileValidationException(ProfileErrorCode.invalidImage);
   }
   final img.Image resized = (decoded.width > maxDimension || decoded.height > maxDimension)
       ? img.copyResize(
@@ -463,27 +476,25 @@ class ProfileRepository {
   /// Validates format client-side (fails fast, no round trip for an
   /// obviously-invalid value — same reasoning `FeedRepository.addComment`
   /// gives for its own length pre-check), then maps the server's two
-  /// possible rejections to the contract's exact required copy.
+  /// possible rejections to the contract's two required codes.
   Future<void> claimUsername({required String userId, required String username}) async {
     final String trimmed = username.trim().toLowerCase();
     if (!kUsernameFormatRe.hasMatch(trimmed)) {
-      throw const ProfileValidationException(
-        'Nome utente non valido — 3-20 caratteri, minuscole/numeri/underscore.',
-      );
+      throw const ProfileValidationException(ProfileErrorCode.usernameFormat);
     }
     try {
       await _api.claimUsername(userId: userId, username: trimmed);
     } on ProfileUsernameConflictException {
-      throw const ProfileValidationException('Nome già in uso');
+      throw const ProfileValidationException(ProfileErrorCode.usernameTaken);
     } on ProfileUsernameRejectedException {
-      throw const ProfileValidationException('Non consentito');
+      throw const ProfileValidationException(ProfileErrorCode.usernameRejected);
     }
   }
 
   Future<void> setDisplayName({required String userId, required String displayName}) async {
     final String trimmed = displayName.trim();
     if (trimmed.isEmpty || trimmed.length > 40) {
-      throw const ProfileValidationException('Il nome deve avere tra 1 e 40 caratteri.');
+      throw const ProfileValidationException(ProfileErrorCode.displayNameLength);
     }
     await _api.updateProfile(userId, {'display_name': trimmed});
   }
@@ -499,9 +510,7 @@ class ProfileRepository {
   /// Returns the final busted URL.
   Future<String> uploadAvatar({required String userId, required Uint8List bytes}) async {
     if (bytes.lengthInBytes > kMaxAvatarSourceBytes) {
-      throw const ProfileValidationException(
-        'Immagine troppo grande — scegline una più piccola.',
-      );
+      throw const ProfileValidationException(ProfileErrorCode.imageTooLarge);
     }
     final Uint8List compressed = await _compressAvatar(bytes);
     final String publicUrl = await _api.uploadAvatarBytes(userId: userId, bytes: compressed);
@@ -545,7 +554,7 @@ class ProfileRepository {
     required String reason,
   }) async {
     if (!_kValidTargetKinds.contains(targetKind) || !_kValidReasons.contains(reason)) {
-      throw const ProfileValidationException('Segnalazione non valida.');
+      throw const ProfileValidationException(ProfileErrorCode.invalidReport);
     }
     await _api.insertReport(
       reporterId: reporterId,
@@ -725,9 +734,9 @@ final miniProfileProvider = FutureProvider.autoDispose.family<MiniProfileData?, 
 });
 
 /// Claims [username] for the signed-in user, then refreshes [myProfileProvider].
-/// Throws [ProfileValidationException] — callers show `error.message`
-/// directly (same convention `feed_providers.dart`'s `addFeedComment`
-/// documents). No-op when signed out/offline.
+/// Throws [ProfileValidationException] — callers render `error.code` through
+/// `AppLocalizations.profileError` (same convention `feed_providers.dart`'s
+/// `addFeedComment` documents). No-op when signed out/offline.
 Future<void> claimUsernameAction(WidgetRef ref, String username) async {
   final ProfileRepository? repo = ref.read(profileRepositoryProvider);
   final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;

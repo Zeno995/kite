@@ -37,9 +37,11 @@ import '../../../domain/sport.dart';
 import '../../../domain/track_point.dart';
 import '../../../domain/units.dart';
 import '../../../domain/weather_utils.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../metrics/foil_metrics.dart';
 import '../../../platform/watch_status.dart';
 import '../../foundation/format.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/track_geometry.dart';
 import '../../foundation/typography.dart';
@@ -787,19 +789,6 @@ class _LastSessionCard extends ConsumerWidget {
   final bool isPB;
   final DateTime now;
 
-  String _relativeDayLabel() {
-    final DateTime a = DateTime(
-      session.startedAt.year,
-      session.startedAt.month,
-      session.startedAt.day,
-    );
-    final DateTime b = DateTime(now.year, now.month, now.day);
-    final int days = b.difference(a).inDays;
-    if (days <= 0) return 'TODAY';
-    if (days == 1) return 'YESTERDAY';
-    return '$days DAYS AGO';
-  }
-
   static String _durationLabel(int durationS) {
     final int h = durationS ~/ 3600;
     final int m = (durationS % 3600) ~/ 60;
@@ -897,7 +886,9 @@ class _LastSessionCard extends ConsumerWidget {
                         child: _SportBadge(
                           colors: colors,
                           sport: session.sport,
-                          dayLabel: _relativeDayLabel(),
+                          dayLabel: AppLocalizations.of(
+                            context,
+                          ).relativeDay(session.startedAt, now),
                         ),
                       ),
                     ],

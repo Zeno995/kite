@@ -30,9 +30,12 @@ import 'package:go_router/go_router.dart';
 import '../../../core/kite_log.dart';
 import '../../../data/community/feed_providers.dart';
 import '../../../data/community/feed_repository.dart';
+import '../../../data/providers.dart' show clockProvider;
 import '../../../data/remote/supabase_providers.dart';
 import '../../../domain/community_models.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
@@ -154,7 +157,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
       if (_composerController.text == raw) _composerController.clear();
       if (mounted) FocusScope.of(context).unfocus();
     } on FeedValidationException catch (e) {
-      if (mounted) _showToast(context, e.message);
+      if (mounted) _showToast(context, AppLocalizations.of(context).feedError(e.code));
     } catch (e, st) {
       // Prima esisteva solo il ramo di validazione: una rete caduta lasciava
       // un'eccezione async non gestita e nessun segnale all'utente (N297).
@@ -232,6 +235,9 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
           postCommentsProvider(widget.postId),
         );
         final FeedPost post = detail.post;
+        // Un solo istante per l'intero albero: header e commenti mostrano il
+        // "tempo fa" coerente fra loro (N12, orologio iniettabile).
+        final DateTime now = ref.watch(clockProvider)();
         final String? myId = ref.watch(authUserProvider).valueOrNull?.id;
         final bool isMine = myId != null && myId == post.authorId;
 
@@ -258,6 +264,9 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                         _Header(
                           colors: colors,
                           post: post,
+                          // "2H AGO" calcolato al build da `post.startedAt`
+                          // (E7.3); l'orologio arriva da [clockProvider].
+                          now: now,
                           onBack: () => _goBack(context),
                           onAvatarTap: () => showMiniProfileSheet(context, ref, userId: post.authorId),
                           // `blockUserAndRefreshFeed` is the one centralized
@@ -368,6 +377,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                                 _CommentRow(
                                   colors: colors,
                                   comment: comments.comments[i],
+                                  now: now,
                                   // N79 — il nome (e l'avatar) del
                                   // commentatore aprono il suo mini profilo,
                                   // come già l'header del post.
@@ -434,6 +444,7 @@ class _Header extends StatelessWidget {
   const _Header({
     required this.colors,
     required this.post,
+    required this.now,
     required this.onBack,
     required this.onAvatarTap,
     required this.onMore,
@@ -441,6 +452,10 @@ class _Header extends StatelessWidget {
 
   final KiteColors colors;
   final FeedPost post;
+
+  /// Istante di riferimento del "2H AGO" — iniettato dal parent
+  /// ([clockProvider]) invece di leggere `DateTime.now()` qui dentro.
+  final DateTime now;
   final VoidCallback onBack;
 
   /// T12 — tap avatar → mini profile sheet.
@@ -496,7 +511,8 @@ class _Header extends StatelessWidget {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      '${post.spotName.toUpperCase()} · ${post.timeAgoLabel}',
+                      '${post.spotName.toUpperCase()} · '
+                      '${AppLocalizations.of(context).timeAgo(post.startedAt, now)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -662,7 +678,9 @@ class _StatsRow extends StatelessWidget {
         Expanded(
           child: _StatCell(
             colors: colors,
-            value: post.ridingTimeLabel ?? '—',
+            value: post.durationS == null
+                ? '—'
+                : AppLocalizations.of(context).duration(post.durationS!),
             label: 'Riding',
           ),
         ),
@@ -899,12 +917,17 @@ class _CommentRow extends StatelessWidget {
   const _CommentRow({
     required this.colors,
     required this.comment,
+    required this.now,
     required this.onAuthorTap,
     required this.onMore,
   });
 
   final KiteColors colors;
   final Comment comment;
+
+  /// Istante di riferimento del "4H AGO" del commento — iniettato dal parent
+  /// ([clockProvider]), come per l'header del post.
+  final DateTime now;
 
   /// N79 — tap sull'avatar o sul nome apre il mini profilo di chi ha
   /// commentato, come già l'avatar dell'header del post.
@@ -969,7 +992,7 @@ class _CommentRow extends StatelessWidget {
                   ],
                   const SizedBox(width: 8),
                   Text(
-                    comment.timeAgoLabel,
+                    AppLocalizations.of(context).timeAgo(comment.createdAt, now),
                     style: TextStyle(
                       fontFamily: 'IBMPlexMono',
                       fontWeight: FontWeight.w400,

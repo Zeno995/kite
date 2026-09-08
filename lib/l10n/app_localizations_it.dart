@@ -87,4 +87,97 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get commonRetry => 'Riprova';
+
+  @override
+  String get timeAgoNow => 'ORA';
+
+  @override
+  String timeAgoMinutes(int n) {
+    return '$n MIN FA';
+  }
+
+  @override
+  String timeAgoHours(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n ORE FA',
+      one: '1 ORA FA',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String timeAgoDays(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n GIORNI FA',
+      one: '1 GIORNO FA',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String timeAgoWeeks(int n) {
+    return '$n SETT FA';
+  }
+
+  @override
+  String get relativeDayToday => 'OGGI';
+
+  @override
+  String get relativeDayYesterday => 'IERI';
+
+  @override
+  String relativeDayDaysAgo(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n GIORNI FA',
+      one: '1 GIORNO FA',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get errorCommentLength =>
+      'Il commento deve avere tra 1 e 500 caratteri.';
+
+  @override
+  String get errorCommentModerated => 'Linguaggio non consentito.';
+
+  @override
+  String get errorUsernameFormat =>
+      'Nome utente non valido — 3-20 caratteri, minuscole/numeri/underscore.';
+
+  @override
+  String get errorUsernameTaken => 'Nome già in uso';
+
+  @override
+  String get errorUsernameRejected => 'Non consentito';
+
+  @override
+  String get errorDisplayNameLength =>
+      'Il nome deve avere tra 1 e 40 caratteri.';
+
+  @override
+  String get errorInvalidImage => 'Immagine non valida.';
+
+  @override
+  String get errorImageTooLarge =>
+      'Immagine troppo grande — scegline una più piccola.';
+
+  @override
+  String get errorInvalidReport => 'Segnalazione non valida.';
+
+  @override
+  String get errorNoIdentityToken =>
+      'Apple non ha restituito un identity token.';
+
+  @override
+  String get errorNotAuthenticated => 'Non autenticato.';
+
+  @override
+  String get errorUnauthorized => 'Sessione scaduta — accedi di nuovo.';
 }

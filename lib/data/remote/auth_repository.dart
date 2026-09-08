@@ -69,18 +69,23 @@ class _GoTrueAuthClient implements AuthClient {
   Future<void> signOut() => _auth.signOut();
 }
 
+/// Why the Apple flow couldn't produce a Supabase session — the UI maps it
+/// to copy via `AppLocalizations.authError` (E7.3); `data/` never carries
+/// prose.
+enum AuthErrorCode { noIdentityToken }
+
 /// Thrown when Apple's own flow succeeds but doesn't hand back what Supabase
 /// needs (missing identity token) — distinct from
 /// [SignInWithAppleAuthorizationException] (Apple-side cancel/failure) and
 /// [AuthException] (Supabase-side rejection), but caught the same way by
 /// callers that just want "did it work".
 class AuthRepositoryException implements Exception {
-  const AuthRepositoryException(this.message);
+  const AuthRepositoryException(this.code);
 
-  final String message;
+  final AuthErrorCode code;
 
   @override
-  String toString() => 'AuthRepositoryException: $message';
+  String toString() => 'AuthRepositoryException(${code.name})';
 }
 
 /// Charset lifted from Supabase's own Sign in with Apple + Flutter guide —
@@ -176,9 +181,7 @@ class AuthRepository {
 
     final String? idToken = credential.identityToken;
     if (idToken == null) {
-      throw const AuthRepositoryException(
-        'Apple non ha restituito un identity token.',
-      );
+      throw const AuthRepositoryException(AuthErrorCode.noIdentityToken);
     }
 
     await _auth.signInWithIdToken(

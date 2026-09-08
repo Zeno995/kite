@@ -265,7 +265,7 @@ void main() {
           trackRef: 'me/s2.json.gz',
         ),
       )
-      ..failNextCall('downloadTrack', const SyncAuthException('401'));
+      ..failNextCall('downloadTrack', const SyncAuthException(SyncErrorCode.unauthorized, '401'));
 
     final SyncService svc = service(api);
     expect(await svc.pullOwnSessions(), 0);
@@ -335,7 +335,7 @@ void main() {
   test('401 sul gear mette in pausa il pull invece di essere inghiottito', () async {
     final FakeSyncApi api = FakeSyncApi()
       ..ownSessions.add(_ownSession(id: 's1', startedAt: DateTime.utc(2026, 8, 20, 10)))
-      ..failNextCall('fetchOwnGear', const SyncAuthException('401'));
+      ..failNextCall('fetchOwnGear', const SyncAuthException(SyncErrorCode.unauthorized, '401'));
 
     final SyncService svc = service(api);
     expect(await svc.pullOwnSessions(), 0);

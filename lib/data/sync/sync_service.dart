@@ -1061,7 +1061,7 @@ class SyncService {
 
     final String? userId = _currentUserId();
     if (userId == null) {
-      throw const SyncAuthException('Non autenticato.');
+      throw const SyncAuthException(SyncErrorCode.notAuthenticated);
     }
     // Proprietario catturato all'accodamento (N142): mai pubblicare la
     // sessione di un account sul profilo di un altro.
@@ -1166,7 +1166,7 @@ class SyncService {
 
     final String? userId = _currentUserId();
     if (userId == null) {
-      throw const SyncAuthException('Non autenticato.');
+      throw const SyncAuthException(SyncErrorCode.notAuthenticated);
     }
     // Stesso controllo di [_publish] (N142): un `update_session_meta`
     // accodato da un account e drenato con un altro loggato verrebbe
@@ -1221,7 +1221,7 @@ class SyncService {
 
     final String? userId = _currentUserId();
     if (userId == null) {
-      throw const SyncAuthException('Non autenticato.');
+      throw const SyncAuthException(SyncErrorCode.notAuthenticated);
     }
     final String? owner = row.publishedByUserId ?? entry.userId;
     if (owner != null && owner != userId) {
@@ -1269,7 +1269,7 @@ class SyncService {
   Future<void> _pushGearDelete(SyncOutboxData entry) async {
     final String? userId = _currentUserId();
     if (userId == null) {
-      throw const SyncAuthException('Non autenticato.');
+      throw const SyncAuthException(SyncErrorCode.notAuthenticated);
     }
     final String? owner = entry.userId;
     if (owner != null && owner != userId) {
@@ -1325,7 +1325,7 @@ class SyncService {
       return;
     }
     final String? userId = _currentUserId();
-    if (userId == null) throw const SyncAuthException('Non autenticato.');
+    if (userId == null) throw const SyncAuthException(SyncErrorCode.notAuthenticated);
     final String? owner = entry.userId;
     if (owner != null && owner != userId) {
       throw SyncOwnerMismatchException(owner);

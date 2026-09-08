@@ -16,6 +16,7 @@ import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/domain/community_models.dart';
 import 'package:kite/l10n/app_localizations.dart';
+import 'package:kite/ui/foundation/l10n_ext.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/widgets/kite_avatar.dart';
 import 'package:kite/ui/foundation/widgets/kite_card.dart';
@@ -274,7 +275,11 @@ void main() {
   final DateTime fixedNow = DateTime.utc(2026, 8, 4, 12);
 
   List<Override> repoOverride(FakeFeedApi api) => [
-    feedRepositoryProvider.overrideWithValue(FeedRepository(api, now: () => fixedNow)),
+    feedRepositoryProvider.overrideWithValue(FeedRepository(api)),
+    // E7.3: il "tempo fa" non è più precotto nel modello — la card lo
+    // formatta al build da `post.startedAt`, leggendo l'ora da
+    // [clockProvider].
+    clockProvider.overrideWithValue(() => fixedNow),
   ];
 
   group('FeedScreen (ui-spec §3 5.1) — offline/empty', () {
@@ -1301,7 +1306,13 @@ void main() {
       await tester.tap(find.byKey(const Key('postDetailSendButton')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Linguaggio non consentito.'), findsOneWidget);
+      // L'harness monta `en`: la copy esce dall'ARB, non da `data/`.
+      expect(
+        find.text(
+          lookupAppLocalizations(const Locale('en')).feedError(FeedErrorCode.moderated),
+        ),
+        findsOneWidget,
+      );
       // Never persisted — still just the original 2 seeded comments.
       expect(api.commentsBySession['feed-sofia-1'], hasLength(2));
       // The composer keeps the rejected text (not cleared) so the user can

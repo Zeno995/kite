@@ -31,7 +31,7 @@ class FeedPost {
     required this.authorName,
     required this.sport,
     required this.spotName,
-    required this.timeAgoLabel,
+    required this.startedAt,
     required this.isSpotRecord,
     required this.sendItCount,
     required this.commentCount,
@@ -41,7 +41,7 @@ class FeedPost {
     this.topSpeedKt,
     this.pumpPerMin,
     this.jumpsCount,
-    this.ridingTimeLabel,
+    this.durationS,
     this.captionIt,
     this.avatarUrl,
     this.reacted = false,
@@ -63,7 +63,11 @@ class FeedPost {
   final String? avatarUrl;
   final Sport sport;
   final String spotName;
-  final String timeAgoLabel;
+
+  /// `sessions.started_at`, UTC — the feed card formats "2H AGO" from it at
+  /// render time (`KiteL10n.timeAgo`, E7.3) so a language switch re-labels
+  /// cards that are already loaded, and `data/` carries no copy.
+  final DateTime startedAt;
 
   /// Selects the feed card's inline "hero jump card" variant (ui-spec §2
   /// "Feed card") instead of the 4-metric grid. Real posts (T10) never set
@@ -77,7 +81,10 @@ class FeedPost {
   final double? topSpeedKt;
   final int? pumpPerMin;
   final int? jumpsCount;
-  final String? ridingTimeLabel;
+
+  /// `sessions.duration_s` — rendered as `2H04` by `KiteL10n.duration`;
+  /// `null` only for the mock rows that never show a riding time.
+  final int? durationS;
   final String? captionIt;
   final int sendItCount;
   final int commentCount;
@@ -109,7 +116,7 @@ class FeedPost {
     authorName: authorName,
     sport: sport,
     spotName: spotName,
-    timeAgoLabel: timeAgoLabel,
+    startedAt: startedAt,
     isSpotRecord: isSpotRecord,
     sendItCount: sendItCount ?? this.sendItCount,
     commentCount: commentCount ?? this.commentCount,
@@ -119,7 +126,7 @@ class FeedPost {
     topSpeedKt: topSpeedKt,
     pumpPerMin: pumpPerMin,
     jumpsCount: jumpsCount,
-    ridingTimeLabel: ridingTimeLabel,
+    durationS: durationS,
     captionIt: captionIt,
     avatarUrl: avatarUrl,
     reacted: reacted ?? this.reacted,
@@ -133,7 +140,7 @@ class Comment {
     required this.authorId,
     required this.authorName,
     required this.isAuthor,
-    required this.timeAgoLabel,
+    required this.createdAt,
     required this.bodyText,
     this.avatarUrl,
   });
@@ -148,7 +155,10 @@ class Comment {
 
   /// `AUTHOR` badge — the comment is from the post's own author.
   final bool isAuthor;
-  final String timeAgoLabel;
+
+  /// `comments.created_at`, UTC — same reasoning as [FeedPost.startedAt]:
+  /// the row formats "4H AGO" at render time, the model carries no copy.
+  final DateTime createdAt;
   final String bodyText;
 }
 

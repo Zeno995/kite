@@ -183,8 +183,9 @@ abstract interface class FeedApi {
 
 /// Thrown by [FeedApi.addComment] when the server's moderation CHECK
 /// constraint rejected the body. [FeedRepository.addComment] maps this to
-/// the exact user-facing copy the contract requires ("Linguaggio non
-/// consentito").
+/// [FeedErrorCode.moderated], which the screen renders as the contract's
+/// required copy ("Linguaggio non consentito" / "That language isn’t
+/// allowed").
 class FeedModerationException implements Exception {
   const FeedModerationException([this.message]);
 
@@ -194,17 +195,21 @@ class FeedModerationException implements Exception {
   String toString() => 'FeedModerationException: ${message ?? 'rejected'}';
 }
 
-/// User-facing validation failure a screen shows verbatim (comment length
-/// 1..500 — checked client-side — or the banned-word rejection translated
-/// from [FeedModerationException]). [message] is ready-to-show Italian
-/// copy; screens never construct their own text for these two cases.
-class FeedValidationException implements Exception {
-  const FeedValidationException(this.message);
+/// What went wrong with a user-submitted comment — the UI maps it to copy
+/// via `AppLocalizations.feedError` (E7.3); `data/` never carries prose.
+enum FeedErrorCode { commentLength, moderated }
 
-  final String message;
+/// Validation failure on a user-submitted comment (length 1..500 — checked
+/// client-side — or the banned-word rejection translated from
+/// [FeedModerationException]). Carries only [code]: the screen turns it into
+/// localized copy, so a language switch re-labels the same failure.
+class FeedValidationException implements Exception {
+  const FeedValidationException(this.code);
+
+  final FeedErrorCode code;
 
   @override
-  String toString() => 'FeedValidationException: $message';
+  String toString() => 'FeedValidationException(${code.name})';
 }
 
 /// Contract's exact embed shape: `profiles!inner(...)` (a post's author must
@@ -381,13 +386,14 @@ class SupabaseFeedApi implements FeedApi {
 
 /// Orchestrates [FeedApi] into typed [FeedPost]/[Comment] values, owning
 /// every business rule the raw API doesn't: client-side block filtering
-/// (contract: "Filtro blocked lato client in più"), comment validation, and
-/// the time-ago/riding-time label formatting every screen relies on.
+/// (contract: "Filtro blocked lato client in più") and comment validation.
+/// Since E7.3 it no longer formats anything: the models carry raw
+/// timestamps/durations and the screens render them through `KiteL10n`,
+/// so this class needs no clock at all.
 class FeedRepository {
-  FeedRepository(this._api, {DateTime Function()? now}) : _now = now ?? DateTime.now;
+  FeedRepository(this._api);
 
   final FeedApi _api;
-  final DateTime Function() _now;
 
   static const int pageSize = 20;
 
@@ -431,10 +437,9 @@ class FeedRepository {
             userId: currentUserId,
             sessionIds: [for (final Map<String, dynamic> row in visibleRows) row['id'] as String],
           );
-    final DateTime now = _now();
     final List<FeedPost> posts = [
       for (final Map<String, dynamic> row in visibleRows)
-        _parsePost(row, now, reacted: reactedIds.contains(row['id'] as String)),
+        _parsePost(row, reacted: reactedIds.contains(row['id'] as String)),
     ];
     final FeedCursor? nextCursor = pageRows.isEmpty
         ? before
@@ -472,7 +477,7 @@ class FeedRepository {
       );
       reacted = reactedIds.contains(sessionId);
     }
-    return PostDetail(post: _parsePost(row, _now(), reacted: reacted), reacted: reacted);
+    return PostDetail(post: _parsePost(row, reacted: reacted), reacted: reacted);
   }
 
   Future<CommentPage> fetchComments(String sessionId, {CommentCursor? before, int? limit}) async {
@@ -484,10 +489,9 @@ class FeedRepository {
     );
     final bool hasOlder = rows.length > size;
     final List<Map<String, dynamic>> pageRows = hasOlder ? rows.sublist(0, size) : rows;
-    final DateTime now = _now();
     // Le righe arrivano dal più recente: la pagina si legge al contrario.
     final List<Comment> comments = [
-      for (final Map<String, dynamic> row in pageRows.reversed) _parseComment(row, now),
+      for (final Map<String, dynamic> row in pageRows.reversed) _parseComment(row),
     ];
     final CommentCursor? olderCursor = pageRows.isEmpty
         ? before
@@ -519,7 +523,8 @@ class FeedRepository {
   /// server's own CHECK is the same range, but failing fast client-side
   /// avoids a round trip for the common empty-composer case. Banned-word
   /// rejections only surface once the server checks them; both failure
-  /// modes throw [FeedValidationException] with ready-to-show copy.
+  /// modes throw [FeedValidationException] with a [FeedErrorCode] the screen
+  /// localizes.
   Future<void> addComment({
     required String sessionId,
     required String userId,
@@ -527,18 +532,18 @@ class FeedRepository {
   }) async {
     final String body = rawBody.trim();
     if (body.isEmpty || body.length > 500) {
-      throw const FeedValidationException('Il commento deve avere tra 1 e 500 caratteri.');
+      throw const FeedValidationException(FeedErrorCode.commentLength);
     }
     try {
       await _api.addComment(sessionId: sessionId, userId: userId, body: body);
     } on FeedModerationException {
-      throw const FeedValidationException('Linguaggio non consentito.');
+      throw const FeedValidationException(FeedErrorCode.moderated);
     }
   }
 
   // ── Parsing ──────────────────────────────────────────────────────────
 
-  FeedPost _parsePost(Map<String, dynamic> row, DateTime now, {bool reacted = false}) {
+  FeedPost _parsePost(Map<String, dynamic> row, {bool reacted = false}) {
     final Map<String, dynamic>? profile = _asMap(row['profiles']);
     final Map<String, dynamic>? metrics = _extractToOne(row['session_metrics']);
     final Map<String, dynamic>? spot = _extractToOne(row['spots']);
@@ -551,7 +556,7 @@ class FeedRepository {
       avatarUrl: profile?['avatar_url'] as String?,
       sport: Sport.fromName(row['sport'] as String),
       spotName: (spot?['name'] as String?) ?? '—',
-      timeAgoLabel: _timeAgoLabel(DateTime.parse(row['started_at'] as String).toUtc(), now),
+      startedAt: DateTime.parse(row['started_at'] as String).toUtc(),
       // No spot-record computation exists server-side in fase 2 — never
       // fabricated (see [FeedPost.isSpotRecord]'s doc comment).
       isSpotRecord: false,
@@ -566,7 +571,7 @@ class FeedRepository {
       // No pump-rate column exists in `session_metrics` — same reasoning.
       pumpPerMin: null,
       jumpsCount: (metrics?['jump_count'] as num?)?.toInt(),
-      ridingTimeLabel: _ridingTimeLabel(durationS),
+      durationS: durationS,
       captionIt: row['notes'] as String?,
       sendItCount: _extractCount(row['reactions']),
       commentCount: _extractCount(row['comments']),
@@ -574,7 +579,7 @@ class FeedRepository {
     );
   }
 
-  Comment _parseComment(Map<String, dynamic> row, DateTime now) {
+  Comment _parseComment(Map<String, dynamic> row) {
     final Map<String, dynamic>? profile = _asMap(row['profiles']);
     final Map<String, dynamic>? session = _asMap(row['sessions']);
     return Comment(
@@ -583,7 +588,7 @@ class FeedRepository {
       authorName: _authorName(profile),
       avatarUrl: profile?['avatar_url'] as String?,
       isAuthor: session != null && session['user_id'] == row['user_id'],
-      timeAgoLabel: _timeAgoLabel(DateTime.parse(row['created_at'] as String).toUtc(), now),
+      createdAt: DateTime.parse(row['created_at'] as String).toUtc(),
       bodyText: row['body'] as String,
     );
   }
@@ -627,30 +632,5 @@ class FeedRepository {
       if (first is Map) return (first['count'] as num?)?.toInt() ?? 0;
     }
     return 0;
-  }
-
-  /// `2H AGO`/`45M AGO`/`3D AGO`/`NOW` — mono-caption style token, matching
-  /// the existing all-caps `Nh AGO`/`N DAYS AGO` idiom already used
-  /// elsewhere in this codebase (`home_screen.dart`'s `_relativeDayLabel`),
-  /// not translated prose (same non-localized convention as `SSE`/`GUST 27`
-  /// wind labels).
-  static String _timeAgoLabel(DateTime from, DateTime now) {
-    final Duration diff = now.difference(from);
-    if (diff.inMinutes < 1) return 'NOW';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}M AGO';
-    if (diff.inHours < 24) return '${diff.inHours}H AGO';
-    if (diff.inDays < 7) return '${diff.inDays}D AGO';
-    return '${diff.inDays ~/ 7}W AGO';
-  }
-
-  /// `2H04` from a session's `duration_s` — identical format/logic to
-  /// `providers.dart`'s own `_durationLabel` (home_screen.dart), duplicated
-  /// rather than shared: `data/` doesn't depend on `ui/` in this codebase
-  /// (layering convention, see `sync_service.dart`'s `_kMsToKt` comment for
-  /// the same rationale).
-  static String _ridingTimeLabel(int durationS) {
-    final int h = durationS ~/ 3600;
-    final int m = (durationS % 3600) ~/ 60;
-    return '${h}H${m.toString().padLeft(2, '0')}';
   }
 }

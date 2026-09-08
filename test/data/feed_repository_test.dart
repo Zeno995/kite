@@ -211,7 +211,7 @@ void main() {
 
   setUp(() {
     api = FakeFeedApi();
-    repo = FeedRepository(api, now: () => fixedNow);
+    repo = FeedRepository(api);
   });
 
   group('fetchFeed — parsing', () {
@@ -249,7 +249,7 @@ void main() {
       expect(post.authorName, 'Marco Fadda');
       expect(post.sport, Sport.wing);
       expect(post.spotName, 'Lo Stagnone');
-      expect(post.timeAgoLabel, '2H AGO');
+      expect(post.startedAt, fixedNow.subtract(const Duration(hours: 2)));
       expect(post.isSpotRecord, isFalse);
       expect(post.heightM, 7.9);
       expect(post.airtimeS, isNull);
@@ -257,7 +257,7 @@ void main() {
       expect(post.topSpeedKt, 24.8);
       expect(post.pumpPerMin, isNull);
       expect(post.jumpsCount, 12);
-      expect(post.ridingTimeLabel, '2H04');
+      expect(post.durationS, 7440);
       expect(post.captionIt, 'Bella sessione');
       expect(post.sendItCount, 42);
       expect(post.commentCount, 7);
@@ -301,9 +301,9 @@ void main() {
       expect(post.foilTimeS, isNull);
       expect(post.topSpeedKt, isNull);
       expect(post.jumpsCount, isNull);
-      // durationS is a session-level field, always computable regardless of
+      // durationS is a session-level field, always present regardless of
       // whether metrics exist.
-      expect(post.ridingTimeLabel, isNotNull);
+      expect(post.durationS, isNotNull);
     });
 
     test('accepts a bare-map count aggregate as well as the list-of-one form', () async {
@@ -336,7 +336,7 @@ void main() {
       expect(post.commentCount, 0);
     });
 
-    test('time-ago label steps through minutes/hours/days', () async {
+    test('startedAt is parsed as UTC from started_at', () async {
       api.sessions.addAll([
         _row(
           id: 'now',
@@ -355,10 +355,11 @@ void main() {
         ),
       ]);
       final List<FeedPost> posts = (await repo.fetchFeed()).posts;
-      final Map<String, String> byId = {for (final p in posts) p.id: p.timeAgoLabel};
-      expect(byId['now'], 'NOW');
-      expect(byId['mins'], '45M AGO');
-      expect(byId['days'], '3D AGO');
+      final Map<String, DateTime> byId = {for (final p in posts) p.id: p.startedAt};
+      expect(byId['now'], fixedNow.subtract(const Duration(seconds: 10)));
+      expect(byId['mins'], fixedNow.subtract(const Duration(minutes: 45)));
+      expect(byId['days'], fixedNow.subtract(const Duration(days: 3)));
+      expect(byId['now']!.isUtc, isTrue);
     });
   });
 
@@ -488,7 +489,7 @@ void main() {
         ..sessions.add(_row(id: 'mia-privata', userId: 'me', visibility: 'private', startedAt: _t(3)))
         ..sessions.add(_row(id: 'mia-pubblica', userId: 'me', visibility: 'public', startedAt: _t(2)))
         ..sessions.add(_row(id: 'altrui', userId: 'marco', visibility: 'public', startedAt: _t(1)));
-      final FeedRepository repo = FeedRepository(api, now: () => _now);
+      final FeedRepository repo = FeedRepository(api);
 
       final FeedPage page = await repo.fetchFeed(currentUserId: 'me');
 
@@ -498,7 +499,7 @@ void main() {
     test('signed out: nessun filtro proprietario, la RLS resta l\'unico filtro', () async {
       final FakeFeedApi api = FakeFeedApi()
         ..sessions.add(_row(id: 'altrui', userId: 'marco', visibility: 'public', startedAt: _t(1)));
-      final FeedRepository repo = FeedRepository(api, now: () => _now);
+      final FeedRepository repo = FeedRepository(api);
 
       final FeedPage page = await repo.fetchFeed();
 
@@ -601,12 +602,12 @@ void main() {
       expect(api.commentsBySession['s1'], hasLength(1));
     });
 
-    test('translates a banned-word server rejection to the exact required copy', () async {
+    test('translates a banned-word server rejection to the moderated code', () async {
       api.sessions.add(_row(id: 's1', userId: 'author', startedAt: fixedNow.toIso8601String()));
       await expectLater(
         () => repo.addComment(sessionId: 's1', userId: 'me', rawBody: 'you are banned'),
         throwsA(
-          isA<FeedValidationException>().having((e) => e.message, 'message', 'Linguaggio non consentito.'),
+          isA<FeedValidationException>().having((e) => e.code, 'code', FeedErrorCode.moderated),
         ),
       );
     });
@@ -630,7 +631,7 @@ void main() {
     test('_parsePost popola avatarUrl dal profilo embeddato (N67)', () async {
       final FakeFeedApi api = FakeFeedApi()
         ..sessions.add(_sessionRow(id: 's1', userId: 'u1', avatarUrl: 'https://cdn/u1.jpg'));
-      final FeedRepository repo = FeedRepository(api, now: () => DateTime.utc(2026, 9, 5, 12));
+      final FeedRepository repo = FeedRepository(api);
 
       final FeedPage page = await repo.fetchFeed();
 
@@ -642,7 +643,7 @@ void main() {
       for (int i = 0; i < 60; i++) {
         api.commentRows.add(_commentRow(id: 'c$i', minutesAgo: 60 - i));
       }
-      final FeedRepository repo = FeedRepository(api, now: () => DateTime.utc(2026, 9, 5, 12));
+      final FeedRepository repo = FeedRepository(api);
 
       final CommentPage page = await repo.fetchComments('s1');
 

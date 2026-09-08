@@ -272,7 +272,7 @@ void main() {
       expect(api.callLog, isEmpty);
     });
 
-    test('maps a unique-violation conflict to the exact required copy', () async {
+    test('maps a unique-violation conflict to the usernameTaken code', () async {
       final FakeProfileApi api = FakeProfileApi()..takenUsernames.add('taken');
       final ProfileRepository repo = ProfileRepository(api);
 
@@ -280,11 +280,11 @@ void main() {
         await repo.claimUsername(userId: 'u1', username: 'taken');
         fail('expected ProfileValidationException');
       } on ProfileValidationException catch (e) {
-        expect(e.message, 'Nome già in uso');
+        expect(e.code, ProfileErrorCode.usernameTaken);
       }
     });
 
-    test('maps a banned-word CHECK violation to the exact required copy', () async {
+    test('maps a banned-word CHECK violation to the usernameRejected code', () async {
       final FakeProfileApi api = FakeProfileApi()..bannedUsernames.add('admin123');
       final ProfileRepository repo = ProfileRepository(api);
 
@@ -292,7 +292,7 @@ void main() {
         await repo.claimUsername(userId: 'u1', username: 'admin123');
         fail('expected ProfileValidationException');
       } on ProfileValidationException catch (e) {
-        expect(e.message, 'Non consentito');
+        expect(e.code, ProfileErrorCode.usernameRejected);
       }
     });
 

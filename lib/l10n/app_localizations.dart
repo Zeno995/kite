@@ -253,6 +253,126 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Retry'**
   String get commonRetry;
+
+  /// Feed/comment timestamp caption, less than a minute old: already uppercase mono, rendered verbatim.
+  ///
+  /// In en, this message translates to:
+  /// **'NOW'**
+  String get timeAgoNow;
+
+  /// Feed/comment timestamp caption, minutes bucket. Caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'{n}M AGO'**
+  String timeAgoMinutes(int n);
+
+  /// Feed/comment timestamp caption, hours bucket.
+  ///
+  /// In en, this message translates to:
+  /// **'{n}H AGO'**
+  String timeAgoHours(int n);
+
+  /// Feed/comment timestamp caption, days bucket (under a week).
+  ///
+  /// In en, this message translates to:
+  /// **'{n}D AGO'**
+  String timeAgoDays(int n);
+
+  /// Feed/comment timestamp caption, weeks bucket (a week and older).
+  ///
+  /// In en, this message translates to:
+  /// **'{n}W AGO'**
+  String timeAgoWeeks(int n);
+
+  /// Home last-session badge, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'TODAY'**
+  String get relativeDayToday;
+
+  /// No description provided for @relativeDayYesterday.
+  ///
+  /// In en, this message translates to:
+  /// **'YESTERDAY'**
+  String get relativeDayYesterday;
+
+  /// Home last-session badge, two days and older.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 DAY AGO} other{{n} DAYS AGO}}'**
+  String relativeDayDaysAgo(int n);
+
+  /// No description provided for @errorCommentLength.
+  ///
+  /// In en, this message translates to:
+  /// **'Comments must be 1 to 500 characters.'**
+  String get errorCommentLength;
+
+  /// No description provided for @errorCommentModerated.
+  ///
+  /// In en, this message translates to:
+  /// **'That language isn’t allowed.'**
+  String get errorCommentModerated;
+
+  /// No description provided for @errorUsernameFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid username — 3-20 characters, lowercase letters, digits, underscore.'**
+  String get errorUsernameFormat;
+
+  /// No description provided for @errorUsernameTaken.
+  ///
+  /// In en, this message translates to:
+  /// **'Username already taken'**
+  String get errorUsernameTaken;
+
+  /// No description provided for @errorUsernameRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Not allowed'**
+  String get errorUsernameRejected;
+
+  /// No description provided for @errorDisplayNameLength.
+  ///
+  /// In en, this message translates to:
+  /// **'The name must be 1 to 40 characters.'**
+  String get errorDisplayNameLength;
+
+  /// No description provided for @errorInvalidImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid image.'**
+  String get errorInvalidImage;
+
+  /// No description provided for @errorImageTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Image too large — pick a smaller one.'**
+  String get errorImageTooLarge;
+
+  /// No description provided for @errorInvalidReport.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid report.'**
+  String get errorInvalidReport;
+
+  /// No description provided for @errorNoIdentityToken.
+  ///
+  /// In en, this message translates to:
+  /// **'Apple didn’t return an identity token.'**
+  String get errorNoIdentityToken;
+
+  /// No description provided for @errorNotAuthenticated.
+  ///
+  /// In en, this message translates to:
+  /// **'Not signed in.'**
+  String get errorNotAuthenticated;
+
+  /// No description provided for @errorUnauthorized.
+  ///
+  /// In en, this message translates to:
+  /// **'Session expired — sign in again.'**
+  String get errorUnauthorized;
 }
 
 class _AppLocalizationsDelegate
