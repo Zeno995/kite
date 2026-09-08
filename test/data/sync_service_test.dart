@@ -1189,7 +1189,15 @@ void main() {
       expect(fake.fetchSessionMetaCalls, [id]);
     });
 
-    test('rifiuto con timestamp remoto nel futuro (clock avanti, valore clampato): ribump e convergenza', () async {
+    test('rifiuto con timestamp remoto nel futuro dell\'orologio locale: l\'edit altrui non viene sovrascritto', () async {
+      // Review E8.1 round 2, rilievo 2. Prima qui c'era un confronto
+      // passato/futuro fatto con l'orologio LOCALE: un timestamp remoto che
+      // cadeva nel futuro veniva letto come "artefatto del clamp, quindi
+      // roba nostra" e sovrascritto con un ribump. Ma nel futuro locale ci
+      // finisce anche l'edit genuino di un altro dispositivo — basta che il
+      // suo orologio sia avanti (il server lo clampa a now()+5min, non a
+      // now()) o che il nostro sia indietro. Adesso non esiste più nessun
+      // ramo che sovrascrive: il rifiuto ha una causa sola.
       final String id = await seedSession();
       final FakeSyncApi fake = FakeSyncApi();
       DateTime clock = DateTime.utc(2026, 3, 1, 8);
@@ -1207,39 +1215,68 @@ void main() {
       clock = clock.add(const Duration(minutes: 10));
       await service.updateMeta(id, notes: 'mia', visibility: 'followers');
 
-      // Il server ha un `client_updated_at` **nel futuro**: solo il clamp a
-      // now()+5min di una nostra scrittura fatta con l'orologio avanti può
-      // produrlo — nessun altro dispositivo scrive nel futuro.
-      final DateTime clamped = clock.add(const Duration(minutes: 5));
-      remoteEditedAt(fake, id, clamped, notes: 'nostra, con il clock avanti');
+      // L'altro telefono ha il clock avanti: il server ha clampato la sua
+      // scrittura a now()+5min, che per noi è ancora nel futuro.
+      final DateTime peerAt = clock.add(const Duration(minutes: 5));
+      remoteEditedAt(fake, id, peerAt, notes: 'scritta dall\'altro telefono');
 
       await service.drainOnce();
 
-      // Ribump appena oltre il valore clampato (non a `_now()`, che è più
-      // piccolo e verrebbe rifiutato identico), entry ancora in coda con
-      // l'errore registrato.
-      final SessionRow? afterRefusal = await db.sessionDao.sessionById(id);
-      expect(
-        afterRefusal!.clientUpdatedAt!.toUtc(),
-        clamped.add(const Duration(seconds: 1)),
-      );
-      final List<SyncOutboxData> queued = await db.select(db.syncOutbox).get();
-      expect(queued, hasLength(1));
-      expect(queued.single.kind, 'update_session_meta');
-      expect(queued.single.attempts, 1);
-      expect(queued.single.lastError, contains('SyncMetaStaleException'));
-      expect(await OutboxDao(db).dueEntries(clock), isEmpty); // in backoff
+      // Il contenuto remoto resta quello del peer.
+      expect(fake.sessions[id]!.notes, 'scritta dall\'altro telefono');
+      expect(fake.updateSessionMetaCalls, hasLength(1));
 
-      // Il tentativo successivo passa: la modifica dell'utente arriva al
-      // server invece di essere abbandonata.
-      clock = clock.add(const Duration(minutes: 10));
-      await service.drainOnce();
-      expect(fake.sessions[id]!.notes, 'mia');
-      expect(fake.updateSessionMetaCalls, hasLength(2));
+      // E la copia locale si allinea invece di ritentare: nessun ribump,
+      // nessuna entry che riprova finché non vince.
+      final SessionRow? row = await db.sessionDao.sessionById(id);
+      expect(row!.notes, 'scritta dall\'altro telefono');
+      expect(row.clientUpdatedAt!.toUtc(), peerAt);
       expect(await db.select(db.syncOutbox).get(), isEmpty);
     });
 
-    test('riga remota sparita: niente ribump ne\' retry infinito, la copia locale resta', () async {
+    test('orologio locale che torna indietro: la marca resta monotona e la scrittura passa', () async {
+      // L'altra metà dell'invariante (review E8.1 round 2, rilievo 2): la
+      // marca di revisione non è l'orologio nudo ma `max(now, precedente +
+      // 1s)`, quindi un clock che torna indietro non produce mai un
+      // timestamp che il server rifiuterebbe — e nessun rifiuto va quindi
+      // interpretato come "colpa del nostro orologio".
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      DateTime clock = DateTime.utc(2026, 3, 1, 8);
+      final SyncService service = SyncService(
+        db: db,
+        api: fake,
+        now: () => clock,
+        currentUserId: () => 'user-1',
+        autoDrain: false,
+      );
+
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+      expect(fake.sessions[id]!.clientUpdatedAt.toUtc(), DateTime.utc(2026, 3, 1, 8));
+
+      // NTP corregge una deriva: l'orologio torna indietro di un'ora.
+      clock = clock.subtract(const Duration(hours: 1));
+      await service.updateMeta(id, notes: 'scritta con il clock indietro');
+
+      final DateTime expected = DateTime.utc(2026, 3, 1, 8, 0, 1);
+      expect((await db.sessionDao.sessionById(id))!.clientUpdatedAt!.toUtc(), expected);
+
+      await service.drainOnce();
+
+      expect(fake.updateSessionMetaCalls.single.clientUpdatedAt.toUtc(), expected);
+      expect(fake.sessions[id]!.notes, 'scritta con il clock indietro');
+      // Nessun rifiuto: niente lettura di controllo, niente coda residua.
+      expect(fake.fetchSessionMetaCalls, isEmpty);
+      expect(await db.select(db.syncOutbox).get(), isEmpty);
+    });
+
+    test('riga remota sparita: la copia locale torna non pubblicata invece di restare divergente', () async {
+      // Review E8.1 round 2, rilievo 3: prima l'entry usciva dalla coda con
+      // il solo log e la riga restava `synced`/`publishedAt` per una
+      // sessione che sul server non c'è più — divergenza permanente e
+      // invisibile (`insertPulledSession` è insert-or-ignore, nessun pull
+      // l'avrebbe riallineata).
       final String id = await seedSession();
       final FakeSyncApi fake = FakeSyncApi();
       DateTime clock = DateTime.utc(2026, 3, 1, 8);
@@ -1268,10 +1305,16 @@ void main() {
 
       expect(fake.fetchSessionMetaCalls, [id]);
       expect(await db.select(db.syncOutbox).get(), isEmpty);
-      // Niente da riconciliare: la copia locale resta esattamente com'era.
+
       final SessionRow? row = await db.sessionDao.sessionById(id);
-      expect(row!.notes, 'nota mia');
-      expect(row.clientUpdatedAt!.toUtc(), DateTime.utc(2026, 3, 1, 9));
+      // Lo stato dice la verità: non è più pubblicata.
+      expect(row!.syncStatus, 'local');
+      expect(row.publishedAt, isNull);
+      expect(row.visibility, 'private');
+      expect(row.syncError, isNull);
+      // E niente è andato perso: note, feeling e traccia restano.
+      expect(row.notes, 'nota mia');
+      expect(row.trackJson, isNotEmpty);
     });
 
     test('modifica locale arrivata durante il push: l\'allineamento non la sovrascrive', () async {
@@ -1337,6 +1380,59 @@ void main() {
       expect(await db.select(db.syncOutbox).get(), isEmpty);
       // Nessuna lettura di controllo quando il server accetta.
       expect(fake.fetchSessionMetaCalls, isEmpty);
+    });
+
+    test('un update_session_meta che non passa resta parcheggiato con il suo errore, la sessione non diventa failed', () async {
+      // Review E8.1 round 2, rilievo 4: nel ramo generico di `_deadLetter`
+      // l'entry veniva rimossa e — a differenza di `publish_session` — non
+      // marcava nulla sulla riga, quindi il `last_error` spariva con lei e
+      // la modifica restava diversa da quella sul server senza che nessuno
+      // potesse più dirlo. Marcare la riga `failed` non è l'alternativa: la
+      // sessione È pubblicata, e Session Detail offrirebbe RIPORTA A LOCALE
+      // su una bugia.
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      DateTime clock = DateTime.utc(2026, 3, 1, 8);
+      final SyncService service = SyncService(
+        db: db,
+        api: fake,
+        now: () => clock,
+        currentUserId: () => 'user-1',
+        autoDrain: false,
+      );
+
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+
+      clock = clock.add(const Duration(hours: 1));
+      await service.updateMeta(id, notes: 'da salvare');
+      fake.failNextCall(
+        'updateSessionMeta',
+        const SyncPermanentException('42501', 'RLS'),
+      );
+      await service.drainOnce();
+
+      final OutboxDao outbox = OutboxDao(db);
+      final List<SyncOutboxData> parked =
+          await outbox.dueEntries(clock.add(const Duration(days: 2)));
+      expect(parked.map((e) => e.kind), ['update_session_meta']);
+      expect(parked.single.attempts, 0, reason: 'il parcheggio non consuma tentativi');
+      expect(parked.single.lastError, contains('42501'));
+      expect(await outbox.dueEntries(clock.add(const Duration(hours: 1))), isEmpty,
+          reason: 'parcheggiata a 24h, non riesigibile subito');
+
+      // La riga resta quella che è: pubblicata, sincronizzata, senza errore
+      // inventato addosso.
+      final SessionRow? row = await db.sessionDao.sessionById(id);
+      expect(row!.syncStatus, 'synced');
+      expect(row.publishedAt, isNotNull);
+      expect(row.syncError, isNull);
+
+      // E la modifica arriva davvero, al giro successivo.
+      clock = clock.add(kRemoteDeleteParkDelay);
+      await service.drainOnce();
+      expect(fake.sessions[id]!.notes, 'da salvare');
+      expect(await outbox.dueEntries(clock), isEmpty);
     });
   });
 }

@@ -175,16 +175,20 @@ class SyncAuthException implements Exception {
 
 /// Sollevata da `SyncService._pushMeta` quando `update_session_meta` ha
 /// riferito `0` righe **e** la lettura di controllo
-/// ([SyncApi.fetchSessionMeta]) ha mostrato un `client_updated_at` remoto nel
-/// futuro: l'unico modo in cui quel valore può esistere è il clamp a
-/// `now() + 5 min` applicato dalla RPC a una scrittura fatta con l'orologio
-/// avanti (E8.1). Non è un problema di autenticazione né un guasto di
-/// trasporto: il timestamp locale viene riportato al clock corrente e il
-/// backoff standard riprova, così entro quei cinque minuti la scrittura passa.
+/// ([SyncApi.fetchSessionMeta]) ha trovato la riga remota con un
+/// `client_updated_at` nullo: uno stato che la colonna (`not null`, scritta
+/// solo dalle RPC) non dovrebbe permettere, e che rende la LWW del server
+/// insoddisfacibile — nessuna scrittura potrà mai più passare.
 ///
-/// Il rifiuto con timestamp remoto **nel passato** non passa di qui: è la
-/// modifica più recente di un altro dispositivo, vince lei, e la riga locale
-/// si allinea invece di ritentare (vedi `SyncService._adoptRemoteMeta`).
+/// Non è un problema di autenticazione né un guasto di trasporto: l'entry
+/// consuma il backoff normale e finisce parcheggiata da `_deadLetter` con il
+/// suo `last_error`, invece di sparire in silenzio.
+///
+/// Il rifiuto ordinario — quello con un `client_updated_at` remoto valido —
+/// non passa di qui: è la modifica più recente di un altro dispositivo (le
+/// nostre non possono essere rifiutate, vedi `SyncService._stampAfter`),
+/// vince lei, e la riga locale si allinea invece di ritentare (vedi
+/// `SyncService._adoptRemoteMeta`).
 class SyncMetaStaleException implements Exception {
   const SyncMetaStaleException();
 

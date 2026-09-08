@@ -63,6 +63,37 @@ const String kKindUpdateSessionGear = 'update_session_gear';
 @visibleForTesting
 const String kKindDeleteGear = 'delete_gear';
 
+/// I `kind` che [SyncService._deadLetter] **non** butta via a tentativi
+/// esauriti: restano in coda con il loro `last_error` e riprovano una volta
+/// al giorno ([kRemoteDeleteParkDelay]). Il valore è la conseguenza da
+/// scrivere nel log, cioè che cosa resta storto finché non passano.
+///
+/// Il criterio è lo stesso per tutti e tre: sono richieste **idempotenti**
+/// (una DELETE per id, o un upsert dello stato locale corrente) il cui
+/// payload nessuno schema può rendere definitivamente invalido, quindi le
+/// condizioni che le fanno fallire a lungo sono deriva di schema o di
+/// permessi (`42501`, `42703`, `PGRST204`) — cose che un nuovo login o un
+/// aggiornamento server risolvono in ore o giorni. Rimuovere l'entry qui
+/// butterebbe via l'intento dell'utente, non solo il tentativo.
+///
+/// `update_session_meta` è entrato in questa lista alla review E8.1 round 2
+/// (rilievo 4): prima l'entry veniva rimossa e — a differenza di
+/// `publish_session` — non marcava nulla sulla riga, quindi il `last_error`
+/// spariva con lei e la modifica di note/feeling/visibilità restava diversa
+/// da quella sul server senza che nessuno potesse più dirlo. Marcare la riga
+/// `failed` non è l'alternativa: quella sessione **è** pubblicata davvero, e
+/// Session Detail mostrerebbe "pubblicazione non riuscita" con l'azione
+/// distruttiva RIPORTA A LOCALE — una bugia sullo stato della sessione. La
+/// superficie utente dedicata ("questa modifica non è ancora arrivata")
+/// resta il debito già a piano come **E4.18**, per tutti e tre i kind.
+const Map<String, String> _parkedKindConsequence = <String, String>{
+  kKindDeleteGear: 'il gear resta fuori dal quiver',
+  _kKindDeleteSessionRemote:
+      'la sessione resta privata in locale ma pubblicata sul server',
+  _kKindUpdateSessionMeta:
+      'i metadati locali restano diversi da quelli sul server',
+};
+
 // ---------------------------------------------------------------------------
 // Attese e limiti del worker (review E4.4 round 3, osservazione 5). Stanno
 // tutte qui invece che inline nei rami che le usano: erano tre valori sparsi
@@ -147,6 +178,38 @@ class SyncService {
   final SyncApi api;
   final OutboxDao _outboxDao;
   final DateTime Function() _now;
+
+  /// Timestamp da scrivere in `sessions.clientUpdatedAt` per una riga che
+  /// portava già [previous]: **mai** minore o uguale a quello, anche se
+  /// l'orologio del telefono nel frattempo è tornato indietro (fuso
+  /// cambiato a mano, NTP che corregge una deriva, ripristino da backup).
+  ///
+  /// È metà dell'invariante su cui `_pushMeta` risolve un rifiuto della LWW
+  /// senza consultare l'orologio locale (review E8.1 round 2, rilievo 2).
+  /// L'altra metà è server-side: `publish_session` e le due firme di
+  /// `update_session_meta` memorizzano `least(valore, now() + 5 min)`, cioè
+  /// un valore sempre **minore o uguale** a quello spedito. Messe insieme:
+  ///
+  /// - il valore memorizzato dal server è `<=` dell'ultimo che questo
+  ///   dispositivo ha spedito (clamp) e `<=` di `now() + 5 min` (clamp);
+  /// - il prossimo che spedisce è `>` dell'ultimo spedito (questo metodo:
+  ///   la riga locale conserva il valore *spedito*, non quello clampato);
+  ///
+  /// quindi la LWW del server (`client_updated_at <= least(inviato,
+  /// now() + 5 min)`) è sempre soddisfatta per le nostre stesse scritture.
+  /// Un rifiuto vuol dire allora una cosa sola: **un altro dispositivo ha
+  /// scritto dopo di noi**. Nessun confronto passato/futuro, nessun ribump,
+  /// nessuna finestra in cui l'edit altrui venga scambiato per un artefatto
+  /// del clamp e sovrascritto.
+  ///
+  /// Il passo è di un secondo perché la colonna drift è un epoch in secondi:
+  /// sotto quella soglia il round-trip non distinguerebbe i due valori.
+  DateTime _stampAfter(DateTime? previous) {
+    final DateTime now = _now();
+    if (previous == null) return now;
+    final DateTime floor = previous.add(const Duration(seconds: 1));
+    return now.isAfter(floor) ? now : floor;
+  }
 
   /// Signed-in Supabase user id, or `null` when signed out/offline. Read
   /// live at drain time (not cached at construction) — the same
@@ -501,10 +564,12 @@ class SyncService {
       }
 
       final DateTime now = _now();
+      // Monotono per sessione, non l'orologio nudo: vedi [_stampAfter].
+      final DateTime stamp = _stampAfter(row.clientUpdatedAt);
       await (db.update(db.sessions)..where((t) => t.id.equals(id))).write(
         SessionsCompanion(
           visibility: Value(visibility),
-          clientUpdatedAt: Value(now),
+          clientUpdatedAt: Value(stamp),
           publishedAt: Value(row.publishedAt ?? now),
           publishedByUserId: Value(userId),
           syncStatus: const Value('queued'),
@@ -600,7 +665,7 @@ class SyncService {
           syncStatus: const Value('queued'),
           syncError: const Value(null),
           publishedByUserId: Value(owner),
-          clientUpdatedAt: Value(now),
+          clientUpdatedAt: Value(_stampAfter(row.clientUpdatedAt)),
         ),
       );
       await _outboxDao.removeByRef(kind: _kKindPublishSession, refId: id);
@@ -667,7 +732,7 @@ class SyncService {
           syncStatus: const Value('local'),
           publishedAt: const Value(null),
           visibility: const Value('private'),
-          clientUpdatedAt: Value(now),
+          clientUpdatedAt: Value(_stampAfter(row.clientUpdatedAt)),
         ),
       );
       await _outboxDao.removeFor(refId: id);
@@ -710,7 +775,10 @@ class SyncService {
       clearFeeling: clearFeeling,
       visibility: visibility,
       gearIds: gearIds,
-      now: now,
+      // La marca della revisione è monotona per sessione ([_stampAfter]);
+      // `now` resta l'orologio, ed è quello che l'outbox usa per decidere
+      // quando l'entry è dovuta.
+      now: _stampAfter(row.clientUpdatedAt),
     );
 
     if (row.publishedAt == null) return;
@@ -784,7 +852,7 @@ class SyncService {
       conditionsJson: conditionsJson == null
           ? const Value.absent()
           : Value(conditionsJson),
-      clientUpdatedAt: Value(now),
+      clientUpdatedAt: Value(_stampAfter(row.clientUpdatedAt)),
     );
 
     if (row.publishedAt == null) return;
@@ -976,38 +1044,36 @@ class SyncService {
   /// la sessione smette di consumare tentativi e la UI (E1.6) può offrire
   /// "riprova" o "annulla" invece di lasciarla per sempre a "In coda…".
   ///
-  /// Eccezione: le **cancellazioni remote** (`delete_gear`,
-  /// `delete_session_remote`) non vanno mai in dead-letter (review E4.4
-  /// round 2, rilievo 2 per il gear; review E4.7 round 1, rilievo 2 per la
-  /// sessione). Rimuovere l'entry qui butta via l'intento, non solo la
+  /// Eccezione: i kind di [_parkedKindConsequence] — le due cancellazioni
+  /// remote (review E4.4 round 2, rilievo 2 per il gear; review E4.7 round 1,
+  /// rilievo 2 per la sessione) e `update_session_meta` (review E8.1 round 2,
+  /// rilievo 4). Rimuovere l'entry qui butta via l'intento, non solo la
   /// notifica: per il gear toglieva anche il filtro del pull e l'attrezzo
   /// rientrava nel quiver da solo; per la sessione la copia remota resta in
   /// feed/leaderboard/profilo mentre la riga locale è già `local`/`private`,
   /// e l'utente non può nemmeno riprovare ([unpublishSession] esce subito su
-  /// una riga già `local` e mai pubblicata). In nessuno dei due casi c'è una
-  /// riga locale da marcare `failed` come per le pubblicazioni.
+  /// una riga già `local` e mai pubblicata); per i metadati spariva con
+  /// l'entry anche il `last_error`, unica traccia del fatto che la modifica
+  /// non è arrivata. Per nessuno dei tre c'è una riga locale da marcare
+  /// `failed` come per le pubblicazioni — la sessione dei metadati **è**
+  /// pubblicata davvero, e marcarla `failed` sarebbe una bugia (vedi
+  /// [_parkedKindConsequence]).
   ///
   /// L'entry viene quindi *parcheggiata* invece che rimossa: `attempts` non
   /// avanza (come per il mismatch di proprietario) e `nextRetryAt` va a
   /// [kRemoteDeleteParkDelay], così il tentativo si ripete al massimo una
-  /// volta al giorno finché non passa. È sicuro perché entrambe sono DELETE
-  /// per id, idempotenti e senza payload: nessun vincolo di schema può
-  /// renderle definitivamente impossibili. I codici "permanenti" che possono
-  /// davvero incontrare sono deriva di schema/permessi (`42501`, `42703`,
-  /// `PGRST204`) — condizioni che un aggiornamento server o un nuovo login
-  /// risolvono, per cui riprovare più tardi è la risposta giusta e
-  /// abbandonare è quella sbagliata. Il mismatch di proprietario ha già il suo
-  /// parcheggio dedicato e non arriva qui, e una `delete_session_remote`
+  /// volta al giorno finché non passa. Il mismatch di proprietario ha già il
+  /// suo parcheggio dedicato e non arriva qui, e una `delete_session_remote`
   /// superata da una ripubblicazione viene scartata da [_deleteRemote], non
   /// parcheggiata all'infinito.
   ///
-  /// Resta vero che non esiste ancora una superficie utente per "la
-  /// cancellazione non è passata": lo stato non è perso — l'intento resta in
-  /// coda, il gear resta fuori dal quiver, la sessione resta privata in
-  /// locale, il log è `KiteLog.e` — ma l'utente non lo vede. È la stessa
-  /// lacuna delle sessioni `failed`, che E1.6 ha reso visibili solo dentro il
-  /// Session Detail. Debito a piano come **E4.18** (review E4.4 round 3,
-  /// osservazione 4), ora con due kind da coprire.
+  /// Resta vero che non esiste ancora una superficie utente per "non è
+  /// passata": lo stato non è perso — l'intento resta in coda, il gear resta
+  /// fuori dal quiver, la sessione resta privata in locale, i metadati
+  /// restano quelli che l'utente vede, il log è `KiteLog.e` — ma l'utente non
+  /// lo vede. È la stessa lacuna delle sessioni `failed`, che E1.6 ha reso
+  /// visibili solo dentro il Session Detail. Debito a piano come **E4.18**
+  /// (review E4.4 round 3, osservazione 4), ora con tre kind da coprire.
   Future<void> _deadLetter(
     SyncOutboxData entry,
     Object error, {
@@ -1016,11 +1082,8 @@ class SyncService {
     final String reason = attempts == null
         ? error.toString()
         : 'Tentativi esauriti ($attempts): $error';
-    if (entry.kind == kKindDeleteGear ||
-        entry.kind == _kKindDeleteSessionRemote) {
-      final String consequence = entry.kind == kKindDeleteGear
-          ? 'il gear resta fuori dal quiver'
-          : 'la sessione resta privata in locale ma pubblicata sul server';
+    final String? consequence = _parkedKindConsequence[entry.kind];
+    if (consequence != null) {
       KiteLog.e(
         'sync',
         '${entry.kind}:${entry.refId} non passa — $reason; riprovo fra '
@@ -1176,10 +1239,9 @@ class SyncService {
     }
     // Stesso controllo di [_publish] (N142): un `update_session_meta`
     // accodato da un account e drenato con un altro loggato verrebbe
-    // rifiutato dalla RLS, e [_deadLetter] non marca nulla sulla riga per
-    // questo `kind` — la modifica di note/feeling sparirebbe in silenzio.
-    // Parcheggiata invece: nessun tentativo consumato, riprovata al
-    // ritorno del proprietario.
+    // rifiutato dalla RLS, cioè consumerebbe tentativi per un motivo che non
+    // dipende dall'entry. Parcheggiata invece: nessun tentativo consumato,
+    // riprovata al ritorno del proprietario.
     final String? owner = row.publishedByUserId ?? entry.userId;
     if (owner != null && owner != userId) {
       throw SyncOwnerMismatchException(owner);
@@ -1201,74 +1263,78 @@ class SyncService {
     if (updated > 0) return;
 
     // LWW rifiutato (N148): il server ha un `client_updated_at` più recente
-    // del nostro, e finora questa RPC lo taceva — la modifica spariva dalla
-    // coda come se fosse passata. Prima di toccare qualunque timestamp
-    // chiediamo al server *perché* ha rifiutato: le due cause possibili si
-    // curano in modi opposti e trattarle allo stesso modo (ribump + retry
-    // per entrambe) fa vincere "chi ritenta per ultimo" invece di "chi ha
-    // scritto per ultimo" — cioè butta via l'edit di un altro dispositivo
-    // che il server stava conservando correttamente (review E8.1 round 1,
-    // rilievo 2).
+    // di quello che abbiamo appena spedito, e finora questa RPC lo taceva —
+    // la modifica spariva dalla coda come se fosse passata.
+    //
+    // Perché il rifiuto ha **una sola** causa possibile: le nostre stesse
+    // scritture non possono produrlo. Il server clampa ogni
+    // `client_updated_at` a `now() + 5 min` (`publish_session` da
+    // 20260908100000, le due firme di `update_session_meta` da
+    // 20260906150000), quindi il valore memorizzato è sempre `<=` di quello
+    // che abbiamo spedito; e ogni nostro invio successivo è `>` del
+    // precedente ([_stampAfter]). Vedi la dimostrazione lì. Resta quindi
+    // solo: **un altro dispositivo ha scritto dopo di noi**.
+    //
+    // Il confronto passato/futuro che stava qui prima (review E8.1 round 1)
+    // usava invece l'orologio locale, e con un clock indietro — o con un
+    // peer avanti, il cui valore clampato cade fino a cinque minuti nel
+    // futuro — leggeva l'edit genuino altrui come artefatto del clamp e lo
+    // sovrascriveva (review E8.1 round 2, rilievo 2). Non c'è più nessun
+    // ramo che sovrascrive: se il server ha qualcosa di più recente, quello
+    // vince, punto.
     final RemoteSessionMeta? remote = await api.fetchSessionMeta(row.id);
     if (remote == null) {
-      // La riga remota non c'è più (cancellata da un altro dispositivo):
-      // non esistono metadati remoti da sovrascrivere né da riconciliare, e
-      // nessun retry potrà mai farla tornare. L'entry esce dalla coda, ma
-      // senza perdere nulla: la copia locale resta esattamente com'è.
-      KiteLog.w(
-        'sync',
-        'update_session_meta: la sessione ${row.id} non esiste più sul '
-            'server, modifica dei metadati non applicabile',
+      await _demoteToLocal(row);
+      return;
+    }
+    if (remote.clientUpdatedAt == null) {
+      // Riga remota anomala: la colonna è `not null` e la scrivono solo
+      // `publish_session`/`update_session_meta`, quindi non dovrebbe
+      // esistere. Se esistesse, la LWW della RPC non sarebbe mai
+      // soddisfatta e nessuna scrittura potrebbe più passare. Non
+      // inventiamo un timestamp per forzarla: l'entry consuma il backoff
+      // normale e finisce in dead-letter (parcheggiata, vedi [_deadLetter])
+      // con il suo `last_error`, invece di sparire in silenzio.
+      throw const SyncMetaStaleException();
+    }
+    await _adoptRemoteMeta(row, remote);
+  }
+
+  /// La sessione non esiste più sul server (cancellata da un altro
+  /// dispositivo mentre questa modifica dei metadati era in coda).
+  ///
+  /// Prima qui c'era solo un `KiteLog.w` e l'entry usciva dalla coda: la
+  /// riga locale restava `publishedAt`/`synced`, cioè continuava a dire
+  /// "pubblicata" per una sessione che sul server non c'è più, e nessun pull
+  /// l'avrebbe mai riallineata (`insertPulledSession` è insert-or-ignore).
+  /// Divergenza permanente e invisibile (review E8.1 round 2, rilievo 3).
+  ///
+  /// Ora la riga viene riportata allo stato che descrive la realtà — locale,
+  /// non pubblicata, privata — esattamente come fa [unpublishSession], ma
+  /// senza accodare la DELETE remota: non c'è più niente da cancellare.
+  /// Nessun dato perso: traccia, metriche, note e feeling restano dove sono,
+  /// e la sessione ricompare in Session Detail con il bottone PUBBLICA. Le
+  /// altre entry in coda per questa sessione presuppongono tutte la riga
+  /// remota che non c'è: vanno via con lei.
+  Future<void> _demoteToLocal(SessionMeta row) async {
+    await db.transaction(() async {
+      await (db.update(db.sessions)..where((t) => t.id.equals(row.id))).write(
+        SessionsCompanion(
+          syncStatus: const Value('local'),
+          publishedAt: const Value(null),
+          visibility: const Value('private'),
+          syncError: const Value(null),
+          clientUpdatedAt: Value(_stampAfter(row.clientUpdatedAt)),
+        ),
       );
-      return;
-    }
-
-    final DateTime? remoteTs = remote.clientUpdatedAt;
-    if (remoteTs != null && !remoteTs.isAfter(_now())) {
-      // Causa 1 — un altro dispositivo ha scritto **dopo** di noi (il suo
-      // timestamp è più recente del nostro ma non è nel futuro, quindi non
-      // può essere un artefatto del clamp). La LWW dice che vince lui: la
-      // copia locale si allinea al server invece di ritentare con un
-      // timestamp ribumpato, che sovrascriverebbe con contenuto più vecchio
-      // una modifica genuinamente più nuova.
-      //
-      // È anche la chiusura del secondo buco (review E8.1 round 1, rilievo
-      // 3): l'entry se ne va, ma non lascia dietro una divergenza muta —
-      // `insertPulledSession` è insert-or-ignore e nessun pull successivo
-      // avrebbe mai riallineato questa riga.
-      await _adoptRemoteMeta(row, remote);
-      return;
-    }
-
-    // Causa 2 — il `client_updated_at` remoto è nel futuro (o assente su una
-    // riga anomala). Un valore futuro può venire solo dal clamp a
-    // `now() + 5 min` che la RPC applica a una scrittura fatta con
-    // l'orologio avanti: nessun altro dispositivo può averlo prodotto, ed è
-    // quindi una nostra scrittura *precedente* che sta bloccando una
-    // modifica genuinamente più recente. Qui il ribump è legittimo, e va
-    // fatto **appena oltre** quel valore: portarlo solo a `_now()` non
-    // basterebbe (è più piccolo di un timestamp futuro, il rifiuto si
-    // ripeterebbe identico) e aspettare che il clock lo superi lo farebbe
-    // scambiare per l'edit di un altro dispositivo. Un secondo oltre è
-    // sufficiente (ed è il minimo che la colonna locale sappia distinguere:
-    // drift la salva come epoch in secondi); il server clampa comunque a
-    // `now() + 5 min`, quindi nessuno può "prenotare" il futuro. Nessun
-    // abbandono anticipato: se anche così non passasse, a tentativi esauriti
-    // l'entry finisce in dead-letter come tutte le altre, con il suo
-    // `last_error` — non con un `return` muto a metà strada (review E8.1
-    // round 1, rilievo 3).
-    final DateTime bumped = remoteTs == null
-        ? _now()
-        : remoteTs.add(const Duration(seconds: 1));
-    await (db.update(db.sessions)..where((t) => t.id.equals(row.id)))
-        .write(SessionsCompanion(clientUpdatedAt: Value(bumped)));
+      await _outboxDao.removeFor(refId: row.id);
+    });
     KiteLog.w(
       'sync',
-      'update_session_meta: la sessione ${row.id} ha sul server un '
-          'client_updated_at ${remoteTs == null ? 'nullo' : 'nel futuro ($remoteTs)'}; '
-          'timestamp locale portato a $bumped, riprovo',
+      'update_session_meta: la sessione ${row.id} non esiste più sul server '
+          '(cancellata da un altro dispositivo); la copia locale torna non '
+          'pubblicata invece di restare divergente',
     );
-    throw const SyncMetaStaleException();
   }
 
   /// La copia locale cede alla versione del server (LWW): scrive sulla riga
