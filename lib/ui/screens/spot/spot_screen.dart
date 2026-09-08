@@ -219,6 +219,7 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
                       wind: weather?.now,
                       weatherFailed: weatherFailed,
                       loading: weatherLoading,
+                      staleMinutes: weather?.staleMinutes,
                     ),
                     const SizedBox(height: KiteSpacing.s3),
                     _ForecastCard(
@@ -368,6 +369,7 @@ class _NowHeroCard extends StatelessWidget {
     required this.wind,
     required this.loading,
     this.weatherFailed = false,
+    this.staleMinutes,
   });
 
   final KiteColors colors;
@@ -382,16 +384,22 @@ class _NowHeroCard extends StatelessWidget {
   /// spot non abbia previsioni (A10).
   final bool weatherFailed;
 
+  /// Età del dato quando arriva dalla cache del server (A79): dichiararla è
+  /// l'unico modo onesto di mostrarlo.
+  final int? staleMinutes;
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final WindNow? w = wind;
+    final int? stale = staleMinutes;
     final String caption = w != null
         ? [
             l10n.spotWindDetailCaption(w.gustKt),
             if (w.dirDeg != null) '${w.dirLabel} ${w.dirDeg}°' else w.dirLabel,
             if (w.tempC != null) '${w.tempC}°C',
             if (w.tideM != null) l10n.spotTideCaption('${w.tideM}'),
+            if (stale != null) l10n.staleWeatherCaption(stale),
           ].join(' · ')
         : (loading
               ? l10n.homeWeatherLoading

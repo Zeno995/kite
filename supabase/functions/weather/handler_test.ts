@@ -303,3 +303,54 @@ Deno.test('serie disallineate: 502 reason "mapping" e cache non scritta', async 
   assertEquals(h.store.writes.length, 0);
   assertStringIncludes(String(h.logs[0].detail.message), 'wind_speed_10m');
 });
+
+// --- fallback sulla cache stantia invece del 502 (A79) ---
+
+Deno.test('upstream giù + cache di 31 minuti: 200 stale invece di 502', async () => {
+  const at = new Date(NOW.getTime() - 31 * 60_000).toISOString();
+  const store = new FakeCacheStore({ payload: payload(at), fetchedAt: at });
+  const h = harness(() => Promise.resolve(new Response('nope', { status: 503 })), store);
+
+  const res = await handleWeather(get(), h.deps);
+  const body = await res.json();
+
+  assertEquals(res.status, 200);
+  assertEquals(body.cached, true);
+  assertEquals(body.stale, true);
+  assertEquals(body.fetchedAt, at);
+  assertEquals(body.hourly.length, 1);
+  // Il fallback non nasconde la causa: resta la riga di log.
+  assertEquals(h.logs[0].detail.reason, 'status');
+  assertEquals(h.logs[0].detail.servedStale, true);
+});
+
+Deno.test('la fetch che va in timeout ricade sulla cache stantia', async () => {
+  const at = new Date(NOW.getTime() - 45 * 60_000).toISOString();
+  const store = new FakeCacheStore({ payload: payload(at), fetchedAt: at });
+  const h = harness(() => Promise.reject(new DOMException('Signal timed out.', 'TimeoutError')), store);
+
+  const res = await handleWeather(get(), h.deps);
+
+  assertEquals(res.status, 200);
+  assertEquals((await res.json()).stale, true);
+});
+
+Deno.test('cache più vecchia di 6 ore: si torna al 502, mai un forecast di ieri', async () => {
+  const at = new Date(NOW.getTime() - 7 * 60 * 60 * 1000).toISOString();
+  const store = new FakeCacheStore({ payload: payload(at), fetchedAt: at });
+  const h = harness(() => Promise.resolve(new Response('nope', { status: 503 })), store);
+
+  const res = await handleWeather(get(), h.deps);
+
+  assertEquals(res.status, 502);
+  assertEquals((await res.json()).reason, 'status');
+});
+
+Deno.test('senza nulla in cache resta il 502', async () => {
+  const h = harness(() => Promise.resolve(new Response('nope', { status: 503 })));
+
+  const res = await handleWeather(get(), h.deps);
+
+  assertEquals(res.status, 502);
+  assertEquals(h.logs[0].detail.servedStale, false);
+});

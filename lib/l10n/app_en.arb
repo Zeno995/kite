@@ -1499,6 +1499,24 @@
       }
     }
   },
+  "weatherStaleMinutesCaption": "DATA FROM {n} MIN AGO",
+  "@weatherStaleMinutesCaption": {
+    "description": "Caption appended to the Home/Spot wind line when the Edge Function served its own cache because Open-Meteo was down (A79): it says how old the forecast is instead of passing it off as current. Caption style: already uppercase.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "weatherStaleHoursCaption": "{n, plural, =1{DATA FROM 1 H AGO} other{DATA FROM {n} H AGO}}",
+  "@weatherStaleHoursCaption": {
+    "description": "Same stale-forecast caption once the data is an hour old or more.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "a11yHourlyWindUnavailable": "Hourly forecast unavailable.",
   "@a11yHourlyWindUnavailable": {
     "description": "Spoken summary of the hourly forecast strip (N272) when there is no hour to read: it says so instead of inventing a window (data honesty)."

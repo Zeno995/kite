@@ -72,15 +72,22 @@ class _FlakySpotApiForScreen implements SpotApi {
 }
 
 class _FakeWeatherApi implements WeatherApi {
-  _FakeWeatherApi(this.hourly);
+  _FakeWeatherApi(this.hourly, {this.stale = false, this.fetchedAt});
 
   final List<Map<String, dynamic>> hourly;
+
+  /// Payload servito dalla cache della Edge Function, con l'istante in cui il
+  /// forecast è stato preso da Open-Meteo (A79).
+  final bool stale;
+  final DateTime? fetchedAt;
 
   @override
   Future<WeatherPayload> fetchHourly({required double lat, required double lon}) async => WeatherPayload(
     hourly: hourly,
     utcOffsetSeconds: _kSpotOffsetSeconds,
     timezone: 'Europe/Rome',
+    stale: stale,
+    fetchedAt: fetchedAt,
   );
 }
 
@@ -294,13 +301,15 @@ void main() {
       required Map<String, dynamic> spotRow,
       required List<Map<String, dynamic>> hourly,
       DateTime? now,
+      bool stale = false,
+      DateTime? fetchedAt,
     }) {
       final _FakeSpotApi spotApi = _FakeSpotApi(spotRow);
       return [
         spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi)),
         weatherRepositoryProvider.overrideWithValue(
           WeatherRepository(
-            _FakeWeatherApi(hourly),
+            _FakeWeatherApi(hourly, stale: stale, fetchedAt: fetchedAt),
             SpotRepository(spotApi),
             now: now == null ? null : () => now,
           ),
@@ -362,6 +371,29 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(_en.homeBestWindowCaption('17:00', '18:00')), findsOneWidget);
+    });
+
+    testWidgets('un dato servito dalla cache stantia lo dichiara nella caption (A79)', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
+
+      await tester.pumpWidget(
+        _wrap(
+          _kSpotUuid,
+          prefs,
+          overrides: onlineOverrides(
+            spotRow: spotRow(),
+            hourly: [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
+            now: fixedNow,
+            stale: true,
+            fetchedAt: fixedNow.subtract(const Duration(minutes: 42)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining(_en.weatherStaleMinutesCaption(42)), findsOneWidget);
+      expect(find.text(_en.homeWeatherUnavailable), findsNothing);
     });
 
     testWidgets('marks HOME SPOT when the spot id matches the saved home spot pref', (tester) async {

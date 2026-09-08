@@ -7,6 +7,7 @@ import {
   isFresh,
   mapOpenMeteoResponse,
   roundCoord,
+  STALE_TTL_MS,
   validateCoords,
   type NormalizedPayload,
   type OpenMeteoResponse,
@@ -113,9 +114,20 @@ export async function handleWeather(req: Request, deps: WeatherDeps): Promise<Re
 
   // Ogni ramo di fallimento passa da qui: la causa finisce sia nei log del
   // progetto sia nel corpo della risposta come `reason`, così un 502 non è
-  // più indistinguibile da un altro.
-  const fail = (reason: string, detail: Record<string, unknown>): Response => {
-    deps.log('weather upstream failed', { key, reason, ...detail });
+  // più indistinguibile da un altro. Prima di rispondere 502 si riconsidera
+  // la riga che abbiamo già in mano: scartare un forecast di mezz'ora fa per
+  // restituire un errore è la scelta peggiore per l'utente (A79). La risposta
+  // dichiara `stale: true` e porta il `fetchedAt` originale del payload — il
+  // client mostra quanto è vecchio il dato, non lo spaccia per fresco.
+  const failOrStale = (reason: string, detail: Record<string, unknown>): Response => {
+    const servedStale = cached !== null && isFresh(cached.fetchedAt, now, STALE_TTL_MS);
+    deps.log('weather upstream failed', { key, reason, servedStale, ...detail });
+    if (servedStale && cached) {
+      return jsonResponse(
+        { ...(cached.payload as NormalizedPayload), cached: true, stale: true },
+        200,
+      );
+    }
     return jsonResponse({ error: 'upstream', reason }, 502);
   };
 
@@ -123,17 +135,17 @@ export async function handleWeather(req: Request, deps: WeatherDeps): Promise<Re
   try {
     upstream = await deps.fetchUpstream(buildForecastUrl(lat, lon));
   } catch (e) {
-    return fail('fetch', { message: String(e) });
+    return failOrStale('fetch', { message: String(e) });
   }
   if (!upstream.ok) {
-    return fail('status', { status: upstream.status });
+    return failOrStale('status', { status: upstream.status });
   }
 
   let raw: OpenMeteoResponse;
   try {
     raw = await upstream.json();
   } catch (e) {
-    return fail('json', { message: String(e) });
+    return failOrStale('json', { message: String(e) });
   }
 
   let normalized: NormalizedPayload;
@@ -141,7 +153,7 @@ export async function handleWeather(req: Request, deps: WeatherDeps): Promise<Re
     normalized = mapOpenMeteoResponse(raw);
   } catch (e) {
     // Risposta upstream inattesa/malformata: mai un payload inventato.
-    return fail('mapping', { message: String(e) });
+    return failOrStale('mapping', { message: String(e) });
   }
 
   try {

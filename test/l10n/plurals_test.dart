@@ -129,6 +129,21 @@ void main() {
     });
   });
 
+  // La caption del dato stantio (A79) nasce già localizzata: sotto l'ora
+  // conta i minuti, sopra passa alle ore intere, e il singolare dell'ora è
+  // reale in entrambe le lingue.
+  group('caption del forecast servito dalla cache (A79)', () {
+    test('minuti sotto l\'ora, ore intere sopra', () {
+      expect(it.staleWeatherCaption(42), 'DATO DI 42 MIN FA');
+      expect(en.staleWeatherCaption(42), 'DATA FROM 42 MIN AGO');
+      expect(it.staleWeatherCaption(59), 'DATO DI 59 MIN FA');
+      expect(it.staleWeatherCaption(60), 'DATO DI 1 H FA');
+      expect(en.staleWeatherCaption(60), 'DATA FROM 1 H AGO');
+      expect(it.staleWeatherCaption(185), 'DATO DI 3 H FA');
+      expect(en.staleWeatherCaption(185), 'DATA FROM 3 H AGO');
+    });
+  });
+
   group('delta chip a11y (N282) parla la lingua dell\'app (A47)', () {
     test('up / down', () {
       expect(it.a11yDeltaUp('1.2'), 'in aumento di 1.2');

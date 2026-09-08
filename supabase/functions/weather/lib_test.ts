@@ -7,6 +7,7 @@ import {
   mapOpenMeteoResponse,
   type OpenMeteoResponse,
   roundCoord,
+  STALE_TTL_MS,
   tzOffsetSeconds,
   validateCoords,
 } from './lib.ts';
@@ -87,6 +88,21 @@ Deno.test('isFresh false appena sopra il TTL', () => {
 
 Deno.test('isFresh false su timestamp non valido', () => {
   assertEquals(isFresh('not-a-date'), false);
+});
+
+Deno.test('isFresh con ttl esplicito: la finestra "stale" è 6 ore', () => {
+  const now = new Date('2026-08-04T12:00:00Z');
+  const twoHoursAgo = new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString();
+  const sevenHoursAgo = new Date(now.getTime() - 7 * 60 * 60 * 1000).toISOString();
+
+  assertEquals(isFresh(twoHoursAgo, now), false, 'fuori dal TTL di 30 min');
+  assertEquals(isFresh(twoHoursAgo, now, STALE_TTL_MS), true, 'ancora servibile come stale');
+  assertEquals(isFresh(sevenHoursAgo, now, STALE_TTL_MS), false);
+});
+
+Deno.test('STALE_TTL_MS è più largo del TTL di freschezza', () => {
+  assertEquals(STALE_TTL_MS > CACHE_TTL_MS, true);
+  assertEquals(STALE_TTL_MS, 6 * 60 * 60 * 1000);
 });
 
 // --- mapOpenMeteoResponse ---

@@ -28,7 +28,13 @@ import 'spot_repository.dart';
 /// esso il client non ha modo di sapere che ore sono *allo spot* e ricadeva
 /// sul fuso del telefono.
 class WeatherPayload {
-  const WeatherPayload({required this.hourly, required this.utcOffsetSeconds, this.timezone});
+  const WeatherPayload({
+    required this.hourly,
+    required this.utcOffsetSeconds,
+    this.timezone,
+    this.stale = false,
+    this.fetchedAt,
+  });
 
   final List<Map<String, dynamic>> hourly;
 
@@ -41,6 +47,14 @@ class WeatherPayload {
 
   final String? timezone;
 
+  /// `true` quando la Edge Function ha servito la propria cache perché
+  /// Open-Meteo non rispondeva: il dato è buono ma vecchio, e va dichiarato.
+  final bool stale;
+
+  /// Momento in cui il forecast è stato preso da Open-Meteo (`fetchedAt` del
+  /// payload). `null` con una function non ancora ridistribuita.
+  final DateTime? fetchedAt;
+
   static const WeatherPayload empty = WeatherPayload(hourly: [], utcOffsetSeconds: null);
 
   /// Costruisce il payload dal corpo grezzo della Edge Function, tollerando
@@ -52,10 +66,16 @@ class WeatherPayload {
     if (hourly is! List) return empty;
     final Object? offset = data['utcOffsetSeconds'];
     final Object? timezone = data['timezone'];
+    final Object? fetchedAt = data['fetchedAt'];
     return WeatherPayload(
       hourly: hourly.cast<Map<String, dynamic>>(),
       utcOffsetSeconds: offset is num ? offset.toInt() : null,
       timezone: timezone is String ? timezone : null,
+      // `stale`/`fetchedAt` assenti = function non ancora ridistribuita: il
+      // payload resta "fresco senza età nota" e la UI non dichiara nulla,
+      // cioè il comportamento di prima.
+      stale: data['stale'] == true,
+      fetchedAt: fetchedAt is String ? DateTime.tryParse(fetchedAt)?.toUtc() : null,
     );
   }
 }
@@ -73,13 +93,23 @@ class SupabaseWeatherApi implements WeatherApi {
 
   final SupabaseClient _client;
 
+  /// Oltre 10 s la richiesta viene abbandonata: `functions.invoke` non ha un
+  /// timeout proprio e un blocco di rete verso la Edge Function lasciava il
+  /// Future appeso per tutta la vita del processo, con Home e Spot fermi su un
+  /// caricamento indistinguibile dall'assenza di dato (A80). `.timeout` non
+  /// chiude il socket — `invoke` accetta anche un `abortSignal` che lo
+  /// chiuderebbe, al prezzo di un timer pendente a ogni chiamata riuscita —
+  /// ma sblocca la UI e fa arrivare al provider un `TimeoutException`
+  /// ritentabile, che è ciò che serve qui.
   @override
   Future<WeatherPayload> fetchHourly({required double lat, required double lon}) async {
-    final FunctionResponse response = await _client.functions.invoke(
-      'weather',
-      method: HttpMethod.get,
-      queryParameters: {'lat': '$lat', 'lon': '$lon'},
-    );
+    final FunctionResponse response = await _client.functions
+        .invoke(
+          'weather',
+          method: HttpMethod.get,
+          queryParameters: {'lat': '$lat', 'lon': '$lon'},
+        )
+        .timeout(const Duration(seconds: 10));
     // `utcOffsetSeconds` assente = funzione non ancora ridistribuita: il
     // payload lo riporta come `null` (non come 0) e `_map` ricade sul fuso del
     // telefono, così l'app nuova e il server vecchio convivono durante il
@@ -98,6 +128,7 @@ class WeatherSnapshot {
     required this.hourly,
     this.hourlyDay1 = const [],
     this.hourlyDay2 = const [],
+    this.staleMinutes,
   });
 
   final WindNow now;
@@ -108,6 +139,11 @@ class WeatherSnapshot {
   final List<HourlyForecast> hourly;
   final List<HourlyForecast> hourlyDay1;
   final List<HourlyForecast> hourlyDay2;
+
+  /// Non-null solo quando il server ha servito la propria cache: età del dato
+  /// in minuti. `null` sia per un dato fresco sia quando il server non ha
+  /// mandato `fetchedAt` — mai una stima inventata.
+  final int? staleMinutes;
 }
 
 /// In cache i **rows grezzi**, non lo snapshot: `_map` deriva "Now" e il bucket
@@ -304,6 +340,16 @@ class WeatherRepository implements SessionConditionsSource {
       if (dayOffset >= 0 && dayOffset < buckets.length) buckets[dayOffset].add(h);
     }
 
+    // Età del dato solo quando il server dichiara di aver servito la cache E
+    // dice da quando: senza `fetchedAt` non si stima, si tace (A79). Un'età
+    // negativa (orologio del telefono indietro rispetto al server) non è
+    // un'età: si tace anche lì, invece di scrivere "DATO DI -3 MIN FA".
+    final DateTime? fetchedAt = payload.fetchedAt;
+    final int? rawAge = payload.stale && fetchedAt != null
+        ? nowUtc.difference(fetchedAt).inMinutes
+        : null;
+    final int? staleMinutes = rawAge != null && rawAge >= 0 ? rawAge : null;
+
     return WeatherSnapshot(
       now: windNow,
       today: DateTime(nowAtSpot.year, nowAtSpot.month, nowAtSpot.day),
@@ -312,6 +358,7 @@ class WeatherRepository implements SessionConditionsSource {
       hourly: _toForecast(buckets[0], nowHourAtSpot: nowAtSpot.hour),
       hourlyDay1: _toForecast(buckets[1]),
       hourlyDay2: _toForecast(buckets[2]),
+      staleMinutes: staleMinutes,
     );
   }
 

@@ -192,6 +192,15 @@ extension KiteL10n on AppLocalizations {
     );
   }
 
+  /// Caption di un forecast servito dalla cache del server perché Open-Meteo
+  /// non rispondeva (A79): dire da quanto è vecchio è l'unica presentazione
+  /// onesta di un dato stantio (regola "data honesty"). Sotto l'ora si contano
+  /// i minuti, poi si passa alle ore intere — mai un'età più precisa di
+  /// quanto serva a decidere se fidarsi.
+  String staleWeatherCaption(int minutes) => minutes < 60
+      ? weatherStaleMinutesCaption(minutes)
+      : weatherStaleHoursCaption(minutes ~/ 60);
+
   /// Riassunto parlato della rosa dei venti (N272). I gradi compaiono solo
   /// se la sorgente li ha ([WindNow.dirDeg] è `null` su Home).
   String windRoseSummary({required String dirLabel, int? dirDeg}) =>

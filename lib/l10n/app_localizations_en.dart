@@ -2034,6 +2034,22 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String weatherStaleMinutesCaption(int n) {
+    return 'DATA FROM $n MIN AGO';
+  }
+
+  @override
+  String weatherStaleHoursCaption(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'DATA FROM $n H AGO',
+      one: 'DATA FROM 1 H AGO',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get a11yHourlyWindUnavailable => 'Hourly forecast unavailable.';
 
   @override

@@ -52,7 +52,11 @@ Deno.serve((req: Request) => {
   const client = createClient(supabaseUrl, serviceRoleKey);
   return handleWeather(req, {
     db: cacheStore(client),
-    fetchUpstream: (url: URL) => fetch(url.toString()),
+    // 5 s: oltre, una connessione aperta che non manda byte terrebbe occupato
+    // un worker della Edge Function e lascerebbe il client appeso (A80).
+    // L'AbortError finisce nel catch del handler, che ricade sulla cache
+    // stantia se ce n'è una.
+    fetchUpstream: (url: URL) => fetch(url.toString(), { signal: AbortSignal.timeout(5000) }),
     now: () => new Date(),
     log: (message, detail) => console.error(message, JSON.stringify(detail)),
   });

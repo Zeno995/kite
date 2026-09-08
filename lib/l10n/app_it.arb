@@ -562,6 +562,8 @@
   "coachPrivacyNote": "Il Coach legge solo i dati delle tue sessioni e il tuo gear. Non vede mai le sessioni private degli altri rider.",
   "a11yDeltaUp": "in aumento di {value}",
   "a11yDeltaDown": "in calo di {value}",
+  "weatherStaleMinutesCaption": "DATO DI {n} MIN FA",
+  "weatherStaleHoursCaption": "{n, plural, =1{DATO DI 1 H FA} other{DATO DI {n} H FA}}",
   "a11yHourlyWindUnavailable": "Previsione oraria non disponibile.",
   "a11yHourlyWindHour": "{hour} {n, plural, =1{1 nodo} other{{n} nodi}}",
   "a11yHourlyWind": "Vento orario: {hours}.",

@@ -421,6 +421,9 @@ class _HomeSpotHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final WindNow? wind = weather?.now;
+    // Non-null solo se il server ha servito la propria cache: la caption lo
+    // dichiara invece di spacciare il dato per fresco (A79).
+    final int? staleMinutes = weather?.staleMinutes;
     final List<HourlyForecast> forecast = weather?.hourly ?? const [];
 
     final List<int> bestIdx = [
@@ -517,10 +520,14 @@ class _HomeSpotHero extends StatelessWidget {
                               padding: const EdgeInsets.only(bottom: 6),
                               child: Text(
                                 wind != null
-                                    ? l10n.homeGustCaption(
-                                        wind.gustKt,
-                                        wind.dirLabel,
-                                      )
+                                    ? [
+                                        l10n.homeGustCaption(
+                                          wind.gustKt,
+                                          wind.dirLabel,
+                                        ),
+                                        if (staleMinutes != null)
+                                          l10n.staleWeatherCaption(staleMinutes),
+                                      ].join(' · ')
                                     : (loading
                                           ? l10n.homeWeatherLoading
                                           : l10n.homeWeatherUnavailable),

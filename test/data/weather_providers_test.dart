@@ -12,19 +12,36 @@ const int _kSpotOffsetSeconds = -3 * 3600;
 /// Fake [WeatherApi] — nessuna rete, restituisce il payload normalizzato che la
 /// Edge Function `weather` produce dopo questo task.
 class FakeWeatherApi implements WeatherApi {
-  FakeWeatherApi(this.hourly, {this.utcOffsetSeconds = _kSpotOffsetSeconds, this.timezone = 'America/Fortaleza'});
+  FakeWeatherApi(
+    this.hourly, {
+    this.utcOffsetSeconds = _kSpotOffsetSeconds,
+    this.timezone = 'America/Fortaleza',
+    this.stale = false,
+    this.fetchedAt,
+  });
 
   final List<Map<String, dynamic>> hourly;
 
   /// `null` = payload del server **vecchio** (pre-deploy della Edge Function).
   final int? utcOffsetSeconds;
   final String? timezone;
+
+  /// La Edge Function ha servito la propria cache perché Open-Meteo non
+  /// rispondeva, e da quando quel forecast è stato preso (A79).
+  final bool stale;
+  final DateTime? fetchedAt;
   int callCount = 0;
 
   @override
   Future<WeatherPayload> fetchHourly({required double lat, required double lon}) async {
     callCount++;
-    return WeatherPayload(hourly: hourly, utcOffsetSeconds: utcOffsetSeconds, timezone: timezone);
+    return WeatherPayload(
+      hourly: hourly,
+      utcOffsetSeconds: utcOffsetSeconds,
+      timezone: timezone,
+      stale: stale,
+      fetchedAt: fetchedAt,
+    );
   }
 }
 
@@ -212,6 +229,68 @@ void main() {
       clock = clock.add(const Duration(minutes: 6));
       await repo.fetch('spot-1');
       expect(api.callCount, 2, reason: 'TTL expired — refetches');
+    });
+
+    test('payload fresco: staleMinutes è null (A79)', () async {
+      final FakeWeatherApi api = FakeWeatherApi([_hourAtSpot(DateTime.utc(2026, 8, 4, 12))]);
+      final WeatherRepository repo = WeatherRepository(
+        api,
+        SpotRepository(FakeSpotApiForWeather()),
+        now: () => _utcOf(DateTime.utc(2026, 8, 4, 12, 10)),
+      );
+
+      final WeatherSnapshot? snapshot = await repo.fetch('spot-1');
+
+      expect(snapshot!.staleMinutes, isNull);
+    });
+
+    test('payload stantio: staleMinutes è l\'età reale del dato, non un numero inventato (A79)', () async {
+      final DateTime nowUtc = _utcOf(DateTime.utc(2026, 8, 4, 12, 10));
+      final FakeWeatherApi api = FakeWeatherApi(
+        [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
+        stale: true,
+        fetchedAt: nowUtc.subtract(const Duration(minutes: 42)),
+      );
+      final WeatherRepository repo = WeatherRepository(
+        api,
+        SpotRepository(FakeSpotApiForWeather()),
+        now: () => nowUtc,
+      );
+
+      final WeatherSnapshot? snapshot = await repo.fetch('spot-1');
+
+      expect(snapshot!.staleMinutes, 42);
+      expect(snapshot.now.speedKt, 15, reason: 'il dato stantio si mostra comunque, non è "non disponibile"');
+    });
+
+    test('stale senza fetchedAt: staleMinutes resta null invece di stimare (A79)', () async {
+      final FakeWeatherApi api = FakeWeatherApi(
+        [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
+        stale: true,
+      );
+      final WeatherRepository repo = WeatherRepository(
+        api,
+        SpotRepository(FakeSpotApiForWeather()),
+        now: () => _utcOf(DateTime.utc(2026, 8, 4, 12, 10)),
+      );
+
+      expect((await repo.fetch('spot-1'))!.staleMinutes, isNull);
+    });
+
+    test('fetchedAt nel futuro (clock del telefono indietro): staleMinutes resta null (A79)', () async {
+      final DateTime nowUtc = _utcOf(DateTime.utc(2026, 8, 4, 12, 10));
+      final FakeWeatherApi api = FakeWeatherApi(
+        [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
+        stale: true,
+        fetchedAt: nowUtc.add(const Duration(minutes: 3)),
+      );
+      final WeatherRepository repo = WeatherRepository(
+        api,
+        SpotRepository(FakeSpotApiForWeather()),
+        now: () => nowUtc,
+      );
+
+      expect((await repo.fetch('spot-1'))!.staleMinutes, isNull);
     });
 
     test('caches per-spot independently', () async {

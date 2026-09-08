@@ -29,7 +29,14 @@ export interface NormalizedPayload {
   hourly: NormalizedHourly[];
 }
 
-export const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minuti
+export const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minuti: oltre, si rinfresca
+/**
+ * Finestra entro cui un payload scaduto è ancora meglio di niente: se
+ * Open-Meteo non risponde, un forecast orario di due ore fa resta utilizzabile
+ * (il vento delle prossime ore è già dentro quelle 72 righe), un 502 no.
+ * Oltre le 6 ore si preferisce dichiarare l'indisponibilità.
+ */
+export const STALE_TTL_MS = 6 * 60 * 60 * 1000;
 
 /** Arrotonda una coordinata al passo di 0.05° (~5km). */
 export function roundCoord(value: number): number {
@@ -80,11 +87,15 @@ export function validateCoords(
   return { ok: true, value: { lat, lon } };
 }
 
-/** true se il payload in cache e' ancora entro il TTL (30 min). */
-export function isFresh(fetchedAtIso: string, now: Date = new Date()): boolean {
+/** true se il payload in cache è entro [ttlMs] (default: TTL di freschezza). */
+export function isFresh(
+  fetchedAtIso: string,
+  now: Date = new Date(),
+  ttlMs: number = CACHE_TTL_MS,
+): boolean {
   const fetchedAt = new Date(fetchedAtIso).getTime();
   if (Number.isNaN(fetchedAt)) return false;
-  return now.getTime() - fetchedAt < CACHE_TTL_MS;
+  return now.getTime() - fetchedAt < ttlMs;
 }
 
 // --- Mapping risposta Open-Meteo -> payload normalizzato ---

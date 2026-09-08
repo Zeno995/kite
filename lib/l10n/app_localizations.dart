@@ -3480,6 +3480,18 @@ abstract class AppLocalizations {
   /// **'down by {value}'**
   String a11yDeltaDown(String value);
 
+  /// Caption appended to the Home/Spot wind line when the Edge Function served its own cache because Open-Meteo was down (A79): it says how old the forecast is instead of passing it off as current. Caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'DATA FROM {n} MIN AGO'**
+  String weatherStaleMinutesCaption(int n);
+
+  /// Same stale-forecast caption once the data is an hour old or more.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{DATA FROM 1 H AGO} other{DATA FROM {n} H AGO}}'**
+  String weatherStaleHoursCaption(int n);
+
   /// Spoken summary of the hourly forecast strip (N272) when there is no hour to read: it says so instead of inventing a window (data honesty).
   ///
   /// In en, this message translates to:
