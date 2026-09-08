@@ -164,6 +164,48 @@ begin
 exception when invalid_parameter_value then null;
 end $$;
 
+-- 12. La rilettura di controllo del client dopo un rifiuto della LWW
+--     (`SyncApi.fetchSessionMeta`, review E8.1 round 1): un semplice select
+--     sulle colonne dei metadati, che la policy `sessions_select_own` deve
+--     lasciar passare sulla propria sessione anche quando è `private`.
+--     Senza questa lettura il client non può distinguere "il server ha un
+--     valore clampato mio" da "un altro dispositivo ha scritto dopo di me",
+--     e le due cause si curano in modi opposti.
+--     La visibilità si cambia solo via RPC: su `sessions` non esiste (ed è
+--     voluto) alcuna policy di UPDATE, quindi un update diretto sarebbe un
+--     no-op silenzioso e il controllo qui sotto girerebbe a vuoto.
+do $$
+declare
+  v_rows integer;
+  v_vis text;
+  v_ts timestamptz;
+begin
+  select public.update_session_meta('sess-ok-00000001', null, null, 'private', null, null,
+                                    now() + interval '1 hour')
+    into v_rows;
+  if v_rows <> 1 then raise exception 'update_session_meta/7: passaggio a private rifiutato'; end if;
+
+  select visibility, client_updated_at into v_vis, v_ts
+    from public.sessions where id = 'sess-ok-00000001';
+  if v_vis <> 'private' or v_ts is null then
+    raise exception 'fetchSessionMeta: la propria sessione privata non è leggibile (vis %, ts %)', v_vis, v_ts;
+  end if;
+end $$;
+
+-- 13. E la stessa lettura, fatta da un altro utente, non torna nulla.
+do $$
+declare v_count integer;
+begin
+  perform set_config('request.jwt.claims',
+                     '{"sub":"b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2","role":"authenticated"}', true);
+  select count(*) into v_count from public.sessions where id = 'sess-ok-00000001';
+  if v_count <> 0 then
+    raise exception 'fetchSessionMeta: sessione privata altrui visibile (righe %)', v_count;
+  end if;
+  perform set_config('request.jwt.claims',
+                     '{"sub":"a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1","role":"authenticated"}', true);
+end $$;
+
 reset role;
 rollback;
 

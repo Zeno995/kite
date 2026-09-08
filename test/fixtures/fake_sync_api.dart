@@ -14,6 +14,7 @@ class FakeSyncApi implements SyncApi {
   final Map<String, List<int>> uploadedTracks = {};
   final List<String> uploadTrackCalls = [];
   final List<UpdateMetaCall> updateSessionMetaCalls = [];
+  final List<String> fetchSessionMetaCalls = [];
   final List<String> callLog = [];
   final Map<String, Object> _failNext = {};
 
@@ -245,6 +246,28 @@ class FakeSyncApi implements SyncApi {
     // più recente", che non è il caso.
     return updateMetaResult ?? (refused ? 0 : 1);
   }
+
+  /// Rilettura dei metadati remoti (E8.1, review round 1): la stessa riga di
+  /// [sessions] che `updateSessionMeta` ha appena rifiutato. `null` quando la
+  /// sessione non è (più) sul "server", come il `maybeSingle` reale.
+  @override
+  Future<RemoteSessionMeta?> fetchSessionMeta(String sessionId) async {
+    _maybeThrow('fetchSessionMeta');
+    fetchSessionMetaCalls.add(sessionId);
+    callLog.add('fetchSessionMeta:$sessionId');
+    final RemoteSession? existing = sessions[sessionId];
+    if (existing == null) return null;
+    return RemoteSessionMeta(
+      id: existing.id,
+      notes: existing.notes,
+      feeling: existing.feeling,
+      visibility: existing.visibility,
+      spotId: existing.spotId,
+      conditions: existing.conditions,
+      clientUpdatedAt: existing.clientUpdatedAt,
+    );
+  }
+
 }
 
 class UpdateMetaCall {

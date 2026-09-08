@@ -1202,20 +1202,129 @@ class SyncService {
 
     // LWW rifiutato (N148): il server ha un `client_updated_at` più recente
     // del nostro, e finora questa RPC lo taceva — la modifica spariva dalla
-    // coda come se fosse passata. Ribumpiamo il timestamp locale al clock
-    // corrente (il server clampa a now()+5 min, quindi il prossimo tentativo
-    // vince) e lasciamo che il backoff standard riprovi.
-    await (db.update(db.sessions)..where((t) => t.id.equals(row.id)))
-        .write(SessionsCompanion(clientUpdatedAt: Value(_now())));
-    if (entry.attempts >= 3) {
-      KiteLog.e(
+    // coda come se fosse passata. Prima di toccare qualunque timestamp
+    // chiediamo al server *perché* ha rifiutato: le due cause possibili si
+    // curano in modi opposti e trattarle allo stesso modo (ribump + retry
+    // per entrambe) fa vincere "chi ritenta per ultimo" invece di "chi ha
+    // scritto per ultimo" — cioè butta via l'edit di un altro dispositivo
+    // che il server stava conservando correttamente (review E8.1 round 1,
+    // rilievo 2).
+    final RemoteSessionMeta? remote = await api.fetchSessionMeta(row.id);
+    if (remote == null) {
+      // La riga remota non c'è più (cancellata da un altro dispositivo):
+      // non esistono metadati remoti da sovrascrivere né da riconciliare, e
+      // nessun retry potrà mai farla tornare. L'entry esce dalla coda, ma
+      // senza perdere nulla: la copia locale resta esattamente com'è.
+      KiteLog.w(
         'sync',
-        'update_session_meta ha rifiutato 4 volte la sessione ${row.id}: '
-            'metadati locali non allineati al server, entry abbandonata',
+        'update_session_meta: la sessione ${row.id} non esiste più sul '
+            'server, modifica dei metadati non applicabile',
       );
-      return; // `_processEntry` rimuove l'entry: niente retry infinito.
+      return;
     }
+
+    final DateTime? remoteTs = remote.clientUpdatedAt;
+    if (remoteTs != null && !remoteTs.isAfter(_now())) {
+      // Causa 1 — un altro dispositivo ha scritto **dopo** di noi (il suo
+      // timestamp è più recente del nostro ma non è nel futuro, quindi non
+      // può essere un artefatto del clamp). La LWW dice che vince lui: la
+      // copia locale si allinea al server invece di ritentare con un
+      // timestamp ribumpato, che sovrascriverebbe con contenuto più vecchio
+      // una modifica genuinamente più nuova.
+      //
+      // È anche la chiusura del secondo buco (review E8.1 round 1, rilievo
+      // 3): l'entry se ne va, ma non lascia dietro una divergenza muta —
+      // `insertPulledSession` è insert-or-ignore e nessun pull successivo
+      // avrebbe mai riallineato questa riga.
+      await _adoptRemoteMeta(row, remote);
+      return;
+    }
+
+    // Causa 2 — il `client_updated_at` remoto è nel futuro (o assente su una
+    // riga anomala). Un valore futuro può venire solo dal clamp a
+    // `now() + 5 min` che la RPC applica a una scrittura fatta con
+    // l'orologio avanti: nessun altro dispositivo può averlo prodotto, ed è
+    // quindi una nostra scrittura *precedente* che sta bloccando una
+    // modifica genuinamente più recente. Qui il ribump è legittimo, e va
+    // fatto **appena oltre** quel valore: portarlo solo a `_now()` non
+    // basterebbe (è più piccolo di un timestamp futuro, il rifiuto si
+    // ripeterebbe identico) e aspettare che il clock lo superi lo farebbe
+    // scambiare per l'edit di un altro dispositivo. Un secondo oltre è
+    // sufficiente (ed è il minimo che la colonna locale sappia distinguere:
+    // drift la salva come epoch in secondi); il server clampa comunque a
+    // `now() + 5 min`, quindi nessuno può "prenotare" il futuro. Nessun
+    // abbandono anticipato: se anche così non passasse, a tentativi esauriti
+    // l'entry finisce in dead-letter come tutte le altre, con il suo
+    // `last_error` — non con un `return` muto a metà strada (review E8.1
+    // round 1, rilievo 3).
+    final DateTime bumped = remoteTs == null
+        ? _now()
+        : remoteTs.add(const Duration(seconds: 1));
+    await (db.update(db.sessions)..where((t) => t.id.equals(row.id)))
+        .write(SessionsCompanion(clientUpdatedAt: Value(bumped)));
+    KiteLog.w(
+      'sync',
+      'update_session_meta: la sessione ${row.id} ha sul server un '
+          'client_updated_at ${remoteTs == null ? 'nullo' : 'nel futuro ($remoteTs)'}; '
+          'timestamp locale portato a $bumped, riprovo',
+    );
     throw const SyncMetaStaleException();
+  }
+
+  /// La copia locale cede alla versione del server (LWW): scrive sulla riga
+  /// i metadati remoti — quelli che `update_session_meta` governa — e il
+  /// `client_updated_at` remoto, così le due copie tornano a dire la stessa
+  /// cosa e la prossima modifica dell'utente riparte da un timestamp che
+  /// vince davvero.
+  ///
+  /// `spotId`/`conditions` fanno eccezione quando il remoto li ha `null` e
+  /// noi no: non sono testo scritto dall'utente ma dati derivati dall'ingest
+  /// (`SessionEnricher`, E1.10), e il server è proprio la copia che va
+  /// riparata — cancellarli in locale butterebbe via l'unica sorgente che
+  /// può ripararli. Mai il contrario: non inventiamo un valore che il
+  /// remoto non ha.
+  ///
+  /// Non cede però a una modifica locale arrivata **mentre il push era in
+  /// volo**: [updateMeta] in quel caso accoda una entry nuova (la corrente è
+  /// già stata letta e sta per essere rimossa), quindi la riga è più recente
+  /// di quella che abbiamo spedito e allinearla al server cancellerebbe
+  /// quello che l'utente ha appena scritto. Quella entry ripartirà da capo,
+  /// con un timestamp che la LWW accetta.
+  Future<void> _adoptRemoteMeta(SessionMeta row, RemoteSessionMeta remote) async {
+    final SessionMeta? fresh = await db.sessionDao.metaById(row.id);
+    if (fresh == null) return;
+    final DateTime? sent = row.clientUpdatedAt;
+    final DateTime? current = fresh.clientUpdatedAt;
+    if (sent != null && current != null && current.isAfter(sent)) {
+      KiteLog.w(
+        'sync',
+        'update_session_meta: la sessione ${row.id} è cambiata in locale '
+            'durante il push; nessun allineamento al server, la nuova entry '
+            'la spingerà',
+      );
+      return;
+    }
+    final String? conditionsJson = remote.conditions == null
+        ? null
+        : jsonEncode(remote.conditions);
+    await (db.update(db.sessions)..where((t) => t.id.equals(row.id))).write(
+      SessionsCompanion(
+        notes: Value(remote.notes),
+        feeling: Value(remote.feeling),
+        visibility: Value(remote.visibility),
+        clientUpdatedAt: Value(remote.clientUpdatedAt),
+        spotId: remote.spotId == null ? const Value.absent() : Value(remote.spotId),
+        conditionsJson: conditionsJson == null
+            ? const Value.absent()
+            : Value(conditionsJson),
+      ),
+    );
+    KiteLog.w(
+      'sync',
+      'update_session_meta: la sessione ${row.id} è stata modificata più '
+          'tardi da un altro dispositivo (${remote.clientUpdatedAt}); la copia '
+          'locale si allinea al server e la modifica locale non passa',
+    );
   }
 
   /// `update_session_gear`: i link gear fanno parte dei metadati modificabili

@@ -220,6 +220,20 @@ class SupabaseSyncApi implements SyncApi {
   });
 
   @override
+  Future<RemoteSessionMeta?> fetchSessionMeta(String sessionId) => _guarded(() async {
+    // Nessun `.eq('user_id', …)`: la policy `sessions_select_own` è già il
+    // filtro di proprietà. `maybeSingle` perché la riga può non esserci
+    // (cancellata altrove) e quello non è un errore.
+    final Map<String, dynamic>? row = await _client
+        .from('sessions')
+        .select('id,notes,feeling,visibility,spot_id,conditions,client_updated_at')
+        .eq('id', sessionId)
+        .maybeSingle();
+    if (row == null) return null;
+    return RemoteSessionMeta.fromJson(row);
+  });
+
+  @override
   Future<List<int>> downloadTrack(String trackRef) => _guarded(() async {
     final Uint8List bytes = await _client.storage.from('tracks').download(trackRef);
     return bytes;

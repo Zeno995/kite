@@ -5,6 +5,7 @@ import 'package:kite/data/community/profile_repository.dart';
 import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/community/weather_providers.dart';
 import 'package:kite/data/sync/supabase_sync_api.dart';
+import 'package:kite/data/sync/sync_api.dart';
 
 import '../fixtures/mock_supabase.dart';
 
@@ -357,6 +358,58 @@ void main() {
           ),
           0,
         );
+      },
+    );
+
+    test(
+      'fetchSessionMeta: select dei soli metadati della propria sessione (review E8.1 round 1)',
+      () async {
+        // La lettura di controllo dopo un rifiuto della LWW: deve essere una
+        // GET su `sessions` filtrata per id, sulle sole colonne che
+        // `update_session_meta` governa — niente `metrics`, niente traccia.
+        final MockSupabase mock = MockSupabase(
+          (_) => jsonRows(const [
+            {
+              'id': 's1',
+              'notes': 'dall\'altro telefono',
+              'feeling': 4,
+              'visibility': 'followers',
+              'spot_id': 'sp1',
+              'conditions': {'v': 1, 'wind_kt': 18},
+              'client_updated_at': '2026-08-20T15:30:00+00:00',
+            },
+          ]),
+        );
+        addTearDown(mock.dispose);
+
+        final RemoteSessionMeta? meta =
+            await SupabaseSyncApi(mock.client).fetchSessionMeta('s1');
+
+        final CapturedRequest req = mock.single;
+        expect(req.method, 'GET');
+        expect(req.url.path, '/rest/v1/sessions');
+        expect(req.param('id'), 'eq.s1');
+        expect(
+          req.param('select'),
+          'id,notes,feeling,visibility,spot_id,conditions,client_updated_at',
+        );
+
+        expect(meta!.notes, 'dall\'altro telefono');
+        expect(meta.feeling, 4);
+        expect(meta.visibility, 'followers');
+        expect(meta.spotId, 'sp1');
+        expect(meta.conditions, {'v': 1, 'wind_kt': 18});
+        expect(meta.clientUpdatedAt, DateTime.utc(2026, 8, 20, 15, 30));
+      },
+    );
+
+    test(
+      'fetchSessionMeta: riga assente → null, non un errore (review E8.1 round 1)',
+      () async {
+        final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+        addTearDown(mock.dispose);
+
+        expect(await SupabaseSyncApi(mock.client).fetchSessionMeta('s1'), isNull);
       },
     );
 

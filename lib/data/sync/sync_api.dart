@@ -128,6 +128,25 @@ abstract interface class SyncApi {
   /// riletto). Restituisce i byte gzip *non* scompattati: la decompressione
   /// avviene fuori dall'isolate UI.
   Future<List<int>> downloadTrack(String trackRef);
+
+  /// `select` sui soli metadati della **propria** sessione [sessionId]
+  /// (policy `sessions_select_own`, migration
+  /// `20260804121955_core_hardening.sql`: nessuna funzione nuova serve).
+  /// `SyncService` la invoca solo dopo aver già verificato che la sessione
+  /// sia dell'utente loggato, quindi la riga che torna è la propria.
+  ///
+  /// Serve a una cosa sola: capire *perché* [updateSessionMeta] ha risposto
+  /// `0`. Le due cause si curano in modi opposti — un `client_updated_at`
+  /// remoto **nel futuro** può venire solo dal clamp a `now() + 5 min` di una
+  /// nostra scrittura fatta con l'orologio avanti (si riprova e passa entro
+  /// cinque minuti), uno **nel passato** è la modifica genuinamente più
+  /// recente di un altro dispositivo (che vince, e a cui la copia locale deve
+  /// allinearsi). Senza questa lettura le due erano indistinguibili e
+  /// `SyncService` le trattava allo stesso modo.
+  ///
+  /// `null` anche quando la riga remota non esiste più (cancellata da un
+  /// altro dispositivo): non c'è nessun metadato da riconciliare.
+  Future<RemoteSessionMeta?> fetchSessionMeta(String sessionId);
 }
 
 /// [SyncErrorCode.notAuthenticated]: nobody is signed in on this device;
@@ -154,18 +173,64 @@ class SyncAuthException implements Exception {
   String toString() => 'SyncAuthException(${code.name}${detail == null ? '' : ': $detail'})';
 }
 
-/// Sollevata da [SyncService] quando `update_session_meta` ha riferito `0`
-/// righe: il server ha un `client_updated_at` più recente di quello mandato
-/// (un orologio andato avanti, o un altro dispositivo che ha modificato la
-/// stessa sessione dopo di noi). Non è un problema di autenticazione né un
-/// guasto di trasporto: l'entry viene ritentata con il timestamp locale
-/// appena ribumpato e abbandonata (con un log) dopo il quarto rifiuto,
-/// invece di girare per sempre.
+/// Sollevata da `SyncService._pushMeta` quando `update_session_meta` ha
+/// riferito `0` righe **e** la lettura di controllo
+/// ([SyncApi.fetchSessionMeta]) ha mostrato un `client_updated_at` remoto nel
+/// futuro: l'unico modo in cui quel valore può esistere è il clamp a
+/// `now() + 5 min` applicato dalla RPC a una scrittura fatta con l'orologio
+/// avanti (E8.1). Non è un problema di autenticazione né un guasto di
+/// trasporto: il timestamp locale viene riportato al clock corrente e il
+/// backoff standard riprova, così entro quei cinque minuti la scrittura passa.
+///
+/// Il rifiuto con timestamp remoto **nel passato** non passa di qui: è la
+/// modifica più recente di un altro dispositivo, vince lei, e la riga locale
+/// si allinea invece di ritentare (vedi `SyncService._adoptRemoteMeta`).
 class SyncMetaStaleException implements Exception {
   const SyncMetaStaleException();
 
   @override
   String toString() => 'SyncMetaStaleException: update_session_meta ha aggiornato 0 righe';
+}
+
+/// I soli metadati della propria sessione remota che
+/// [SyncApi.fetchSessionMeta] rilegge: quelli che `update_session_meta`
+/// scrive e su cui la LWW decide. Niente metriche, niente traccia — la
+/// lettura serve a risolvere un conflitto, non a ripopolare lo storico
+/// (quello è `fetchOwnSessions`).
+class RemoteSessionMeta {
+  const RemoteSessionMeta({
+    required this.id,
+    required this.notes,
+    required this.feeling,
+    required this.visibility,
+    required this.spotId,
+    required this.conditions,
+    required this.clientUpdatedAt,
+  });
+
+  factory RemoteSessionMeta.fromJson(Map<String, dynamic> row) => RemoteSessionMeta(
+    id: row['id'] as String,
+    notes: row['notes'] as String?,
+    feeling: (row['feeling'] as num?)?.toInt(),
+    visibility: row['visibility'] as String,
+    spotId: row['spot_id'] as String?,
+    conditions: (row['conditions'] as Map?)?.cast<String, dynamic>(),
+    clientUpdatedAt: row['client_updated_at'] == null
+        ? null
+        : DateTime.parse(row['client_updated_at'] as String).toUtc(),
+  );
+
+  final String id;
+  final String? notes;
+  final int? feeling;
+  final String visibility;
+  final String? spotId;
+  final Map<String, dynamic>? conditions;
+
+  /// `null` solo su una riga anomala (la colonna è scritta da
+  /// `publish_session` e da `update_session_meta`): con `null` la LWW della
+  /// RPC non è mai soddisfatta, quindi nessuna scrittura può più passare.
+  final DateTime? clientUpdatedAt;
 }
 
 /// Errore che nessun retry potrà mai risolvere (CHECK violato, RLS, id già
