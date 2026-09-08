@@ -96,3 +96,14 @@ BestWindowResult? bestWindow(List<HourlyForecast> hours, {int? nowHour}) {
 }
 
 int _hourOf(String hourLabel) => int.parse(hourLabel.split(':').first);
+
+// `staleWeatherCaption` (A79) NON vive qui, nonostante il brief di E8.13 la
+// collocasse in questo file: sta su `KiteL10n`, in
+// `ui/foundation/l10n_ext.dart`, e prende il testo dalle chiavi ARB
+// `weatherStaleMinutesCaption`/`weatherStaleHoursCaption`.
+// Motivo: questo è dominio puro — importa solo `community_models.dart`, mai
+// `AppLocalizations` — quindi una caption scritta qui sarebbe copy hardcoded
+// in una lingua sola, esattamente il difetto che f19da33 (A47) ha tolto da
+// `hourlyWindSummary`/`windRoseSummary`, che stavano proprio in questo file.
+// Firma e comportamento sono quelli dichiarati nel brief: `String
+// staleWeatherCaption(int minutes)`.
