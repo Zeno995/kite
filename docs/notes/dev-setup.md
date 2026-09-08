@@ -71,6 +71,15 @@ Restore e backup settimanale: `DEPLOY.md` § Backup e restore.
 migration già pushata — sempre una nuova. RLS abilitata su ogni tabella,
 deny-by-default.
 
+Applicate di recente:
+
+- `20260908180000_account_privacy.sql` — consenso/età su `profiles`, policy
+  `reports_select_own`/`reports_delete_own`, `purge_expired_reports()` + job
+  pg_cron giornaliero (`purge-expired-reports`, 03:23). `spot_groups.created_by`
+  era già nullable con `on delete set null` da `20260908110000` — quella parte
+  non si ripete, ma resta verificata dallo smoke.
+  Smoke: `tool/sql/smoke_account_privacy.sql`.
+
 ## Bucket Storage
 
 Due bucket, entrambi con limiti dichiarati nel DB (migration
