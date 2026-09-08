@@ -5521,7 +5521,7 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 - Test: `test/data/profile_repository_test.dart` (in coda al gruppo `ProfileRepository.follow/unfollow/counts`), `tool/sql/smoke_social_moderation.sql`
 **Interfaces:**
 - Consumes: `tool/db.sh {push|psql}` di E0.3 (password fuori da argv, comandi invariati); convenzione smoke di E0.2 (`begin` … `rollback`, blocchi `do $$ … exception when check_violation|insufficient_privilege|unique_violation then null; end $$;`); `profileCountsProvider`/`miniProfileProvider` riscritti da E1.13 (propagano l'errore invece di restituire `ProfileCounts(0,0)`); `KiteLog` di E0.7; `public.is_blocked_by(uuid)` (`supabase/migrations/20260804120041_social_hardening.sql:22-28`).
-- Produces: `ProfileApi.counts(String userId) → Future<ProfileCounts>` (sostituisce `countFollowers`/`countFollowing`: un solo round trip, funziona anche da guest); RPC `public.follow_counts(uuid) returns table(followers bigint, following bigint)` (security definer, `grant` ad `anon` e `authenticated`); `public.username_impersonates(text) returns boolean`; colonna `public.banned_words.scope` (`'username'|'comment'`) e CHECK `banned_words_word_plain`; vincolo `reports_uniq unique (reporter_id, target_kind, target_id)` + indice `reports_open_idx`; indice `sessions_user_sport_public_idx`; nuovo corpo di `public.get_leaderboard`/`public.get_my_rank` con il ricontrollo della visibilità corrente. E8.9 verifica tutto questo in pgTAP.
+- Produces: ~~`ProfileApi.counts(String userId)`~~ / ~~RPC `public.follow_counts(uuid) returns table(followers bigint, following bigint)`~~ — **rettifica del round di fix 1: A83 era già chiuso prima di E8.7 e questi due nomi non esistono.** Il contratto reale è `ProfileApi.fetchFollowCounts(String userId) → Future<ProfileCounts>` (un solo round trip, `lib/data/community/profile_repository.dart:168`), che passa dalla RPC `public.follow_counts_visible(uuid)` di E8.5b (`20260908160000_follow_lists_keyset_and_visible_counts.sql:104-128`, `grant … to authenticated, anon`), mentre `public.follow_counts(uuid)` esiste da E8.5 con `returns table (followers integer, following integer)` — **`integer`, non `bigint`**: non è ricreabile con `create or replace` (cambio di tipo di ritorno) e un overload renderebbe la chiamata ambigua per PostgREST. Chi asserisce questo contratto (E8.9 pgTAP) usa `integer`; `public.username_impersonates(text) returns boolean`; colonna `public.banned_words.scope` (`'username'|'comment'`) e CHECK `banned_words_word_plain`; vincolo `reports_uniq unique (reporter_id, target_kind, target_id)` + indice `reports_open_idx`; indice `sessions_user_sport_public_idx`; nuovo corpo di `public.get_leaderboard`/`public.get_my_rank` con il ricontrollo della visibilità corrente. E8.9 verifica tutto questo in pgTAP.
 - **Nota di ordinamento (obbligatoria prima di scrivere la migration):** `get_leaderboard`/`get_my_rank` sono riscritte per intero con `create or replace`. Se un task E8 precedente le ha già toccate (es. per escludere gli utenti bloccati), il suo predicato va riportato dentro il corpo qui sotto — la migration più recente vince. Verificare con:
   ```bash
   tool/db.sh psql -Atc "select pg_get_functiondef('public.get_leaderboard(text,text,text,uuid,int)'::regprocedure)"
@@ -6043,6 +6043,19 @@ language sql stable security definer set search_path = public as $$
 $$;
 grant execute on function public.get_my_rank to authenticated, anon;
 ```
+
+> **Rettifica del round di fix 1 (obbligatoria).** L'`exists` scritto qui sopra nelle
+> due funzioni non ha alcun predicato sul periodo, mentre `leaderboard_mv` costruisce
+> le righe 'week'/'month' filtrando `started_at >= date_trunc(…)` e le costruisce solo
+> da sessioni con una riga in `session_metrics` che ha quella metrica non nulla
+> (`20260804115519_leaderboard.sql:20-49`, `:165-179`). Così com'è, un utente con una
+> public del mese scorso e una di questa settimana che mette privata la seconda resta
+> in classifica 'week' con il valore appena nascosto fino al refresh delle :17. Il
+> corpo corretto è in `supabase/migrations/20260908170000_leaderboard_period_scope.sql`:
+> l'`exists` porta in AND `(lb.period = 'all' or (lb.period = 'week' and s.started_at
+> >= date_trunc('week', now())) or (lb.period = 'month' and s.started_at >=
+> date_trunc('month', now())))`, il join su `session_metrics` e il `case` sulla
+> metrica. Chi legge questo brief non deve reintrodurre la versione senza scope.
 
 `lib/data/community/profile_repository.dart` — righe 127-128 (contratto `ProfileApi`):
 
@@ -6804,9 +6817,15 @@ insert into public.follows (follower_id, followee_id) values
 -- ============================================================
 set local role anon;
 
+-- `integer`, non `bigint`: `follow_counts` esiste da E8.5
+-- (20260906104000_follows_privacy_comments_realtime.sql) con
+-- `returns table (followers integer, following integer)`, e E8.7 non l'ha
+-- ricreata — `create or replace function` non può cambiare il tipo di
+-- ritorno e un overload renderebbe la chiamata ambigua per PostgREST. Con
+-- `1::bigint` questo results_eq fallirebbe per tipo, non per valore.
 select results_eq(
   $$select followers, following from public.follow_counts('55555555-5555-4555-8555-555555555555')$$,
-  $$values (1::bigint, 0::bigint)$$,
+  $$values (1::integer, 0::integer)$$,
   'il guest legge i conteggi veri via follow_counts (A83)'
 );
 
@@ -6908,15 +6927,44 @@ reset role;
 -- ============================================================
 -- N329: leaderboard sulla visibilità corrente
 -- ============================================================
+-- Seconda sessione public, ma del mese scorso: serve a distinguere un
+-- ricontrollo di visibilità *nello scope della riga* da uno che guarda solo
+-- «esiste ancora una public di questo sport» (20260908170000, round di fix 1
+-- di E8.7). Senza di lei le asserzioni sotto passano anche con l'exists
+-- rotto, perché non resterebbe nessuna public da trovare.
+insert into public.sessions
+  (id, user_id, sport, spot_id, started_at, duration_s, visibility, client_updated_at)
+values
+  ('pgtap-soc-public002', '55555555-5555-4555-8555-555555555555', 'kite',
+   '77777777-7777-4777-8777-777777777777',
+   date_trunc('month', now()) - interval '10 days', 1800, 'public', now());
+insert into public.session_metrics (session_id, max_jump_m, metrics)
+values ('pgtap-soc-public002', 3.0, '{}'::jsonb);
+
 refresh materialized view public.leaderboard_mv;
 update public.sessions set visibility = 'private' where id = 'pgtap-soc-public001';
 
 set local role anon;
 
 select is(
+  (select count(*)::int from public.get_leaderboard('week', 'kite', 'max_jump_m', null, 500)
+    where user_id = '55555555-5555-4555-8555-555555555555'),
+  0, 'la sessione tornata privata sparisce subito dalla classifica week (N329)'
+);
+
+select is(
+  (select count(*)::int from public.get_leaderboard('month', 'kite', 'max_jump_m', null, 500)
+    where user_id = '55555555-5555-4555-8555-555555555555'),
+  0, 'la sessione tornata privata sparisce subito dalla classifica month (N329)'
+);
+
+-- 'all': la riga resta, ed è corretto — l'utente ha ancora una sessione
+-- public in quello scope. Resta stale solo il *valore* fino al refresh
+-- (residuo dichiarato, docs/notes/fase1b-vincoli-da-review.md:50).
+select is(
   (select count(*)::int from public.get_leaderboard('all', 'kite', 'max_jump_m', null, 500)
     where user_id = '55555555-5555-4555-8555-555555555555'),
-  0, 'la sessione tornata privata sparisce subito dalla classifica (N329)'
+  1, 'con una public superstite la riga all resta (residuo dichiarato di N329)'
 );
 
 reset role;
