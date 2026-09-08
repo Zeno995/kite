@@ -617,7 +617,9 @@ class _ForecastCard extends StatelessWidget {
 // title is the spot's honest display name either way). Hidden entirely
 // (`SizedBox.shrink`) when [spotGroupRepositoryProvider] is `null`
 // (offline/not configured) — same "offline hides the mutation-only
-// section" convention every other real provider in this codebase follows.
+// section" convention every other real provider in this codebase follows —
+// and hidden the same way when the group read itself fails (A27): without
+// the real member count there is no honest card to show.
 
 class _GroupRow extends ConsumerStatefulWidget {
   const _GroupRow({required this.colors, required this.spotId, required this.spotName});
@@ -685,10 +687,21 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
     if (ref.watch(spotGroupRepositoryProvider) == null) return const SizedBox.shrink();
     final KiteColors colors = widget.colors;
     final AsyncValue<SpotGroupInfo?> groupAsync = ref.watch(spotGroupProvider(widget.spotId));
+    // A27: se la lettura è fallita non sappiamo quanti membri ci siano —
+    // la card sparisce invece di raccontare "0 MEMBRI".
+    if (groupAsync.hasError) {
+      KiteLog.w(
+        'spot_group',
+        'gruppo dello spot ${widget.spotId} non leggibile',
+        error: groupAsync.error,
+        stackTrace: groupAsync.stackTrace,
+      );
+      return const SizedBox.shrink();
+    }
     final SpotGroupInfo? group = groupAsync.valueOrNull;
-    // `0 MEMBRI` era la stessa cosa per "gruppo vuoto", "sto ancora
-    // caricando" e "la richiesta è fallita" (audit 9). Finché il conteggio
-    // non è noto si mostra `—` e non si offre l'azione.
+    // `0 MEMBRI` era la stessa cosa per "gruppo vuoto" e "sto ancora
+    // caricando" (audit 9). Finché il conteggio non è noto si mostra `—` e
+    // non si offre l'azione; se la lettura è fallita la card non c'è più.
     final bool countKnown = groupAsync.hasValue;
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String memberLabel = countKnown

@@ -422,8 +422,10 @@ final spotGroupRepositoryProvider = Provider<SpotGroupRepository?>((ref) {
   return api == null ? null : SpotGroupRepository(api);
 });
 
-/// `null` = nessun gruppo esiste ancora per questo spot. Un errore si propaga:
-/// `_GroupRow` mostra `—` invece di un falso "0 MEMBRI" (audit 9).
+/// `null` = nessun gruppo esiste ancora per questo spot (o backend non
+/// configurato). Un **errore** di lettura non viene travestito da `null`
+/// (A27): il provider lo propaga e `_GroupRow` nasconde la card, invece di
+/// mostrare "0 MEMBRI / JOIN" come se il gruppo non esistesse (audit 9).
 final spotGroupProvider = FutureProvider.autoDispose.family<SpotGroupInfo?, String>((ref, spotId) async {
   final SpotGroupRepository? repo = ref.watch(spotGroupRepositoryProvider);
   if (repo == null) return null;

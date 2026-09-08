@@ -107,8 +107,14 @@ class _FakeSpotGroupApi implements SpotGroupApi {
   /// it (SnackBar) instead of leaving the tap silently do nothing.
   bool throwOnMutate = false;
 
+  /// A27: forza il fallimento della *lettura* del gruppo, per provare che
+  /// la card sparisce invece di mostrare "0 MEMBRI / JOIN" come se il
+  /// gruppo non esistesse.
+  bool throwOnFetch = false;
+
   @override
   Future<Map<String, dynamic>?> fetchGroupBySpot(String spotId) async {
+    if (throwOnFetch) throw Exception('406: multiple rows returned');
     final String? groupId = groupsBySpot[spotId];
     return groupId == null ? null : {'id': groupId};
   }
@@ -764,5 +770,29 @@ void main() {
         expect(find.text(_en.spotMembers(1)), findsOneWidget);
       },
     );
+
+    testWidgets('lettura del gruppo fallita: card nascosta, mai "0 MEMBRI" finto (A27)', (
+      tester,
+    ) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _FakeSpotGroupApi groupApi = _FakeSpotGroupApi()..throwOnFetch = true;
+
+      await tester.pumpWidget(
+        _wrap(
+          _kSpotUuid,
+          prefs,
+          overrides: groupOverrides(groupApi, spotRow: spotRow(), extra: _signedInOverrides('me')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(_en.spotMembers(0)), findsNothing);
+      expect(find.text(_en.spotMembersUnknown), findsNothing);
+      expect(find.text(_en.spotJoinCaption), findsNothing);
+      expect(find.text(_en.spotLeaveCaption), findsNothing);
+      // Il resto della schermata resta: solo la card gruppo sparisce.
+      expect(find.text('Lo Stagnone'), findsOneWidget);
+    });
   });
 }
