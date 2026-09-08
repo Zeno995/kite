@@ -18,12 +18,35 @@ export function deletionTargets(uid: string): StorageTarget[] {
   ];
 }
 
+/// Una voce restituita da `storage.list`. Le cartelle arrivano con `id: null`
+/// (sono prefissi sintetici, non oggetti): passarle a `remove` non cancella
+/// nulla e non dà errore.
+export interface StorageEntry {
+  name: string;
+  id?: string | null;
+}
+
 /// `storage.list(prefix)` restituisce nomi relativi al prefisso: `remove`
-/// vuole invece il path completo.
-export function objectPaths(prefix: string, entries: { name: string }[]): string[] {
+/// vuole invece il path completo. Le cartelle (`id === null`) sono escluse:
+/// rimuoverle sarebbe un no-op silenzioso e il chiamante, che pagina finché
+/// il prefisso non è vuoto, non uscirebbe mai dal ciclo.
+export function objectPaths(prefix: string, entries: StorageEntry[]): string[] {
   return entries
-    .filter((entry) => typeof entry.name === 'string' && entry.name.length > 0)
+    .filter((entry) =>
+      typeof entry.name === 'string' && entry.name.length > 0 && entry.id !== null
+    )
     .map((entry) => `${prefix}${entry.name}`);
+}
+
+/// I sotto-prefissi da svuotare a loro volta: `storage.list` non è ricorsiva,
+/// quindi un oggetto sotto `<uid>/sub/` esiste ma non compare listando
+/// `<uid>/`. Senza questa discesa resterebbe orfano dopo la cancellazione.
+export function folderPrefixes(prefix: string, entries: StorageEntry[]): string[] {
+  return entries
+    .filter((entry) =>
+      typeof entry.name === 'string' && entry.name.length > 0 && entry.id === null
+    )
+    .map((entry) => `${prefix}${entry.name}/`);
 }
 
 export function chunk<T>(items: T[], size: number): T[][] {

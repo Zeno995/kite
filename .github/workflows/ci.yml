@@ -41,7 +41,7 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno test supabase/functions/weather/lib_test.ts
+      - run: deno test supabase/functions/
 
   db:
     # Le migration girano su un database vergine (Docker sul runner, mai il

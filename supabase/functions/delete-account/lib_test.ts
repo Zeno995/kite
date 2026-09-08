@@ -5,6 +5,7 @@ import {
   bearerToken,
   chunk,
   deletionTargets,
+  folderPrefixes,
   objectPaths,
   pemToPkcs8,
   revokeForm,
@@ -42,6 +43,30 @@ Deno.test('objectPaths antepone il prefisso e ignora le voci senza nome', () => 
     objectPaths('uid/', [{ name: 'a.json.gz' }, { name: '' }, { name: 'b.json.gz' }]),
     ['uid/a.json.gz', 'uid/b.json.gz'],
   );
+});
+
+Deno.test('objectPaths scarta le cartelle: remove su un prefisso e un no-op', () => {
+  assertEquals(
+    objectPaths('uid/', [
+      { name: 'a.json.gz', id: 'obj-1' },
+      { name: 'sub', id: null },
+      { name: 'b.json.gz', id: 'obj-2' },
+    ]),
+    ['uid/a.json.gz', 'uid/b.json.gz'],
+  );
+});
+
+Deno.test('folderPrefixes elenca i sotto-prefissi da visitare', () => {
+  assertEquals(
+    folderPrefixes('uid/', [
+      { name: 'a.json.gz', id: 'obj-1' },
+      { name: 'sub', id: null },
+      { name: 'altra', id: null },
+      { name: '', id: null },
+    ]),
+    ['uid/sub/', 'uid/altra/'],
+  );
+  assertEquals(folderPrefixes('uid/', [{ name: 'a.json.gz', id: 'obj-1' }]), []);
 });
 
 Deno.test('chunk spezza le rimozioni in lotti', () => {

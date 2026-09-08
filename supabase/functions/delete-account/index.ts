@@ -11,6 +11,7 @@ import {
   bearerToken,
   chunk,
   deletionTargets,
+  folderPrefixes,
   objectPaths,
   revokeForm,
   signAppleClientSecret,
@@ -19,6 +20,10 @@ import {
 
 const REMOVE_BATCH = 100;
 const LIST_PAGE = 100;
+/// Apple sul percorso critico: senza timeout esplicito `fetch` in Deno attende
+/// indefinitamente e la cancellazione — che deve avvenire comunque — morirebbe
+/// per wall clock invece di proseguire con `appleRevoked: false`.
+const APPLE_TIMEOUT_MS = 10_000;
 
 function jsonResponse(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -45,6 +50,9 @@ async function revokeAppleToken(code: string): Promise<boolean> {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: tokenExchangeForm({ clientId, clientSecret, code }),
+      // Scaduto il timeout l'AbortError cade nel catch qui sotto →
+      // appleRevoked:false, e la cancellazione va avanti.
+      signal: AbortSignal.timeout(APPLE_TIMEOUT_MS),
     });
     if (!tokenResponse.ok) {
       console.error('apple token exchange fallito', tokenResponse.status, await tokenResponse.text());
@@ -65,6 +73,7 @@ async function revokeAppleToken(code: string): Promise<boolean> {
         token,
         tokenTypeHint: tokens.refresh_token ? 'refresh_token' : 'access_token',
       }),
+      signal: AbortSignal.timeout(APPLE_TIMEOUT_MS),
     });
     if (!revokeResponse.ok) {
       console.error('apple revoke fallito', revokeResponse.status, await revokeResponse.text());
@@ -122,25 +131,59 @@ Deno.serve(async (req: Request) => {
 
   for (const target of deletionTargets(uid)) {
     let removed = 0;
-    // Pagina finché il prefisso non è vuoto: `remove` elimina le righe già
-    // listate, quindi si rilegge sempre dall'offset 0.
-    for (;;) {
-      const { data: entries, error: listError } = await admin.storage
-        .from(target.bucket)
-        .list(target.prefix.replace(/\/$/, ''), { limit: LIST_PAGE });
-      if (listError) {
-        console.error('storage list fallita', target.bucket, listError);
-        return jsonResponse({ error: 'delete_failed' }, 500);
-      }
-      const paths = objectPaths(target.prefix, entries ?? []);
-      if (paths.length === 0) break;
-      for (const batch of chunk(paths, REMOVE_BATCH)) {
-        const { error: removeError } = await admin.storage.from(target.bucket).remove(batch);
-        if (removeError) {
-          console.error('storage remove fallita', target.bucket, removeError);
+    // `storage.list` non è ricorsiva: le cartelle tornano come voci con
+    // `id: null` e vanno visitate a parte, o gli oggetti annidati restano
+    // orfani. Coda di prefissi + `seen` per non ripercorrere lo stesso ramo.
+    const seen = new Set<string>([target.prefix]);
+    const pending: string[] = [target.prefix];
+    while (pending.length > 0) {
+      const prefix = pending.shift()!;
+      // Pagina finché il prefisso non ha più oggetti: `remove` elimina le
+      // righe già listate, quindi si rilegge sempre dall'offset 0.
+      for (;;) {
+        const { data: entries, error: listError } = await admin.storage
+          .from(target.bucket)
+          .list(prefix.replace(/\/$/, ''), { limit: LIST_PAGE });
+        if (listError) {
+          console.error('storage list fallita', target.bucket, prefix, listError);
           return jsonResponse({ error: 'delete_failed' }, 500);
         }
-        removed += batch.length;
+        const listed = entries ?? [];
+        for (const nested of folderPrefixes(prefix, listed)) {
+          if (!seen.has(nested)) {
+            seen.add(nested);
+            pending.push(nested);
+          }
+        }
+        const paths = objectPaths(prefix, listed);
+        if (paths.length === 0) break;
+        let removedInPass = 0;
+        for (const batch of chunk(paths, REMOVE_BATCH)) {
+          const { data: removedObjects, error: removeError } = await admin.storage
+            .from(target.bucket)
+            .remove(batch);
+          if (removeError) {
+            console.error('storage remove fallita', target.bucket, prefix, removeError);
+            return jsonResponse({ error: 'delete_failed' }, 500);
+          }
+          // Conteggio onesto: `remove` restituisce gli oggetti davvero
+          // rimossi, che possono essere meno dei path richiesti.
+          removedInPass += removedObjects?.length ?? 0;
+        }
+        removed += removedInPass;
+        if (removedInPass === 0) {
+          // Nessun oggetto rimosso su un prefisso non vuoto: rileggere
+          // darebbe la stessa lista all'infinito. Si abbandona il ramo (con
+          // log) invece di consumare il wall clock: l'account deve restare
+          // cancellabile, il conteggio riportato resta quello reale.
+          console.error(
+            'storage remove senza effetto, prefisso abbandonato',
+            target.bucket,
+            prefix,
+            paths.length,
+          );
+          break;
+        }
       }
     }
     storageRemoved[target.bucket] = removed;
