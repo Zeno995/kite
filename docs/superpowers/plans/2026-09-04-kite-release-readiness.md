@@ -264,10 +264,11 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 - [x] E8.3 — `integrity_hardening` ri-applicabile e smoke che copre davvero i suoi vincoli (chiude: N122, N102) · 1709772
 - [x] E8.4 — Classifica — valori non finiti scartati, enum validati, blocchi rispettati (chiude: A25, N330) · 2ca5b73
 - [ ] E8.5 — Follow e commenti — grafo non più esportabile, follower rimovibile, DELETE consegnate in realtime (chiude: N249, A26, N109)
-- [ ] E8.6 — `profiles` — home spot fuori dalla portata di anon, domini validati, avatar rimovibile (chiude: N239, N97, N252)
-- [ ] E8.7 — Follower visibili al guest, moderazione a parola intera (IT+EN), report deduplicati e leaderboard che rispetta la visibilità corrente (chiude: A83, A84, N30, A113, N329)
-- [ ] E8.8 — Bucket Storage con limiti veri (dimensione, mime, nome) e traccia leggibile da chi può vedere la sessione (chiude: N98, N44)
-- [ ] E8.9 — Raggio, indici e FK degli spot + suite pgTAP eseguita in CI su un database vergine **[UTENTE]** (chiude: A110, A111, N103, N1)
+- [x] E8.5b — RPC follow_followers e follow_following — paginate, bloccati esclusi (chiude: —) · 74bf555
+- [x] E8.6 — `profiles` — home spot fuori dalla portata di anon, domini validati, avatar rimovibile (chiude: N239, N97, N252) · 47454b4
+- [x] E8.7 — Follower visibili al guest, moderazione a parola intera (IT+EN), report deduplicati e leaderboard che rispetta la visibilità corrente (chiude: A83, A84, N30, A113, N329) · 8f38d92
+- [x] E8.8 — Bucket Storage con limiti veri (dimensione, mime, nome) e traccia leggibile da chi può vedere la sessione (chiude: N98, N44) · 36a2926
+- [x] E8.9 — Raggio, indici e FK degli spot + suite pgTAP eseguita in CI su un database vergine **[UTENTE]** (chiude: A110, A111, N103, N1) · fd16f0f
 
 ### E9 — Ciclo di vita account, privacy e requisiti legali  ·  [`E9-account-privacy.md`](2026-09-04-kite-release-readiness/E9-account-privacy.md)
 
