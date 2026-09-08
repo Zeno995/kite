@@ -101,9 +101,15 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
       3 => HomeSpotStep(
         colors: colors,
         selectedSpotId: _homeSpotId,
-        onSelect: (String v) => setState(() => _homeSpotId = v),
+        onSelect: (String? v) => setState(() => _homeSpotId = v),
         onContinue: _next,
-        onSkip: _next,
+        // N113 — "prosegui senza" deve davvero scartare: sia il link SKIP
+        // sia la CTA "Continue without one" passano di qui, e `_finish`
+        // scriverebbe altrimenti lo spot toccato per sbaglio.
+        onSkip: () => setState(() {
+          _homeSpotId = null;
+          _step += 1;
+        }),
         onBack: _back,
       ),
       _ => PermissionsStep(

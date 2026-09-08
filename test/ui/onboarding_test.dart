@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,7 @@ import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _kSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
+const String _kOtherSpotUuid = '550e8400-e29b-41d4-a716-446655440001';
 
 /// Fake [SpotApi] — no network, same technique
 /// `test/data/spot_repository_test.dart`'s own fake uses. `callLog` tracks
@@ -19,9 +22,15 @@ class _FakeSpotApi implements SpotApi {
   final List<Map<String, dynamic>> rows = [];
   final List<String> callLog = [];
 
+  /// N306 — finché è aperto, `searchByName` resta appesa: è così che il test
+  /// osserva lo stato "ricerca in corso" senza dipendere da timing reale.
+  Completer<void>? gate;
+
   @override
   Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async {
     callLog.add('searchByName:$query');
+    final Completer<void>? pending = gate;
+    if (pending != null) await pending.future;
     final String needle = query.toLowerCase();
     return [
       for (final row in rows)
@@ -89,6 +98,15 @@ Future<KitePreferences> _freshPrefs() async {
 }
 
 KiteDb _freshDb() => KiteDb(NativeDatabase.memory());
+
+/// Porta il flusso allo step 3 (1 → CONTINUE → 2 → SKIP → 3), il percorso
+/// che ogni test del gruppo ripete identico.
+Future<void> _toStep3(WidgetTester tester) async {
+  await tester.tap(find.text('CONTINUE'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('SKIP'));
+  await tester.pumpAndSettle();
+}
 
 /// `HomeScreen` (reached by the last test below, once onboarding completes)
 /// holds a live `sessionsStreamProvider` subscription (Drift's `.watch()`).
@@ -381,6 +399,130 @@ void main() {
 
       expect(find.text('Ricerca non riuscita. Riprova.'), findsOneWidget);
       expect(find.text('Nessuno spot trovato.'), findsNothing);
+    });
+
+    testWidgets(
+      'A69: cambiando ricerca dopo una selezione la CTA torna "CONTINUE WITHOUT ONE" '
+      'e non salva lo spot che non è più a schermo',
+      (tester) async {
+        final KitePreferences prefs = await _freshPrefs();
+        final _FakeSpotApi spotApi = _FakeSpotApi()
+          ..rows.add({'id': _kSpotUuid, 'name': 'Lo Stagnone', 'lat': 37.86, 'lon': 12.46, 'country': 'IT'})
+          ..rows.add({'id': _kOtherSpotUuid, 'name': 'Punta San Teodoro', 'lat': 40.79, 'lon': 9.67, 'country': 'IT'});
+
+        await tester.pumpWidget(
+          _appWith(
+            prefs,
+            _freshDb(),
+            extraOverrides: [spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi))],
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _toStep3(tester);
+
+        await tester.enterText(find.byType(TextField), 'stagnone');
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lo Stagnone'));
+        await tester.pumpAndSettle();
+        expect(find.text('SET AS HOME SPOT'), findsOneWidget);
+
+        // La selezione appartiene alla query che l'ha prodotta: decade al
+        // primo carattere nuovo, non 300ms dopo.
+        await tester.enterText(find.byType(TextField), 'punta');
+        await tester.pump();
+        expect(find.text('CONTINUE WITHOUT ONE'), findsOneWidget);
+        expect(find.text('SET AS HOME SPOT'), findsNothing);
+
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        expect(find.text('Punta San Teodoro'), findsOneWidget);
+        expect(find.text('SET AS HOME SPOT'), findsNothing);
+
+        // Toccare la CTA ora prosegue senza spot, non salva Lo Stagnone.
+        await tester.tap(find.byType(ElevatedButton));
+        await tester.pumpAndSettle();
+        expect(find.text('Two permissions, asked on the Watch'), findsOneWidget);
+        await tester.tap(find.text('START RIDING'));
+        await tester.pumpAndSettle();
+
+        expect(prefs.homeSpot, isNull);
+        await _settle(tester);
+      },
+    );
+
+    testWidgets('N113: SKIP dopo aver toccato uno spot non lo persiste come home spot', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _FakeSpotApi spotApi = _FakeSpotApi()
+        ..rows.add({'id': _kSpotUuid, 'name': 'Lo Stagnone', 'lat': 37.86, 'lon': 12.46, 'country': 'IT'});
+
+      await tester.pumpWidget(
+        _appWith(
+          prefs,
+          _freshDb(),
+          extraOverrides: [spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi))],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _toStep3(tester);
+
+      await tester.enterText(find.byType(TextField), 'stagnone');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lo Stagnone'));
+      await tester.pumpAndSettle();
+      expect(find.text('SET AS HOME SPOT'), findsOneWidget);
+
+      // Ci ripensa e usa il link SKIP in alto: deve scartare la selezione.
+      await tester.tap(find.text('SKIP'));
+      await tester.pumpAndSettle();
+      expect(find.text('Two permissions, asked on the Watch'), findsOneWidget);
+      await tester.tap(find.text('START RIDING'));
+      await tester.pumpAndSettle();
+
+      expect(prefs.onboardingDone, isTrue);
+      expect(prefs.homeSpot, isNull);
+      await _settle(tester);
+    });
+
+    testWidgets('N306: durante la ricerca dice "Ricerca in corso…", non mostra un elenco RESULTS vuoto', (
+      tester,
+    ) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final Completer<void> gate = Completer<void>();
+      // Il cancello va richiuso comunque: un future appeso a fine test
+      // bloccherebbe l'intera suite.
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete();
+      });
+      final _FakeSpotApi spotApi = _FakeSpotApi()
+        ..gate = gate
+        ..rows.add({'id': _kSpotUuid, 'name': 'Lo Stagnone', 'lat': 37.86, 'lon': 12.46, 'country': 'IT'});
+
+      await tester.pumpWidget(
+        _appWith(
+          prefs,
+          _freshDb(),
+          extraOverrides: [spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi))],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _toStep3(tester);
+
+      await tester.enterText(find.byType(TextField), 'stagnone');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+
+      expect(find.text('Ricerca in corso…'), findsOneWidget);
+      expect(find.text('RESULTS'), findsNothing);
+      expect(find.text('Nessuno spot trovato.'), findsNothing);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ricerca in corso…'), findsNothing);
+      expect(find.text('RESULTS'), findsOneWidget);
+      expect(find.text('Lo Stagnone'), findsOneWidget);
     });
   });
 

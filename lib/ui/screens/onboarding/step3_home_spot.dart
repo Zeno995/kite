@@ -8,7 +8,9 @@
 /// (nothing typed yet, no matches, or offline with no backend configured)
 /// it reads "Continue without one" and moves on, so the step can't look
 /// blocked to someone who never notices the SKIP in the corner. It only
-/// promises to "set" a home spot once there is one to set.
+/// promises to "set" a home spot once there is one to set — e "una" vuol
+/// dire una fra i risultati a schermo: la selezione appartiene alla query
+/// che l'ha prodotta e decade appena l'utente ricomincia a digitare (A69).
 library;
 
 import 'dart:async';
@@ -38,10 +40,12 @@ class HomeSpotStep extends ConsumerStatefulWidget {
 
   final KiteColors colors;
 
-  /// `null` — nothing picked yet — keeps "SET AS HOME SPOT" disabled; the
-  /// user proceeds via SKIP instead.
+  /// `null` — nulla di selezionato: né appena aperto lo step, né dopo che
+  /// l'utente ha cambiato ricerca (A69: una selezione non sopravvive alla
+  /// query che l'ha prodotta). Con `null` la CTA legge "Continue without
+  /// one" e prosegue senza salvare.
   final String? selectedSpotId;
-  final ValueChanged<String> onSelect;
+  final ValueChanged<String?> onSelect;
   final VoidCallback onContinue;
   final VoidCallback onSkip;
   final VoidCallback onBack;
@@ -67,6 +71,10 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
   }
 
   void _onChanged(String value) {
+    // A69 — la selezione decade *subito*, prima del debounce: fra il tasto
+    // premuto e i nuovi risultati la CTA non deve mai promettere di salvare
+    // uno spot che non è più a schermo.
+    if (widget.selectedSpotId != null) widget.onSelect(null);
     _debounce?.cancel();
     _debounce = Timer(kSpotSearchDebounce, () {
       if (mounted) setState(() => _query = value.trim());
@@ -93,6 +101,12 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
       query: _query,
       results: resultsAsync,
     );
+
+    // A69, seconda barriera: anche se il parent conservasse un id vecchio, la
+    // CTA promette di salvare solo uno spot effettivamente visibile.
+    final bool canSetHome =
+        widget.selectedSpotId != null &&
+        results.any((SpotInfo s) => s.id == widget.selectedSpotId);
 
     return OnboardingScaffold(
       colors: widget.colors,
@@ -138,8 +152,10 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
       ),
       footer: KitePrimaryButton(
         colors: widget.colors,
-        label: widget.selectedSpotId == null ? 'Continue without one' : 'Set as home spot',
-        onPressed: widget.selectedSpotId == null ? widget.onSkip : widget.onContinue,
+        label: canSetHome ? 'Set as home spot' : 'Continue without one',
+        // Senza uno spot visibile la CTA prosegue *scartando* (onSkip azzera
+        // la selezione nel parent), non salva silenziosamente.
+        onPressed: canSetHome ? widget.onContinue : widget.onSkip,
       ),
     );
   }
