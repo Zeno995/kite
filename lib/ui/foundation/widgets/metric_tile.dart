@@ -229,6 +229,13 @@ class MetricTile extends StatelessWidget {
               value: progress ?? 0,
               backgroundColor: colors.bgRaised,
               valueColor: AlwaysStoppedAnimation<Color>(colors.measure),
+              // N272 — senza la label la barra è un nodo anonimo: dice
+              // "71 per cento" senza dire di *cosa*. Il valore lo mette già
+              // [LinearProgressIndicator] ('71', role progressBar 0..100) e
+              // non va sovrascritto: il ruolo progressBar pretende un
+              // numero, quindi un `semanticsValue: '71%'` fa asserire il
+              // framework.
+              semanticsLabel: label,
             ),
           ),
         ),

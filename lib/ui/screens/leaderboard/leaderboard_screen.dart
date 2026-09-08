@@ -48,6 +48,7 @@ import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/kite_semantics.dart';
 import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mini_profile_sheet.dart';
 import '../../foundation/widgets/spot_picker_sheet.dart';
@@ -205,11 +206,11 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
                     // N278: il titolo prende lo spazio residuo e va a capo,
                     // invece di sfondare la riga a Dynamic Type alto.
                     Expanded(
-                      child: Text(
+                      child: KiteScreenTitle(
                         'Leaderboards',
+                        color: colors.textPrimary,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: KiteText.titleLg(color: colors.textPrimary),
                       ),
                     ),
                   ],

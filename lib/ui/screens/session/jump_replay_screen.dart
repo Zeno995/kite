@@ -1385,6 +1385,11 @@ class _TransportButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: semanticLabel,
+      onTap: onTap,
+      // N282 — il figlio è un glifo ('◂◂'): letto letteralmente diventa
+      // "black left-pointing double triangle" in coda alla label. Escluso
+      // il figlio, l'azione va ridichiarata qui.
+      excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,

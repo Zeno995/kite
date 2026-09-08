@@ -330,6 +330,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 'Settings',
                 key: _settingsKey,
                 color: colors.textTertiary,
+                // N287 — titolo di sezione.
+                isHeader: true,
               ),
               const SizedBox(height: KiteSpacing.s3),
               _SettingsCard(colors: colors, signedIn: authUser != null),
@@ -1513,9 +1515,17 @@ class _SettingsRow extends StatelessWidget {
     // `showChevron: false` lascia il tap ma toglie solo il segno grafico.
     final bool hasChevron = onTap != null && showChevron;
 
+    // N281 — il nodo esclude i figli (altrimenti label, sottotitolo e
+    // valore si leggevano due volte, la seconda con il chevron '›' letto
+    // per il suo nome Unicode), quindi la label deve dire tutto quel che la
+    // riga mostra e riportare la propria azione.
+    final String semanticsLabel = [label, ?subtitle, ?trailingText].join(' — ');
+
     return Semantics(
       button: onTap != null,
-      label: subtitle == null ? label : '$label — $subtitle',
+      label: semanticsLabel,
+      onTap: onTap,
+      excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
         child: Container(

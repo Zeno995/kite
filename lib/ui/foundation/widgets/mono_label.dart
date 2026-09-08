@@ -17,6 +17,7 @@ class MonoLabel extends StatelessWidget {
     this.textAlign,
     this.maxLines,
     this.overflow,
+    this.isHeader = false,
   });
 
   /// Raw text — this widget applies the uppercase transform itself (Dart's
@@ -29,14 +30,20 @@ class MonoLabel extends StatelessWidget {
   final int? maxLines;
   final TextOverflow? overflow;
 
+  /// N287 — `true` per le *section label* ('LAST SESSION', '30 DAYS',
+  /// 'SETTINGS', 'TODAY AT THIS SPOT'): entrano nel rotore "Intestazioni".
+  /// Le caption di metrica restano `false`, non sono titoli di sezione.
+  final bool isHeader;
+
   @override
   Widget build(BuildContext context) {
-    return Text(
+    final Widget label = Text(
       KiteText.uppercase(text),
       style: KiteText.label(color: color),
       textAlign: textAlign,
       maxLines: maxLines,
       overflow: overflow,
     );
+    return isHeader ? Semantics(header: true, child: label) : label;
   }
 }

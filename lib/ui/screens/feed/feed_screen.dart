@@ -37,6 +37,7 @@ import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/kite_semantics.dart';
 import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mini_profile_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
@@ -216,7 +217,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('Feed', style: KiteText.titleLg(color: colors.textPrimary)),
+                KiteScreenTitle('Feed', color: colors.textPrimary),
                 const SizedBox(width: 8),
                 Semantics(
                   button: true,
@@ -512,7 +513,10 @@ class _FeedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: '${post.authorName} — open post',
+      // N281 — nessuna `label`: la card ha contenuto informativo (autore,
+      // spot, metriche) e una label qui si sarebbe letta *prima* di tutte
+      // le righe che poi lo ripetono.
+      onTap: onTap,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -950,6 +954,9 @@ class _ActionCell extends StatelessWidget {
       button: onTap != null,
       enabled: onTap == null ? null : !busy,
       label: busy ? '$semanticLabel, invio in corso' : semanticLabel,
+      // N281 — `excludeSemantics` scarta anche l'azione del figlio: senza
+      // questa riga la cella era annunciata come bottone ma senza tap.
+      onTap: onTap,
       excludeSemantics: true,
       child: onTap == null
           ? cell

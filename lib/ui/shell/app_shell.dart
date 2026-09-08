@@ -102,6 +102,11 @@ class _KiteTabBar extends StatelessWidget {
       button: true,
       selected: active,
       label: item.label,
+      onTap: () => onTap(index),
+      // N281 — senza escludere il figlio, VoiceOver leggeva "Home HOME"
+      // (label del nodo + testo della tab). Escludendolo l'azione del
+      // GestureDetector sparirebbe: va ridichiarata qui sopra.
+      excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => onTap(index),

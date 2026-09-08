@@ -54,6 +54,7 @@ import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/kite_semantics.dart';
 import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
@@ -626,11 +627,11 @@ class _Header extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              Text(
+              KiteScreenTitle(
                 title,
+                color: colors.textPrimary,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: KiteText.titleLg(color: colors.textPrimary),
               ),
               const SizedBox(height: 6),
               Text(
@@ -927,6 +928,11 @@ class _ToggleChip extends StatelessWidget {
       button: true,
       selected: active,
       label: label,
+      onTap: onTap,
+      // N281 — senza escludere il figlio la label del nodo e il testo
+      // disegnato si leggono in fila; escludendolo l'azione del figlio
+      // sparirebbe, quindi va ridichiarata qui.
+      excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,

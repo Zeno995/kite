@@ -49,6 +49,7 @@ import '../../foundation/typography.dart';
 import '../../foundation/widgets/delta_chip.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/kite_semantics.dart';
 import '../../foundation/widgets/metric_tile.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/spark_arc.dart';
@@ -600,11 +601,11 @@ class _Header extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
+              KiteScreenTitle(
                 'History',
+                color: colors.textPrimary,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: KiteText.titleLg(color: colors.textPrimary),
               ),
               const SizedBox(height: 8),
               Text(
@@ -964,6 +965,19 @@ class _SessionRow extends ConsumerWidget {
     final String metaCaption =
         '${session.sport.name.toUpperCase()} · ${_durationLabel(session.durationS)}';
 
+    // N281/N282 — la riga si leggeva due volte (la label del nodo, poi ogni
+    // testo disegnato), e la seconda passava per il '—' di una sessione
+    // senza salti, letto "dash". Escludendo i figli la label deve dire tutto
+    // quel che la riga mostra, e il valore solo quando esiste davvero.
+    final String semanticsLabel = [
+      '$dayStr $monthAbbrev',
+      spotLabel,
+      session.sport.name.toUpperCase(),
+      _durationLabel(session.durationS),
+      if (hasJumps) '$valueStr ${units.heightUnit}' else 'nessun salto',
+      if (hasJumps && isPB) 'record personale',
+    ].join(', ');
+
     // N288: attenuare l'intera riga portava le caption a 8-9px sotto il 2.5:1
     // (ui-spec §1.3 chiede ≥4.5:1) — proprio il rider wing, che non salta
     // mai, si ritrovava tutto lo storico illeggibile. L'attenuazione resta
@@ -971,7 +985,9 @@ class _SessionRow extends ConsumerWidget {
     // valore assente usa `textMuted`.
     return Semantics(
       button: true,
-      label: '$spotLabel, $valueStr metres',
+      label: semanticsLabel,
+      onTap: onTap,
+      excludeSemantics: true,
       child: GestureDetector(
         key: ValueKey('history-row-${session.id}'),
         behavior: HitTestBehavior.opaque,

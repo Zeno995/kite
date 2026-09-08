@@ -114,4 +114,36 @@ void main() {
       expect(compassLabelFor(359), 'N');
     });
   });
+
+  group('hourlyWindSummary / windRoseSummary (N272)', () {
+    test('elenca ogni ora e chiude con la finestra migliore', () {
+      expect(
+        hourlyWindSummary(const [
+          HourlyForecast(hourLabel: '08:00', windKt: 12, isBestWindow: false),
+          HourlyForecast(hourLabel: '09:00', windKt: 14, isBestWindow: true),
+          HourlyForecast(hourLabel: '10:00', windKt: 16, isBestWindow: true),
+        ]),
+        'Vento orario: 08:00 12 nodi, 09:00 14 nodi, 10:00 16 nodi. '
+        'Finestra migliore 09:00–10:00.',
+      );
+    });
+
+    test('senza finestra migliore si ferma alle ore, non ne inventa una', () {
+      expect(
+        hourlyWindSummary(const [
+          HourlyForecast(hourLabel: '08:00', windKt: 12, isBestWindow: false),
+        ]),
+        'Vento orario: 08:00 12 nodi.',
+      );
+    });
+
+    test('senza ore dichiara il dato mancante (data honesty)', () {
+      expect(hourlyWindSummary(const []), 'Previsione oraria non disponibile.');
+    });
+
+    test('la rosa senza gradi si ferma alla sigla', () {
+      expect(windRoseSummary(dirLabel: 'SSE'), 'Vento da SSE.');
+      expect(windRoseSummary(dirLabel: 'SSE', dirDeg: 157), 'Vento da SSE, 157 gradi.');
+    });
+  });
 }

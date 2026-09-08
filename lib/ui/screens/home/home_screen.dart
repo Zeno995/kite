@@ -36,6 +36,7 @@ import '../../../domain/jump.dart';
 import '../../../domain/sport.dart';
 import '../../../domain/track_point.dart';
 import '../../../domain/units.dart';
+import '../../../domain/weather_utils.dart';
 import '../../../metrics/foil_metrics.dart';
 import '../../../platform/watch_status.dart';
 import '../../foundation/format.dart';
@@ -575,6 +576,12 @@ class _HomeSpotHero extends StatelessWidget {
                     colors: colors,
                     directionDegrees: _compass[wind.dirLabel] ?? 0,
                     size: 56,
+                    // N272 — la rosa è disegnata solo con un dato vento
+                    // reale, quindi qui il riassunto esiste sempre.
+                    semanticsLabel: windRoseSummary(
+                      dirLabel: wind.dirLabel,
+                      dirDeg: wind.dirDeg,
+                    ),
                   )
                 else
                   const SizedBox(width: 56, height: 56),
@@ -587,7 +594,13 @@ class _HomeSpotHero extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ForecastBars(colors: colors, values: normalized, bestWindow: bestIdx.toSet(), height: 40),
+                  ForecastBars(
+                    colors: colors,
+                    values: normalized,
+                    bestWindow: bestIdx.toSet(),
+                    height: 40,
+                    semanticsLabel: hourlyWindSummary(forecast),
+                  ),
                   const SizedBox(height: 10),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -670,6 +683,8 @@ class _SectionHeader extends StatelessWidget {
             color: colors.textTertiary,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
+            // N287 — titolo di sezione: entra nel rotore "Intestazioni".
+            isHeader: true,
           ),
         ),
         if (actionLabel != null)
@@ -699,6 +714,11 @@ class _TapLink extends StatelessWidget {
     return Semantics(
       button: true,
       label: text,
+      onTap: onTap,
+      // N281 — senza escludere il figlio la label del nodo e il testo
+      // disegnato si leggono in fila; escludendolo l'azione del figlio
+      // sparirebbe, quindi va ridichiarata qui.
+      excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,

@@ -39,10 +39,10 @@ import '../../../data/mock/mock_data.dart';
 import '../../../data/mock/mock_providers.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
-import '../../foundation/typography.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/kite_semantics.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/preview_banner.dart';
 import '../../shell/router.dart';
@@ -146,10 +146,7 @@ class _Header extends StatelessWidget {
                 children: [
                   KiteIcon.coach(color: colors.coach, size: 19),
                   const SizedBox(width: 9),
-                  Text(
-                    'Coach',
-                    style: KiteText.titleLg(color: colors.textPrimary),
-                  ),
+                  KiteScreenTitle('Coach', color: colors.textPrimary),
                 ],
               ),
               const SizedBox(height: 9),

@@ -66,6 +66,7 @@ import '../../foundation/widgets/back_chevron.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/kite_semantics.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../shell/router.dart';
 import 'gear_edit_sheet.dart';
@@ -310,7 +311,7 @@ class _Header extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Quiver', style: KiteText.titleLg(color: colors.textPrimary)),
+              KiteScreenTitle('Quiver', color: colors.textPrimary),
               const SizedBox(height: 8),
               Text(
                 itemCount == null || hoursTracked == null

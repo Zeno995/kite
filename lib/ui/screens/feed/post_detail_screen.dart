@@ -753,17 +753,29 @@ class _ReactionBar extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: reacted
-              ? KiteOutlineButton(
-                  colors: colors,
-                  label: '▲ sent it · $sendItCount',
-                  onPressed: onSendIt,
-                )
-              : KitePrimaryButton(
-                  colors: colors,
-                  label: '△ send it · $sendItCount',
-                  onPressed: onSendIt,
-                ),
+          // N282 — '△ send it · 168' letto alla lettera diventa "white
+          // up-pointing triangle send it middle dot 168". Non è [SpokenAs]
+          // perché qui serve anche lo stato: `onSendIt` è `null` mentre la
+          // reazione è in volo, e senza `enabled` l'esclusione dei figli
+          // porterebbe via il "disattivato" che l'ElevatedButton annuncia.
+          child: Semantics(
+            button: true,
+            enabled: onSendIt != null,
+            label: reacted ? 'Sent it, $sendItCount' : 'Send it, $sendItCount',
+            onTap: onSendIt,
+            excludeSemantics: true,
+            child: reacted
+                ? KiteOutlineButton(
+                    colors: colors,
+                    label: '▲ sent it · $sendItCount',
+                    onPressed: onSendIt,
+                  )
+                : KitePrimaryButton(
+                    colors: colors,
+                    label: '△ send it · $sendItCount',
+                    onPressed: onSendIt,
+                  ),
+          ),
         ),
         const SizedBox(width: 8),
         _ReactionCountChip(

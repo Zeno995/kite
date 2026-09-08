@@ -36,6 +36,7 @@ import '../../../core/kite_log.dart';
 import '../../../data/community/spot_repository.dart';
 import '../../../data/community/weather_providers.dart';
 import '../../../domain/community_models.dart';
+import '../../../domain/weather_utils.dart';
 import '../../foundation/format.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
@@ -44,6 +45,7 @@ import '../../foundation/widgets/forecast_bars.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/kite_semantics.dart';
 import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/wind_rose.dart';
@@ -311,7 +313,7 @@ class _Header extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              Text(spot.name, style: KiteText.titleLg(color: colors.textPrimary)),
+              KiteScreenTitle(spot.name, color: colors.textPrimary),
               const SizedBox(height: 6),
               Text(
                 captionParts.join(' · '),
@@ -475,6 +477,11 @@ class _NowHeroCard extends StatelessWidget {
               colors: colors,
               directionDegrees: w.dirDeg?.toDouble() ?? (_kCompass[w.dirLabel] ?? 0),
               size: 58,
+              // N272 — la rosa è disegnata solo con un dato vento reale.
+              semanticsLabel: windRoseSummary(
+                dirLabel: w.dirLabel,
+                dirDeg: w.dirDeg,
+              ),
             )
           else
             const SizedBox(width: 58, height: 58),
@@ -580,6 +587,7 @@ class _ForecastCard extends StatelessWidget {
               hourLabels: hourLabels,
               bestWindowLabel: bestLabel,
               height: 76,
+              semanticsLabel: hourlyWindSummary(forecast),
             ),
         ],
       ),
@@ -745,6 +753,11 @@ class _GroupActionButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
+      onTap: busy ? null : onTap,
+      // N281 — senza escludere il figlio la label del nodo e il testo
+      // disegnato si leggono in fila; escludendolo l'azione del figlio
+      // sparirebbe, quindi va ridichiarata qui.
+      excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: busy ? null : onTap,
@@ -786,10 +799,16 @@ class _SectionHeader extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        MonoLabel(title, color: colors.textTertiary),
+        // N287 — titolo di sezione ('TODAY AT THIS SPOT').
+        MonoLabel(title, color: colors.textTertiary, isHeader: true),
         Semantics(
           button: true,
           label: 'All sessions',
+          onTap: onTap,
+          // N281/N282 — il figlio disegna 'ALL ›': letto letteralmente
+          // aggiungeva "single right-pointing angle quotation mark" dopo la
+          // label. Escluso il figlio, l'azione torna qui.
+          excludeSemantics: true,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onTap,
