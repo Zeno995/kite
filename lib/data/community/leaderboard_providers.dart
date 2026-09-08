@@ -154,8 +154,31 @@ class LeaderboardPage {
   /// `null` when signed out (the screen shows a sign-in CTA instead, never
   /// fabricated numbers) or when signed in but not ranked for this query —
   /// same as the mock's own `youEntry == null` case, no card shown either
-  /// way.
+  /// way. Anche `null` quando `get_my_rank` torna una riga inutilizzabile
+  /// (`value` non finito, `rank` non numerico): meglio nessuna card che una
+  /// posizione inventata (A25).
   final LeaderboardEntry? you;
+}
+
+/// `value`/`rank` che arrivano dal server come qualcosa che non è un numero
+/// finito → `null`, e la riga viene scartata (A25).
+///
+/// Un `double precision` NaN non è rappresentabile in JSON: PostgREST lo
+/// serializza come la stringa `"NaN"`, quindi il vecchio
+/// `(row['value'] as num).toDouble()` non lanciava un errore "leggibile" ma
+/// un `TypeError` che faceva fallire l'intero provider — e la Classifica
+/// diventava vuota per tutti gli utenti, non solo per chi aveva la riga
+/// avvelenata. Da E8.4 il server filtra già i non finiti; questa resta la
+/// difesa del client, che è l'unica a valere anche su una risposta
+/// cacheata o su un backend più vecchio.
+double? finiteLeaderboardValue(Object? raw) {
+  final double? parsed = switch (raw) {
+    final num n => n.toDouble(),
+    final String s => double.tryParse(s),
+    _ => null,
+  };
+  if (parsed == null || !parsed.isFinite) return null;
+  return parsed;
 }
 
 class LeaderboardRepository {
@@ -196,43 +219,58 @@ class LeaderboardRepository {
             ),
     ).wait;
 
-    final List<LeaderboardEntry> entries = [
-      for (final Map<String, dynamic> row in rows)
-        if (currentUserId == null || row['user_id'] != currentUserId) _parseEntry(row, sport),
-    ]..sort((a, b) => a.rank.compareTo(b.rank));
+    // Righe malformate scartate una a una: una sola riga rotta non deve mai
+    // svuotare la classifica di tutti (A25).
+    final List<LeaderboardEntry> entries = <LeaderboardEntry>[];
+    for (final Map<String, dynamic> row in rows) {
+      if (currentUserId != null && row['user_id'] == currentUserId) continue;
+      final LeaderboardEntry? entry = _parseEntry(row, sport);
+      if (entry != null) entries.add(entry);
+    }
+    entries.sort((a, b) => a.rank.compareTo(b.rank));
 
     LeaderboardEntry? you;
     if (myRow != null) {
-      you = LeaderboardEntry(
-        rank: (myRow['rank'] as num).toInt(),
-        name: 'You',
-        sport: sport,
-        // `get_my_rank` non restituisce `user_id` (è sempre `auth.uid()`)
-        // e la riga You non apre un mini profilo di sé stessi.
-        userId: null,
-        jumpsCount: null,
-        valueM: (myRow['value'] as num).toDouble(),
-        isYou: true,
-      );
+      final double? value = finiteLeaderboardValue(myRow['value']);
+      final Object? rank = myRow['rank'];
+      if (value != null && rank is num) {
+        you = LeaderboardEntry(
+          rank: rank.toInt(),
+          name: 'You',
+          sport: sport,
+          // `get_my_rank` non restituisce `user_id` (è sempre `auth.uid()`)
+          // e la riga You non apre un mini profilo di sé stessi.
+          userId: null,
+          jumpsCount: null,
+          valueM: value,
+          isYou: true,
+        );
+      }
     }
     return LeaderboardPage(entries: entries, you: you);
   }
 
-  LeaderboardEntry _parseEntry(Map<String, dynamic> row, Sport sport) {
+  /// `null` quando la riga non è utilizzabile (`value` non finito, `rank`
+  /// non numerico): la riga viene saltata, la pagina resta valida.
+  LeaderboardEntry? _parseEntry(Map<String, dynamic> row, Sport sport) {
+    final double? value = finiteLeaderboardValue(row['value']);
+    final Object? rank = row['rank'];
+    if (value == null || rank is! num) return null;
+
     final String? displayName = row['display_name'] as String?;
     final String? username = row['username'] as String?;
     final String name = (displayName != null && displayName.trim().isNotEmpty)
         ? displayName
         : ((username != null && username.trim().isNotEmpty) ? username : 'Rider');
     return LeaderboardEntry(
-      rank: (row['rank'] as num).toInt(),
+      rank: rank.toInt(),
       name: name,
       sport: sport,
       userId: row['user_id'] as String?,
       // No jump count column in `leaderboard_mv` (T5) — never fabricated,
       // see `community_models.dart`'s doc comment on this field.
       jumpsCount: null,
-      valueM: (row['value'] as num).toDouble(),
+      valueM: value,
       avatarUrl: row['avatar_url'] as String?,
     );
   }
