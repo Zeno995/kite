@@ -56,6 +56,13 @@ migration con `supabase db reset` — è quella la verifica che le migration si
 applichino da zero, impossibile in locale finché Docker non è avviato.
 **Regola: `tool/db.sh push` solo dopo `tool/db.sh test` verde.**
 
+`supabase/tests/database/30_integrity_hardening_test.sql` è la promozione a
+pgTAP di `tool/sql/smoke_integrity_hardening.sql` (N102): gli 8 CHECK di
+`session_metrics` e il trigger `blocked_users_sever_follows` sono ora
+verificati in CI su un database vergine, non solo a mano. Gli altri file di
+`tool/sql/` restano smoke manuali, da lanciare con
+`tool/db.sh psql -v ON_ERROR_STOP=1 -f tool/sql/<file>.sql`.
+
 Restore e backup settimanale: `DEPLOY.md` § Backup e restore.
 
 ## Migrations

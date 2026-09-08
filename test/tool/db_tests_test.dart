@@ -15,7 +15,7 @@ void main() {
         .whereType<File>()
         .where((File f) => f.path.endsWith('.sql'))
         .toList();
-    expect(files.length, greaterThanOrEqualTo(3));
+    expect(files.length, greaterThanOrEqualTo(4));
   });
 
   test('ogni file pgTAP apre una transazione, pianifica e fa rollback', () {
@@ -28,6 +28,23 @@ void main() {
       // Nessun test deve poter committare sul progetto reale.
       expect(sql, isNot(contains(RegExp(r'^\s*commit;', multiLine: true))), reason: f.path);
     }
+  });
+
+  // N102: `tool/sql/smoke_integrity_hardening.sql` era eseguibile solo a
+  // mano. La sua sostanza (gli 8 CHECK di session_metrics e il trigger che
+  // recide le follow al blocco) vive ora nella suite pgTAP, che gira in CI
+  // su un database vergine. Se qualcuno cancellasse quel file, questo test
+  // lo direbbe invece di lasciare N102 riaperto in silenzio.
+  test('la suite copre gli invarianti di integrity_hardening (N102)', () {
+    final String suite = testsDir
+        .listSync()
+        .whereType<File>()
+        .where((File f) => f.path.endsWith('.sql'))
+        .map((File f) => f.readAsStringSync())
+        .join('\n');
+    expect(suite, contains('session_metrics_avg_le_max'));
+    expect(suite, contains('blocked_users_sever_follows'));
+    expect(suite, contains('not convalidated'));
   });
 
   test('tool/db.sh espone il comando test', () {

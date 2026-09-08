@@ -3,7 +3,7 @@
 
 begin;
 create extension if not exists pgtap;
-select plan(11);
+select plan(12);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'pgtap-a@test.local'),
@@ -42,7 +42,15 @@ insert into public.follows (follower_id, followee_id) values
 -- ============================================================
 -- anon
 -- ============================================================
+-- `set_config('request.jwt.claims', …, true)` è transaction-local e `reset
+-- role` NON lo azzera. Qui nessuna claim è ancora stata impostata, ma il
+-- clear esplicito (più l'assert che segue) impedisce che un riordino futuro
+-- delle sezioni faccia girare questo blocco con l'identità di un altro
+-- utente senza che nessuno se ne accorga.
+select set_config('request.jwt.claims', '', true);
 set local role anon;
+
+select ok(auth.uid() is null, 'la sezione anon gira davvero da guest (auth.uid() nullo)');
 
 select is(
   (select count(*)::int from public.sessions where id like 'pgtap-sess-%'),

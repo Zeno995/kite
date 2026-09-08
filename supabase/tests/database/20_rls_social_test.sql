@@ -3,7 +3,7 @@
 
 begin;
 create extension if not exists pgtap;
-select plan(15);
+select plan(18);
 
 insert into auth.users (id, email) values
   ('55555555-5555-4555-8555-555555555555', 'pgtap-s1@test.local'),
@@ -28,7 +28,16 @@ insert into public.follows (follower_id, followee_id) values
 -- ============================================================
 -- A83: conteggi al guest, tabella follows comunque chiusa
 -- ============================================================
+-- `set_config('request.jwt.claims', …, true)` è transaction-local e `reset
+-- role` NON lo azzera: senza questo clear una sezione «anon» eredita il
+-- `sub` dell'utente impersonato prima e `auth.uid()` continua a rispondere,
+-- così le asserzioni girerebbero sul percorso autenticato invece che su
+-- quello del guest. Ogni sezione anon di questo file azzera le claim e lo
+-- verifica con l'assert subito sotto.
+select set_config('request.jwt.claims', '', true);
 set local role anon;
+
+select ok(auth.uid() is null, 'la sezione A83 gira davvero da guest (auth.uid() nullo)');
 
 -- `integer`, non `bigint`: `follow_counts` esiste da E8.5
 -- (20260906104000_follows_privacy_comments_realtime.sql) con
@@ -127,7 +136,12 @@ reset role;
 -- ============================================================
 -- A110: nearby_spots rispetta il raggio
 -- ============================================================
+-- Clear obbligatorio: qui sopra la sezione A84/A113 ha impersonato
+-- 55555555-… e `reset role` ha rimesso il ruolo, non le claim.
+select set_config('request.jwt.claims', '', true);
 set local role anon;
+
+select ok(auth.uid() is null, 'la sezione A110 gira davvero da guest (auth.uid() nullo)');
 
 select is(
   (select count(*)::int from public.nearby_spots(45.4, 9.2, 5000, 50)
@@ -157,7 +171,14 @@ values ('pgtap-soc-public002', 3.0, '{}'::jsonb);
 refresh materialized view public.leaderboard_mv;
 update public.sessions set visibility = 'private' where id = 'pgtap-soc-public001';
 
+-- Clear obbligatorio, come sopra: `get_leaderboard` filtra `blocked_users`
+-- su `auth.uid()`, quindi con le claim residue queste tre asserzioni
+-- proverebbero il percorso autenticato e una regressione che colpisse solo
+-- il guest passerebbe verde.
+select set_config('request.jwt.claims', '', true);
 set local role anon;
+
+select ok(auth.uid() is null, 'la sezione N329 gira davvero da guest (auth.uid() nullo)');
 
 select is(
   (select count(*)::int from public.get_leaderboard('week', 'kite', 'max_jump_m', null, 500)

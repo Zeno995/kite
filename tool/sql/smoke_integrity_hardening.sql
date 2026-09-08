@@ -1,4 +1,12 @@
 -- Smoke test per 20260828090000_integrity_hardening + 20260905090000_integrity_validate.
+--
+-- PROMOSSO A pgTAP (E8.9, N102): la sostanza di questo file — gli 8 CHECK di
+-- session_metrics, il percorso RLS senza policy UPDATE, il trigger
+-- blocked_users_sever_follows e i due rami di follows_own — vive ora anche in
+-- supabase/tests/database/30_integrity_hardening_test.sql, che gira in CI (job
+-- `db`, database vergine) e con `tool/db.sh test`. Questo file resta il solo
+-- posto dove la ri-esecuzione di 20260906102000 e' provata davvero via \ir
+-- (sezione 0): tenerlo aggiornato insieme al test pgTAP.
 -- Gira come ruolo "postgres" via `tool/db.sh psql -v ON_ERROR_STOP=1 -f tool/sql/smoke_integrity_hardening.sql`.
 -- Stessa tecnica di smoke_core_hardening.sql: transazione + rollback, utenti finti in
 -- auth.users dentro la transazione, `set local role` + set_config per impersonare
