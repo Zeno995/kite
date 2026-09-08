@@ -3461,6 +3461,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Coach only reads your own session data and gear. It never sees other riders\' private sessions.'**
   String get coachPrivacyNote;
+
+  /// DeltaChip spoken label (N282): '▲ 1.2' read literally becomes 'black up-pointing triangle 1.2'. The direction is carried by the glyph and the colour only.
+  ///
+  /// In en, this message translates to:
+  /// **'up by {value}'**
+  String a11yDeltaUp(String value);
+
+  /// DeltaChip spoken label for a downward delta.
+  ///
+  /// In en, this message translates to:
+  /// **'down by {value}'**
+  String a11yDeltaDown(String value);
+
+  /// Spoken summary of the hourly forecast strip (N272) when there is no hour to read: it says so instead of inventing a window (data honesty).
+  ///
+  /// In en, this message translates to:
+  /// **'Hourly forecast unavailable.'**
+  String get a11yHourlyWindUnavailable;
+
+  /// One hour inside the spoken forecast summary: the hour label already formatted plus its wind speed.
+  ///
+  /// In en, this message translates to:
+  /// **'{hour} {n, plural, =1{1 knot} other{{n} knots}}'**
+  String a11yHourlyWindHour(String hour, int n);
+
+  /// Spoken summary of the forecast strip without a best window. {hours} is the a11yHourlyWindHour fragments already joined.
+  ///
+  /// In en, this message translates to:
+  /// **'Hourly wind: {hours}.'**
+  String a11yHourlyWind(String hours);
+
+  /// Same summary when the forecast has a best window, closed by its bounds.
+  ///
+  /// In en, this message translates to:
+  /// **'Hourly wind: {hours}. Best window {from}–{to}.'**
+  String a11yHourlyWindWithBest(String hours, String from, String to);
+
+  /// Spoken summary of the wind rose (N272) when the source has no degrees (WindNow.dirDeg is null on Home).
+  ///
+  /// In en, this message translates to:
+  /// **'Wind from {dir}.'**
+  String a11yWindFrom(String dir);
+
+  /// Spoken summary of the wind rose when the source carries degrees.
+  ///
+  /// In en, this message translates to:
+  /// **'Wind from {dir}, {deg} degrees.'**
+  String a11yWindFromDegrees(String dir, int deg);
 }
 
 class _AppLocalizationsDelegate

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/community/leaderboard_providers.dart';
+import 'package:kite/domain/community_models.dart';
 import 'package:kite/domain/sport.dart';
 import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/ui/foundation/l10n_ext.dart';
@@ -63,6 +64,77 @@ void main() {
       expect(it.a11ySendingComment, 'Invio in corso');
       expect(en.a11ySendingComment, 'Sending comment');
       expect(it.a11yJumpRow(2, '6.10'), 'Salto 2, 6.10 metri');
+    });
+  });
+
+  // Fix round 1 (A47) — le frasi parlate della striscia forecast e della rosa
+  // stavano hardcoded in italiano in `domain/weather_utils.dart`: con l'app in
+  // inglese VoiceOver leggeva "Vento orario". Ora sono chiavi ARB e vivono
+  // sull'estensione `KiteL10n`, come le altre label parlate.
+  group('spoken weather summaries are localized (N272 + A47)', () {
+    const List<HourlyForecast> hours = [
+      HourlyForecast(hourLabel: '08:00', windKt: 12, isBestWindow: false),
+      HourlyForecast(hourLabel: '09:00', windKt: 14, isBestWindow: true),
+      HourlyForecast(hourLabel: '10:00', windKt: 16, isBestWindow: true),
+    ];
+    const List<HourlyForecast> oneHour = [
+      HourlyForecast(hourLabel: '08:00', windKt: 12, isBestWindow: false),
+    ];
+    const List<HourlyForecast> oneKnot = [
+      HourlyForecast(hourLabel: '08:00', windKt: 1, isBestWindow: false),
+    ];
+
+    test('elenca ogni ora e chiude con la finestra migliore', () {
+      expect(
+        it.hourlyWindSummary(hours),
+        'Vento orario: 08:00 12 nodi, 09:00 14 nodi, 10:00 16 nodi. '
+        'Finestra migliore 09:00–10:00.',
+      );
+      expect(
+        en.hourlyWindSummary(hours),
+        'Hourly wind: 08:00 12 knots, 09:00 14 knots, 10:00 16 knots. '
+        'Best window 09:00–10:00.',
+      );
+    });
+
+    test('senza finestra migliore si ferma alle ore, non ne inventa una', () {
+      expect(it.hourlyWindSummary(oneHour), 'Vento orario: 08:00 12 nodi.');
+      expect(en.hourlyWindSummary(oneHour), 'Hourly wind: 08:00 12 knots.');
+    });
+
+    test('il singolare del nodo è reale in entrambe le lingue', () {
+      expect(it.hourlyWindSummary(oneKnot), 'Vento orario: 08:00 1 nodo.');
+      expect(en.hourlyWindSummary(oneKnot), 'Hourly wind: 08:00 1 knot.');
+    });
+
+    test('senza ore dichiara il dato mancante (data honesty)', () {
+      expect(
+        it.hourlyWindSummary(const []),
+        'Previsione oraria non disponibile.',
+      );
+      expect(en.hourlyWindSummary(const []), 'Hourly forecast unavailable.');
+    });
+
+    test('la rosa dice i gradi solo se la sorgente li ha', () {
+      expect(it.windRoseSummary(dirLabel: 'SSE'), 'Vento da SSE.');
+      expect(en.windRoseSummary(dirLabel: 'SSE'), 'Wind from SSE.');
+      expect(
+        it.windRoseSummary(dirLabel: 'SSE', dirDeg: 157),
+        'Vento da SSE, 157 gradi.',
+      );
+      expect(
+        en.windRoseSummary(dirLabel: 'SSE', dirDeg: 157),
+        'Wind from SSE, 157 degrees.',
+      );
+    });
+  });
+
+  group('delta chip a11y (N282) parla la lingua dell\'app (A47)', () {
+    test('up / down', () {
+      expect(it.a11yDeltaUp('1.2'), 'in aumento di 1.2');
+      expect(en.a11yDeltaUp('1.2'), 'up by 1.2');
+      expect(it.a11yDeltaDown('0.4'), 'in calo di 0.4');
+      expect(en.a11yDeltaDown('0.4'), 'down by 0.4');
     });
   });
 }

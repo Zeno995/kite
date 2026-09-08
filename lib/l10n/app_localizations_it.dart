@@ -2043,4 +2043,48 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get coachPrivacyNote =>
       'Il Coach legge solo i dati delle tue sessioni e il tuo gear. Non vede mai le sessioni private degli altri rider.';
+
+  @override
+  String a11yDeltaUp(String value) {
+    return 'in aumento di $value';
+  }
+
+  @override
+  String a11yDeltaDown(String value) {
+    return 'in calo di $value';
+  }
+
+  @override
+  String get a11yHourlyWindUnavailable => 'Previsione oraria non disponibile.';
+
+  @override
+  String a11yHourlyWindHour(String hour, int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n nodi',
+      one: '1 nodo',
+    );
+    return '$hour $_temp0';
+  }
+
+  @override
+  String a11yHourlyWind(String hours) {
+    return 'Vento orario: $hours.';
+  }
+
+  @override
+  String a11yHourlyWindWithBest(String hours, String from, String to) {
+    return 'Vento orario: $hours. Finestra migliore $from–$to.';
+  }
+
+  @override
+  String a11yWindFrom(String dir) {
+    return 'Vento da $dir.';
+  }
+
+  @override
+  String a11yWindFromDegrees(String dir, int deg) {
+    return 'Vento da $dir, $deg gradi.';
+  }
 }

@@ -11,10 +11,29 @@ import 'package:flutter_test/flutter_test.dart';
 final RegExp _copyCall = RegExp(
   r'''(?:Text|MonoLabel|SnackBar\(content: Text)\(\s*(['"])((?:(?!\1).)*[A-Za-zÀ-ÿ]{2,}(?:(?!\1).)*)\1''',
 );
+
+/// Fix round 1 — il gap `[^,;()\[\]{}'"]*` prima della quote: la versione
+/// originale pretendeva la quote **subito** dopo `label:` e quindi lasciava
+/// passare `label: up ? 'in aumento di $value' : 'in calo di $value'`
+/// (A47 su `delta_chip.dart`). Il gap accetta l'espressione che precede il
+/// letterale (ternario, `??`, cast) ma si ferma su virgole, parentesi e
+/// graffe, così non salta a un argomento diverso né dentro una chiamata.
 final RegExp _copyNamedArg = RegExp(
-  r'''\b(?:label|hintText|title|subtitle|trailingText|semanticLabel|text|caption)\s*:\s*(['"])((?:(?!\1).)*[A-Za-zÀ-ÿ]{2,}(?:(?!\1).)*)\1''',
+  r'''\b(?:label|hintText|title|subtitle|trailingText|semanticLabel|semanticsLabel|text|caption)\s*:\s*[^,;()\[\]{}'"]*(['"])((?:(?!\1).)*[A-Za-zÀ-ÿ]{2,}(?:(?!\1).)*)\1''',
 );
 final RegExp _fontFamily = RegExp(r"fontFamily:\s*'[A-Za-z]+'");
+
+/// Interpolazioni (`$name`, `${expr}`) ed escape (`\n`): non sono copy, sono
+/// il valore già localizzato che il letterale incornicia. Si tolgono prima di
+/// decidere se restano parole. `'$spot · $x'` → nessuna parola, passa;
+/// `'Wind at $spot'` → resta «Wind at», resta un offender.
+final RegExp _interpolation = RegExp(r'\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*');
+final RegExp _escape = RegExp(r'\\.');
+final RegExp _word = RegExp(r'[A-Za-zÀ-ÿ]{2,}');
+
+bool _isCopy(String literal) => _word.hasMatch(
+  literal.replaceAll(_interpolation, '').replaceAll(_escape, ''),
+);
 
 Set<String> _allowlist() => File('test/l10n/hardcoded_allowlist.txt')
     .readAsLinesSync()
@@ -39,11 +58,31 @@ void main() {
           for (final RegExpMatch m in re.allMatches(line)) {
             final String literal = m.group(2)!;
             if (allowed.contains(literal)) continue;
+            if (!_isCopy(literal)) continue;
             offenders.add('${file.path}:${i + 1}: $literal');
           }
         }
       }
     }
     expect(offenders, isEmpty, reason: 'Move to lib/l10n/app_*.arb:\n${offenders.join('\n')}');
+  });
+
+  // Fix round 1 — la guardia stessa sotto test: la versione precedente
+  // pretendeva la quote subito dopo `label:` e lasciava passare il ternario
+  // di `delta_chip.dart` (copy italiana pronunciata con l'app in inglese).
+  test('the guard sees copy behind a ternary and ignores pure interpolation', () {
+    String? first(RegExp re, String line) => re.firstMatch(line)?.group(2);
+
+    expect(
+      first(_copyNamedArg, "label: up ? 'in aumento di \$value' : 'in calo',"),
+      'in aumento di \$value',
+    );
+    expect(first(_copyNamedArg, "semanticsLabel: 'Wind from SSE',"), 'Wind from SSE');
+    expect(first(_copyNamedArg, 'label: l10n.a11yDeltaUp(value),'), isNull);
+    // Un letterale fatto solo di interpolazioni e punteggiatura non è copy:
+    // le parole le porta il valore già localizzato.
+    expect(_isCopy(r'$resolvedHeadline\n'), isFalse);
+    expect(_isCopy(r'$spot · $x'), isFalse);
+    expect(_isCopy(r'Wind at $spot'), isTrue);
   });
 }

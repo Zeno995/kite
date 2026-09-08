@@ -36,7 +36,6 @@ import '../../../domain/jump.dart';
 import '../../../domain/sport.dart';
 import '../../../domain/track_point.dart';
 import '../../../domain/units.dart';
-import '../../../domain/weather_utils.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../metrics/foil_metrics.dart';
 import '../../../platform/watch_status.dart';
@@ -556,7 +555,7 @@ class _HomeSpotHero extends StatelessWidget {
                     size: 56,
                     // N272 — la rosa è disegnata solo con un dato vento
                     // reale, quindi qui il riassunto esiste sempre.
-                    semanticsLabel: windRoseSummary(
+                    semanticsLabel: l10n.windRoseSummary(
                       dirLabel: wind.dirLabel,
                       dirDeg: wind.dirDeg,
                     ),
@@ -577,7 +576,7 @@ class _HomeSpotHero extends StatelessWidget {
                     values: normalized,
                     bestWindow: bestIdx.toSet(),
                     height: 40,
-                    semanticsLabel: hourlyWindSummary(forecast),
+                    semanticsLabel: l10n.hourlyWindSummary(forecast),
                   ),
                   const SizedBox(height: 10),
                   Row(

@@ -2019,4 +2019,48 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get coachPrivacyNote =>
       'Coach only reads your own session data and gear. It never sees other riders\' private sessions.';
+
+  @override
+  String a11yDeltaUp(String value) {
+    return 'up by $value';
+  }
+
+  @override
+  String a11yDeltaDown(String value) {
+    return 'down by $value';
+  }
+
+  @override
+  String get a11yHourlyWindUnavailable => 'Hourly forecast unavailable.';
+
+  @override
+  String a11yHourlyWindHour(String hour, int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n knots',
+      one: '1 knot',
+    );
+    return '$hour $_temp0';
+  }
+
+  @override
+  String a11yHourlyWind(String hours) {
+    return 'Hourly wind: $hours.';
+  }
+
+  @override
+  String a11yHourlyWindWithBest(String hours, String from, String to) {
+    return 'Hourly wind: $hours. Best window $from–$to.';
+  }
+
+  @override
+  String a11yWindFrom(String dir) {
+    return 'Wind from $dir.';
+  }
+
+  @override
+  String a11yWindFromDegrees(String dir, int deg) {
+    return 'Wind from $dir, $deg degrees.';
+  }
 }

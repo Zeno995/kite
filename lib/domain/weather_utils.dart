@@ -96,28 +96,3 @@ BestWindowResult? bestWindow(List<HourlyForecast> hours, {int? nowHour}) {
 }
 
 int _hourOf(String hourLabel) => int.parse(hourLabel.split(':').first);
-
-/// Riassunto parlato della striscia oraria (N272) — la previsione è una
-/// feature Must e a VoiceOver arrivava solo come barre mute.
-/// Elenca ogni ora e chiude con la finestra migliore quando esiste; con zero
-/// ore lo dichiara invece di inventare un intervallo (data honesty).
-String hourlyWindSummary(List<HourlyForecast> hours) {
-  if (hours.isEmpty) return 'Previsione oraria non disponibile.';
-  final String body = [
-    for (final HourlyForecast h in hours) '${h.hourLabel} ${h.windKt} nodi',
-  ].join(', ');
-  final List<HourlyForecast> best = [
-    for (final HourlyForecast h in hours)
-      if (h.isBestWindow) h,
-  ];
-  if (best.isEmpty) return 'Vento orario: $body.';
-  return 'Vento orario: $body. '
-      'Finestra migliore ${best.first.hourLabel}–${best.last.hourLabel}.';
-}
-
-/// Riassunto parlato della rosa dei venti (N272). I gradi compaiono solo se
-/// la sorgente li ha ([WindNow.dirDeg] è `null` su Home).
-String windRoseSummary({required String dirLabel, int? dirDeg}) {
-  if (dirDeg == null) return 'Vento da $dirLabel.';
-  return 'Vento da $dirLabel, $dirDeg gradi.';
-}

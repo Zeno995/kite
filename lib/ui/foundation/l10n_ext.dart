@@ -3,6 +3,7 @@ import '../../data/community/leaderboard_providers.dart';
 import '../../data/community/profile_repository.dart';
 import '../../data/remote/auth_repository.dart';
 import '../../data/sync/sync_api.dart';
+import '../../domain/community_models.dart';
 import '../../domain/sport.dart';
 import '../../l10n/app_localizations.dart';
 import 'widgets/spot_search_status.dart';
@@ -163,6 +164,40 @@ extension KiteL10n on AppLocalizations {
     SyncErrorCode.notAuthenticated => errorNotAuthenticated,
     SyncErrorCode.unauthorized => errorUnauthorized,
   };
+
+  /// Riassunto parlato della striscia oraria (N272) — la previsione è una
+  /// feature Must e a VoiceOver arrivava solo come barre mute. Elenca ogni
+  /// ora e chiude con la finestra migliore quando esiste; con zero ore lo
+  /// dichiara invece di inventare un intervallo (data honesty).
+  ///
+  /// Fix round 1 (A47): stava in `domain/weather_utils.dart` con la frase
+  /// italiana hardcoded, pronunciata in italiano anche con l'app in
+  /// inglese. Vive qui come le altre label parlate — la sua unica ragione
+  /// d'essere è produrre copy.
+  String hourlyWindSummary(List<HourlyForecast> hours) {
+    if (hours.isEmpty) return a11yHourlyWindUnavailable;
+    final String body = [
+      for (final HourlyForecast h in hours)
+        a11yHourlyWindHour(h.hourLabel, h.windKt),
+    ].join(', ');
+    final List<HourlyForecast> best = [
+      for (final HourlyForecast h in hours)
+        if (h.isBestWindow) h,
+    ];
+    if (best.isEmpty) return a11yHourlyWind(body);
+    return a11yHourlyWindWithBest(
+      body,
+      best.first.hourLabel,
+      best.last.hourLabel,
+    );
+  }
+
+  /// Riassunto parlato della rosa dei venti (N272). I gradi compaiono solo
+  /// se la sorgente li ha ([WindNow.dirDeg] è `null` su Home).
+  String windRoseSummary({required String dirLabel, int? dirDeg}) =>
+      dirDeg == null
+      ? a11yWindFrom(dirLabel)
+      : a11yWindFromDegrees(dirLabel, dirDeg);
 }
 
 extension SportL10n on Sport {

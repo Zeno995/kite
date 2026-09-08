@@ -1476,5 +1476,84 @@
       }
     }
   },
-  "coachPrivacyNote": "Coach only reads your own session data and gear. It never sees other riders' private sessions."
+  "coachPrivacyNote": "Coach only reads your own session data and gear. It never sees other riders' private sessions.",
+  "a11yDeltaUp": "up by {value}",
+  "@a11yDeltaUp": {
+    "description": "DeltaChip spoken label (N282): '▲ 1.2' read literally becomes 'black up-pointing triangle 1.2'. The direction is carried by the glyph and the colour only.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "a11yDeltaDown": "down by {value}",
+  "@a11yDeltaDown": {
+    "description": "DeltaChip spoken label for a downward delta.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "a11yHourlyWindUnavailable": "Hourly forecast unavailable.",
+  "@a11yHourlyWindUnavailable": {
+    "description": "Spoken summary of the hourly forecast strip (N272) when there is no hour to read: it says so instead of inventing a window (data honesty)."
+  },
+  "a11yHourlyWindHour": "{hour} {n, plural, =1{1 knot} other{{n} knots}}",
+  "@a11yHourlyWindHour": {
+    "description": "One hour inside the spoken forecast summary: the hour label already formatted plus its wind speed.",
+    "placeholders": {
+      "hour": {
+        "type": "String"
+      },
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "a11yHourlyWind": "Hourly wind: {hours}.",
+  "@a11yHourlyWind": {
+    "description": "Spoken summary of the forecast strip without a best window. {hours} is the a11yHourlyWindHour fragments already joined.",
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "a11yHourlyWindWithBest": "Hourly wind: {hours}. Best window {from}–{to}.",
+  "@a11yHourlyWindWithBest": {
+    "description": "Same summary when the forecast has a best window, closed by its bounds.",
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      },
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "a11yWindFrom": "Wind from {dir}.",
+  "@a11yWindFrom": {
+    "description": "Spoken summary of the wind rose (N272) when the source has no degrees (WindNow.dirDeg is null on Home).",
+    "placeholders": {
+      "dir": {
+        "type": "String"
+      }
+    }
+  },
+  "a11yWindFromDegrees": "Wind from {dir}, {deg} degrees.",
+  "@a11yWindFromDegrees": {
+    "description": "Spoken summary of the wind rose when the source carries degrees.",
+    "placeholders": {
+      "dir": {
+        "type": "String"
+      },
+      "deg": {
+        "type": "int"
+      }
+    }
+  }
 }

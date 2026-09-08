@@ -3,7 +3,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/domain/community_models.dart';
-import 'package:kite/domain/weather_utils.dart';
+import 'package:kite/ui/foundation/l10n_ext.dart';
 import 'package:kite/ui/foundation/tokens.dart';
 import 'package:kite/ui/foundation/widgets/delta_chip.dart';
 import 'package:kite/ui/foundation/widgets/forecast_bars.dart';
@@ -12,12 +12,18 @@ import 'package:kite/ui/foundation/widgets/metric_tile.dart';
 import 'package:kite/ui/foundation/widgets/mono_label.dart';
 import 'package:kite/ui/foundation/widgets/wind_rose.dart';
 
+import '../support/pump_localized.dart';
+
 final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 const KiteColors _colors = KiteColors.dark;
 
+/// Fix round 1 (A47) — harness localizzato: `DeltaChip` legge ora
+/// `AppLocalizations.of(context)`, quindi il wrapper monta i delegate veri.
+/// Locale fissa `en`: è il caso che prima falliva, con le frasi italiane
+/// pronunciate ad app in inglese.
 Widget _wrap(Widget child) =>
-    MaterialApp(home: Scaffold(body: Center(child: child)));
+    localizedHome(home: Scaffold(body: Center(child: child)));
 
 const List<HourlyForecast> _hours = [
   HourlyForecast(hourLabel: '08:00', windKt: 12, isBestWindow: false),
@@ -38,15 +44,15 @@ void main() {
             colors: _colors,
             values: const [0.5, 0.8, 1.0],
             bestWindow: const {1, 2},
-            semanticsLabel: hourlyWindSummary(_hours),
+            semanticsLabel: _en.hourlyWindSummary(_hours),
           ),
         ),
       ),
     );
     expect(
       find.bySemanticsLabel(
-        'Vento orario: 08:00 12 nodi, 09:00 14 nodi, 10:00 16 nodi. '
-        'Finestra migliore 09:00–10:00.',
+        'Hourly wind: 08:00 12 knots, 09:00 14 knots, 10:00 16 knots. '
+        'Best window 09:00–10:00.',
       ),
       findsOneWidget,
     );
@@ -59,7 +65,7 @@ void main() {
         ),
       ),
     );
-    expect(find.bySemanticsLabel(RegExp('Vento')), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('Hourly wind')), findsNothing);
     handle.dispose();
   });
 
@@ -72,11 +78,11 @@ void main() {
         WindRose(
           colors: _colors,
           directionDegrees: 157,
-          semanticsLabel: windRoseSummary(dirLabel: 'SSE', dirDeg: 157),
+          semanticsLabel: _en.windRoseSummary(dirLabel: 'SSE', dirDeg: 157),
         ),
       ),
     );
-    expect(find.bySemanticsLabel('Vento da SSE, 157 gradi.'), findsOneWidget);
+    expect(find.bySemanticsLabel('Wind from SSE, 157 degrees.'), findsOneWidget);
 
     await tester.pumpWidget(
       _wrap(
@@ -108,13 +114,15 @@ void main() {
     await tester.pumpWidget(
       _wrap(const DeltaChip(colors: _colors, value: '1.2', direction: DeltaDirection.up)),
     );
-    expect(find.bySemanticsLabel('in aumento di 1.2'), findsOneWidget);
+    expect(find.bySemanticsLabel(_en.a11yDeltaUp('1.2')), findsOneWidget);
+    // A47 — con l'app in inglese la frase italiana non deve esistere.
+    expect(find.bySemanticsLabel('in aumento di 1.2'), findsNothing);
     expect(find.bySemanticsLabel('▲ 1.2'), findsNothing);
 
     await tester.pumpWidget(
       _wrap(const DeltaChip(colors: _colors, value: '0.4', direction: DeltaDirection.down)),
     );
-    expect(find.bySemanticsLabel('in calo di 0.4'), findsOneWidget);
+    expect(find.bySemanticsLabel(_en.a11yDeltaDown('0.4')), findsOneWidget);
     handle.dispose();
   });
 

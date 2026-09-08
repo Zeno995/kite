@@ -558,5 +558,13 @@
   "toleranceNoteInline": "GPS del Watch ~{gpsHz} Hz + IMU {imuHz} Hz. Tolleranza non ancora misurata.",
   "jumpArcNoteDecorative": "Arco stilizzato da altezza e airtime misurati — non è una traccia da sensore. La banda ombreggiata è decorativa, non una banda di misura — tolleranza non ancora misurata.",
   "jumpArcNoteTolerance": "Arco stilizzato da altezza e airtime misurati — non è una traccia da sensore. Banda ombreggiata = tolleranza di {tolerance} m.",
-  "coachPrivacyNote": "Il Coach legge solo i dati delle tue sessioni e il tuo gear. Non vede mai le sessioni private degli altri rider."
+  "coachPrivacyNote": "Il Coach legge solo i dati delle tue sessioni e il tuo gear. Non vede mai le sessioni private degli altri rider.",
+  "a11yDeltaUp": "in aumento di {value}",
+  "a11yDeltaDown": "in calo di {value}",
+  "a11yHourlyWindUnavailable": "Previsione oraria non disponibile.",
+  "a11yHourlyWindHour": "{hour} {n, plural, =1{1 nodo} other{{n} nodi}}",
+  "a11yHourlyWind": "Vento orario: {hours}.",
+  "a11yHourlyWindWithBest": "Vento orario: {hours}. Finestra migliore {from}–{to}.",
+  "a11yWindFrom": "Vento da {dir}.",
+  "a11yWindFromDegrees": "Vento da {dir}, {deg} gradi."
 }

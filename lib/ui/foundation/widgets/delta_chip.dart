@@ -6,6 +6,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../tokens.dart';
 import 'kite_semantics.dart';
 
@@ -36,13 +37,16 @@ class DeltaChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final bool up = direction == DeltaDirection.up;
     final Color color = up ? colors.ok : colors.alert;
     final String glyph = up ? '▲' : '▼';
     return SpokenAs(
       // N282 — '▲ 1.2' letto letteralmente diventa "black up-pointing
       // triangle 1.2"; la direzione la porta solo il glifo (e il colore).
-      label: up ? 'in aumento di $value' : 'in calo di $value',
+      // A47/fix round 1 — la frase esce dall'ARB: era italiana anche con
+      // l'app in inglese.
+      label: up ? l10n.a11yDeltaUp(value) : l10n.a11yDeltaDown(value),
       child: Text(
         '$glyph $value',
         style: TextStyle(

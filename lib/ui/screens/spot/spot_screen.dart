@@ -36,7 +36,6 @@ import '../../../core/kite_log.dart';
 import '../../../data/community/spot_repository.dart';
 import '../../../data/community/weather_providers.dart';
 import '../../../domain/community_models.dart';
-import '../../../domain/weather_utils.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../foundation/format.dart';
 import '../../foundation/l10n_ext.dart';
@@ -480,7 +479,7 @@ class _NowHeroCard extends StatelessWidget {
               directionDegrees: w.dirDeg?.toDouble() ?? (_kCompass[w.dirLabel] ?? 0),
               size: 58,
               // N272 — la rosa è disegnata solo con un dato vento reale.
-              semanticsLabel: windRoseSummary(
+              semanticsLabel: l10n.windRoseSummary(
                 dirLabel: w.dirLabel,
                 dirDeg: w.dirDeg,
               ),
@@ -599,7 +598,7 @@ class _ForecastCard extends StatelessWidget {
               hourLabels: hourLabels,
               bestWindowLabel: bestLabel,
               height: 76,
-              semanticsLabel: hourlyWindSummary(forecast),
+              semanticsLabel: l10n.hourlyWindSummary(forecast),
             ),
         ],
       ),
