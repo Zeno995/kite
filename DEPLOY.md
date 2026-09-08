@@ -24,6 +24,22 @@ Le credenziali non vanno mai scritte qui: lo script le legge dal `.env`.
 Le tre pagine vivono in `docs/legal/` e sono servite da GitHub Pages
 (*Settings → Pages → branch `main`, folder `/docs`*). Sono i valori da incollare
 nei campi obbligatori *Privacy Policy URL* e *Support URL* di App Store Connect.
+
+**Con quella impostazione la cartella `docs/` è la radice del sito: si pubblica
+solo `legal/`.** `docs/_config.yml` esclude `design/`, `notes/`, `ops/` e
+`superpowers/`, che contengono note operative da non esporre (project ref del
+progetto Supabase live, inventario di dove vive ogni segreto, piani interni).
+Due regole che vanno con quel file:
+
+- ogni cartella o file nuovo sotto `docs/` che non sia `legal/` va aggiunto a
+  `exclude`;
+- **niente `docs/.nojekyll`**: disattiva Jekyll e con lui l'`exclude`,
+  ripubblicando l'intera cartella.
+
+`test/legal/legal_docs_test.dart` fallisce in entrambi i casi. Alternativa
+equivalente se un giorno si preferisce non dipendere da Jekyll: servire Pages da
+un branch `gh-pages` che contenga solo il contenuto di `docs/legal/`.
+
 Con un dominio proprio, ricompilare con
 `--dart-define=KITE_LEGAL_BASE_URL=https://<dominio>/legal` e aggiornare questa
 tabella: `test/legal/legal_docs_test.dart` verifica che i link qui e le costanti

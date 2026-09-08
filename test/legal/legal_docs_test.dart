@@ -82,5 +82,58 @@ void main() {
       expect(deploy, contains(LegalUrls.privacy.toString()));
       expect(deploy, contains(LegalUrls.support.toString()));
     });
+
+    test('GitHub Pages pubblica solo docs/legal, mai le note interne', () {
+      // Con Pages su branch + /docs la cartella è la radice del sito: senza
+      // exclude finirebbero online il project ref Supabase, l'inventario dei
+      // segreti (docs/notes/) e i piani interni (docs/superpowers/).
+      expect(
+        File('docs/.nojekyll').existsSync(),
+        isFalse,
+        reason: '.nojekyll disattiva Jekyll e con lui l’exclude: pubblicherebbe tutta docs/',
+      );
+      final List<String> lines = _read('docs/_config.yml').split('\n');
+      final int start = lines.indexWhere((String l) => l.trimRight() == 'exclude:');
+      expect(start, greaterThanOrEqualTo(0), reason: 'docs/_config.yml senza blocco exclude');
+      final Set<String> excluded = <String>{};
+      for (final String line in lines.skip(start + 1)) {
+        final RegExpMatch? item = RegExp(r'^\s+-\s*(.+?)\s*$').firstMatch(line);
+        if (item == null) break; // fine del blocco exclude
+        excluded.add(item.group(1)!.replaceAll('/', ''));
+      }
+      for (final FileSystemEntity entry in Directory('docs').listSync()) {
+        final String name = entry.uri.pathSegments
+            .lastWhere((String segment) => segment.isNotEmpty);
+        if (name == 'legal' || name == '_config.yml') continue;
+        expect(
+          excluded,
+          contains(name),
+          reason: 'docs/$name verrebbe pubblicata: aggiungila a exclude in docs/_config.yml',
+        );
+      }
+    });
+
+    test('la retention dichiarata nella privacy è quella dei backup veri', () {
+      // Una promessa GDPR non può essere più corta della retention reale
+      // dell'artifact prodotto dal workflow di backup.
+      final RegExpMatch? retention = RegExp(r'retention-days:\s*(\d+)')
+          .firstMatch(_read('.github/workflows/db-backup.yml'));
+      expect(retention, isNotNull, reason: 'db-backup.yml senza retention-days');
+      final String days = retention!.group(1)!;
+      // A capo e indentazione dell'HTML non devono rompere il confronto.
+      final String html = _read('docs/legal/privacy.html')
+          .replaceAll(RegExp(r'\s+'), ' ');
+      expect(html, contains('spariscono dai backup entro $days giorni'));
+      expect(html, contains('disappears from backups within $days days'));
+    });
+
+    test('consenso ed età sono dichiarati anche come dato sul server', () {
+      // E9.2 aggiunge profiles.consent_at/age_confirmed_at ed E9.6 li scrive:
+      // la policy non può dire che restano solo sul dispositivo.
+      final String html = _read('docs/legal/privacy.html')
+          .replaceAll(RegExp(r'\s+'), ' ');
+      expect(html, contains('sono registrati anche sul tuo profilo sui nostri server'));
+      expect(html, contains('are also stored on your profile on our servers'));
+    });
   });
 }
