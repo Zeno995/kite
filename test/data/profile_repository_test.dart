@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'package:kite/data/community/profile_repository.dart';
 import 'package:kite/data/providers.dart';
@@ -10,6 +12,8 @@ import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../fixtures/mock_supabase.dart';
 
 /// Fake [ProfileApi] — no network, same technique
 /// `test/data/feed_repository_test.dart`'s `FakeFeedApi` uses for [FeedApi].
@@ -135,16 +139,17 @@ class FakeProfileApi implements ProfileApi {
     ].take(limit).toList();
   }
 
+  /// Righe piatte, come le restituisce la RPC `follow_followers` (E8.5b).
   @override
   Future<List<Map<String, dynamic>>> fetchFollowers(String userId) async => [
     for (final (String follower, String followee) in follows)
-      if (followee == userId) {'profiles': profiles[follower] ?? {'id': follower}},
+      if (followee == userId) {...?profiles[follower], 'id': follower},
   ];
 
   @override
   Future<List<Map<String, dynamic>>> fetchFollowing(String userId) async => [
     for (final (String follower, String followee) in follows)
-      if (follower == userId) {'profiles': profiles[followee] ?? {'id': followee}},
+      if (follower == userId) {...?profiles[followee], 'id': followee},
   ];
 }
 
@@ -452,6 +457,83 @@ void main() {
       expect((await repo.searchProfiles('mar')).map((p) => p.id), ['u1', 'u2']); // "Marino" matcha
       expect((await repo.followers('u2')).map((p) => p.id).toSet(), {'u1', 'me'});
       expect((await repo.following('u1')).single.id, 'u2');
+    });
+  });
+
+  group('liste follower/seguiti via RPC mediata (E8.5b)', () {
+    test('followers: RPC follow_followers con user id e limite, righe mappate in Profile', () async {
+      final MockSupabase mock = MockSupabase(
+        (_) => jsonRows([
+          {
+            'id': 'u1',
+            'username': 'marco',
+            'display_name': 'Marco Fadda',
+            'avatar_url': null,
+            'followed_at': '2026-09-01T10:00:00+00:00',
+          },
+          {
+            'id': 'u2',
+            'username': 'sofia',
+            'display_name': null,
+            'avatar_url': 'https://cdn.test/sofia.jpg',
+            'followed_at': '2026-08-30T09:00:00+00:00',
+          },
+        ]),
+      );
+      addTearDown(mock.dispose);
+
+      final List<Profile> riders =
+          await ProfileRepository(SupabaseProfileApi(mock.client)).followers('target');
+
+      // La lista non è più vuota accanto a un contatore vero (E8.5 aveva
+      // reso `follows` illeggibile a un terzo).
+      expect(riders.map((Profile p) => p.id), ['u1', 'u2']);
+      expect(riders.first.displayName, 'Marco Fadda');
+      expect(riders.last.avatarUrl, 'https://cdn.test/sofia.jpg');
+      expect(mock.requests, hasLength(1));
+      final CapturedRequest req = mock.single;
+      expect(req.method, 'POST');
+      expect(req.url.path, '/rest/v1/rpc/follow_followers');
+      expect(req.json, {'p_user_id': 'target', 'p_limit': kFollowListPageSize, 'p_cursor': null});
+    });
+
+    test('following: RPC follow_following con lo stesso contratto', () async {
+      final MockSupabase mock = MockSupabase(
+        (_) => jsonRows([
+          {
+            'id': 'u3',
+            'username': 'luca',
+            'display_name': 'Luca',
+            'avatar_url': null,
+            'followed_at': '2026-09-02T08:00:00+00:00',
+          },
+        ]),
+      );
+      addTearDown(mock.dispose);
+
+      final List<Profile> riders =
+          await ProfileRepository(SupabaseProfileApi(mock.client)).following('target');
+
+      expect(riders.single.id, 'u3');
+      expect(riders.single.username, 'luca');
+      final CapturedRequest req = mock.single;
+      expect(req.url.path, '/rest/v1/rpc/follow_following');
+      expect(req.json, {'p_user_id': 'target', 'p_limit': kFollowListPageSize, 'p_cursor': null});
+    });
+
+    test('una RPC in errore esce come eccezione, non come lista vuota', () async {
+      final MockSupabase mock = MockSupabase(
+        (_) => http.Response(
+          jsonEncode({'code': '57014', 'message': 'canceling statement due to statement timeout'}),
+          500,
+          headers: const {'content-type': 'application/json'},
+        ),
+      );
+      addTearDown(mock.dispose);
+
+      final ProfileRepository repo = ProfileRepository(SupabaseProfileApi(mock.client));
+      await expectLater(repo.followers('target'), throwsA(isA<PostgrestException>()));
+      await expectLater(repo.following('target'), throwsA(isA<PostgrestException>()));
     });
   });
 

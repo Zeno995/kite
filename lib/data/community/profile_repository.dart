@@ -179,10 +179,16 @@ abstract interface class ProfileApi {
   /// `profiles?or=(username.ilike.*q*,display_name.ilike.*q*)&limit=20`.
   Future<List<Map<String, dynamic>>> searchProfiles(String query, {int limit = 20});
 
-  /// `follows?select=profiles!follows_follower_id_fkey(id,username,display_name,avatar_url)&followee_id=eq.<id>`
+  /// Chi segue [userId], una pagina alla volta. Da E8.5 `follows` mostra
+  /// solo le righe in cui il chiamante è coinvolto, quindi la select con
+  /// embed restituiva zero righe a un terzo osservatore: la lista passa
+  /// dalla RPC security definer `follow_followers`, che esclude i bloccati
+  /// e impone il tetto di pagina server-side (E8.5b). Righe piatte
+  /// `{id, username, display_name, avatar_url, followed_at}`.
   Future<List<Map<String, dynamic>>> fetchFollowers(String userId);
 
-  /// `follows?select=profiles!follows_followee_id_fkey(...)&follower_id=eq.<id>`
+  /// Chi [userId] segue — RPC `follow_following`, stesso contratto di
+  /// [fetchFollowers].
   Future<List<Map<String, dynamic>>> fetchFollowing(String userId);
 }
 
@@ -200,6 +206,11 @@ class ProfileBlockedException implements Exception {
 }
 
 const String _kProfileSelect = 'id,username,display_name,avatar_url,home_spot_id,level,sports';
+
+/// Quante righe chiede una pagina di follower/seguiti. Il tetto vero è
+/// server-side (le RPC `follow_followers`/`follow_following` clampano a 200,
+/// E8.5b): questo è il valore che il client domanda, mai di più.
+const int kFollowListPageSize = 200;
 
 class SupabaseProfileApi implements ProfileApi {
   SupabaseProfileApi(this._client);
@@ -327,10 +338,6 @@ class SupabaseProfileApi implements ProfileApi {
         .order('created_at', ascending: false);
   }
 
-  /// Le colonne che bastano a una riga di lista rider (`RiderRow`): nessun
-  /// `home_spot_id`/`level`/`sports`, che nessuna delle due liste mostra.
-  static const String _kEmbed = 'id,username,display_name,avatar_url';
-
   @override
   Future<List<Map<String, dynamic>>> searchProfiles(String query, {int limit = 20}) async {
     // `,` e `*` sono i due metacaratteri del filtro `or=(...)` di PostgREST:
@@ -346,24 +353,25 @@ class SupabaseProfileApi implements ProfileApi {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> fetchFollowers(String userId) async {
-    // `follows` ha due FK verso `profiles` (follower/followee): il vincolo
-    // va nominato o PostgREST risponde 300 PGRST201, stesso caso di
-    // [fetchBlockedProfiles].
-    return _client
-        .from('follows')
-        .select('profiles!follows_follower_id_fkey($_kEmbed)')
-        .eq('followee_id', userId)
-        .order('created_at', ascending: false);
-  }
+  Future<List<Map<String, dynamic>>> fetchFollowers(String userId) =>
+      _followList('follow_followers', userId);
 
   @override
-  Future<List<Map<String, dynamic>>> fetchFollowing(String userId) async {
-    return _client
-        .from('follows')
-        .select('profiles!follows_followee_id_fkey($_kEmbed)')
-        .eq('follower_id', userId)
-        .order('created_at', ascending: false);
+  Future<List<Map<String, dynamic>>> fetchFollowing(String userId) =>
+      _followList('follow_following', userId);
+
+  /// Una pagina di una delle due liste. `p_cursor` resta `null` finché la
+  /// schermata non ha un "carica altri": la prima pagina è già clampata a
+  /// `kFollowListPageSize` righe lato server. Un errore della RPC risale
+  /// come `PostgrestException` — mai una lista vuota, che accanto al
+  /// contatore vero sarebbe un numero che mente (la schermata ha il suo
+  /// stato di errore con retry).
+  Future<List<Map<String, dynamic>>> _followList(String functionName, String userId) async {
+    final dynamic result = await _client.rpc<dynamic>(
+      functionName,
+      params: {'p_user_id': userId, 'p_limit': kFollowListPageSize, 'p_cursor': null},
+    );
+    return (result as List).cast<Map<String, dynamic>>();
   }
 }
 
@@ -593,16 +601,17 @@ class ProfileRepository {
     return [for (final Map<String, dynamic> row in rows) _parseProfile(row)];
   }
 
-  Future<List<Profile>> followers(String userId) async => _embedded(await _api.fetchFollowers(userId));
+  Future<List<Profile>> followers(String userId) async => _riders(await _api.fetchFollowers(userId));
 
-  Future<List<Profile>> following(String userId) async => _embedded(await _api.fetchFollowing(userId));
+  Future<List<Profile>> following(String userId) async => _riders(await _api.fetchFollowing(userId));
 
-  /// Righe `follows` con il solo profilo incorporato: una riga il cui embed
-  /// manca (profilo cancellato fra la insert e la lettura) viene saltata
-  /// invece di diventare un rider senza id.
-  List<Profile> _embedded(List<Map<String, dynamic>> rows) => [
+  /// Righe piatte delle due RPC (`id, username, display_name, avatar_url,
+  /// followed_at`): una riga senza `id` verrebbe da un profilo cancellato
+  /// fra la insert e la lettura e viene saltata, invece di diventare un
+  /// rider senza identità.
+  List<Profile> _riders(List<Map<String, dynamic>> rows) => [
     for (final Map<String, dynamic> row in rows)
-      if (row['profiles'] is Map) _parseProfile((row['profiles'] as Map).cast<String, dynamic>()),
+      if (row['id'] is String) _parseProfile(row),
   ];
 
   /// Idempotent "push onboarding profile on first login" (contract: "update
