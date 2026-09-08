@@ -108,6 +108,22 @@ class _FakeProfileApi implements ProfileApi {
     return row == null ? null : Map<String, dynamic>.of(row);
   }
 
+  String currentUserId = 'u1';
+  final List<String> removedAvatars = [];
+
+  /// Passa dal `gate` come [fetchProfile]: da E8.6 `myProfileProvider` legge
+  /// il proprio profilo da qui, e senza il cancello il test N301 non
+  /// vedrebbe più lo stato di caricamento.
+  @override
+  Future<Map<String, dynamic>?> fetchMyProfile() async {
+    await _awaitGate();
+    final Map<String, dynamic>? row = profiles[currentUserId];
+    return row == null ? null : Map<String, dynamic>.of(row);
+  }
+
+  @override
+  Future<void> removeAvatarObject(String userId) async => removedAvatars.add(userId);
+
   @override
   Future<void> claimUsername({required String userId, required String username}) async {
     if (takenUsernames.contains(username)) {
@@ -1124,6 +1140,64 @@ void main() {
     );
 
     testWidgets(
+      'N252: con un avatar caricato lo sheet offre "Rimuovi foto" e la rimozione azzera avatar_url',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final _FakeProfileApi api = _FakeProfileApi()
+          ..profiles['u1'] = {
+            'id': 'u1',
+            'username': 'riderone',
+            'avatar_url': 'https://storage.test/avatars/u1/avatar.jpg?v=1',
+          };
+
+        await tester.pumpWidget(
+          _profileApp(prefs, db, extraOverrides: realProfileOverrides('u1', api)),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('profile-identity-row')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('profile-remove-avatar')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('profile-remove-avatar')));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(api.removedAvatars, ['u1']);
+        expect(api.profiles['u1']!['avatar_url'], isNull);
+
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pumpAndSettle();
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
+      'N252: senza avatar il bottone "Rimuovi foto" non compare',
+      (tester) async {
+        _useTallSurface(tester);
+        final KitePreferences prefs = await _prefsWith({});
+        final _FakeProfileApi api = _FakeProfileApi()
+          ..profiles['u1'] = {'id': 'u1', 'username': 'riderone'};
+
+        await tester.pumpWidget(
+          _profileApp(prefs, db, extraOverrides: realProfileOverrides('u1', api)),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('profile-identity-row')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('profile-remove-avatar')), findsNothing);
+
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pumpAndSettle();
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
       'N285: i due campi del foglio sono annunciati come "Nome" e "Username"',
       (tester) async {
         _useTallSurface(tester);
@@ -1554,6 +1628,14 @@ class _FailingProfileApi extends _FakeProfileApi {
   Future<Map<String, dynamic>?> fetchProfile(String userId) async {
     if (failing) throw Exception('rete non disponibile');
     return {'id': userId, 'username': 'riderone'};
+  }
+
+  /// Il proprio profilo passa dalla RPC (E8.6): senza questo override la
+  /// fetch fallita non arriverebbe più a `myProfileProvider`.
+  @override
+  Future<Map<String, dynamic>?> fetchMyProfile() async {
+    if (failing) throw Exception('rete non disponibile');
+    return {'id': 'u1', 'username': 'riderone'};
   }
 
   @override

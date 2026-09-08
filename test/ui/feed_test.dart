@@ -58,6 +58,12 @@ class _FakeProfileApi implements ProfileApi {
   }
 
   @override
+  Future<Map<String, dynamic>?> fetchMyProfile() async => null;
+
+  @override
+  Future<void> removeAvatarObject(String userId) async {}
+
+  @override
   Future<void> claimUsername({required String userId, required String username}) async {}
 
   @override

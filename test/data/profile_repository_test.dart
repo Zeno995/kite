@@ -29,6 +29,26 @@ class FakeProfileApi implements ProfileApi {
   final Set<(String, String)> blocks = {};
   final List<String> callLog = [];
 
+  /// Id dell'utente "autenticato" per [fetchMyProfile] — ogni test di
+  /// questo file firma `u1`, come `realProfileOverrides` nei test di UI.
+  String currentUserId = 'u1';
+
+  /// userId passati a [removeAvatarObject].
+  final List<String> removedAvatars = [];
+
+  @override
+  Future<Map<String, dynamic>?> fetchMyProfile() async {
+    callLog.add('fetchMyProfile');
+    final Map<String, dynamic>? row = profiles[currentUserId];
+    return row == null ? null : Map<String, dynamic>.of(row);
+  }
+
+  @override
+  Future<void> removeAvatarObject(String userId) async {
+    callLog.add('removeAvatarObject:$userId');
+    removedAvatars.add(userId);
+  }
+
   @override
   Future<Map<String, dynamic>?> fetchProfile(String userId) async {
     callLog.add('fetchProfile:$userId');
@@ -777,6 +797,9 @@ void main() {
       addTearDown(container.dispose);
       container.read(profileBootstrapProvider);
 
+      // `currentUserId` segue la sessione: da E8.6 la push legge il proprio
+      // profilo dalla RPC `get_my_profile`, che sul server è `auth.uid()`.
+      api.currentUserId = 'user-A';
       auth.emit(AuthState(AuthChangeEvent.signedIn, _session(_user('user-A'))));
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
@@ -784,6 +807,7 @@ void main() {
       expect(api.profiles['user-A']!['display_name'], 'Enzo');
       expect(prefs.onboardingOwnerUid, 'user-A');
 
+      api.currentUserId = 'user-B';
       auth.emit(AuthState(AuthChangeEvent.signedIn, _session(_user('user-B'))));
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
@@ -813,6 +837,7 @@ void main() {
       container.read(profileBootstrapProvider);
 
       // user-A logga con la rete giù: la push fallisce.
+      api.currentUserId = 'user-A';
       auth.emit(AuthState(AuthChangeEvent.signedIn, _session(_user('user-A'))));
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
@@ -823,6 +848,7 @@ void main() {
 
       // Rete di nuovo su, ma a loggarsi è un altro account.
       api.failUpdateProfile = false;
+      api.currentUserId = 'user-B';
       auth.emit(AuthState(AuthChangeEvent.signedIn, _session(_user('user-B'))));
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
@@ -830,6 +856,7 @@ void main() {
 
       // Lo stesso user-A invece riprova: il gate lascia passare
       // `owner == user.id` e la push è idempotente.
+      api.currentUserId = 'user-A';
       auth.emit(AuthState(AuthChangeEvent.signedIn, _session(_user('user-A'))));
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
@@ -913,6 +940,67 @@ void main() {
     });
   });
 
+  group('profilo proprio e rimozione avatar (E8.6)', () {
+    test('fetchMyProfile passa dalla RPC e restituisce le colonne private', () async {
+      final FakeProfileApi api = FakeProfileApi()
+        ..profiles['u1'] = {
+          'id': 'u1',
+          'username': 'riderone',
+          'home_spot_id': 'spot-1',
+          'level': 'intermediate',
+          'sports': ['kite'],
+        };
+      final ProfileRepository repo = ProfileRepository(api);
+
+      final Profile? me = await repo.fetchMyProfile();
+
+      expect(me!.homeSpotId, 'spot-1');
+      expect(me.level, 'intermediate');
+      expect(me.sports, ['kite']);
+      expect(api.callLog, contains('fetchMyProfile'));
+    });
+
+    test('fetchProfile di un altro rider non porta più le colonne private', () async {
+      // La riga che il server restituisce ora ha solo le colonne pubbliche.
+      final FakeProfileApi api = FakeProfileApi()
+        ..profiles['other'] = {'id': 'other', 'username': 'sofia', 'display_name': 'Sofia'};
+      final ProfileRepository repo = ProfileRepository(api);
+
+      final Profile? other = await repo.fetchProfile('other');
+
+      expect(other!.displayLabel, 'Sofia');
+      expect(other.homeSpotId, isNull);
+      expect(other.level, isNull);
+      expect(other.sports, isEmpty);
+    });
+
+    test('removeAvatar cancella il file e poi azzera avatar_url (N252)', () async {
+      final FakeProfileApi api = FakeProfileApi()
+        ..profiles['u1'] = {'id': 'u1', 'avatar_url': 'https://storage.test/avatars/u1/avatar.jpg?v=1'};
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await repo.removeAvatar('u1');
+
+      expect(api.removedAvatars, ['u1']);
+      expect(api.profiles['u1']!['avatar_url'], isNull);
+      // L'ordine conta: prima il file, poi la colonna.
+      expect(
+        api.callLog.indexOf('removeAvatarObject:u1') <
+            api.callLog.indexOf('updateProfile:u1:avatar_url'),
+        isTrue,
+      );
+    });
+
+    test('se la remove fallisce, avatar_url resta puntato al file esistente', () async {
+      final _FailingRemoveApi api = _FailingRemoveApi()
+        ..profiles['u1'] = {'id': 'u1', 'avatar_url': 'https://storage.test/avatars/u1/avatar.jpg'};
+      final ProfileRepository repo = ProfileRepository(api);
+
+      await expectLater(repo.removeAvatar('u1'), throwsA(isA<Exception>()));
+      expect(api.profiles['u1']!['avatar_url'], 'https://storage.test/avatars/u1/avatar.jpg');
+    });
+  });
+
 }
 
 /// Ogni lettura fallisce — usata per verificare che i provider non
@@ -936,4 +1024,12 @@ class SocketExceptionStub implements Exception {
   const SocketExceptionStub();
   @override
   String toString() => 'rete non disponibile';
+}
+
+/// Lo Storage rifiuta la remove: `avatar_url` non deve essere azzerata,
+/// altrimenti il profilo mostrerebbe un buco con il file ancora scaricabile
+/// all'URL noto.
+class _FailingRemoveApi extends FakeProfileApi {
+  @override
+  Future<void> removeAvatarObject(String userId) async => throw Exception('storage down');
 }

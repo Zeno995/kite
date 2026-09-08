@@ -114,8 +114,41 @@ void main() {
       expect(row!['username'], 'sofia');
       final CapturedRequest req = mock.single;
       expect(req.url.path, '/rest/v1/profiles');
-      expect(req.param('select'), 'id,username,display_name,avatar_url,home_spot_id,level,sports');
+      // N239: home_spot_id/level/sports non sono più concesse in SELECT ad
+      // anon/authenticated — chiederle darebbe 42501 sull'intera query.
+      expect(req.param('select'), 'id,username,display_name,avatar_url');
       expect(req.params('id').single, 'eq.u1');
+    });
+
+    test('fetchMyProfile: RPC get_my_profile senza parametri (N239)', () async {
+      final MockSupabase mock = MockSupabase(
+        (_) => jsonRows([
+          {'id': 'u1', 'username': 'sofia', 'home_spot_id': 'spot-1', 'level': 'advanced', 'sports': ['kite']},
+        ]),
+      );
+      addTearDown(mock.dispose);
+
+      final Map<String, dynamic>? row = await SupabaseProfileApi(mock.client).fetchMyProfile();
+
+      expect(row!['home_spot_id'], 'spot-1');
+      final CapturedRequest req = mock.single;
+      expect(req.method, 'POST');
+      expect(req.url.path, '/rest/v1/rpc/get_my_profile');
+      expect(req.json, isEmpty);
+    });
+
+    test('removeAvatarObject: DELETE sull\'oggetto <uid>/avatar.jpg del bucket avatars (N252)', () async {
+      final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+      addTearDown(mock.dispose);
+
+      await SupabaseProfileApi(mock.client).removeAvatarObject('u1');
+
+      final CapturedRequest req = mock.single;
+      expect(req.method, 'DELETE');
+      expect(req.url.path, '/storage/v1/object/avatars');
+      expect(req.json, {
+        'prefixes': ['u1/avatar.jpg'],
+      });
     });
 
     test('fetchFollowCounts: una sola RPC follow_counts_visible con p_user (N249)', () async {

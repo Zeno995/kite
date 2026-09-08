@@ -1005,6 +1005,24 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
     }
   }
 
+  Future<void> _removeAvatar() async {
+    if (_pickingAvatar) return;
+    setState(() {
+      _pickingAvatar = true;
+      _error = null;
+    });
+    try {
+      await removeAvatarAction(ref);
+    } catch (e, st) {
+      KiteLog.w('profile', 'rimozione avatar fallita', error: e, stackTrace: st);
+      if (mounted) {
+        setState(() => _error = AppLocalizations.of(context).errorAvatarRemove);
+      }
+    } finally {
+      if (mounted) setState(() => _pickingAvatar = false);
+    }
+  }
+
   Future<void> _save() async {
     if (_saving) return;
     setState(() {
@@ -1078,6 +1096,22 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                 ),
               ),
             ),
+            // `profile`, non `widget.profile`: la fotografia di apertura è già
+            // vecchia dopo un upload (A71) e dopo la rimozione stessa.
+            if (profile?.avatarUrl != null) ...[
+              const SizedBox(height: KiteSpacing.s3),
+              Center(
+                child: SizedBox(
+                  width: 180,
+                  child: KiteOutlineButton(
+                    key: const ValueKey('profile-remove-avatar'),
+                    colors: colors,
+                    label: l10n.profileRemoveAvatar,
+                    onPressed: _pickingAvatar ? null : _removeAvatar,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: KiteSpacing.s5),
             _EditField(colors: colors, label: l10n.profileNameLabel, controller: _displayNameController),
             const SizedBox(height: KiteSpacing.s3),

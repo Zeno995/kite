@@ -2976,6 +2976,18 @@ abstract class AppLocalizations {
   /// **'Avatar upload failed. Try again.'**
   String get errorAvatarUpload;
 
+  /// No description provided for @profileRemoveAvatar.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove photo'**
+  String get profileRemoveAvatar;
+
+  /// No description provided for @errorAvatarRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Avatar removal failed. Try again.'**
+  String get errorAvatarRemove;
+
   /// No description provided for @errorSaveFailed.
   ///
   /// In en, this message translates to:

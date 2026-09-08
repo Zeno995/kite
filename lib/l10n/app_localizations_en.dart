@@ -1745,6 +1745,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get errorAvatarUpload => 'Avatar upload failed. Try again.';
 
   @override
+  String get profileRemoveAvatar => 'Remove photo';
+
+  @override
+  String get errorAvatarRemove => 'Avatar removal failed. Try again.';
+
+  @override
   String get errorSaveFailed => 'Save failed. Try again.';
 
   @override

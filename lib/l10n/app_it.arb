@@ -478,6 +478,8 @@
   "profileEditTitle": "Modifica profilo",
   "profileEditLink": "MODIFICA ›",
   "errorAvatarUpload": "Caricamento avatar non riuscito. Riprova.",
+  "profileRemoveAvatar": "Rimuovi foto",
+  "errorAvatarRemove": "Rimozione avatar non riuscita. Riprova.",
   "errorSaveFailed": "Salvataggio non riuscito. Riprova.",
   "a11yChangeAvatar": "Cambia avatar",
   "profileNameLabel": "Nome",

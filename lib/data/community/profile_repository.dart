@@ -30,10 +30,10 @@ import 'spot_repository.dart' show validHomeSpotId;
 // `feed_repository.dart`'s `FeedPage`/`PostDetail`: API-shape-specific, not
 // promoted mock models, so they stay out of `domain/community_models.dart`) ──
 
-/// A resolved profile — own or another rider's (`profiles` is publicly
-/// readable, `profiles_select` policy, T3 core migration — one fetch method
-/// serves both the brief's `myProfile()` and the mini-profile sheet's
-/// "someone else's" lookup).
+/// A resolved profile — own or another rider's. Da E8.6 le due letture non
+/// sono più la stessa query: di un altro rider arrivano solo le colonne
+/// pubbliche ([ProfileRepository.fetchProfile]), del proprio anche
+/// `home_spot_id`/`level`/`sports` ([ProfileRepository.fetchMyProfile]).
 class Profile {
   const Profile({
     required this.id,
@@ -116,10 +116,18 @@ class ProfileUsernameRejectedException implements Exception {
 /// Thin, network-agnostic contract for the raw profile/follow/moderation
 /// queries.
 abstract interface class ProfileApi {
-  /// `null` if [userId] doesn't exist (shouldn't happen for a real
-  /// `auth.users` id — `handle_new_user`'s trigger guarantees a row) or RLS
-  /// hides it (never happens either — `profiles_select` is `using (true)`).
+  /// Le sole colonne **pubbliche** di [userId] (`id,username,display_name,
+  /// avatar_url`): da E8.6 `home_spot_id`/`level`/`sports` non sono più
+  /// concesse in SELECT ad anon/authenticated, nemmeno sulla propria riga —
+  /// per quelle serve [fetchMyProfile]. `null` se la riga non esiste
+  /// (non dovrebbe succedere per un id reale di `auth.users`: il trigger
+  /// `handle_new_user` la garantisce).
   Future<Map<String, dynamic>?> fetchProfile(String userId);
+
+  /// Il profilo **completo** dell'utente autenticato, via RPC security
+  /// definer `get_my_profile()` (nessun parametro: la funzione usa
+  /// `auth.uid()`). `null` se non c'è sessione o la riga non esiste.
+  Future<Map<String, dynamic>?> fetchMyProfile();
 
   /// Throws [ProfileUsernameConflictException]/[ProfileUsernameRejectedException]
   /// — see their own doc comments. [username] is assumed already
@@ -138,6 +146,11 @@ abstract interface class ProfileApi {
   /// and returns the *public* URL (no cache-busting query yet — the
   /// repository appends that).
   Future<String> uploadAvatarBytes({required String userId, required Uint8List bytes});
+
+  /// Cancella `<userId>/avatar.jpg` dal bucket `avatars` (policy
+  /// `avatars_delete_own`, E8.6). Non tocca la colonna `avatar_url`:
+  /// quello è compito di [ProfileRepository.removeAvatar].
+  Future<void> removeAvatarObject(String userId);
 
   /// Contatori pubblici di [userId] in un solo round trip. Da E8.5
   /// `follows` non è più leggibile in blocco (`follows_select` mostra solo
@@ -225,7 +238,10 @@ class ProfileBlockedException implements Exception {
   String toString() => 'ProfileBlockedException';
 }
 
-const String _kProfileSelect = 'id,username,display_name,avatar_url,home_spot_id,level,sports';
+/// Solo le colonne su cui `anon`/`authenticated` hanno ancora il SELECT
+/// (E8.6/N239). Chiedere `home_spot_id` qui farebbe fallire l'intera query
+/// con 42501, non "solo" tornare null su quella colonna.
+const String _kProfileSelect = 'id,username,display_name,avatar_url';
 
 /// Quante righe chiede una pagina di follower/seguiti.
 const int kFollowListPageSize = 50;
@@ -289,6 +305,17 @@ class SupabaseProfileApi implements ProfileApi {
   }
 
   @override
+  Future<Map<String, dynamic>?> fetchMyProfile() async {
+    // `params: {}` esplicita, non l'omissione: senza mappa postgrest manda
+    // come corpo il letterale `null` invece di `{}`. La funzione non ha
+    // argomenti (usa `auth.uid()`), quindi la forma giusta sul filo è
+    // l'oggetto vuoto — ed è quella che il contract test asserisce.
+    final dynamic result = await _client.rpc<dynamic>('get_my_profile', params: const {});
+    final List<Map<String, dynamic>> rows = (result as List).cast<Map<String, dynamic>>();
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  @override
   Future<void> claimUsername({required String userId, required String username}) async {
     try {
       await _client.from('profiles').update({'username': username}).eq('id', userId);
@@ -319,6 +346,12 @@ class SupabaseProfileApi implements ProfileApi {
           fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: true),
         );
     return _client.storage.from('avatars').getPublicUrl(path);
+  }
+
+  @override
+  Future<void> removeAvatarObject(String userId) async {
+    // Stesso path (relativo al bucket) usato in upload: `<uid>/avatar.jpg`.
+    await _client.storage.from('avatars').remove(['$userId/avatar.jpg']);
   }
 
   @override
@@ -564,14 +597,21 @@ class ProfileRepository {
   final DateTime Function() _now;
   final AvatarCompressor _compressAvatar;
 
-  /// Contract's `myProfile()` — deliberately takes [userId] explicitly
-  /// (same "pure, stateless, args passed in" convention every other
-  /// repository in this codebase follows, e.g.
-  /// `LeaderboardRepository.fetch`'s `currentUserId` param) rather than
-  /// holding session state itself; it doubles as the mini-profile sheet's
-  /// "any rider" lookup since `profiles` is publicly readable either way.
+  /// La lettura "di un altro rider" (mini-profilo, ricerca): solo colonne
+  /// pubbliche. Prende [userId] esplicitamente, come ogni altro repository
+  /// di questo codebase (es. `LeaderboardRepository.fetch`'s
+  /// `currentUserId`), invece di tenere lo stato di sessione. Per il proprio
+  /// profilo completo c'è [fetchMyProfile] (N239).
   Future<Profile?> fetchProfile(String userId) async {
     final Map<String, dynamic>? row = await _api.fetchProfile(userId);
+    if (row == null) return null;
+    return _parseProfile(row);
+  }
+
+  /// Il proprio profilo, colonne private comprese (N239): `fetchProfile`
+  /// non le riceve più nemmeno per se stessi.
+  Future<Profile?> fetchMyProfile() async {
+    final Map<String, dynamic>? row = await _api.fetchMyProfile();
     if (row == null) return null;
     return _parseProfile(row);
   }
@@ -620,6 +660,15 @@ class ProfileRepository {
     final String bustedUrl = '$publicUrl?v=${_now().millisecondsSinceEpoch}';
     await _api.updateProfile(userId, {'avatar_url': bustedUrl});
     return bustedUrl;
+  }
+
+  /// Cancella il file dal bucket e solo dopo azzera `avatar_url` (N252).
+  /// L'ordine conta: se la remove fallisce, il profilo continua a puntare a
+  /// un'immagine che esiste davvero, invece di mostrare un buco lasciando
+  /// il file scaricabile all'URL noto.
+  Future<void> removeAvatar(String userId) async {
+    await _api.removeAvatarObject(userId);
+    await _api.updateProfile(userId, {'avatar_url': null});
   }
 
   /// Nessuna regola di business qui: l'idempotenza sul doppio follow (23505)
@@ -745,7 +794,10 @@ class ProfileRepository {
     List<String>? sports,
     String? homeSpotId,
   }) async {
-    final Map<String, dynamic>? row = await _api.fetchProfile(userId);
+    // È il proprio profilo: serve la RPC, perché level/sports/home_spot_id
+    // — esattamente i campi che questa funzione riempie — non arrivano più
+    // dalla select REST (N239).
+    final Map<String, dynamic>? row = await _api.fetchMyProfile();
     if (row == null) return;
 
     final Map<String, dynamic> patch = {};
@@ -808,7 +860,7 @@ final myProfileProvider = FutureProvider.autoDispose<Profile?>((ref) async {
   final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
   final String? userId = ref.watch(authUserProvider).valueOrNull?.id;
   if (repo == null || userId == null) return null;
-  return repo.fetchProfile(userId);
+  return repo.fetchMyProfile();
 });
 
 /// Contatori follower/following reali di [userId]. Nessun fallback `0/0` su
@@ -888,6 +940,16 @@ Future<void> uploadAvatarAction(WidgetRef ref, Uint8List bytes) async {
   final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
   if (repo == null || userId == null) return;
   await repo.uploadAvatar(userId: userId, bytes: bytes);
+  ref.invalidate(myProfileProvider);
+}
+
+/// Rimuove la foto profilo (file + colonna) e rinfresca [myProfileProvider].
+/// No-op da sloggati/offline, come ogni altra azione di questo file.
+Future<void> removeAvatarAction(WidgetRef ref) async {
+  final ProfileRepository? repo = ref.read(profileRepositoryProvider);
+  final String? userId = ref.read(authRepositoryProvider)?.currentUser?.id;
+  if (repo == null || userId == null) return;
+  await repo.removeAvatar(userId);
   ref.invalidate(myProfileProvider);
 }
 

@@ -1331,6 +1331,8 @@
   "profileEditTitle": "Edit profile",
   "profileEditLink": "EDIT ›",
   "errorAvatarUpload": "Avatar upload failed. Try again.",
+  "profileRemoveAvatar": "Remove photo",
+  "errorAvatarRemove": "Avatar removal failed. Try again.",
   "errorSaveFailed": "Save failed. Try again.",
   "a11yChangeAvatar": "Change avatar",
   "profileNameLabel": "Name",
