@@ -55,3 +55,21 @@ Restore e backup settimanale: `DEPLOY.md` § Backup e restore.
 `supabase/migrations/<YYYYMMDDHHMMSS>_<nome>.sql`. Mai modificare una
 migration già pushata — sempre una nuova. RLS abilitata su ogni tabella,
 deny-by-default.
+
+## Bucket Storage
+
+Due bucket, entrambi con limiti dichiarati nel DB (migration
+`20260906107000_storage_limits.sql`), non solo lato client:
+
+| bucket    | pubblico | dimensione max | mime                              | path                          |
+|-----------|----------|----------------|-----------------------------------|-------------------------------|
+| `avatars` | sì       | 256 KB         | `image/jpeg`                      | `<uid>/avatar.jpg` (unico)    |
+| `tracks`  | no       | 5 MB           | `application/gzip`                | `<uid>/<sessionId>.json.gz`   |
+
+`tracks` è leggibile dal proprietario e da chiunque possa leggere la
+sessione a cui la traccia appartiene (`track_ref` in `session_metrics`):
+è la RLS di `sessions` a decidere, non una copia della regola. Il legame
+traccia↔sessione è il path (`<uid>/<sessionId>.json.gz` costruito con
+`user_id` e `id` della sessione, migration `20260906107001`), non il solo
+`track_ref`: quest'ultimo lo sceglie il client e da solo lascerebbe
+dichiarare come propria la traccia di un altro.
