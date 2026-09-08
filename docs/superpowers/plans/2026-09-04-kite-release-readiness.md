@@ -238,9 +238,9 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 - [x] E6.12 — History — lista pigra a slivers, finestra SEASON senza overflow di mese, righe senza salti leggibili (chiude: A65, A99, N288) · 6c756fc
 - [x] E6.13 — Home, Spot e Gear — meteo in caricamento, ore oneste, affordance morte rimosse, quiver senza empty state prematuro (chiude: N71, N189, N312, N294, N311) · 758738c
 - [x] E6.14 — Profilo — identità con stati reali, foglio Modifica che si aggiorna, avatar limitato e compresso fuori dalla UI, campi etichettati (chiude: A71, A72, N301, N285) · 5888f10
-- [ ] E6.15 — Onboarding step 3 — la selezione muore con la query, SKIP scarta davvero, ricerca in corso visibile (chiude: A69, N113, N306)
-- [ ] E6.16 — Controlli condivisi — toggle, chip, segmenti, card e step indicator parlanti e toccabili (chiude: N271, N276, N284, N286)
-- [ ] E6.17 — A11y trasversale — intestazioni navigabili, glifi parlanti, grafici con riassunto, label non duplicate (chiude: N272, N281, N282, N287)
+- [x] E6.15 — · ce97648 Onboarding step 3 — la selezione muore con la query, SKIP scarta davvero, ricerca in corso visibile (chiude: A69, N113, N306)
+- [x] E6.16 — Controlli condivisi — toggle, chip, segmenti, card e step indicator parlanti e toccabili (chiude: N271, N276, N284, N286) · 361257b
+- [x] E6.17 — A11y trasversale — intestazioni navigabili, glifi parlanti, grafici con riassunto, label non duplicate (chiude: N272, N281, N282, N287) · 7c035da
 
 ### E7 — Localizzazione IT + EN  ·  [`E7-l10n.md`](2026-09-04-kite-release-readiness/E7-l10n.md)
 
