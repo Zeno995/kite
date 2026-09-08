@@ -224,20 +224,20 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 
 ### E6 — Bug UI, navigazione, accessibilità  ·  [`E6-ui-bugs.md`](2026-09-04-kite-release-readiness/E6-ui-bugs.md)
 
-- [ ] E6.1 — Harness di test telefono/a11y + `clockProvider` (chiude: N7, N295, N12)
-- [ ] E6.2 — Token di contrasto WCAG (light e dark) + `onSignal` (chiude: A94, N273, N274, N292)
-- [ ] E6.3 — Text scaling — clamp globale, header flessibili, floor 9px (chiude: N278, N275, N280)
-- [ ] E6.4 — Router — parsing sicuro, error screen, `go` dal Feed, PopScope onboarding, lock portrait (chiude: A15, A108, N16, N75, N132, N216)
-- [ ] E6.5 — LoginSheet — richiesta in volo non scartabile, riconciliazione auth, guard mounted (chiude: A55, A95, A96)
-- [ ] E6.6 — Feed — pagine bloccate, errore "Carica altri", send-it reale, lista lazy (chiude: A57, A59, A98, N256)
-- [ ] E6.7 — Post detail — composer sopra la tastiera, errori e stati dei commenti, reacted; auto-scroll chat Coach (chiude: N320, A62, A63, N82, N322, A97)
-- [ ] E6.8 — Post detail — header/commenti robusti, affordance oneste, mini profilo dai commenti (chiude: N66, N80, N81, N79, N277, N293)
-- [ ] E6.9 — Leaderboard — stati loading/errore/vuoto, "non sei in classifica", righe tappabili, valori con unità (chiude: A68, N77, N78, N314)
-- [ ] E6.10 — Session detail — sheet salti scrollabile, publish onesto, righe senza overflow, mappa che non si ridipinge (chiude: A21, A23, N89, A77, A107, N254)
+- [x] E6.1 — Harness di test telefono/a11y + `clockProvider` (chiude: N7, N295, N12) · f9bdcec
+- [x] E6.2 — Token di contrasto WCAG (light e dark) + `onSignal` (chiude: A94, N273, N274, N292) · 270b180
+- [x] E6.3 — Text scaling — clamp globale, header flessibili, floor 9px (chiude: N278, N275, N280) · ef8e1ce
+- [x] E6.4 — Router — parsing sicuro, error screen, `go` dal Feed, PopScope onboarding, lock portrait (chiude: A15, A108, N16, N75, N132, N216) · 7fedc34
+- [x] E6.5 — LoginSheet — richiesta in volo non scartabile, riconciliazione auth, guard mounted (chiude: A55, A95, A96) · 1f0c9a4
+- [x] E6.6 — Feed — pagine bloccate, errore "Carica altri", send-it reale, lista lazy (chiude: A57, A59, A98, N256) · 352dffb
+- [x] E6.7 — Post detail — composer sopra la tastiera, errori e stati dei commenti, reacted; auto-scroll chat Coach (chiude: N320, A62, A63, N82, N322, A97) · 068f8c0
+- [x] E6.8 — Post detail — header/commenti robusti, affordance oneste, mini profilo dai commenti (chiude: N66, N80, N81, N79, N277, N293) · 12d63c1
+- [x] E6.9 — Leaderboard — stati loading/errore/vuoto, "non sei in classifica", righe tappabili, valori con unità (chiude: A68, N77, N78, N314) · 6449f34
+- [x] E6.10 — Session detail — sheet salti scrollabile, publish onesto, righe senza overflow, mappa che non si ridipinge (chiude: A21, A23, N89, A77, A107, N254) · 5c460e4
 - [ ] E6.11 — Jump replay — trasporto onesto (play/pausa, rate, share), stati con uscita, numerale e slider accessibili, Reduce Motion, tick senza rebuild globale (chiude: A104, A105, A106, N70, N279, N289, N283, N255)
-- [ ] E6.12 — History — lista pigra a slivers, finestra SEASON senza overflow di mese, righe senza salti leggibili (chiude: A65, A99, N288)
-- [ ] E6.13 — Home, Spot e Gear — meteo in caricamento, ore oneste, affordance morte rimosse, quiver senza empty state prematuro (chiude: N71, N189, N312, N294, N311)
-- [ ] E6.14 — Profilo — identità con stati reali, foglio Modifica che si aggiorna, avatar limitato e compresso fuori dalla UI, campi etichettati (chiude: A71, A72, N301, N285)
+- [x] E6.12 — History — lista pigra a slivers, finestra SEASON senza overflow di mese, righe senza salti leggibili (chiude: A65, A99, N288) · 6c756fc
+- [x] E6.13 — Home, Spot e Gear — meteo in caricamento, ore oneste, affordance morte rimosse, quiver senza empty state prematuro (chiude: N71, N189, N312, N294, N311) · 758738c
+- [x] E6.14 — Profilo — identità con stati reali, foglio Modifica che si aggiorna, avatar limitato e compresso fuori dalla UI, campi etichettati (chiude: A71, A72, N301, N285) · 5888f10
 - [ ] E6.15 — Onboarding step 3 — la selezione muore con la query, SKIP scarta davvero, ricerca in corso visibile (chiude: A69, N113, N306)
 - [ ] E6.16 — Controlli condivisi — toggle, chip, segmenti, card e step indicator parlanti e toccabili (chiude: N271, N276, N284, N286)
 - [ ] E6.17 — A11y trasversale — intestazioni navigabili, glifi parlanti, grafici con riassunto, label non duplicate (chiude: N272, N281, N282, N287)
