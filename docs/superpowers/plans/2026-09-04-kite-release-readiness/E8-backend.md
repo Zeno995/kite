@@ -34,17 +34,32 @@ Dipendenze da altri epic:
 - Create: `tool/sql/smoke_sessions_integrity.sql`
 - Modify: `lib/data/sync/sync_api.dart:51-62` (`updateSessionMeta` → `Future<int>`), `:84-129` (`RemoteSession` + `conditions`), `:63-77` (nuova eccezione accanto a `SyncAuthException`)
 - Modify: `lib/data/sync/supabase_sync_api.dart:80-98` (`updateSessionMeta` legge il valore di ritorno della RPC)
-- Modify: `lib/data/sync/sync_service.dart:40-52` (costruttore + `conditionsResolver`), `:265-320` (`_publish`: risolve le condizioni), `:346-368` (`_pushMeta`: gestisce 0 righe)
-- Modify: `lib/data/community/weather_providers.dart:185-215` (in coda: `sessionConditionsJson`)
-- Modify: `lib/data/remote/supabase_providers.dart:63-72` (`syncServiceProvider` passa il resolver)
-- Test: `test/data/sync_service_test.dart` (in coda: due gruppi nuovi), `tool/sql/smoke_sessions_integrity.sql`
+- Modify: `lib/data/sync/sync_service.dart:346-368` (`_pushMeta`: gestisce 0 righe) — ~~`:40-52` (costruttore + `conditionsResolver`), `:265-320` (`_publish`: risolve le condizioni)~~ **stralciati, vedi Ratifica**
+- ~~Modify: `lib/data/community/weather_providers.dart:185-215` (in coda: `sessionConditionsJson`)~~ **stralciato, vedi Ratifica**
+- ~~Modify: `lib/data/remote/supabase_providers.dart:63-72` (`syncServiceProvider` passa il resolver)~~ **stralciato, vedi Ratifica**
+- Test: `test/data/sync_service_test.dart` (in coda: **un** gruppo nuovo — quello di N108 è stralciato, vedi Ratifica), `tool/sql/smoke_sessions_integrity.sql`
 **Interfaces:**
 - Consumes: `KiteLog.w/e(String tag, String message, {Object? error, StackTrace? stackTrace})` (E0.7); DB live con le migration di E0.2 applicate; `WeatherRepository.fetch(String spotId) → Future<WeatherSnapshot?>` e `weatherRepositoryProvider` (`lib/data/community/weather_providers.dart:87-101`, `:191-199`); `WindNow.speedKt/gustKt/dirDeg/dirLabel` (`lib/domain/community_models.dart:118-138`); `FakeSyncApi`/`UpdateMetaCall` (`test/data/sync_service_test.dart:19-131`).
-- Produces: `SyncApi.updateSessionMeta({required String sessionId, String? notes, int? feeling, required String visibility, required DateTime clientUpdatedAt}) → Future<int>` (numero di righe aggiornate lato server); `class SyncMetaStaleException implements Exception`; `RemoteSession.conditions` (`Map<String, dynamic>?`, chiave wire `conditions`); `SyncService({… Future<Map<String, dynamic>?> Function(String spotId)? conditionsResolver})`; `Future<Map<String, dynamic>?> sessionConditionsJson(WeatherRepository repo, String spotId)` in `weather_providers.dart`; lato DB `public.update_session_meta(text, text, smallint, text, timestamptz) returns integer` e i CHECK `sessions_started_at_plausible`, `sessions_duration_plausible`, `sessions_published_at_plausible`, `sessions_conditions_size`, `session_metrics_metrics_size`. E8.9 li verifica in pgTAP.
+- Produces: `SyncApi.updateSessionMeta({required String sessionId, String? notes, int? feeling, required String visibility, required DateTime clientUpdatedAt}) → Future<int>` (numero di righe aggiornate lato server); `class SyncMetaStaleException implements Exception`; `RemoteSession.conditions` (`Map<String, dynamic>?`, chiave wire `conditions`); lato DB `public.update_session_meta(text, text, smallint, text, timestamptz) returns integer` e i CHECK `sessions_started_at_plausible`, `sessions_duration_plausible`, `sessions_published_at_plausible`, `sessions_conditions_size`, `session_metrics_metrics_size`. E8.9 li verifica in pgTAP.
+
+> **Ratifica 2026-09-08 (review E8.1, round 3).** `SyncService({… conditionsResolver})` e
+> `sessionConditionsJson(WeatherRepository, String)` sono stralciati dal `Produces`: non esistono
+> e non verranno scritti. E1.10 cattura le condizioni **all'ingest** (`SessionEnricher`), quindi
+> risolvere il meteo al publish attaccherebbe alla sessione il vento di oggi — un numero
+> inventato. **N108 è chiuso da E1.10**, non da E8.1; i tre test del gruppo `publish: condizioni
+> meteo della sessione (E8.1/N108)` di Step 1 restano volutamente non scritti, e
+> `weather_providers.dart` / `supabase_providers.dart` restano invariati.
+> `RemoteSession.conditions` invece esiste ed è popolato. Dettaglio ed evidenza in
+> `.superpowers/sdd/2026-09-04-kite-release-readiness/E8.1-report.md`.
 
 - [ ] **Step 1: Scrivi il test che fallisce**
 
 In coda a `test/data/sync_service_test.dart`, dentro `main()` (dopo il gruppo `401 pauses the worker`, riga 495 e seguenti), aggiungi:
+
+> **Ratifica 2026-09-08 (round 3): il gruppo `publish: condizioni meteo della sessione
+> (E8.1/N108)` qui sotto — i tre test che seguono — è volutamente NON scritto** (vedi la Ratifica
+> in *Interfaces*). Resta da implementare il solo gruppo `update_session_meta: esito del LWW
+> (E8.1/N148)`.
 
 ```dart
   group('publish: condizioni meteo della sessione (E8.1/N108)', () {

@@ -5119,6 +5119,15 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 
 **Perché esiste.** E4.4 ha reso durevole la cancellazione di un gear: la riga locale sparisce subito e una entry `delete_gear` in outbox porta via quella remota. Quando la DELETE remota non passa (permessi, deriva di schema) l'entry non va più in dead-letter, viene *parcheggiata* e ritentata una volta al giorno (`kGearDeleteParkDelay`, `sync_service.dart`). Lo stato quindi non è più **perso** — l'intento resta in coda, il gear resta fuori dal quiver e il fallimento è a log (`KiteLog.e`) — ma l'utente non lo **vede**: nessuna schermata dice "la cancellazione non è ancora arrivata al server". È la stessa lacuna delle sessioni `syncStatus == 'failed'`, che E1.6 ha reso visibili solo dentro il Session Detail: chi non riapre quella sessione non sa che è ferma. Serve un posto unico che risponda a "c'è qualcosa che non è ancora passato?".
 
+> **Aggiornamento 2026-09-08 (review E8.1, round 3).** I kind parcheggiati sono ora **tre**, non
+> uno: a `delete_gear` si sono aggiunti `delete_session_remote` (E4.7) e `update_session_meta`
+> (E8.1 round 2, rilievo 4 — i metadati locali restano diversi da quelli sul server). La mappa
+> autoritativa è `_parkedKindConsequence` in `lib/data/sync/sync_service.dart`, che per ogni kind
+> porta già la conseguenza in chiaro: la superficie di E4.18 la legge da lì invece di
+> riscriverne una copia. Nessuno dei tre percorsi perde più l'informazione (l'entry resta in coda
+> con il suo `last_error`); quello che manca è solo il **vederla**. E8.1 non copre questo debito.
+
+
 **Files (indicativi, da confermare in fase di brief):**
 - Create: una vista dello stato di sync (riga in Profilo → Settings, o sheet "Sync") che legge l'outbox e le sessioni `failed`
 - Modify: `lib/data/sync/sync_service.dart` (esporre uno stream/lettura dello stato della coda: quante entry, di che kind, con che `lastError`), `lib/data/sync/outbox_dao.dart`
@@ -5126,4 +5135,4 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 
 **Vincoli.** Data honesty: mai un conteggio inventato, coda vuota = niente riga (non "0 in attesa" mascherato da successo). Nessuna migration. "Riprova adesso" deve passare da `markDueNow` + `drainOnce`, non da un secondo percorso di scrittura. Un errore permanente resta leggibile in chiaro, non "Errore generico".
 
-**Dipendenze.** Dopo E4.7 (introduce `delete_session_remote`, cioè un secondo kind con lo stesso problema: la superficie va disegnata su tutti i kind, non sul solo `delete_gear`). E7 tradurrà le stringhe.
+**Dipendenze.** Dopo E4.7 (introduce `delete_session_remote`, cioè un secondo kind con lo stesso problema: la superficie va disegnata su tutti i kind, non sul solo `delete_gear`) e dopo E8.1 (terzo kind, `update_session_meta`). E7 tradurrà le stringhe.
