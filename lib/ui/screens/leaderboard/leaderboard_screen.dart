@@ -57,18 +57,6 @@ import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
 
-/// Verbatim T11 footnote copy, replacing the mock's "watch-measured only"
-/// tolerance note (that one describes the watch-side measurement tolerance
-/// — irrelevant now the ranking itself comes straight from published server
-/// rows).
-const String _kFootnote = 'Solo sessioni pubbliche · aggiornata ogni ora';
-
-const String _kOfflineNote = 'Serve una connessione per la classifica.';
-const String kLeaderboardErrorText = 'Classifica non disponibile. Riprova.';
-const String kLeaderboardEmptyText = 'Nessuna sessione pubblicata per questo periodo.';
-const String kLeaderboardNoRankText =
-    'Non sei ancora in classifica. Pubblica una sessione pubblica per entrarci.';
-
 void _goBack(BuildContext context) {
   if (context.canPop()) {
     context.pop();
@@ -131,14 +119,16 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
   /// tutti gli spot, l'home spot (se impostato), o la ricerca di uno spot
   /// qualsiasi via [showSpotPickerSheet].
   Future<void> _changeSpot() async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final String? homeSpotId = ref.read(homeSpotIdProvider);
     final String? choice = await showChoiceSheet(
       context,
-      title: 'CLASSIFICA DI',
+      title: l10n.leaderboardScopeSheetTitle,
       options: [
-        const ChoiceOption('all', 'Tutti gli spot'),
-        if (homeSpotId != null) const ChoiceOption('home', 'Il mio home spot'),
-        const ChoiceOption('search', 'Cerca uno spot…'),
+        ChoiceOption('all', l10n.leaderboardScopeAllSpots),
+        if (homeSpotId != null)
+          ChoiceOption('home', l10n.leaderboardScopeHomeSpot),
+        ChoiceOption('search', l10n.leaderboardScopeSearch),
       ],
       selected: _spotId == null ? 'all' : (_spotId == homeSpotId ? 'home' : 'search'),
     );
@@ -177,7 +167,9 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
     final bool signedIn = ref.watch(isSignedInProvider);
     final AsyncValue<LeaderboardPage> pageAsync = ref.watch(leaderboardProvider(query));
     final LeaderboardPage? page = pageAsync.valueOrNull;
-    final AsyncValue<String> spotNameAsync = ref.watch(leaderboardSpotNameProvider(_spotId));
+    final AsyncValue<String?> spotNameAsync = ref.watch(
+      leaderboardSpotNameProvider(_spotId),
+    );
 
     final List<LeaderboardEntry> topThree = <LeaderboardEntry>[
       ...?page?.entries.where((e) => e.rank <= 3),
@@ -210,7 +202,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
                     // invece di sfondare la riga a Dynamic Type alto.
                     Expanded(
                       child: KiteScreenTitle(
-                        'Leaderboards',
+                        l10n.leaderboardTitle,
                         color: colors.textPrimary,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -221,14 +213,15 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
                 const SizedBox(height: 20),
                 _SpotSelectorRow(
                   colors: colors,
-                  spotName: spotNameAsync.valueOrNull ?? '—',
+                  spotName:
+                      spotNameAsync.valueOrNull ?? l10n.leaderboardScopeAllSpots,
                   onTap: _changeSpot,
                 ),
                 const SizedBox(height: 12),
                 KiteSegmentedControl(
                   key: const ValueKey('leaderboard-sport-segmented'),
                   colors: colors,
-                  labels: const ['KITE', 'WING'],
+                  labels: [l10n.sportKite, l10n.sportWing],
                   selectedIndex: sport == Sport.kite ? 0 : 1,
                   onChanged: (int i) => ref
                       .read(leaderboardSportProvider.notifier)
@@ -244,7 +237,9 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
                 const SizedBox(height: 12),
                 KiteSegmentedControl(
                   colors: colors,
-                  labels: [for (final p in LeaderboardPeriod.values) p.label],
+                  labels: [
+                    for (final p in LeaderboardPeriod.values) p.label(l10n),
+                  ],
                   selectedIndex: _periodIndex,
                   onChanged: (int i) => setState(() => _periodIndex = i),
                 ),
@@ -279,7 +274,11 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
                     ),
                 ],
                 const SizedBox(height: 16),
-                ToleranceNote(colors: colors, headline: null, body: _kFootnote),
+                ToleranceNote(
+                  colors: colors,
+                  headline: null,
+                  body: l10n.leaderboardFootnote,
+                ),
               ],
             ),
           ),
@@ -308,7 +307,7 @@ class _SpotSelectorRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: 'Cambia lo scope della classifica',
+      label: AppLocalizations.of(context).a11yChangeLeaderboardScope,
       child: InkWell(
         key: const ValueKey('leaderboard-spot-row'),
         borderRadius: BorderRadius.circular(KiteRadii.r2),
@@ -337,7 +336,7 @@ class _SpotSelectorRow extends StatelessWidget {
                 ),
               ),
               Text(
-                'CAMBIA ›',
+                AppLocalizations.of(context).leaderboardChangeScopeLink,
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,
@@ -364,7 +363,10 @@ class _OfflineCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return KiteCard(
       colors: colors,
-      child: Text(_kOfflineNote, style: KiteText.note(color: colors.textTertiary)),
+      child: Text(
+        AppLocalizations.of(context).leaderboardOffline,
+        style: KiteText.note(color: colors.textTertiary),
+      ),
     );
   }
 }
@@ -388,13 +390,13 @@ class _SignInCard extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'Accedi per vedere la tua posizione in classifica.',
+            AppLocalizations.of(context).leaderboardSignedOut,
             style: KiteText.note(color: colors.textSecondary),
           ),
           const SizedBox(height: KiteSpacing.s3),
           KiteOutlineButton(
             colors: colors,
-            label: 'Accedi',
+            label: AppLocalizations.of(context).loginTitle,
             onPressed: () => ensureSignedIn(context, ref),
           ),
         ],
@@ -420,9 +422,16 @@ class _ErrorCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(kLeaderboardErrorText, style: KiteText.note(color: colors.textSecondary)),
+          Text(
+            AppLocalizations.of(context).leaderboardError,
+            style: KiteText.note(color: colors.textSecondary),
+          ),
           const SizedBox(height: KiteSpacing.s3),
-          KiteOutlineButton(colors: colors, label: 'Riprova', onPressed: onRetry),
+          KiteOutlineButton(
+            colors: colors,
+            label: AppLocalizations.of(context).commonRetry,
+            onPressed: onRetry,
+          ),
         ],
       ),
     );
@@ -465,7 +474,10 @@ class _EmptyCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return KiteCard(
       colors: colors,
-      child: Text(kLeaderboardEmptyText, style: KiteText.note(color: colors.textTertiary)),
+      child: Text(
+        AppLocalizations.of(context).leaderboardEmpty,
+        style: KiteText.note(color: colors.textTertiary),
+      ),
     );
   }
 }
@@ -487,11 +499,14 @@ class _NoRankCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(kLeaderboardNoRankText, style: KiteText.note(color: colors.textSecondary)),
+          Text(
+            AppLocalizations.of(context).leaderboardNoRank,
+            style: KiteText.note(color: colors.textSecondary),
+          ),
           const SizedBox(height: KiteSpacing.s3),
           KiteOutlineButton(
             colors: colors,
-            label: 'Le mie sessioni',
+            label: AppLocalizations.of(context).leaderboardMySessions,
             // `go`, non `push`: /leaderboard è una route top-level fuori
             // dallo shell a tab, quindi la History va raggiunta ripartendo
             // dal branch corretto (stessa regola di E6.4 per il Feed).
@@ -721,13 +736,16 @@ class _RankedRow extends StatelessWidget {
     // rather than showing a fabricated or confusing dash there.
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String metaCaption = entry.jumpsCount != null
-        ? '${entry.sport.label(l10n)} · ${l10n.leaderboardJumps(entry.jumpsCount!)}'
+        ? l10n.leaderboardMetaCaption(
+            entry.sport.label(l10n),
+            l10n.leaderboardJumps(entry.jumpsCount!),
+          )
         : entry.sport.label(l10n);
     final ({String value, String unit}) v = formatLeaderboardValue(metric, entry.valueM);
 
     return Semantics(
       button: onTap != null,
-      label: onTap == null ? null : '${entry.name} — apri il profilo',
+      label: onTap == null ? null : l10n.a11yOpenProfileOf(entry.name),
       child: InkWell(
         onTap: onTap,
         child: Padding(

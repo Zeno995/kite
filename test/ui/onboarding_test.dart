@@ -12,6 +12,8 @@ import 'package:kite/ui/foundation/widgets/kite_toggle.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
+
 const String _kSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
 const String _kOtherSpotUuid = '550e8400-e29b-41d4-a716-446655440001';
 
@@ -107,9 +109,9 @@ KiteDb _freshDb() => KiteDb(NativeDatabase.memory());
 /// Porta il flusso allo step 3 (1 → CONTINUE → 2 → SKIP → 3), il percorso
 /// che ogni test del gruppo ripete identico.
 Future<void> _toStep3(WidgetTester tester) async {
-  await tester.tap(find.text('CONTINUE'));
+  await tester.tap(find.text(_en.onboardingContinue.toUpperCase()));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('SKIP'));
+  await tester.tap(find.text(_en.onboardingSkipCaption));
   await tester.pumpAndSettle();
 }
 
@@ -136,18 +138,18 @@ void main() {
       await tester.pumpWidget(_appWith(prefs, _freshDb()));
       await tester.pumpAndSettle();
 
-      expect(find.text('STEP 1 OF 4'), findsOneWidget);
-      expect(find.text('What do you ride?'), findsOneWidget);
-      expect(find.text('Wingfoil'), findsOneWidget);
-      expect(find.text('Kitesurf'), findsOneWidget);
-      expect(find.text('Both'), findsOneWidget);
+      expect(find.text(_en.onboardingStepCaption(1, 4)), findsOneWidget);
+      expect(find.text(_en.onboardingSportTitle), findsOneWidget);
+      expect(find.text(_en.onboardingSportWing), findsOneWidget);
+      expect(find.text(_en.onboardingSportKite), findsOneWidget);
+      expect(find.text(_en.onboardingSportBoth), findsOneWidget);
 
       // ui-spec §3 1.1: "first selected item shown is Wingfoil" — its
       // checkbox is filled with a check mark, unlike Kitesurf/Both.
       expect(find.text('✓'), findsOneWidget);
 
       // Sport is the one required step (ui-spec §4): no SKIP anywhere.
-      expect(find.text('SKIP'), findsNothing);
+      expect(find.text(_en.onboardingSkipCaption), findsNothing);
 
       // CONTINUE is already enabled — Wingfoil ships pre-selected, not an
       // empty/disabled state the user has to first act on.
@@ -161,15 +163,15 @@ void main() {
     await tester.pumpWidget(_appWith(prefs, _freshDb()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Kitesurf'));
+    await tester.tap(find.text(_en.onboardingSportKite));
     await tester.pumpAndSettle();
 
     // Still exactly one checked card — Kitesurf now, not Wingfoil.
     expect(find.text('✓'), findsOneWidget);
 
-    await tester.tap(find.text('CONTINUE'));
+    await tester.tap(find.text(_en.onboardingContinue.toUpperCase()));
     await tester.pumpAndSettle();
-    expect(find.text('Where are you now?'), findsOneWidget);
+    expect(find.text(_en.onboardingLevelTitle), findsOneWidget);
   });
 
   testWidgets('back chevron on step 2 returns to step 1', (tester) async {
@@ -177,22 +179,22 @@ void main() {
     await tester.pumpWidget(_appWith(prefs, _freshDb()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('CONTINUE'));
+    await tester.tap(find.text(_en.onboardingContinue.toUpperCase()));
     await tester.pumpAndSettle();
-    expect(find.text('Where are you now?'), findsOneWidget);
+    expect(find.text(_en.onboardingLevelTitle), findsOneWidget);
 
     // N74: il livello non filtra alcuna leaderboard (get_leaderboard ignora
     // level) — il copy non può prometterlo.
     expect(find.textContaining('discouraging'), findsNothing);
     expect(find.textContaining('leaderboard'), findsNothing);
     expect(
-      find.text('Only used to calibrate Coach advice. It never gates a metric.'),
+      find.text(_en.onboardingLevelSubtitle),
       findsOneWidget,
     );
 
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    expect(find.text('What do you ride?'), findsOneWidget);
+    expect(find.text(_en.onboardingSportTitle), findsOneWidget);
   });
 
   testWidgets('N75: il back di sistema allo step 2 torna allo step 1, non chiude il flusso', (
@@ -202,15 +204,15 @@ void main() {
     await tester.pumpWidget(_appWith(prefs, _freshDb()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('CONTINUE'));
+    await tester.tap(find.text(_en.onboardingContinue.toUpperCase()));
     await tester.pumpAndSettle();
-    expect(find.text('Where are you now?'), findsOneWidget);
+    expect(find.text(_en.onboardingLevelTitle), findsOneWidget);
 
     final bool handled = await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
     expect(handled, isTrue);
-    expect(find.text('What do you ride?'), findsOneWidget);
+    expect(find.text(_en.onboardingSportTitle), findsOneWidget);
   });
 
   testWidgets('SKIP on step 2 and step 3 advances without a selection change', (
@@ -220,20 +222,20 @@ void main() {
     await tester.pumpWidget(_appWith(prefs, _freshDb()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('CONTINUE')); // step 1 -> 2
+    await tester.tap(find.text(_en.onboardingContinue.toUpperCase())); // step 1 -> 2
     await tester.pumpAndSettle();
-    expect(find.text('Where are you now?'), findsOneWidget);
+    expect(find.text(_en.onboardingLevelTitle), findsOneWidget);
 
-    await tester.tap(find.text('SKIP')); // step 2 -> 3
+    await tester.tap(find.text(_en.onboardingSkipCaption)); // step 2 -> 3
     await tester.pumpAndSettle();
-    expect(find.text('Your home spot'), findsOneWidget);
+    expect(find.text(_en.onboardingSpotTitle), findsOneWidget);
 
-    await tester.tap(find.text('SKIP')); // step 3 -> 4
+    await tester.tap(find.text(_en.onboardingSkipCaption)); // step 3 -> 4
     await tester.pumpAndSettle();
-    expect(find.text('Two permissions, asked on the Watch'), findsOneWidget);
+    expect(find.text(_en.onboardingPermissionsTitle), findsOneWidget);
 
     // Step 4 has no SKIP (matches the mockup, which draws none there).
-    expect(find.text('SKIP'), findsNothing);
+    expect(find.text(_en.onboardingSkipCaption), findsNothing);
   });
 
   group('Step 3 home spot (ui-spec §3 1.3) — real search as of T11', () {
@@ -247,25 +249,25 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('CONTINUE')); // 1 -> 2
+      await tester.tap(find.text(_en.onboardingContinue.toUpperCase())); // 1 -> 2
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SKIP')); // 2 -> 3
+      await tester.tap(find.text(_en.onboardingSkipCaption)); // 2 -> 3
       await tester.pumpAndSettle();
 
       expect(find.textContaining('live wind'), findsNothing);
       expect(find.textContaining('wind forecast'), findsOneWidget);
-      expect(find.text('Cerca uno spot per nome.'), findsOneWidget);
+      expect(find.text(_en.spotSearchEmptyPrompt), findsOneWidget);
       // The CTA never goes dead: with nothing selected it skips forward
       // rather than looking like a blocked step.
-      expect(find.text('CONTINUE WITHOUT ONE'), findsOneWidget);
-      expect(find.text('SET AS HOME SPOT'), findsNothing);
+      expect(find.text(_en.onboardingSpotContinueWithout.toUpperCase()), findsOneWidget);
+      expect(find.text(_en.onboardingSpotSetHome.toUpperCase()), findsNothing);
       final ElevatedButton button = tester.widget(find.byType(ElevatedButton));
       expect(button.onPressed, isNotNull);
 
       // And it actually advances to step 4.
       await tester.tap(find.byType(ElevatedButton));
       await tester.pumpAndSettle();
-      expect(find.text('Cerca uno spot per nome.'), findsNothing);
+      expect(find.text(_en.spotSearchEmptyPrompt), findsNothing);
     });
 
     testWidgets('offline (no spotRepositoryProvider): shows the dedicated offline copy, not "no results"', (
@@ -274,16 +276,16 @@ void main() {
       final KitePreferences prefs = await _freshPrefs();
       await tester.pumpWidget(_appWith(prefs, _freshDb()));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('CONTINUE'));
+      await tester.tap(find.text(_en.onboardingContinue.toUpperCase()));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SKIP'));
+      await tester.tap(find.text(_en.onboardingSkipCaption));
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField), 'stagnone');
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Serve una connessione per cercare uno spot'), findsOneWidget);
+      expect(find.text(_en.spotSearchOffline), findsOneWidget);
     });
 
     testWidgets('the search field debounces 300ms — one request per pause, not per keystroke', (tester) async {
@@ -299,9 +301,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('CONTINUE'));
+      await tester.tap(find.text(_en.onboardingContinue.toUpperCase()));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SKIP'));
+      await tester.tap(find.text(_en.onboardingSkipCaption));
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField), 'stag');
@@ -334,9 +336,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('CONTINUE'));
+      await tester.tap(find.text(_en.onboardingContinue.toUpperCase()));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SKIP'));
+      await tester.tap(find.text(_en.onboardingSkipCaption));
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField), 'stagnone');
@@ -348,14 +350,14 @@ void main() {
       // just doesn't claim to set a home spot.
       final ElevatedButton beforePick = tester.widget(find.byType(ElevatedButton));
       expect(beforePick.onPressed, isNotNull);
-      expect(find.text('CONTINUE WITHOUT ONE'), findsOneWidget);
+      expect(find.text(_en.onboardingSpotContinueWithout.toUpperCase()), findsOneWidget);
 
       await tester.tap(find.text('Lo Stagnone'));
       await tester.pumpAndSettle();
 
       final ElevatedButton enabled = tester.widget(find.byType(ElevatedButton));
       expect(enabled.onPressed, isNotNull);
-      expect(find.text('SET AS HOME SPOT'), findsOneWidget);
+      expect(find.text(_en.onboardingSpotSetHome.toUpperCase()), findsOneWidget);
     });
 
     testWidgets('a query with no matches shows the honest "no results" message', (tester) async {
@@ -370,16 +372,16 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('CONTINUE'));
+      await tester.tap(find.text(_en.onboardingContinue.toUpperCase()));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SKIP'));
+      await tester.tap(find.text(_en.onboardingSkipCaption));
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField), 'nowhere');
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
 
-      expect(find.text('Nessuno spot trovato.'), findsOneWidget);
+      expect(find.text(_en.spotSearchNoResults), findsOneWidget);
     });
 
     testWidgets('ricerca fallita: messaggio dedicato, non "Nessuno spot trovato." (A9)', (tester) async {
@@ -393,17 +395,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('CONTINUE'));
+      await tester.tap(find.text(_en.onboardingContinue.toUpperCase()));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SKIP'));
+      await tester.tap(find.text(_en.onboardingSkipCaption));
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField), 'stagnone');
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
 
-      expect(find.text('Ricerca non riuscita. Riprova.'), findsOneWidget);
-      expect(find.text('Nessuno spot trovato.'), findsNothing);
+      expect(find.text(_en.spotSearchError), findsOneWidget);
+      expect(find.text(_en.spotSearchNoResults), findsNothing);
     });
 
     testWidgets(
@@ -430,25 +432,25 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Lo Stagnone'));
         await tester.pumpAndSettle();
-        expect(find.text('SET AS HOME SPOT'), findsOneWidget);
+        expect(find.text(_en.onboardingSpotSetHome.toUpperCase()), findsOneWidget);
 
         // La selezione appartiene alla query che l'ha prodotta: decade al
         // primo carattere nuovo, non 300ms dopo.
         await tester.enterText(find.byType(TextField), 'punta');
         await tester.pump();
-        expect(find.text('CONTINUE WITHOUT ONE'), findsOneWidget);
-        expect(find.text('SET AS HOME SPOT'), findsNothing);
+        expect(find.text(_en.onboardingSpotContinueWithout.toUpperCase()), findsOneWidget);
+        expect(find.text(_en.onboardingSpotSetHome.toUpperCase()), findsNothing);
 
         await tester.pump(const Duration(milliseconds: 350));
         await tester.pumpAndSettle();
         expect(find.text('Punta San Teodoro'), findsOneWidget);
-        expect(find.text('SET AS HOME SPOT'), findsNothing);
+        expect(find.text(_en.onboardingSpotSetHome.toUpperCase()), findsNothing);
 
         // Toccare la CTA ora prosegue senza spot, non salva Lo Stagnone.
         await tester.tap(find.byType(ElevatedButton));
         await tester.pumpAndSettle();
-        expect(find.text('Two permissions, asked on the Watch'), findsOneWidget);
-        await tester.tap(find.text('START RIDING'));
+        expect(find.text(_en.onboardingPermissionsTitle), findsOneWidget);
+        await tester.tap(find.text(_en.onboardingPermissionsFinish.toUpperCase()));
         await tester.pumpAndSettle();
 
         expect(prefs.homeSpot, isNull);
@@ -476,13 +478,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Lo Stagnone'));
       await tester.pumpAndSettle();
-      expect(find.text('SET AS HOME SPOT'), findsOneWidget);
+      expect(find.text(_en.onboardingSpotSetHome.toUpperCase()), findsOneWidget);
 
       // Ci ripensa e usa il link SKIP in alto: deve scartare la selezione.
-      await tester.tap(find.text('SKIP'));
+      await tester.tap(find.text(_en.onboardingSkipCaption));
       await tester.pumpAndSettle();
-      expect(find.text('Two permissions, asked on the Watch'), findsOneWidget);
-      await tester.tap(find.text('START RIDING'));
+      expect(find.text(_en.onboardingPermissionsTitle), findsOneWidget);
+      await tester.tap(find.text(_en.onboardingPermissionsFinish.toUpperCase()));
       await tester.pumpAndSettle();
 
       expect(prefs.onboardingDone, isTrue);
@@ -518,15 +520,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pump();
 
-      expect(find.text('Ricerca in corso…'), findsOneWidget);
-      expect(find.text('RESULTS'), findsNothing);
-      expect(find.text('Nessuno spot trovato.'), findsNothing);
+      expect(find.text(_en.spotSearchSearching), findsOneWidget);
+      expect(find.text(_en.spotSearchResultsCaption), findsNothing);
+      expect(find.text(_en.spotSearchNoResults), findsNothing);
 
       gate.complete();
       await tester.pumpAndSettle();
 
-      expect(find.text('Ricerca in corso…'), findsNothing);
-      expect(find.text('RESULTS'), findsOneWidget);
+      expect(find.text(_en.spotSearchSearching), findsNothing);
+      expect(find.text(_en.spotSearchResultsCaption), findsOneWidget);
       expect(find.text('Lo Stagnone'), findsOneWidget);
     });
   });
@@ -536,15 +538,15 @@ void main() {
     await tester.pumpWidget(_appWith(prefs, _freshDb()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('CONTINUE')); // 1 -> 2
+    await tester.tap(find.text(_en.onboardingContinue.toUpperCase())); // 1 -> 2
     await tester.pumpAndSettle();
-    await tester.tap(find.text('SKIP')); // 2 -> 3
+    await tester.tap(find.text(_en.onboardingSkipCaption)); // 2 -> 3
     await tester.pumpAndSettle();
-    await tester.tap(find.text('SKIP')); // 3 -> 4
+    await tester.tap(find.text(_en.onboardingSkipCaption)); // 3 -> 4
     await tester.pumpAndSettle();
 
     expect(find.byType(KiteToggle), findsNothing);
-    expect(find.text('Two permissions, asked on the Watch'), findsOneWidget);
+    expect(find.text(_en.onboardingPermissionsTitle), findsOneWidget);
     expect(find.text('Location'), findsOneWidget);
     expect(find.text('Apple Health'), findsOneWidget);
     expect(find.textContaining('always'), findsNothing);
@@ -561,13 +563,13 @@ void main() {
       await tester.pumpWidget(_appWith(prefs, _freshDb()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('CONTINUE')); // 1 -> 2
+      await tester.tap(find.text(_en.onboardingContinue.toUpperCase())); // 1 -> 2
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SKIP')); // 2 -> 3
+      await tester.tap(find.text(_en.onboardingSkipCaption)); // 2 -> 3
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SKIP')); // 3 -> 4, no spot picked
+      await tester.tap(find.text(_en.onboardingSkipCaption)); // 3 -> 4, no spot picked
       await tester.pumpAndSettle();
-      await tester.tap(find.text('START RIDING'));
+      await tester.tap(find.text(_en.onboardingPermissionsFinish.toUpperCase()));
       await tester.pumpAndSettle();
 
       expect(prefs.onboardingDone, isTrue);
@@ -595,15 +597,15 @@ void main() {
       await tester.pumpAndSettle();
 
       // Step 1 — Wingfoil ships pre-selected.
-      await tester.tap(find.text('CONTINUE'));
+      await tester.tap(find.text(_en.onboardingContinue.toUpperCase()));
       await tester.pumpAndSettle();
-      expect(find.text('Where are you now?'), findsOneWidget);
+      expect(find.text(_en.onboardingLevelTitle), findsOneWidget);
 
       // Step 2 — Intermediate ships pre-selected.
       expect(find.text('Intermediate'), findsOneWidget);
-      await tester.tap(find.text('CONTINUE'));
+      await tester.tap(find.text(_en.onboardingContinue.toUpperCase()));
       await tester.pumpAndSettle();
-      expect(find.text('Your home spot'), findsOneWidget);
+      expect(find.text(_en.onboardingSpotTitle), findsOneWidget);
 
       // Step 3 — search, select, then set.
       await tester.enterText(find.byType(TextField), 'stagnone');
@@ -611,12 +613,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Lo Stagnone'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SET AS HOME SPOT'));
+      await tester.tap(find.text(_en.onboardingSpotSetHome.toUpperCase()));
       await tester.pumpAndSettle();
-      expect(find.text('Two permissions, asked on the Watch'), findsOneWidget);
+      expect(find.text(_en.onboardingPermissionsTitle), findsOneWidget);
 
       // Step 4 — finish.
-      await tester.tap(find.text('START RIDING'));
+      await tester.tap(find.text(_en.onboardingPermissionsFinish.toUpperCase()));
       await tester.pumpAndSettle();
 
       expect(prefs.onboardingDone, isTrue);
@@ -627,12 +629,12 @@ void main() {
       // The router's own redirect (onboardingDone == true) now lands us
       // inside the tab shell — Home is real now (ui-spec §3 2.1), same
       // greeting header router_test.dart asserts on.
-      expect(find.text('Hi, Rider'), findsOneWidget);
+      expect(find.text(_en.homeGreetingCalm('Rider')), findsOneWidget);
       expect(
         find.text(lookupAppLocalizations(const Locale('en')).tabHomeCaption),
         findsOneWidget,
       );
-      expect(find.text('What do you ride?'), findsNothing);
+      expect(find.text(_en.onboardingSportTitle), findsNothing);
 
       await _settle(tester);
     },
@@ -646,14 +648,14 @@ void main() {
       await tester.pumpWidget(_appWith(prefs, _freshDb()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('CONTINUE')); // 1 -> 2
+      await tester.tap(find.text(_en.onboardingContinue.toUpperCase())); // 1 -> 2
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SKIP')); // 2 -> 3
+      await tester.tap(find.text(_en.onboardingSkipCaption)); // 2 -> 3
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SKIP')); // 3 -> 4
+      await tester.tap(find.text(_en.onboardingSkipCaption)); // 3 -> 4
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('START RIDING'));
+      await tester.tap(find.text(_en.onboardingPermissionsFinish.toUpperCase()));
       await tester.pumpAndSettle();
 
       expect(prefs.onboardingDone, isTrue);
@@ -667,15 +669,15 @@ void main() {
       await tester.pumpWidget(_appWith(prefs, _freshDb()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('CONTINUE')); // 1 -> 2
+      await tester.tap(find.text(_en.onboardingContinue.toUpperCase())); // 1 -> 2
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SKIP')); // 2 -> 3
+      await tester.tap(find.text(_en.onboardingSkipCaption)); // 2 -> 3
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SKIP')); // 3 -> 4
+      await tester.tap(find.text(_en.onboardingSkipCaption)); // 3 -> 4
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField), '  Marco Fadda  ');
-      await tester.tap(find.text('START RIDING'));
+      await tester.tap(find.text(_en.onboardingPermissionsFinish.toUpperCase()));
       await tester.pumpAndSettle();
 
       expect(prefs.displayName, 'Marco Fadda');
@@ -687,14 +689,14 @@ void main() {
       final KitePreferences prefs = await _freshPrefs();
       await tester.pumpWidget(_appWith(prefs, _freshDb()));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('CONTINUE'));
+      await tester.tap(find.text(_en.onboardingContinue.toUpperCase()));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SKIP'));
+      await tester.tap(find.text(_en.onboardingSkipCaption));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SKIP'));
+      await tester.tap(find.text(_en.onboardingSkipCaption));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('START RIDING'));
-      await tester.tap(find.text('START RIDING'));
+      await tester.ensureVisible(find.text(_en.onboardingPermissionsFinish.toUpperCase()));
+      await tester.tap(find.text(_en.onboardingPermissionsFinish.toUpperCase()));
       await tester.pumpAndSettle();
 
       final SharedPreferences raw = await SharedPreferences.getInstance();
@@ -713,24 +715,24 @@ void main() {
 
     // Il progresso è annunciato una volta sola: il testo visibile
     // "STEP 1 OF 4" è escluso, la label vive sull'indicatore.
-    expect(find.text('STEP 1 OF 4'), findsOneWidget);
+    expect(find.text(_en.onboardingStepCaption(1, 4)), findsOneWidget);
     expect(find.bySemanticsLabel('Step 1 of 4'), findsOneWidget);
 
     expect(
-      tester.getSemantics(find.text('Wingfoil')),
+      tester.getSemantics(find.text(_en.onboardingSportWing)),
       isSemantics(isChecked: true, isInMutuallyExclusiveGroup: true),
     );
-    expect(tester.getSemantics(find.text('Kitesurf')), isSemantics(isChecked: false));
+    expect(tester.getSemantics(find.text(_en.onboardingSportKite)), isSemantics(isChecked: false));
     // Il '✓' del checkbox non va letto come "check mark".
     expect(find.bySemanticsLabel('✓'), findsNothing);
 
-    await tester.tap(find.text('CONTINUE')); // 1 -> 2
+    await tester.tap(find.text(_en.onboardingContinue.toUpperCase())); // 1 -> 2
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Step 2 of 4'), findsOneWidget);
 
-    await tester.tap(find.text('SKIP')); // 2 -> 3
+    await tester.tap(find.text(_en.onboardingSkipCaption)); // 2 -> 3
     await tester.pumpAndSettle();
-    await tester.tap(find.text('SKIP')); // 3 -> 4
+    await tester.tap(find.text(_en.onboardingSkipCaption)); // 3 -> 4
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Step 4 of 4'), findsOneWidget);
 

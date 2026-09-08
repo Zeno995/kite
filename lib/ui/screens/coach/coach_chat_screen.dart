@@ -6,7 +6,7 @@
 /// shell only. Seed messages/suggested replies/privacy note all come from
 /// `data/mock/mock_providers.dart` (`coachChatProvider`,
 /// `coachChatSessionCountProvider`, `coachSuggestedRepliesProvider`,
-/// `coachPrivacyNoteProvider`), which wrap `data/mock/mock_data.dart`'s
+/// la nota privacy dall'ARB), which wrap `data/mock/mock_data.dart`'s
 /// const sample data — no network calls.
 ///
 /// Additive mock data (`data/mock/mock_data.dart`, per the task brief):
@@ -37,6 +37,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../data/mock/mock_data.dart';
 import '../../../data/mock/mock_providers.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/back_chevron.dart';
@@ -45,13 +46,6 @@ import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/preview_banner.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
-
-const String _kPreviewBannerText = 'Anteprima · coach in arrivo';
-
-/// Canned Coach reply for any ephemeral exchange (chip tap or free-text
-/// send) — task-specified literal copy signalling the real backend lands in
-/// fase 3.
-const String _kThinkingReply = 'Coach is thinking… (arrivo in fase 3)';
 
 void _goBack(BuildContext context) {
   if (context.canPop()) {
@@ -95,11 +89,14 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
   void _appendExchange(String text) {
     final String trimmed = text.trim();
     if (trimmed.isEmpty) return;
+    // Risposta di servizio finché il backend Coach non esiste (fase 3):
+    // copy dall'ARB come ogni altro testo visibile.
+    final String thinking = AppLocalizations.of(context).coachChatThinking;
     setState(() {
       _messages = [
         ..._messages,
         CoachMessage(role: CoachMessageRole.user, text: trimmed),
-        const CoachMessage(role: CoachMessageRole.coach, text: _kThinkingReply),
+        CoachMessage(role: CoachMessageRole.coach, text: thinking),
       ];
     });
     // A97: a layout del nuovo contenuto avvenuto, scorri in fondo — la bolla
@@ -132,7 +129,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     final List<String> suggestedReplies = ref.watch(
       coachSuggestedRepliesProvider,
     );
-    final String privacyNote = ref.watch(coachPrivacyNoteProvider);
+    final String privacyNote = AppLocalizations.of(context).coachPrivacyNote;
 
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -164,7 +161,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
                       alignment: Alignment.centerLeft,
                       child: PreviewBanner(
                         colors: colors,
-                        text: _kPreviewBannerText,
+                        text: AppLocalizations.of(context).coachPreviewBanner,
                       ),
                     ),
                     const SizedBox(height: KiteSpacing.s4),
@@ -235,7 +232,7 @@ class _Header extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Coach',
+                AppLocalizations.of(context).coachTitle,
                 style: TextStyle(
                   fontFamily: 'Archivo',
                   fontWeight: FontWeight.w600,
@@ -245,8 +242,11 @@ class _Header extends StatelessWidget {
               ),
               const SizedBox(height: 5),
               MonoLabel(
-                'READING YOUR LAST $sessionCount SESSIONS',
+                AppLocalizations.of(
+                  context,
+                ).coachChatReadingCaption(sessionCount),
                 color: colors.textTertiary,
+                uppercase: false,
               ),
             ],
           ),
@@ -357,7 +357,11 @@ class _FoilTimeChart extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          MonoLabel('FOIL TIME PER 15 MIN', color: colors.textTertiary),
+          MonoLabel(
+            AppLocalizations.of(context).coachChatFoilPer15Caption,
+            color: colors.textTertiary,
+            uppercase: false,
+          ),
           const SizedBox(height: 10),
           SizedBox(
             height: 44,
@@ -499,7 +503,7 @@ class _InputBar extends StatelessWidget {
                 ),
                 decoration: InputDecoration(
                   isDense: true,
-                  hintText: 'Ask about a session…',
+                  hintText: AppLocalizations.of(context).coachChatHint,
                   hintStyle: TextStyle(
                     fontFamily: 'Archivo',
                     fontSize: 12.5,
@@ -529,7 +533,7 @@ class _InputBar extends StatelessWidget {
             const SizedBox(width: 10),
             Semantics(
               button: true,
-              label: 'Send',
+              label: AppLocalizations.of(context).a11ySendMessage,
               child: GestureDetector(
                 key: const Key('coachChatSendButton'),
                 behavior: HitTestBehavior.opaque,

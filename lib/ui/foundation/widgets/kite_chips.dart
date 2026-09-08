@@ -5,10 +5,10 @@ library;
 import 'package:flutter/material.dart';
 
 import '../tokens.dart';
-import '../typography.dart';
 
 /// A single filter/selection chip — `r-1`, `8px 11px` padding, mono
-/// 600/500 9.5px +.1em uppercase. Active = filled `text.primary` bg /
+/// 600/500 9.5px +.1em. [label] arriva già in forma caption dall'ARB
+/// (E7.5): il chip non applica alcun `toUpperCase()`. Active = filled `text.primary` bg /
 /// `bg.ink` text. Inactive = outline, `text.secondary` text.
 class KiteChip extends StatelessWidget {
   const KiteChip({
@@ -35,8 +35,9 @@ class KiteChip extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      // Label in caso naturale ('Airtime'), non il testo UPPERCASE del
-      // figlio: si legge meglio ed evita il doppio annuncio.
+      // Una sola forma, quella dell'ARB (E7.5): il chip disegna [label]
+      // verbatim e il lettore di schermo legge la stessa stringa — nessun
+      // `toUpperCase()` su testo localizzato, nessun doppio annuncio.
       label: label,
       onTap: onTap,
       excludeSemantics: true,
@@ -65,7 +66,7 @@ class KiteChip extends StatelessWidget {
                     : Border.all(color: colors.hairlineStrong),
               ),
               child: Text(
-                KiteText.uppercase(label),
+                label,
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
@@ -203,7 +204,7 @@ class _Segment extends StatelessWidget {
                 : null,
           ),
           child: Text(
-            KiteText.uppercase(label),
+            label,
             style: TextStyle(
               fontFamily: 'IBMPlexMono',
               fontWeight: active ? FontWeight.w600 : FontWeight.w500,

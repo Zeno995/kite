@@ -11,7 +11,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/community/spot_repository.dart';
 import '../../../domain/community_models.dart';
+import '../../../l10n/app_localizations.dart';
 import '../icons.dart';
+import '../l10n_ext.dart';
 import '../tokens.dart';
 import '../typography.dart';
 import 'kite_buttons.dart';
@@ -66,6 +68,7 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     final bool offline = ref.watch(spotRepositoryProvider) == null;
     final AsyncValue<List<SpotInfo>> results = (_query.isEmpty || offline)
@@ -75,12 +78,13 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
     // Scala di stato condivisa con l'onboarding: include il ramo d'errore,
     // che questa sheet — nata come copia — aveva perso, così una query mai
     // arrivata al server diceva "Nessuno spot trovato." (audit 9).
-    final String status = spotSearchStatusMessage(
+    final SpotSearchStatus status = spotSearchStatus(
       offline: offline,
       query: _query,
       results: results,
     );
-    final bool failed = status == kSpotSearchErrorMessage;
+    final String statusMessage = l10n.spotSearchMessage(status);
+    final bool failed = status == SpotSearchStatus.error;
 
     return SafeArea(
       child: Padding(
@@ -95,7 +99,7 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Scegli uno spot',
+              l10n.spotPickerTitle,
               style: KiteText.titleSm(color: colors.textPrimary),
             ),
             const SizedBox(height: KiteSpacing.s4),
@@ -123,7 +127,7 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
                       decoration: InputDecoration(
                         isDense: true,
                         border: InputBorder.none,
-                        hintText: 'Search spots by name',
+                        hintText: l10n.spotSearchHint,
                         hintStyle: TextStyle(
                           fontFamily: 'Archivo',
                           fontSize: 13.5,
@@ -136,8 +140,8 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
               ),
             ),
             const SizedBox(height: KiteSpacing.s4),
-            if (status.isNotEmpty) ...[
-              Text(status, style: KiteText.note(color: colors.textMuted)),
+            if (statusMessage.isNotEmpty) ...[
+              Text(statusMessage, style: KiteText.note(color: colors.textMuted)),
               // Un errore non lascia l'utente in un vicolo cieco: la family è
               // keyed sulla query, quindi invalidare quella istanza rifà solo
               // la richiesta fallita, senza toccare il testo digitato.
@@ -146,12 +150,16 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
                 KiteOutlineButton(
                   key: const ValueKey('spot-picker-retry'),
                   colors: colors,
-                  label: 'Riprova',
+                  label: l10n.commonRetry,
                   onPressed: () => ref.invalidate(spotSearchProvider(_query)),
                 ),
               ],
             ] else ...[
-              MonoLabel('Results', color: colors.textMuted),
+              MonoLabel(
+                l10n.spotSearchResultsCaption,
+                color: colors.textMuted,
+                uppercase: false,
+              ),
               const SizedBox(height: KiteSpacing.s2),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 320),

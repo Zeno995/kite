@@ -20,7 +20,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/community/spot_repository.dart';
 import '../../../domain/community_models.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/mono_label.dart';
@@ -83,6 +85,7 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     // `spotRepositoryProvider` (not `supabaseClientProvider` directly) —
     // same reasoning `feed_providers.dart`/`post_detail_screen.dart`
     // document: widget tests force the "online" state via a single
@@ -96,10 +99,12 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
     // Ordine e testi stanno in `spot_search_status.dart`, condivisi con
     // `SpotPickerSheet`: erano duplicati qui e la copia ha perso il ramo
     // d'errore (audit 9 riaperto in review).
-    final String statusMessage = spotSearchStatusMessage(
-      offline: offline,
-      query: _query,
-      results: resultsAsync,
+    final String statusMessage = l10n.spotSearchMessage(
+      spotSearchStatus(
+        offline: offline,
+        query: _query,
+        results: resultsAsync,
+      ),
     );
 
     // A69, seconda barriera: anche se il parent conservasse un id vecchio, la
@@ -116,10 +121,10 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Your home spot', style: onboardingH1(color: widget.colors.textPrimary)),
+          Text(l10n.onboardingSpotTitle, style: onboardingH1(color: widget.colors.textPrimary)),
           const SizedBox(height: KiteSpacing.s3),
           Text(
-            'Pinned to your dashboard with the wind forecast and the best window today.',
+            l10n.onboardingSpotSubtitle,
             style: onboardingBody(color: widget.colors.textMuted),
           ),
           const SizedBox(height: KiteSpacing.s6),
@@ -136,7 +141,11 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
               ),
             )
           else ...[
-            MonoLabel('Results', color: widget.colors.textTertiary),
+            MonoLabel(
+              l10n.spotSearchResultsCaption,
+              color: widget.colors.textTertiary,
+              uppercase: false,
+            ),
             const SizedBox(height: KiteSpacing.s3),
             for (int i = 0; i < results.length; i++) ...[
               _SpotRow(
@@ -152,7 +161,9 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
       ),
       footer: KitePrimaryButton(
         colors: widget.colors,
-        label: canSetHome ? 'Set as home spot' : 'Continue without one',
+        label: canSetHome
+            ? l10n.onboardingSpotSetHome
+            : l10n.onboardingSpotContinueWithout,
         // Senza uno spot visibile la CTA prosegue *scartando* (onSkip azzera
         // la selezione nel parent), non salva silenziosamente.
         onPressed: canSetHome ? widget.onContinue : widget.onSkip,
@@ -193,7 +204,7 @@ class _SearchField extends StatelessWidget {
               decoration: InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
-                hintText: 'Search spots by name',
+                hintText: AppLocalizations.of(context).spotSearchHint,
                 hintStyle: TextStyle(
                   fontFamily: 'Archivo',
                   fontWeight: FontWeight.w400,

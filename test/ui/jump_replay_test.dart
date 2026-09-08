@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/session_providers.dart';
 import 'package:kite/dev/dev_seed.dart';
@@ -24,6 +25,8 @@ import 'package:kite/ui/screens/session/jump_replay_screen.dart';
 import 'harness/phone.dart';
 
 import '../support/pump_localized.dart';
+
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 /// Same rationale as `session_detail_test.dart` — `JumpReplayScreen` reads
 /// `sessionDetailProvider`/`sessionsStreamProvider`, both layered on Drift's
@@ -433,7 +436,7 @@ void main() {
 
     await tester.tap(play);
     await tester.pump();
-    expect(find.text('❚❚ PAUSA'), findsOneWidget);
+    expect(find.text(_en.jumpReplayPauseCta), findsOneWidget);
     // VoiceOver deve annunciare cosa fa il prossimo tocco, non lo stato.
     expect(find.bySemanticsLabel('Pause'), findsOneWidget);
 
@@ -541,7 +544,7 @@ void main() {
     await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', 7));
     await tester.pumpAndSettle();
 
-    expect(find.text('Jump not found.'), findsOneWidget);
+    expect(find.text(_en.jumpNotFound), findsOneWidget);
     expect(find.byKey(const Key('jumpReplayCloseButton')), findsOneWidget);
     expect(
       tester.getSemantics(find.bySemanticsLabel('Close')),
@@ -657,7 +660,7 @@ void main() {
 
     expect(
       tester.getSemantics(find.bySemanticsLabel('Scrub jump replay')).value,
-      '2.94 s di 2.94 s',
+      _en.a11yScrubValue('2.94', '2.94'),
     );
 
     tester.semantics.decrease(

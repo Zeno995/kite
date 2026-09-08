@@ -5,6 +5,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/kite_buttons.dart';
@@ -29,6 +30,7 @@ class SportStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return OnboardingScaffold(
       colors: colors,
       step: 1,
@@ -39,17 +41,20 @@ class SportStep extends StatelessWidget {
           // allo scaffold: qui il testo resta a schermo (è nel mockup) ma
           // smette di duplicare l'annuncio.
           ExcludeSemantics(
-            child: MonoLabel('Step 1 of 4', color: colors.textTertiary),
+            child: MonoLabel(
+              l10n.onboardingStepCaption(1, 4),
+              color: colors.textTertiary,
+              uppercase: false,
+            ),
           ),
           const SizedBox(height: KiteSpacing.s3 + 2),
           Text(
-            'What do you ride?',
+            l10n.onboardingSportTitle,
             style: onboardingH1(color: colors.textPrimary),
           ),
           const SizedBox(height: KiteSpacing.s3),
           Text(
-            'This sets which metrics we record. You can change it before '
-            'any session.',
+            l10n.onboardingSportSubtitle,
             style: onboardingBody(color: colors.textMuted),
           ),
           const SizedBox(height: KiteSpacing.s8),
@@ -62,8 +67,8 @@ class SportStep extends StatelessWidget {
                   : colors.textSecondary,
               size: 30,
             ),
-            title: 'Wingfoil',
-            caption: 'FOIL TIME · PUMP RATE · TACKS · VMG',
+            title: l10n.onboardingSportWing,
+            caption: l10n.onboardingSportWingCaption,
             onTap: () => onSelect('wing'),
           ),
           const SizedBox(height: KiteSpacing.s3),
@@ -76,8 +81,8 @@ class SportStep extends StatelessWidget {
                   : colors.textSecondary,
               size: 30,
             ),
-            title: 'Kitesurf',
-            caption: 'JUMP HEIGHT · AIRTIME · SPEED',
+            title: l10n.onboardingSportKite,
+            caption: l10n.onboardingSportKiteCaption,
             onTap: () => onSelect('kite'),
           ),
           const SizedBox(height: KiteSpacing.s3),
@@ -108,8 +113,8 @@ class SportStep extends StatelessWidget {
                 ),
               ],
             ),
-            title: 'Both',
-            caption: 'PICK PER SESSION ON THE WATCH',
+            title: l10n.onboardingSportBoth,
+            caption: l10n.onboardingSportBothCaption,
             onTap: () => onSelect('both'),
           ),
         ],
@@ -118,12 +123,12 @@ class SportStep extends StatelessWidget {
         children: [
           KitePrimaryButton(
             colors: colors,
-            label: 'Continue',
+            label: l10n.onboardingContinue,
             onPressed: onContinue,
           ),
           const SizedBox(height: KiteSpacing.s3 + 2),
           Text(
-            'Works with Apple Watch alone.\nNo extra sensor to buy.',
+            l10n.onboardingSportFootnote,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontFamily: 'IBMPlexMono',

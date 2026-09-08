@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/ui/foundation/icons.dart';
 import 'package:kite/ui/foundation/tokens.dart';
 import 'package:kite/ui/foundation/widgets/back_chevron.dart';
@@ -15,11 +16,12 @@ import 'package:kite/ui/foundation/widgets/tolerance_note.dart';
 
 import '../support/pump_localized.dart';
 
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
+
 const KiteColors _colors = KiteColors.dark;
 
-Widget _wrap(Widget child) => MaterialApp(
-  home: Scaffold(body: Center(child: child)),
-);
+Widget _wrap(Widget child) =>
+    localizedHome(home: Scaffold(body: Center(child: child)));
 
 void main() {
   group('MetricTile', () {
@@ -31,7 +33,7 @@ void main() {
           MetricTile.plain(
             colors: _colors,
             value: '42:10',
-            label: 'Foil time · 71%',
+            label: 'FOIL TIME · 71%',
           ),
         ),
       );
@@ -51,7 +53,7 @@ void main() {
               colors: _colors,
               value: '27.4',
               unit: 'KT',
-              label: 'Top speed',
+              label: 'TOP SPEED',
               deltaValue: '1.2',
               deltaDirection: DeltaDirection.up,
             ),
@@ -77,7 +79,7 @@ void main() {
               unit: '%',
               fraction: '12/14',
               progress: 0.86,
-              label: 'Gybes landed',
+              label: 'GYBES LANDED',
             ),
           ),
         );
@@ -99,7 +101,7 @@ void main() {
       _wrap(
         KiteSegmentedControl(
           colors: _colors,
-          labels: const ['Week', 'Month', 'Season'],
+          labels: const ['WEEK', 'MONTH', 'SEASON'],
           selectedIndex: 0,
           onChanged: (i) => selected = i,
         ),
@@ -119,7 +121,7 @@ void main() {
 
       expect(
         find.text(
-          '$kToleranceNoteHeadline\n$kToleranceNoteBody',
+          '${toleranceNoteHeadline(_en)}\n${toleranceNoteBody(_en)}',
           findRichText: true,
         ),
         findsOneWidget,
@@ -133,7 +135,7 @@ void main() {
         _wrap(const ToleranceNote.inline(colors: _colors)),
       );
 
-      expect(find.text(kToleranceNoteInline), findsOneWidget);
+      expect(find.text(toleranceNoteInline(_en)), findsOneWidget);
     });
   });
 
@@ -385,7 +387,7 @@ void main() {
             width: 320,
             child: KiteFilterRow(
               colors: _colors,
-              labels: const ['Height', 'Airtime'],
+              labels: const ['HEIGHT', 'AIRTIME'],
               selectedIndex: 1,
               onChanged: (_) {},
             ),
@@ -398,11 +400,11 @@ void main() {
 
       expect(
         tester.getSemantics(find.byType(KiteChip).at(1)),
-        isSemantics(label: 'Airtime', isButton: true, isSelected: true, hasTapAction: true),
+        isSemantics(label: 'AIRTIME', isButton: true, isSelected: true, hasTapAction: true),
       );
       expect(
         tester.getSemantics(find.byType(KiteChip).first),
-        isSemantics(label: 'Height', isSelected: false),
+        isSemantics(label: 'HEIGHT', isSelected: false),
       );
       // Il chip resta disegnato 28px: cresce solo l'area toccabile.
       expect(find.text('HEIGHT'), findsOneWidget);
@@ -417,7 +419,7 @@ void main() {
             width: 320,
             child: KiteSegmentedControl(
               colors: _colors,
-              labels: const ['Week', 'Month'],
+              labels: const ['WEEK', 'MONTH'],
               selectedIndex: 0,
               onChanged: (_) {},
             ),
@@ -427,11 +429,11 @@ void main() {
 
       expect(
         tester.getSemantics(find.text('WEEK')),
-        isSemantics(label: 'Week', isButton: true, isSelected: true, hasTapAction: true),
+        isSemantics(label: 'WEEK', isButton: true, isSelected: true, hasTapAction: true),
       );
       expect(
         tester.getSemantics(find.text('MONTH')),
-        isSemantics(label: 'Month', isSelected: false),
+        isSemantics(label: 'MONTH', isSelected: false),
       );
       handle.dispose();
     });

@@ -344,6 +344,7 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
     // ambient theme would render near-black `textPrimary`/`signal` on that
     // near-black stage under device light mode — unreadable.
     const KiteColors colors = KiteColors.dark;
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<SessionDetail?> detailAsync = ref.watch(
       sessionDetailProvider(widget.sessionId),
     );
@@ -358,14 +359,14 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
               Center(child: CircularProgressIndicator(color: colors.signal)),
           error: (error, stack) => _StatusMessage(
             colors: colors,
-            message: 'Could not load this jump.',
+            message: l10n.jumpReplayErrorLoad,
             onClose: () => _close(context),
           ),
           data: (SessionDetail? detail) {
             if (detail == null) {
               return _StatusMessage(
                 colors: colors,
-                message: 'Session not found.',
+                message: l10n.sessionNotFound,
                 onClose: () => _close(context),
               );
             }
@@ -373,7 +374,7 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
             if (widget.jumpIndex < 0 || widget.jumpIndex >= jumps.length) {
               return _StatusMessage(
                 colors: colors,
-                message: 'Jump not found.',
+                message: l10n.jumpNotFound,
                 onClose: () => _close(context),
               );
             }
@@ -446,6 +447,7 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
       _startPbSweep();
     }
 
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -542,6 +544,11 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
                                   // round 1, N292 review: hairlineStrong's
                                   // docstring reserves it for control
                                   // boundaries; this is the chart grid).
+                                  popLabel: l10n.jumpReplayPopCaption,
+                                  landLabel: l10n.jumpReplayLandCaption,
+                                  apexLabel: l10n.jumpReplayApexCaption(
+                                    (airtimeS / 2).toStringAsFixed(2),
+                                  ),
                                   gridStrong: colors.hairline,
                                   gridSoft: colors.hairlineSubtle,
                                   chartBg: colors.bgInk,
@@ -589,7 +596,7 @@ class _JumpReplayScreenState extends ConsumerState<JumpReplayScreen>
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
                   child: Text(
-                    kJumpArcNote,
+                    kiteJumpArcNote(l10n),
                     style: KiteText.note(color: colors.textTertiary),
                   ),
                 ),
@@ -630,7 +637,7 @@ class _StatusMessage extends StatelessWidget {
               _ChromeButton(
                 key: const Key('jumpReplayCloseButton'),
                 colors: colors,
-                semanticLabel: 'Close',
+                semanticLabel: AppLocalizations.of(context).a11yClose,
                 onTap: onClose,
                 child: KiteIcon.close(color: colors.textSecondary, size: 15),
               ),
@@ -676,14 +683,14 @@ class _TopBar extends StatelessWidget {
         _ChromeButton(
           key: const Key('jumpReplayCloseButton'),
           colors: colors,
-          semanticLabel: 'Close',
+          semanticLabel: AppLocalizations.of(context).a11yClose,
           onTap: onClose,
           child: KiteIcon.close(color: colors.textSecondary, size: 15),
         ),
         Expanded(
           child: Center(
             child: Text(
-              'JUMP $current OF $total',
+              AppLocalizations.of(context).jumpReplayCounterCaption(current, total),
               style: TextStyle(
                 fontFamily: 'IBMPlexMono',
                 fontWeight: FontWeight.w500,
@@ -696,7 +703,7 @@ class _TopBar extends StatelessWidget {
         ),
         _ChromeButton(
           colors: colors,
-          semanticLabel: 'Share',
+          semanticLabel: AppLocalizations.of(context).a11yShare,
           // A106: non esiste ancora nessun export del replay (share_plus non
           // è in pubspec e le metriche pubblicate non includono la traccia).
           // Un handler vuoto sotto un `Semantics(button: true)` abilitato è
@@ -804,6 +811,7 @@ class _NumeralBlock extends StatelessWidget {
     final double t = revealValueT.clamp(0.0, 1.0);
     final double displayed = heightM * t;
 
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Column(
       children: [
         // N279: 90px × Dynamic Type non ci stanno in 335 logici — senza
@@ -831,7 +839,7 @@ class _NumeralBlock extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Text(
-          'METRES',
+          l10n.jumpReplayMetresCaption,
           style: TextStyle(
             fontFamily: 'IBMPlexMono',
             fontWeight: FontWeight.w500,
@@ -851,7 +859,9 @@ class _NumeralBlock extends StatelessWidget {
             Opacity(
               opacity: pbStrikeOpacity.clamp(0.0, 1.0),
               child: Text(
-                '${previousBest!.toStringAsFixed(2)} PREVIOUS BEST',
+                l10n.jumpReplayPreviousBestCaption(
+                  previousBest!.toStringAsFixed(2),
+                ),
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,
@@ -867,8 +877,10 @@ class _NumeralBlock extends StatelessWidget {
             opacity: pbLabelOpacity.clamp(0.0, 1.0),
             child: Text(
               previousBest == null
-                  ? 'NEW PB'
-                  : 'NEW PB +${(heightM - previousBest!).toStringAsFixed(2)} M',
+                  ? l10n.sessionNewPbCaption
+                  : l10n.sessionNewPbDeltaCaption(
+                      (heightM - previousBest!).toStringAsFixed(2),
+                    ),
               style: TextStyle(
                 fontFamily: 'IBMPlexMono',
                 fontWeight: FontWeight.w600,
@@ -949,6 +961,9 @@ class _AltitudeArcPainter extends CustomPainter {
     required this.gridSoft,
     required this.chartBg,
     required this.textScale,
+    required this.popLabel,
+    required this.landLabel,
+    required this.apexLabel,
   });
 
   final double heightM;
@@ -976,6 +991,13 @@ class _AltitudeArcPainter extends CustomPainter {
 
   /// Dynamic Type del contesto: `TextPainter` non lo legge da solo.
   final double textScale;
+
+  /// Le tre etichette disegnate sull'arco. Arrivano già localizzate dal
+  /// chiamante: un `CustomPainter` non ha un `BuildContext` da cui leggere
+  /// [AppLocalizations] (E7.5).
+  final String popLabel;
+  final String landLabel;
+  final String apexLabel;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1053,7 +1075,7 @@ class _AltitudeArcPainter extends CustomPainter {
       );
       _paintLabel(
         canvas,
-        'POP',
+        popLabel,
         Offset(p0.dx, baselineY + 18),
         measure.withValues(alpha: wp),
         center: true,
@@ -1118,7 +1140,7 @@ class _AltitudeArcPainter extends CustomPainter {
       );
       _paintLabel(
         canvas,
-        'LAND',
+        landLabel,
         Offset(p2.dx, baselineY + 18),
         landColor,
         center: true,
@@ -1143,7 +1165,7 @@ class _AltitudeArcPainter extends CustomPainter {
       );
       _paintLabel(
         canvas,
-        'APEX ${(airtimeS / 2).toStringAsFixed(2)} S',
+        apexLabel,
         Offset(apex.dx, apex.dy - 22),
         textMuted.withValues(alpha: apexOpacity),
         center: true,
@@ -1230,7 +1252,10 @@ class _AltitudeArcPainter extends CustomPainter {
       bandOpacity != oldDelegate.bandOpacity ||
       spikeOpacity != oldDelegate.spikeOpacity ||
       isGradeC != oldDelegate.isGradeC ||
-      textScale != oldDelegate.textScale;
+      textScale != oldDelegate.textScale ||
+      popLabel != oldDelegate.popLabel ||
+      landLabel != oldDelegate.landLabel ||
+      apexLabel != oldDelegate.apexLabel;
 }
 
 // ── Scrub track + transport row ────────────────────────────────────────
@@ -1319,7 +1344,7 @@ class _ScrubAndTransport extends StatelessWidget {
               child: Semantics(
                 button: true,
                 // A105: la label dice cosa fa il prossimo tocco.
-                label: isPlaying ? 'Pause' : 'Play',
+                label: isPlaying ? l10n.a11yPause : l10n.a11yPlay,
                 onTap: onPlayPause,
                 excludeSemantics: true,
                 child: Material(
@@ -1333,7 +1358,9 @@ class _ScrubAndTransport extends StatelessWidget {
                       height: 54,
                       child: Center(
                         child: Text(
-                          isPlaying ? '❚❚ PAUSA' : '▶ PLAY',
+                          isPlaying
+                              ? l10n.jumpReplayPauseCta
+                              : l10n.jumpReplayPlayCta,
                           style: TextStyle(
                             fontFamily: 'IBMPlexMono',
                             fontWeight: FontWeight.w600,
@@ -1433,11 +1460,14 @@ class _ScrubTrack extends StatelessWidget {
   /// Stesso passo dei bottoni ◂◂/▸▸ (1/30 dell'airtime).
   static const double _step = 1 / 30;
 
-  String _valueLabel(double p) =>
-      '${(airtimeS * p).toStringAsFixed(2)} s di ${airtimeS.toStringAsFixed(2)} s';
+  String _valueLabel(AppLocalizations l10n, double p) => l10n.a11yScrubValue(
+    (airtimeS * p).toStringAsFixed(2),
+    airtimeS.toStringAsFixed(2),
+  );
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final double width = constraints.maxWidth;
@@ -1454,11 +1484,11 @@ class _ScrubTrack extends StatelessWidget {
         // N283: senza `value`/`increase`/`decrease` VoiceOver annunciava uno
         // slider muto e non regolabile.
         return Semantics(
-          label: AppLocalizations.of(context).a11yScrubReplay,
+          label: l10n.a11yScrubReplay,
           slider: true,
-          value: _valueLabel(progress),
-          increasedValue: _valueLabel(up),
-          decreasedValue: _valueLabel(down),
+          value: _valueLabel(l10n, progress),
+          increasedValue: _valueLabel(l10n, up),
+          decreasedValue: _valueLabel(l10n, down),
           onIncrease: () => onScrub(up),
           onDecrease: () => onScrub(down),
           child: GestureDetector(
@@ -1542,17 +1572,18 @@ class _MiniStatsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final List<Widget> tiles = [
       MetricTile.plain(
         colors: colors,
         value: airtimeS.toStringAsFixed(2),
-        label: 'Airtime s',
+        label: l10n.metricAirtimeSecondsCaption,
       ),
       if (popSpeedKt != null)
         MetricTile.plain(
           colors: colors,
           value: popSpeedKt!.toStringAsFixed(1),
-          label: 'Pop speed kt',
+          label: l10n.metricPopSpeedCaption,
         ),
       Opacity(
         opacity: gradeOpacity,
@@ -1631,7 +1662,11 @@ class _ImpactGradeTile extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              MonoLabel('Impact', color: colors.textTertiary),
+              MonoLabel(
+                AppLocalizations.of(context).metricImpactCaption,
+                color: colors.textTertiary,
+                uppercase: false,
+              ),
               const SizedBox(width: 6),
               GradeBadge(colors: colors, grade: grade),
             ],

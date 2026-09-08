@@ -15,41 +15,51 @@ import '../../../domain/community_models.dart';
 /// mai una richiesta per battuta.
 const Duration kSpotSearchDebounce = Duration(milliseconds: 300);
 
-const String kSpotSearchOfflineMessage =
-    'Serve una connessione per cercare uno spot.';
-const String kSpotSearchEmptyPromptMessage = 'Cerca uno spot per nome.';
-const String kSpotSearchNoResultsMessage = 'Nessuno spot trovato.';
+/// Stato della ricerca. Un enum e non il messaggio già formattato: la copy
+/// vive nell'ARB (`KiteL10n.spotSearchMessage`) e i chiamanti che devono
+/// distinguere un ramo — la sheet mostra RIPROVA solo su [error] — lo fanno
+/// sul valore, non confrontando stringhe localizzate (E7.5).
+enum SpotSearchStatus {
+  /// Nessuna query è mai partita: manca il backend.
+  offline,
 
-/// N306 — richiesta in volo. Senza questo ramo il campo cadeva su `''` e
-/// disegnava l'intestazione "Results" con zero righe sotto, indistinguibile
-/// da un elenco davvero vuoto.
-const String kSpotSearchSearchingMessage = 'Ricerca in corso…';
+  /// Non è stato ancora digitato nulla.
+  emptyPrompt,
 
-/// Distinto da [kSpotSearchNoResultsMessage]: la query non è mai arrivata a
-/// buon fine — dire "Nessuno spot trovato." in quel caso sarebbe una bugia
-/// sui dati (audit 9). `spotSearchProvider` propaga apposta l'errore invece
-/// di ridurlo a lista vuota (`spot_repository.dart`).
-const String kSpotSearchErrorMessage = 'Ricerca non riuscita. Riprova.';
+  /// Richiesta in volo e niente ancora da mostrare (N306).
+  searching,
 
-/// Messaggio da mostrare al posto della lista, `''` se la lista va mostrata.
+  /// La query non è arrivata a buon fine — distinto da [noResults], che
+  /// sarebbe una bugia sui dati (audit 9).
+  error,
+
+  /// Query completata, zero spot.
+  noResults,
+
+  /// C'è una lista da mostrare: nessun messaggio.
+  ready,
+}
+
+/// Stato da mostrare al posto della lista ([SpotSearchStatus.ready] se la
+/// lista va mostrata).
 ///
 /// Ordine deliberato: offline vince su tutto (nessuna query è partita),
 /// poi la query vuota, poi la **ricerca in volo** (finché non c'è ancora
 /// nulla da mostrare), poi **l'errore** su "nessun risultato", che resta
 /// l'ultimo ramo e solo a caricamento finito.
-String spotSearchStatusMessage({
+SpotSearchStatus spotSearchStatus({
   required bool offline,
   required String query,
   required AsyncValue<List<SpotInfo>> results,
 }) {
-  if (offline) return kSpotSearchOfflineMessage;
-  if (query.isEmpty) return kSpotSearchEmptyPromptMessage;
+  if (offline) return SpotSearchStatus.offline;
+  if (query.isEmpty) return SpotSearchStatus.emptyPrompt;
   // `hasValue` sta a guardia del solo caso in cui la lista precedente vale
   // ancora la pena di mostrarla (refresh della stessa query): al cambio di
   // query il provider è nuovo e non ha valore, quindi si dice "sto cercando".
-  if (results.isLoading && !results.hasValue) return kSpotSearchSearchingMessage;
-  if (results.hasError) return kSpotSearchErrorMessage;
+  if (results.isLoading && !results.hasValue) return SpotSearchStatus.searching;
+  if (results.hasError) return SpotSearchStatus.error;
   final List<SpotInfo> spots = results.valueOrNull ?? const <SpotInfo>[];
-  if (spots.isEmpty && !results.isLoading) return kSpotSearchNoResultsMessage;
-  return '';
+  if (spots.isEmpty && !results.isLoading) return SpotSearchStatus.noResults;
+  return SpotSearchStatus.ready;
 }

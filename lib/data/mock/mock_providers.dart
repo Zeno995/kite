@@ -87,10 +87,6 @@ final coachSuggestedRepliesProvider = Provider<List<String>>(
   (ref) => mockCoachSuggestedReplies,
 );
 
-final coachPrivacyNoteProvider = Provider<String>(
-  (ref) => mockCoachPrivacyNote,
-);
-
 // ── 10.1 Profile / 11.1 Paywall ─────────────────────────────────────────────
 
 final subscriptionStatusProvider = Provider<SubscriptionStatus>(

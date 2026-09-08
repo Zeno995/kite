@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/data/community/profile_repository.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
@@ -9,6 +10,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/profile_repository_test.dart' show FakeProfileApi;
 import '../support/pump_localized.dart';
+
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 class _FakeAuthClient implements AuthClient {
   _FakeAuthClient(this._user);
@@ -63,6 +66,6 @@ void main() {
       child: localizedHome(home: const BlockedUsersScreen()),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('Nessun utente bloccato.'), findsOneWidget);
+    expect(find.text(_en.blockedUsersEmpty), findsOneWidget);
   });
 }

@@ -14,6 +14,8 @@ import '../../../data/gear_dao.dart';
 import '../../../data/providers.dart';
 import '../../../data/remote/supabase_providers.dart';
 import '../../../data/sync/sync_service.dart';
+import '../../../l10n/app_localizations.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/kite_buttons.dart';
@@ -79,13 +81,6 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
     return <String>[...kGearKinds, existingKind];
   }
 
-  /// Etichetta del chip. Un `kind` vuoto (possibile solo su una riga locale
-  /// malformata: la colonna Drift non ha CHECK) si mostra come "—", il
-  /// segno di "dato assente" del design system, invece che come un chip
-  /// senza testo — e resta comunque selezionabile e riscritto verbatim.
-  static String _kindLabel(String kind) =>
-      kind.isEmpty ? '—' : kind.toUpperCase();
-
   @override
   void dispose() {
     _name.dispose();
@@ -97,7 +92,7 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
     final String name = _name.text.trim();
     final String size = _size.text.trim();
     if (name.isEmpty) {
-      setState(() => _error = 'Give it a name.');
+      setState(() => _error = AppLocalizations.of(context).gearNameRequired);
       return;
     }
     setState(() {
@@ -125,13 +120,18 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
       if (mounted) Navigator.of(context).pop();
     } catch (e, st) {
       KiteLog.w('gear', 'salvataggio gear fallito', error: e, stackTrace: st);
-      if (mounted) setState(() => _error = 'Could not save. Try again.');
+      if (mounted) {
+        setState(
+          () => _error = AppLocalizations.of(context).errorSaveFailedRetry,
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _delete() async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final GearRow? existing = widget.existing;
     if (existing == null) return;
     final KiteColors colors = context.kiteColors;
@@ -140,7 +140,7 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
       builder: (BuildContext d) => AlertDialog(
         backgroundColor: colors.bgRaised,
         title: Text(
-          'Delete ${existing.name}?',
+          l10n.gearDeleteTitle(existing.name),
           style: KiteText.titleSm(color: colors.textPrimary),
         ),
         content: Text(
@@ -149,21 +149,20 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
           // vanno con lei, quindi anche una sessione già pubblicata smette
           // di mostrare l'attrezzo. Quello che resta intatto sono i dati
           // della sessione (metriche, note, traccia).
-          'It leaves your quiver and every session that used it, published '
-          'ones included. Those sessions keep all their own data.',
+          l10n.gearDeleteBody,
           style: KiteText.body(color: colors.textSecondary),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(d).pop(false),
             child: Text(
-              'Cancel',
+              l10n.commonCancel,
               style: KiteText.body(color: colors.textMuted),
             ),
           ),
           TextButton(
             onPressed: () => Navigator.of(d).pop(true),
-            child: Text('Delete', style: KiteText.body(color: colors.alert)),
+            child: Text(l10n.commonDelete, style: KiteText.body(color: colors.alert)),
           ),
         ],
       ),
@@ -184,12 +183,13 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
       if (mounted) Navigator.of(context).pop();
     } catch (e, st) {
       KiteLog.w('gear', 'cancellazione gear fallita', error: e, stackTrace: st);
-      if (mounted) setState(() => _error = 'Could not delete. Try again.');
+      if (mounted) setState(() => _error = l10n.gearDeleteFailed);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     return SafeArea(
       child: Padding(
@@ -204,28 +204,28 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              widget.existing == null ? 'Add gear' : 'Edit gear',
+              widget.existing == null ? l10n.gearAddTitle : l10n.gearEditTitle,
               style: KiteText.titleSm(color: colors.textPrimary),
             ),
             const SizedBox(height: KiteSpacing.s4),
             KiteFilterRow(
               colors: colors,
-              labels: [for (final String k in _kinds) _kindLabel(k)],
+              labels: [for (final String k in _kinds) l10n.gearKindCaption(k)],
               selectedIndex: _kindIndex,
               onChanged: (int i) => setState(() => _kindIndex = i),
             ),
             const SizedBox(height: KiteSpacing.s4),
             _Field(
               colors: colors,
-              label: 'Name',
-              hint: 'Duotone Slick',
+              label: l10n.gearNameLabel,
+              hint: l10n.gearNameHint,
               controller: _name,
               fieldKey: const ValueKey('gear-name-field'),
             ),
             const SizedBox(height: KiteSpacing.s3),
             _Field(
               colors: colors,
-              label: 'Size',
+              label: l10n.gearSizeLabel,
               hint: '5.0 / 1120 / 65L',
               controller: _size,
               fieldKey: const ValueKey('gear-size-field'),
@@ -238,14 +238,14 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
             KitePrimaryButton(
               key: const ValueKey('gear-save-button'),
               colors: colors,
-              label: _busy ? 'Saving…' : 'Save',
+              label: _busy ? l10n.gearSaving : l10n.gearSave,
               onPressed: _busy ? null : _save,
             ),
             if (widget.existing != null) ...[
               const SizedBox(height: KiteSpacing.s3),
               Semantics(
                 button: true,
-                label: 'Delete gear',
+                label: l10n.gearDeleteCta,
                 child: InkWell(
                   key: const ValueKey('gear-delete-button'),
                   onTap: _busy ? null : _delete,
@@ -257,7 +257,7 @@ class _GearEditSheetState extends ConsumerState<GearEditSheet> {
                     // stesso albero renderebbero ambiguo il tap (sheet e
                     // dialog restano montati insieme).
                     child: Text(
-                      'Delete gear',
+                      l10n.gearDeleteCta,
                       style: KiteText.body(color: colors.alert),
                     ),
                   ),

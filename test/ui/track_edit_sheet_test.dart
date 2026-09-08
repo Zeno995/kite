@@ -11,12 +11,15 @@ import 'package:kite/data/session_providers.dart';
 import 'package:kite/data/session_repository.dart';
 import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/track_point.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/metrics/metrics_engine.dart';
-import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/tokens.dart';
 import 'package:kite/ui/screens/session/track_edit_sheet.dart';
 
 import '../fixtures/synth.dart';
+import '../support/pump_localized.dart';
+
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 ({SessionMetrics metrics, List<TrackPoint> cleanedTrack}) analyzeSessionForTest(
   SynthSession s,
@@ -49,7 +52,7 @@ void main() {
       kiteDbProvider.overrideWithValue(db),
       sessionRepositoryProvider.overrideWithValue(repo),
     ],
-    child: MaterialApp(theme: kiteDarkTheme, home: Scaffold(body: child)),
+    child: localizedHome(home: Scaffold(body: child)),
   );
 
   testWidgets('shows the raw duration, and Applica re-analyses the chosen window', (tester) async {
@@ -78,7 +81,7 @@ void main() {
     await tester.pumpWidget(wrap(TrackEditSheet(sessionId: s.payload.summary.id)));
     await settleIsolate(tester);
 
-    expect(find.textContaining('non disponibile'), findsOneWidget);
+    expect(find.text(_en.trackEditUnavailable), findsOneWidget);
     expect(find.byKey(const ValueKey('track-edit-apply')), findsNothing);
   });
 
@@ -116,7 +119,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('track-edit-apply')));
     await settleIsolate(tester);
 
-    expect(find.textContaining('rimuovila dalla community'), findsOneWidget);
+    expect(find.text(_en.trackEditPublishedError), findsOneWidget);
     expect((await db.sessionDao.sessionById(id))!.cropToMs, isNull);
   });
 
@@ -135,8 +138,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('track-edit-apply')));
     await settleIsolate(tester);
 
-    expect(find.textContaining('Modifica non riuscita'), findsOneWidget);
-    expect(find.textContaining('rimuovila dalla community'), findsNothing);
+    expect(find.text(_en.trackEditFailed), findsOneWidget);
+    expect(find.text(_en.trackEditPublishedError), findsNothing);
   });
 
   testWidgets('sheet chiusa durante il ricalcolo: il dettaglio non resta pre-crop', (tester) async {

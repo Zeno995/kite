@@ -457,7 +457,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('No sessions yet — your first ride will land here'),
+      find.text(_en.sessionsEmptyNone),
       findsOneWidget,
     );
     expect(find.text(_en.historyCaption(0, '0 H')), findsOneWidget);
@@ -521,7 +521,7 @@ void main() {
 
     await tester.drag(find.byKey(const ValueKey('history-dismiss-a')), const Offset(-500, 0));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Elimina'));
+    await tester.tap(find.text(_en.commonDelete));
     await tester.pumpAndSettle();
 
     expect(await db.sessionDao.sessionById('a'), isNull);
@@ -529,7 +529,7 @@ void main() {
     // screen falls to the top-level empty state (not the per-period one —
     // that only shows with other sessions outside the selected window).
     expect(
-      find.text('No sessions yet — your first ride will land here'),
+      find.text(_en.sessionsEmptyNone),
       findsOneWidget,
     );
     await _settle(tester);
@@ -551,14 +551,14 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('No sessions yet — your first ride will land here'), findsNothing);
+    expect(find.text(_en.sessionsEmptyNone), findsNothing);
     expect(find.textContaining('0 SESSIONS'), findsNothing);
     expect(find.text(_en.historyCaptionUnknown), findsOneWidget);
 
     controller.add(const []);
     await tester.pump();
     await tester.pump();
-    expect(find.text('No sessions yet — your first ride will land here'), findsOneWidget);
+    expect(find.text(_en.sessionsEmptyNone), findsOneWidget);
     expect(find.text(_en.historyCaption(0, '0 H')), findsOneWidget);
 
     await _settle(tester);
@@ -572,7 +572,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expectNoOverflow(tester);
-    expect(find.text('History'), findsOneWidget);
+    expect(find.text(_en.historyTitle), findsOneWidget);
 
     await _settle(tester);
   });

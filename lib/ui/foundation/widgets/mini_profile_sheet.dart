@@ -59,13 +59,13 @@ class MiniProfileSheet extends ConsumerWidget {
             child: Center(child: CircularProgressIndicator()),
           ),
           error: (Object error, StackTrace stack) => Text(
-            'Profilo non disponibile.',
+            AppLocalizations.of(context).miniProfileUnavailable,
             style: KiteText.note(color: colors.textMuted),
           ),
           data: (MiniProfileData? data) {
             if (data == null) {
               return Text(
-                'Profilo non disponibile.',
+                AppLocalizations.of(context).miniProfileUnavailable,
                 style: KiteText.note(color: colors.textMuted),
               );
             }
@@ -105,6 +105,7 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
   }
 
   Future<void> _handleFollowTap() async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     if (_toggling) return;
     final bool signedIn = await ensureSignedIn(context, ref);
     if (!signedIn || !mounted) return;
@@ -114,12 +115,12 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
     } on ProfileBlockedException {
       // La RLS rifiuta il follow verso chi ho bloccato: è un no permanente,
       // non un "riprova" (N121).
-      _toast('Hai bloccato questo rider: sbloccalo per seguirlo di nuovo.');
+      _toast(l10n.miniProfileBlockedNote);
     } catch (e, st) {
       // Fix round 1, Important 3 — was silently swallowed before: the
       // button would just sit there un-updated with no explanation.
       KiteLog.w('follow', 'toggle follow fallito su ${widget.userId}', error: e, stackTrace: st);
-      _toast('Aggiornamento non riuscito. Riprova.');
+      _toast(l10n.miniProfileUpdateFailed);
     } finally {
       if (mounted) setState(() => _toggling = false);
     }
@@ -184,7 +185,7 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
                   if (profile.username != null) ...[
                     const SizedBox(height: 4),
                     Text(
-                      '@${profile.username}',
+                      l10n.riderUsernameHandle(profile.username!),
                       style: TextStyle(
                         fontFamily: 'IBMPlexMono',
                         fontWeight: FontWeight.w400,
@@ -222,14 +223,14 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
             _CountCell(
               colors: colors,
               value: widget.data.counts.followers,
-              label: 'Follower',
+              label: l10n.miniProfileFollowersCaption,
               onTap: () => _openFollowList(context, followers: true),
             ),
             const SizedBox(width: 24),
             _CountCell(
               colors: colors,
               value: widget.data.counts.following,
-              label: 'Following',
+              label: l10n.miniProfileFollowingCaption,
               onTap: () => _openFollowList(context, followers: false),
             ),
           ],
@@ -243,7 +244,11 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
               width: double.infinity,
               height: 48,
               child: Center(
-                child: MonoLabel('Utente bloccato', color: colors.textMuted),
+                child: MonoLabel(
+                  l10n.miniProfileBlockedCaption,
+                  color: colors.textMuted,
+                  uppercase: false,
+                ),
               ),
             )
           else
@@ -260,7 +265,9 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(KiteRadii.r1)),
                 ),
                 child: Text(
-                  KiteText.uppercase(widget.data.isFollowing ? 'Following' : 'Follow'),
+                  widget.data.isFollowing
+                      ? l10n.miniProfileFollowingButtonCaption
+                      : l10n.miniProfileFollowCaption,
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w600,
@@ -309,7 +316,7 @@ class _CountCell extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              MonoLabel(label, color: colors.textMuted),
+              MonoLabel(label, color: colors.textMuted, uppercase: false),
             ],
           ),
         ),

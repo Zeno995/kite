@@ -15,6 +15,8 @@ import 'package:kite/ui/screens/session/session_detail_screen.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
+
 /// `kiteDbProvider` is now overridden too: S2 made `HomeScreen` (the tab
 /// shell's initial route) real, and it reads `sessionsStreamProvider` (via
 /// `profileStatsProvider`/`thirtyDayStatsProvider`), which throws unless
@@ -29,6 +31,26 @@ Widget _appWith(KitePreferences prefs, KiteDb db) {
     ],
     child: Consumer(
       builder: (context, ref, _) => MaterialApp.router(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        routerConfig: ref.watch(routerProvider),
+      ),
+    ),
+  );
+}
+
+/// Come [_appWith] ma con la locale che segue [localeProvider], esattamente
+/// come `KiteApp` in `main.dart`: serve al test A47, che verifica che
+/// l'override di lingua ribalti l'intera shell e non solo la riga "Lingua".
+Widget _localizedAppWith(KitePreferences prefs, KiteDb db) {
+  return ProviderScope(
+    overrides: [
+      preferencesProvider.overrideWithValue(prefs),
+      kiteDbProvider.overrideWithValue(db),
+    ],
+    child: Consumer(
+      builder: (context, ref, _) => MaterialApp.router(
+        locale: ref.watch(localeProvider),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         routerConfig: ref.watch(routerProvider),
@@ -77,8 +99,8 @@ void main() {
 
     // Onboarding is real now (ui-spec §3 1.1) — step 1's H1, not the old
     // stub's `MonoLabel('OnboardingFlow')` placeholder.
-    expect(find.text('What do you ride?'), findsOneWidget);
-    expect(find.text('Hi, Rider'), findsNothing);
+    expect(find.text(_en.onboardingSportTitle), findsOneWidget);
+    expect(find.text(_en.homeGreetingCalm('Rider')), findsNothing);
 
     await _settle(tester);
   });
@@ -94,16 +116,16 @@ void main() {
 
     // Home is real now (ui-spec §3 2.1) — the greeting header, not the old
     // stub's `MonoLabel('HomeScreen')` placeholder.
-    expect(find.text('Hi, Rider'), findsOneWidget);
+    expect(find.text(_en.homeGreetingCalm('Rider')), findsOneWidget);
     // Tab bar (ui-spec §2): 5 items, mono labels uppercased.
     expect(
       find.text(lookupAppLocalizations(const Locale('en')).tabHomeCaption),
       findsOneWidget,
     );
-    expect(find.text('STATS'), findsOneWidget);
-    expect(find.text('FEED'), findsOneWidget);
-    expect(find.text('COACH'), findsOneWidget);
-    expect(find.text('YOU'), findsOneWidget);
+    expect(find.text(_en.tabStatsCaption), findsOneWidget);
+    expect(find.text(_en.tabFeedCaption), findsOneWidget);
+    expect(find.text(_en.tabCoachCaption), findsOneWidget);
+    expect(find.text(_en.tabYouCaption), findsOneWidget);
 
     await _settle(tester);
   });
@@ -115,14 +137,14 @@ void main() {
     await tester.pumpWidget(_appWith(KitePreferences(prefs), db));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('STATS'));
+    await tester.tap(find.text(_en.tabStatsCaption));
     await tester.pumpAndSettle();
 
     // History is real now (ui-spec §3 4.1) — the quiet empty-state copy
     // (fresh, unseeded db), not the old stub's `MonoLabel('HistoryScreen')`
     // placeholder.
     expect(
-      find.text('No sessions yet — your first ride will land here'),
+      find.text(_en.sessionsEmptyNone),
       findsOneWidget,
     );
 
@@ -216,7 +238,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Jump not found.'), findsOneWidget);
+    expect(find.text(_en.jumpNotFound), findsOneWidget);
 
     await _settle(tester);
   });
@@ -229,13 +251,13 @@ void main() {
     router.go('/nope');
     await tester.pumpAndSettle();
 
-    expect(find.text('Pagina non trovata.'), findsOneWidget);
+    expect(find.text(_en.routeNotFound), findsOneWidget);
     await tester.tap(find.widgetWithText(OutlinedButton, 'HOME'));
     await tester.pumpAndSettle();
 
     // `Hi, Rider` e non `Wind's up, Rider`: senza backend meteo la Home non
     // afferma nulla sul vento (N182).
-    expect(find.text('Hi, Rider'), findsOneWidget);
+    expect(find.text(_en.homeGreetingCalm('Rider')), findsOneWidget);
 
     await _settle(tester);
   });
@@ -273,8 +295,8 @@ void main() {
     router.go(KiteRoutes.onboarding);
     await tester.pumpAndSettle();
 
-    expect(find.text('Hi, Rider'), findsOneWidget);
-    expect(find.text('What do you ride?'), findsNothing);
+    expect(find.text(_en.homeGreetingCalm('Rider')), findsOneWidget);
+    expect(find.text(_en.onboardingSportTitle), findsNothing);
 
     await _settle(tester);
   });
@@ -328,6 +350,31 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('PROFILE STUB'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets('language override flips the whole shell to Italian (A47)', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'onboarding_done': true,
+      'pref_locale': 'it',
+    });
+    final KitePreferences prefs = KitePreferences(
+      await SharedPreferences.getInstance(),
+    );
+    final AppLocalizations it = lookupAppLocalizations(const Locale('it'));
+
+    await tester.pumpWidget(_localizedAppWith(prefs, db));
+    await tester.pumpAndSettle();
+
+    // La tab bar e la Home parlano italiano: l'override non tocca solo la
+    // riga "Lingua" del profilo, ribalta l'intera shell (A47).
+    expect(find.text(it.tabYouCaption), findsOneWidget);
+    expect(find.text(_en.tabYouCaption), findsNothing);
+    expect(find.text(it.homeGreetingCalm('Rider')), findsOneWidget);
+    expect(find.text(_en.homeGreetingCalm('Rider')), findsNothing);
 
     await _settle(tester);
   });

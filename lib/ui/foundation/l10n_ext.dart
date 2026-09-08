@@ -5,6 +5,7 @@ import '../../data/remote/auth_repository.dart';
 import '../../data/sync/sync_api.dart';
 import '../../domain/sport.dart';
 import '../../l10n/app_localizations.dart';
+import 'widgets/spot_search_status.dart';
 
 /// Formatting/mapping helpers that need localized copy but no widget
 /// context beyond [AppLocalizations] (E7.3). Screens call
@@ -39,6 +40,106 @@ extension KiteL10n on AppLocalizations {
     return '${h}H${m.toString().padLeft(2, '0')}';
   }
 
+  /// Level id (`KitePreferences.level`, wire value) → natural-case label.
+  /// Uno `switch`, mai una mappa const di stringhe: le label sono copy e
+  /// stanno nell'ARB, gli id sono contratto (E7.5).
+  String levelLabel(String id) => switch (id) {
+    'learning' => onboardingLevelLearning,
+    'intermediate' => onboardingLevelIntermediate,
+    'advanced' => onboardingLevelAdvanced,
+    _ => id,
+  };
+
+  /// La riga di spiegazione sotto la label di livello (onboarding 1.2).
+  String levelDescription(String id) => switch (id) {
+    'learning' => onboardingLevelLearningCaption,
+    'intermediate' => onboardingLevelIntermediateCaption,
+    'advanced' => onboardingLevelAdvancedCaption,
+    _ => '',
+  };
+
+  /// Messaggio da mostrare al posto della lista dei risultati, `''` quando
+  /// la lista va mostrata.
+  String spotSearchMessage(SpotSearchStatus status) => switch (status) {
+    SpotSearchStatus.offline => spotSearchOffline,
+    SpotSearchStatus.emptyPrompt => spotSearchEmptyPrompt,
+    SpotSearchStatus.searching => spotSearchSearching,
+    SpotSearchStatus.error => spotSearchError,
+    SpotSearchStatus.noResults => spotSearchNoResults,
+    SpotSearchStatus.ready => '',
+  };
+
+  /// Gear kind (`GearItems.kind`, wire value) → chip caption. Un `kind`
+  /// vuoto — possibile solo su una riga locale malformata, la colonna Drift
+  /// non ha CHECK — resta `'—'`, e un kind sconosciuto si mostra com'è.
+  String gearKindCaption(String kind) => switch (kind) {
+    'wing' => gearKindWingCaption,
+    'kite' => gearKindKiteCaption,
+    'board' => gearKindBoardCaption,
+    'foil' => gearKindFoilCaption,
+    '' => '—',
+    _ => kind.toUpperCase(),
+  };
+
+  /// Caption della card in evidenza del quiver. Quattro chiavi e non un
+  /// placeholder: in italiano il genere cambia con il tipo di attrezzo
+  /// («TAVOLA PIÙ USATA», «FOIL PIÙ USATO»).
+  String gearMostUsedCaption(String kind) => switch (kind) {
+    'wing' => gearMostUsedWingCaption,
+    'kite' => gearMostUsedKiteCaption,
+    'board' => gearMostUsedBoardCaption,
+    'foil' => gearMostUsedFoilCaption,
+    _ => gearMostUsedOtherCaption(gearKindCaption(kind)),
+  };
+
+  /// Caption (mono maiuscolo) del livello, per il trailing della riga
+  /// Impostazioni → Livello.
+  String levelCaption(String id) => switch (id) {
+    'learning' => levelCaptionLearning,
+    'intermediate' => levelCaptionIntermediate,
+    'advanced' => levelCaptionAdvanced,
+    _ => id.toUpperCase(),
+  };
+
+  /// Caption dello sport scelto in onboarding (`KitePreferences.sport`:
+  /// `'kite'`/`'wing'`/`'both'`, wire values).
+  String sportPrefCaption(String? sport) => switch (sport) {
+    'both' => sportBothCaption,
+    'kite' => sportKite,
+    _ => sportWing,
+  };
+
+  /// Etichetta naturale della privacy di default (foglio di scelta).
+  String visibilityLabel(String value) => switch (value) {
+    'private' => visibilityPrivate,
+    'followers' => visibilityFollowers,
+    'public' => visibilityPublic,
+    _ => value,
+  };
+
+  /// Caption (mono maiuscolo) della stessa privacy, per il trailing.
+  String visibilityCaption(String value) => switch (value) {
+    'private' => visibilityPrivateCaption,
+    'followers' => visibilityFollowersCaption,
+    'public' => visibilityPublicCaption,
+    _ => value.toUpperCase(),
+  };
+
+  /// Riga sotto ogni opzione del foglio privacy: chi vede cosa.
+  String visibilityShort(String value) => switch (value) {
+    'private' => visibilityPrivateShort,
+    'followers' => visibilityFollowersShort,
+    'public' => visibilityPublicShort,
+    _ => '',
+  };
+
+  /// `KitePreferences.units` — `'metric'` (default) o `'imperial'`.
+  String unitsLabel(String units) =>
+      units == 'imperial' ? unitsImperial : unitsMetric;
+
+  String unitsCaption(String units) =>
+      units == 'imperial' ? unitsImperialCaption : unitsMetricCaption;
+
   String feedError(FeedErrorCode code) => switch (code) {
     FeedErrorCode.commentLength => errorCommentLength,
     FeedErrorCode.moderated => errorCommentModerated,
@@ -70,6 +171,16 @@ extension SportL10n on Sport {
   String label(AppLocalizations l10n) => switch (this) {
     Sport.kite => l10n.sportKite,
     Sport.wing => l10n.sportWing,
+  };
+}
+
+extension LeaderboardPeriodL10n on LeaderboardPeriod {
+  /// Caption del segmento periodo. Come [LeaderboardMetricL10n.label]:
+  /// `wire` è il contratto col server, la label è copy.
+  String label(AppLocalizations l10n) => switch (this) {
+    LeaderboardPeriod.week => l10n.leaderboardPeriodWeekCaption,
+    LeaderboardPeriod.month => l10n.leaderboardPeriodMonthCaption,
+    LeaderboardPeriod.all => l10n.leaderboardPeriodAllCaption,
   };
 }
 

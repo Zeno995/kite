@@ -45,6 +45,8 @@ class PreviewBanner extends StatelessWidget {
       ),
       child: MonoLabel(
         text,
+        // [text] arriva già in forma caption dall'ARB (E7.5).
+        uppercase: false,
         color: colors.textTertiary,
         maxLines: maxLines,
         overflow: overflow,

@@ -559,6 +559,2908 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Jump {rank}, {metres} metres'**
   String a11yJumpRow(int rank, String metres);
+
+  /// Onboarding step counter drawn on screen, caption style: already uppercase, rendered verbatim.
+  ///
+  /// In en, this message translates to:
+  /// **'STEP {current} OF {total}'**
+  String onboardingStepCaption(int current, int total);
+
+  /// Screen-reader label of the onboarding step indicator bars. Natural case: it is spoken, not drawn.
+  ///
+  /// In en, this message translates to:
+  /// **'Step {current} of {total}'**
+  String a11yStepProgress(int current, int total);
+
+  /// Onboarding skip link, caption style: already uppercase, rendered verbatim.
+  ///
+  /// In en, this message translates to:
+  /// **'SKIP'**
+  String get onboardingSkipCaption;
+
+  /// No description provided for @onboardingContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get onboardingContinue;
+
+  /// No description provided for @onboardingSportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'What do you ride?'**
+  String get onboardingSportTitle;
+
+  /// No description provided for @onboardingSportSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'This sets which metrics we record. You can change it before any session.'**
+  String get onboardingSportSubtitle;
+
+  /// No description provided for @onboardingSportWing.
+  ///
+  /// In en, this message translates to:
+  /// **'Wingfoil'**
+  String get onboardingSportWing;
+
+  /// Metrics recorded for wingfoil, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'FOIL TIME · PUMP RATE · TACKS · VMG'**
+  String get onboardingSportWingCaption;
+
+  /// No description provided for @onboardingSportKite.
+  ///
+  /// In en, this message translates to:
+  /// **'Kitesurf'**
+  String get onboardingSportKite;
+
+  /// No description provided for @onboardingSportKiteCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'JUMP HEIGHT · AIRTIME · SPEED'**
+  String get onboardingSportKiteCaption;
+
+  /// No description provided for @onboardingSportBoth.
+  ///
+  /// In en, this message translates to:
+  /// **'Both'**
+  String get onboardingSportBoth;
+
+  /// No description provided for @onboardingSportBothCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'PICK PER SESSION ON THE WATCH'**
+  String get onboardingSportBothCaption;
+
+  /// No description provided for @onboardingSportFootnote.
+  ///
+  /// In en, this message translates to:
+  /// **'Works with Apple Watch alone.\nNo extra sensor to buy.'**
+  String get onboardingSportFootnote;
+
+  /// No description provided for @onboardingLevelTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Where are you now?'**
+  String get onboardingLevelTitle;
+
+  /// No description provided for @onboardingLevelSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Only used to calibrate Coach advice. It never gates a metric.'**
+  String get onboardingLevelSubtitle;
+
+  /// No description provided for @onboardingLevelLearning.
+  ///
+  /// In en, this message translates to:
+  /// **'Learning'**
+  String get onboardingLevelLearning;
+
+  /// No description provided for @onboardingLevelLearningCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'Still working on consistent riding upwind'**
+  String get onboardingLevelLearningCaption;
+
+  /// No description provided for @onboardingLevelIntermediate.
+  ///
+  /// In en, this message translates to:
+  /// **'Intermediate'**
+  String get onboardingLevelIntermediate;
+
+  /// No description provided for @onboardingLevelIntermediateCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'Riding both ways, jumping or foiling, chasing numbers'**
+  String get onboardingLevelIntermediateCaption;
+
+  /// No description provided for @onboardingLevelAdvanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced'**
+  String get onboardingLevelAdvanced;
+
+  /// No description provided for @onboardingLevelAdvancedCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'Tricks, high jumps, racing, coaching others'**
+  String get onboardingLevelAdvancedCaption;
+
+  /// No description provided for @onboardingLevelNote.
+  ///
+  /// In en, this message translates to:
+  /// **'We never gate a metric behind level. This only shapes what Coach says to you.'**
+  String get onboardingLevelNote;
+
+  /// No description provided for @onboardingSpotTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your home spot'**
+  String get onboardingSpotTitle;
+
+  /// No description provided for @onboardingSpotSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned to your dashboard with the wind forecast and the best window today.'**
+  String get onboardingSpotSubtitle;
+
+  /// No description provided for @onboardingSpotSetHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Set as home spot'**
+  String get onboardingSpotSetHome;
+
+  /// No description provided for @onboardingSpotContinueWithout.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue without one'**
+  String get onboardingSpotContinueWithout;
+
+  /// No description provided for @onboardingPermissionsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Two permissions, asked on the Watch'**
+  String get onboardingPermissionsTitle;
+
+  /// No description provided for @onboardingPermissionsNameHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your name (optional)'**
+  String get onboardingPermissionsNameHint;
+
+  /// No description provided for @onboardingPermissionsLocationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Location'**
+  String get onboardingPermissionsLocationTitle;
+
+  /// No description provided for @onboardingPermissionsLocationBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The Watch asks for it at your first session start. It records your track on the Watch itself — the phone can stay in the van.'**
+  String get onboardingPermissionsLocationBody;
+
+  /// No description provided for @onboardingPermissionsHealthTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Apple Health'**
+  String get onboardingPermissionsHealthTitle;
+
+  /// No description provided for @onboardingPermissionsHealthBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Required: every session runs as a Health workout, which is what keeps GPS alive in the background. Heart rate and calories are saved to Health. The Watch asks at your first session.'**
+  String get onboardingPermissionsHealthBody;
+
+  /// No description provided for @onboardingPermissionsFinish.
+  ///
+  /// In en, this message translates to:
+  /// **'Start riding'**
+  String get onboardingPermissionsFinish;
+
+  /// No description provided for @onboardingReliabilityNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Sessions record on-device and sync later. Airplane mode, dead phone, no signal — you don\'t lose a session.'**
+  String get onboardingReliabilityNote;
+
+  /// No description provided for @spotPickerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a spot'**
+  String get spotPickerTitle;
+
+  /// No description provided for @spotSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search spots by name'**
+  String get spotSearchHint;
+
+  /// Header above the spot search results, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'RESULTS'**
+  String get spotSearchResultsCaption;
+
+  /// No description provided for @spotSearchOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'You need a connection to search for a spot.'**
+  String get spotSearchOffline;
+
+  /// No description provided for @spotSearchEmptyPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Search for a spot by name.'**
+  String get spotSearchEmptyPrompt;
+
+  /// No description provided for @spotSearchSearching.
+  ///
+  /// In en, this message translates to:
+  /// **'Searching…'**
+  String get spotSearchSearching;
+
+  /// No description provided for @spotSearchNoResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No spot found.'**
+  String get spotSearchNoResults;
+
+  /// No description provided for @spotSearchError.
+  ///
+  /// In en, this message translates to:
+  /// **'Search failed. Try again.'**
+  String get spotSearchError;
+
+  /// Home header greeting when the home-spot forecast is at or above kWindsUpMinKt.
+  ///
+  /// In en, this message translates to:
+  /// **'Wind\'s up, {name}'**
+  String homeGreeting(String name);
+
+  /// Home header greeting with no forecast, or below the planing threshold — it asserts nothing about the wind (N182).
+  ///
+  /// In en, this message translates to:
+  /// **'Hi, {name}'**
+  String homeGreetingCalm(String name);
+
+  /// No description provided for @homeSetSpotCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Set your home spot'**
+  String get homeSetSpotCta;
+
+  /// Caption above the home-spot hero card, already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'HOME SPOT'**
+  String get homeSpotCaption;
+
+  /// No description provided for @homeWeatherUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Weather unavailable'**
+  String get homeWeatherUnavailable;
+
+  /// No description provided for @homeWeatherLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading…'**
+  String get homeWeatherLoading;
+
+  /// No description provided for @homeSpotErrorNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Spot data didn’t load — pull to retry.'**
+  String get homeSpotErrorNote;
+
+  /// Wind detail next to the hero numeral, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'GUST {gust} · {dir}'**
+  String homeGustCaption(int gust, String dir);
+
+  /// Provenance of the wind numbers, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'OPEN-METEO FORECAST'**
+  String get homeForecastSourceCaption;
+
+  /// Best forecast window of the day, caption style: already uppercase. {from}/{to} are already-formatted hour labels.
+  ///
+  /// In en, this message translates to:
+  /// **'BEST WINDOW {from}–{to}'**
+  String homeBestWindowCaption(String from, String to);
+
+  /// No description provided for @homeNoWindowTodayCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'NO USABLE WINDOW TODAY'**
+  String get homeNoWindowTodayCaption;
+
+  /// Trailing link of the hero card, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'FULL FORECAST ›'**
+  String get homeFullForecastLink;
+
+  /// No description provided for @homeLastSessionCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'LAST SESSION'**
+  String get homeLastSessionCaption;
+
+  /// Trailing link of the Last session header, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'ALL {n} ›'**
+  String homeAllSessionsLink(int n);
+
+  /// No description provided for @errorSessionsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Sessions unavailable — try reopening the app'**
+  String get errorSessionsUnavailable;
+
+  /// No description provided for @homeThirtyDaysCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'30 DAYS'**
+  String get homeThirtyDaysCaption;
+
+  /// No description provided for @homeTrendsLink.
+  ///
+  /// In en, this message translates to:
+  /// **'TRENDS ›'**
+  String get homeTrendsLink;
+
+  /// No description provided for @homeEmptyWatchNotPaired.
+  ///
+  /// In en, this message translates to:
+  /// **'Kite records from your Apple Watch — pair one to start tracking'**
+  String get homeEmptyWatchNotPaired;
+
+  /// No description provided for @homeEmptyWatchUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Kite records from an Apple Watch — this device can\'t pair with one'**
+  String get homeEmptyWatchUnsupported;
+
+  /// No description provided for @homeEmptyWatchAppNotInstalled.
+  ///
+  /// In en, this message translates to:
+  /// **'Install Kite on your wrist: Watch app on your iPhone → Kite → Install'**
+  String get homeEmptyWatchAppNotInstalled;
+
+  /// No description provided for @homeEmptyWatchReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Start a session from your wrist — it lands here when you stop'**
+  String get homeEmptyWatchReady;
+
+  /// No description provided for @sessionsEmptyNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No sessions yet — your first ride will land here'**
+  String get sessionsEmptyNone;
+
+  /// Unit caption under the height hero when the session has no jump at all — never a fabricated 0.
+  ///
+  /// In en, this message translates to:
+  /// **'NO JUMPS'**
+  String get sessionNoJumpsCaption;
+
+  /// Unit caption under the height hero when the session holds the personal best. {unit} is the already-localized unit symbol.
+  ///
+  /// In en, this message translates to:
+  /// **'{unit} · PB'**
+  String sessionPbCaption(String unit);
+
+  /// Meta line of a session card: spot, duration and the already-pluralized jump count.
+  ///
+  /// In en, this message translates to:
+  /// **'{spot} · {duration} · {jumps}'**
+  String sessionMetaCaption(String spot, String duration, String jumps);
+
+  /// No description provided for @metricFoilCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FOIL'**
+  String get metricFoilCaption;
+
+  /// Mini-stat caption of the best airtime in seconds, already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'AIRTIME S'**
+  String get metricAirtimeSecondsCaption;
+
+  /// No description provided for @metricSessionsCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'SESSIONS'**
+  String get metricSessionsCaption;
+
+  /// No description provided for @metricOnWaterCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'ON WATER'**
+  String get metricOnWaterCaption;
+
+  /// No description provided for @historyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'History'**
+  String get historyTitle;
+
+  /// No description provided for @historyPeriodMonthCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'MONTH'**
+  String get historyPeriodMonthCaption;
+
+  /// No description provided for @historyPeriodSeasonCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'SEASON'**
+  String get historyPeriodSeasonCaption;
+
+  /// No description provided for @historyPeriodAllTimeCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'ALL TIME'**
+  String get historyPeriodAllTimeCaption;
+
+  /// No description provided for @historyNoSessionsInPeriod.
+  ///
+  /// In en, this message translates to:
+  /// **'No sessions in this period'**
+  String get historyNoSessionsInPeriod;
+
+  /// Swipe-to-delete background of a history row, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'DELETE'**
+  String get historyDeleteSwipeCaption;
+
+  /// Header of the max-height chart, caption style: already uppercase. {n} is how many sessions are charted.
+  ///
+  /// In en, this message translates to:
+  /// **'MAX HEIGHT · LAST {n}'**
+  String historyMaxHeightCaption(int n);
+
+  /// All-time personal best badge on the chart card. {value} is already formatted with the rider's units.
+  ///
+  /// In en, this message translates to:
+  /// **'PB {value}'**
+  String historyPbBadge(String value);
+
+  /// Same badge with the period-over-period delta in front ({delta} arrives signed and with its % sign).
+  ///
+  /// In en, this message translates to:
+  /// **'{delta} · PB {value}'**
+  String historyPbBadgeWithDelta(String delta, String value);
+
+  /// No description provided for @historyNoJumpData.
+  ///
+  /// In en, this message translates to:
+  /// **'No jump data in this period'**
+  String get historyNoJumpData;
+
+  /// No description provided for @sessionUnnamedSpot.
+  ///
+  /// In en, this message translates to:
+  /// **'Unnamed spot'**
+  String get sessionUnnamedSpot;
+
+  /// No description provided for @metricAvgFoilTimeCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'AVG FOIL TIME'**
+  String get metricAvgFoilTimeCaption;
+
+  /// No description provided for @metricPumpPerMinAvgCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'PUMP / MIN AVG'**
+  String get metricPumpPerMinAvgCaption;
+
+  /// Meta line of a history row: sport badge and duration, both already formatted.
+  ///
+  /// In en, this message translates to:
+  /// **'{sport} · {duration}'**
+  String sessionSportDurationCaption(String sport, String duration);
+
+  /// No description provided for @a11yFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter'**
+  String get a11yFilter;
+
+  /// Spoken fragment inside a session row label when the session has no jump.
+  ///
+  /// In en, this message translates to:
+  /// **'no jump'**
+  String get a11yNoJumps;
+
+  /// Spoken fragment inside a session row label when the session holds the all-time PB.
+  ///
+  /// In en, this message translates to:
+  /// **'personal best'**
+  String get a11yPersonalBest;
+
+  /// No description provided for @sessionErrorLoad.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load this session.'**
+  String get sessionErrorLoad;
+
+  /// No description provided for @sessionNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Session not found.'**
+  String get sessionNotFound;
+
+  /// No description provided for @sessionNewPbCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'NEW PB'**
+  String get sessionNewPbCaption;
+
+  /// PB badge with how much the previous best was beaten by, in metres.
+  ///
+  /// In en, this message translates to:
+  /// **'NEW PB +{delta} M'**
+  String sessionNewPbDeltaCaption(String delta);
+
+  /// Session header subtitle: date, start–end time and duration, all already formatted.
+  ///
+  /// In en, this message translates to:
+  /// **'{date} · {from}–{to} · {duration}'**
+  String sessionDateCaption(
+    String date,
+    String from,
+    String to,
+    String duration,
+  );
+
+  /// No description provided for @sessionCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'SESSION'**
+  String get sessionCaption;
+
+  /// Session header eyebrow with the session's ordinal in the rider's history.
+  ///
+  /// In en, this message translates to:
+  /// **'SESSION {n}'**
+  String sessionOrdinalCaption(int n);
+
+  /// No description provided for @sessionWindNotAppliedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Wind {deg}° ({dir}) {kt} kt logged for this session, but not applied to its turns: turns are counted, not classified.'**
+  String sessionWindNotAppliedNote(int deg, String dir, int kt);
+
+  /// No description provided for @sessionWindUnknownNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Wind unknown for this session: turns are counted, not classified.'**
+  String get sessionWindUnknownNote;
+
+  /// No description provided for @sessionWindForecastNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Wind {deg}° from the spot forecast at session time.'**
+  String sessionWindForecastNote(int deg);
+
+  /// No description provided for @sessionWindForecastAxisNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Wind {deg}° — spot forecast, refined with this session\'s sailing axis.'**
+  String sessionWindForecastAxisNote(int deg);
+
+  /// Metric tile caption; {unit} is the rider's speed unit symbol (KT / MPH).
+  ///
+  /// In en, this message translates to:
+  /// **'TOP SPEED {unit}'**
+  String metricTopSpeedCaption(String unit);
+
+  /// No description provided for @metricFoilTimeRatioCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FOIL TIME · {pct}%'**
+  String metricFoilTimeRatioCaption(int pct);
+
+  /// Foil tile caption when the foil time was never measured — never a fabricated 0.
+  ///
+  /// In en, this message translates to:
+  /// **'FOIL TIME · —'**
+  String get metricFoilTimeUnknownCaption;
+
+  /// No description provided for @metricPumpPerMinCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'PUMP / MIN'**
+  String get metricPumpPerMinCaption;
+
+  /// No description provided for @metricGybesLandedCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'GYBES LANDED'**
+  String get metricGybesLandedCaption;
+
+  /// Used instead of metricGybesLandedCaption when no wind is known, so the turns can't be classified (N222).
+  ///
+  /// In en, this message translates to:
+  /// **'TURNS LANDED'**
+  String get metricTurnsLandedCaption;
+
+  /// No description provided for @metricJumpsCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'JUMPS'**
+  String get metricJumpsCaption;
+
+  /// No description provided for @metricAvgHeightCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'AVG HEIGHT {unit}'**
+  String metricAvgHeightCaption(String unit);
+
+  /// No description provided for @metricCleanLandingsCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'CLEAN LANDINGS'**
+  String get metricCleanLandingsCaption;
+
+  /// No description provided for @metricHeightUnitCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'HEIGHT {unit}'**
+  String metricHeightUnitCaption(String unit);
+
+  /// No description provided for @metricLandingCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'LANDING'**
+  String get metricLandingCaption;
+
+  /// No description provided for @metricUpwindVmgCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'UPWIND VMG KT'**
+  String get metricUpwindVmgCaption;
+
+  /// No description provided for @metricUpwindAngleCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'UPWIND ANGLE °'**
+  String get metricUpwindAngleCaption;
+
+  /// No description provided for @conditionWindCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'WIND'**
+  String get conditionWindCaption;
+
+  /// No description provided for @conditionGustCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'GUST'**
+  String get conditionGustCaption;
+
+  /// No description provided for @conditionDirCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'DIR'**
+  String get conditionDirCaption;
+
+  /// No description provided for @conditionAirCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'AIR'**
+  String get conditionAirCaption;
+
+  /// No description provided for @sessionNoGpsTrack.
+  ///
+  /// In en, this message translates to:
+  /// **'No GPS track'**
+  String get sessionNoGpsTrack;
+
+  /// Map plate pill: distance and the already-pluralized jump count. The ▲ glyph is ui-spec §3 3.1's literal.
+  ///
+  /// In en, this message translates to:
+  /// **'{distance} · {jumps} ▲'**
+  String sessionMapPillCaption(String distance, String jumps);
+
+  /// No description provided for @mapModeSpeedCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'SPEED'**
+  String get mapModeSpeedCaption;
+
+  /// No description provided for @mapModeFoilCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FOIL'**
+  String get mapModeFoilCaption;
+
+  /// No description provided for @sessionBestJumpCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'BEST JUMP · #{index} · {time}'**
+  String sessionBestJumpCaption(int index, String time);
+
+  /// Hero jump card CTA, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'▶ REPLAY'**
+  String get sessionReplayCta;
+
+  /// No description provided for @sessionNoJumps.
+  ///
+  /// In en, this message translates to:
+  /// **'No jumps this session'**
+  String get sessionNoJumps;
+
+  /// Jumps really detected but with no measurable height (N317) — distinct from sessionNoJumps.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 jump · height not measured} other{{n} jumps · height not measured}}'**
+  String sessionJumpsWithoutHeight(int n);
+
+  /// No description provided for @sessionEnableMotionFitness.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable Motion & Fitness on the watch to measure height'**
+  String get sessionEnableMotionFitness;
+
+  /// No description provided for @visibilityPrivate.
+  ///
+  /// In en, this message translates to:
+  /// **'Private'**
+  String get visibilityPrivate;
+
+  /// No description provided for @visibilityFollowers.
+  ///
+  /// In en, this message translates to:
+  /// **'Followers'**
+  String get visibilityFollowers;
+
+  /// No description provided for @visibilityPublic.
+  ///
+  /// In en, this message translates to:
+  /// **'Public'**
+  String get visibilityPublic;
+
+  /// No description provided for @visibilityPrivateCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'PRIVATE'**
+  String get visibilityPrivateCaption;
+
+  /// No description provided for @visibilityFollowersCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FOLLOWERS'**
+  String get visibilityFollowersCaption;
+
+  /// No description provided for @visibilityPublicCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'PUBLIC'**
+  String get visibilityPublicCaption;
+
+  /// No description provided for @visibilityPrivateNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Private: only you. It shows up neither in the feed nor in the leaderboard.'**
+  String get visibilityPrivateNote;
+
+  /// No description provided for @visibilityFollowersNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Followers: the riders who follow you can see it.'**
+  String get visibilityFollowersNote;
+
+  /// No description provided for @visibilityPublicNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Public: everyone can see it and it counts for the spot leaderboard.'**
+  String get visibilityPublicNote;
+
+  /// No description provided for @sessionVisibilityChangeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t change it. Try again.'**
+  String get sessionVisibilityChangeFailed;
+
+  /// No description provided for @sessionPublishFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Publishing failed. Try again.'**
+  String get sessionPublishFailed;
+
+  /// No description provided for @sessionUnpublishCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from the community'**
+  String get sessionUnpublishCta;
+
+  /// No description provided for @sessionUnpublishBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The session disappears from the feed, the leaderboard and your public profile. It stays on your phone and you can publish it again.'**
+  String get sessionUnpublishBody;
+
+  /// No description provided for @commonRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get commonRemove;
+
+  /// No description provided for @sessionUnpublishFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Removal failed. Try again.'**
+  String get sessionUnpublishFailed;
+
+  /// No description provided for @sessionDiaryCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'DIARY'**
+  String get sessionDiaryCaption;
+
+  /// No description provided for @sessionDiaryFeelingCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FEELING'**
+  String get sessionDiaryFeelingCaption;
+
+  /// No description provided for @a11yFeeling.
+  ///
+  /// In en, this message translates to:
+  /// **'Feeling {n}'**
+  String a11yFeeling(int n);
+
+  /// No description provided for @sessionDiaryNotesCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'NOTES'**
+  String get sessionDiaryNotesCaption;
+
+  /// No description provided for @sessionDiaryNotesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Conditions, what worked, what didn\'t…'**
+  String get sessionDiaryNotesHint;
+
+  /// No description provided for @sessionDiaryGearCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'GEAR'**
+  String get sessionDiaryGearCaption;
+
+  /// No description provided for @sessionDiaryNoGear.
+  ///
+  /// In en, this message translates to:
+  /// **'No gear in the quiver — add it from Profile → Gear / Quiver.'**
+  String get sessionDiaryNoGear;
+
+  /// No description provided for @sessionDiarySaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving…'**
+  String get sessionDiarySaving;
+
+  /// No description provided for @sessionDiarySave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save diary'**
+  String get sessionDiarySave;
+
+  /// A gear item written out: its name and its size label, both rider-entered data.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} {size}'**
+  String gearNameSize(String name, String size);
+
+  /// No description provided for @sessionShareCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'SHARE'**
+  String get sessionShareCaption;
+
+  /// No description provided for @sessionPublishing.
+  ///
+  /// In en, this message translates to:
+  /// **'Publishing…'**
+  String get sessionPublishing;
+
+  /// No description provided for @sessionPublishCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Publish session'**
+  String get sessionPublishCta;
+
+  /// No description provided for @sessionRemoving.
+  ///
+  /// In en, this message translates to:
+  /// **'Removing…'**
+  String get sessionRemoving;
+
+  /// No description provided for @syncStatusFailedCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'PUBLISHING FAILED'**
+  String get syncStatusFailedCaption;
+
+  /// No description provided for @syncStatusQueuedCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'QUEUED…'**
+  String get syncStatusQueuedCaption;
+
+  /// No description provided for @syncStatusPublishedCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'PUBLISHED'**
+  String get syncStatusPublishedCaption;
+
+  /// No description provided for @commonRetryCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'RETRY'**
+  String get commonRetryCaption;
+
+  /// No description provided for @sessionDiscardToLocalCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'BACK TO LOCAL'**
+  String get sessionDiscardToLocalCaption;
+
+  /// No description provided for @sessionEditTrack.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit track'**
+  String get sessionEditTrack;
+
+  /// No description provided for @sessionEditTrackPublishedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove it from the community first'**
+  String get sessionEditTrackPublishedNote;
+
+  /// No description provided for @sessionEditTrackUnavailableNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available for this session'**
+  String get sessionEditTrackUnavailableNote;
+
+  /// No description provided for @sessionExport.
+  ///
+  /// In en, this message translates to:
+  /// **'Export GPX + JSON'**
+  String get sessionExport;
+
+  /// No description provided for @sessionExportFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Export failed. Try again.'**
+  String get sessionExportFailed;
+
+  /// No description provided for @sessionDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete session'**
+  String get sessionDelete;
+
+  /// No description provided for @sessionDeleteBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Derived metrics and PBs will be recomputed. This can\'t be undone.'**
+  String get sessionDeleteBody;
+
+  /// No description provided for @sessionDeleteBodyPublished.
+  ///
+  /// In en, this message translates to:
+  /// **'It will be removed from the community too. Derived metrics and PBs will be recomputed. This can\'t be undone.'**
+  String get sessionDeleteBodyPublished;
+
+  /// No description provided for @commonDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get commonDelete;
+
+  /// No description provided for @sessionDeleteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete failed. Try again.'**
+  String get sessionDeleteFailed;
+
+  /// No description provided for @trackEditPublishedError.
+  ///
+  /// In en, this message translates to:
+  /// **'Session published: remove it from the community before editing it.'**
+  String get trackEditPublishedError;
+
+  /// No description provided for @trackEditFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit failed. Try again.'**
+  String get trackEditFailed;
+
+  /// No description provided for @trackEditUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Editing unavailable: this session was imported before the app kept the full recording.'**
+  String get trackEditUnavailable;
+
+  /// No description provided for @trackEditSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Trim the drive over or the wait on the beach: metrics and jumps are recomputed on the chosen range only.'**
+  String get trackEditSubtitle;
+
+  /// No description provided for @trackEditApplying.
+  ///
+  /// In en, this message translates to:
+  /// **'Recomputing…'**
+  String get trackEditApplying;
+
+  /// No description provided for @trackEditApply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply'**
+  String get trackEditApply;
+
+  /// No description provided for @jumpReplayErrorLoad.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load this jump.'**
+  String get jumpReplayErrorLoad;
+
+  /// No description provided for @jumpNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump not found.'**
+  String get jumpNotFound;
+
+  /// No description provided for @a11yClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get a11yClose;
+
+  /// No description provided for @a11yShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get a11yShare;
+
+  /// No description provided for @a11yPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Play'**
+  String get a11yPlay;
+
+  /// No description provided for @a11yPause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get a11yPause;
+
+  /// Spoken value of the jump replay scrub slider.
+  ///
+  /// In en, this message translates to:
+  /// **'{elapsed} s of {total} s'**
+  String a11yScrubValue(String elapsed, String total);
+
+  /// No description provided for @jumpReplayCounterCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'JUMP {current} OF {total}'**
+  String jumpReplayCounterCaption(int current, int total);
+
+  /// No description provided for @jumpReplayMetresCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'METRES'**
+  String get jumpReplayMetresCaption;
+
+  /// No description provided for @jumpReplayPreviousBestCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} PREVIOUS BEST'**
+  String jumpReplayPreviousBestCaption(String value);
+
+  /// No description provided for @jumpReplayPopCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'POP'**
+  String get jumpReplayPopCaption;
+
+  /// No description provided for @jumpReplayLandCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'LAND'**
+  String get jumpReplayLandCaption;
+
+  /// No description provided for @jumpReplayApexCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'APEX {seconds} S'**
+  String jumpReplayApexCaption(String seconds);
+
+  /// No description provided for @jumpReplayPlayCta.
+  ///
+  /// In en, this message translates to:
+  /// **'▶ PLAY'**
+  String get jumpReplayPlayCta;
+
+  /// No description provided for @jumpReplayPauseCta.
+  ///
+  /// In en, this message translates to:
+  /// **'❚❚ PAUSE'**
+  String get jumpReplayPauseCta;
+
+  /// No description provided for @metricPopSpeedCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'POP SPEED KT'**
+  String get metricPopSpeedCaption;
+
+  /// No description provided for @metricImpactCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'IMPACT'**
+  String get metricImpactCaption;
+
+  /// No description provided for @gearTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Quiver'**
+  String get gearTitle;
+
+  /// No description provided for @gearCategoryAllCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'ALL'**
+  String get gearCategoryAllCaption;
+
+  /// No description provided for @gearCategoryWingsCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'WINGS'**
+  String get gearCategoryWingsCaption;
+
+  /// No description provided for @gearCategoryKitesCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'KITES'**
+  String get gearCategoryKitesCaption;
+
+  /// No description provided for @gearCategoryBoardsCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'BOARDS'**
+  String get gearCategoryBoardsCaption;
+
+  /// No description provided for @gearCategoryFoilsCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FOILS'**
+  String get gearCategoryFoilsCaption;
+
+  /// Gear kind chip. The kind itself ('wing') is a wire value in GearItems.kind, never copy.
+  ///
+  /// In en, this message translates to:
+  /// **'WING'**
+  String get gearKindWingCaption;
+
+  /// No description provided for @gearKindKiteCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'KITE'**
+  String get gearKindKiteCaption;
+
+  /// No description provided for @gearKindBoardCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'BOARD'**
+  String get gearKindBoardCaption;
+
+  /// No description provided for @gearKindFoilCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FOIL'**
+  String get gearKindFoilCaption;
+
+  /// No description provided for @gearMostUsedWingCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'MOST USED WING'**
+  String get gearMostUsedWingCaption;
+
+  /// No description provided for @gearMostUsedKiteCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'MOST USED KITE'**
+  String get gearMostUsedKiteCaption;
+
+  /// No description provided for @gearMostUsedBoardCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'MOST USED BOARD'**
+  String get gearMostUsedBoardCaption;
+
+  /// No description provided for @gearMostUsedFoilCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'MOST USED FOIL'**
+  String get gearMostUsedFoilCaption;
+
+  /// No description provided for @gearErrorUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Quiver unavailable — reopen the app'**
+  String get gearErrorUnavailable;
+
+  /// No description provided for @gearEmptyCategory.
+  ///
+  /// In en, this message translates to:
+  /// **'No gear in this category'**
+  String get gearEmptyCategory;
+
+  /// No description provided for @gearEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No gear yet — add your quiver'**
+  String get gearEmpty;
+
+  /// No description provided for @gearAddCta.
+  ///
+  /// In en, this message translates to:
+  /// **'+ Add gear'**
+  String get gearAddCta;
+
+  /// No description provided for @a11yAddGear.
+  ///
+  /// In en, this message translates to:
+  /// **'Add gear'**
+  String get a11yAddGear;
+
+  /// No description provided for @a11yEditGear.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit {name}'**
+  String a11yEditGear(String name);
+
+  /// Screen-reader label of a quiver row: the gear name plus its already-formatted usage caption.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}, {caption}'**
+  String a11yGearRow(String name, String caption);
+
+  /// No description provided for @metricTimeCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'TIME'**
+  String get metricTimeCaption;
+
+  /// No description provided for @metricBestHeightCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'BEST HEIGHT'**
+  String get metricBestHeightCaption;
+
+  /// No description provided for @gearSessionsPerMonthCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'SESSIONS PER MONTH'**
+  String get gearSessionsPerMonthCaption;
+
+  /// Quiver row caption: session count and tracked hours ({hours} already carries its own unit).
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 SESSION} other{{n} SESSIONS}} · {hours}'**
+  String gearRowCaption(int n, String hours);
+
+  /// No description provided for @gearInsightPbSentence.
+  ///
+  /// In en, this message translates to:
+  /// **'Your PB ({value} m) came on the {name}.'**
+  String gearInsightPbSentence(String value, String name);
+
+  /// PB sentence followed by the under-used gear note. {sessions} is the already-pluralized session count.
+  ///
+  /// In en, this message translates to:
+  /// **'{pb} The {name} is under-used — {sessions} of {total}.'**
+  String gearInsightUnderused(
+    String pb,
+    String name,
+    String sessions,
+    int total,
+  );
+
+  /// Preview badge on the quiver insight — the copy is a heuristic, not a Coach answer.
+  ///
+  /// In en, this message translates to:
+  /// **'INSIGHT · PREVIEW'**
+  String get gearInsightPreviewCaption;
+
+  /// No description provided for @gearNameRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Give it a name.'**
+  String get gearNameRequired;
+
+  /// No description provided for @gearDeleteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not delete. Try again.'**
+  String get gearDeleteFailed;
+
+  /// No description provided for @gearDeleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {name}?'**
+  String gearDeleteTitle(String name);
+
+  /// No description provided for @gearDeleteBody.
+  ///
+  /// In en, this message translates to:
+  /// **'It leaves your quiver and every session that used it, published ones included. Those sessions keep all their own data.'**
+  String get gearDeleteBody;
+
+  /// No description provided for @gearAddTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Add gear'**
+  String get gearAddTitle;
+
+  /// No description provided for @gearEditTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit gear'**
+  String get gearEditTitle;
+
+  /// No description provided for @gearNameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get gearNameLabel;
+
+  /// Placeholder in the gear name field: an example of a real gear name.
+  ///
+  /// In en, this message translates to:
+  /// **'Duotone Slick'**
+  String get gearNameHint;
+
+  /// No description provided for @gearSizeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get gearSizeLabel;
+
+  /// No description provided for @gearSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving…'**
+  String get gearSaving;
+
+  /// No description provided for @gearSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get gearSave;
+
+  /// No description provided for @gearDeleteCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete gear'**
+  String get gearDeleteCta;
+
+  /// Fallback caption of the featured quiver card for a kind outside kGearKinds (a legacy or hand-written row). The Italian form avoids gender agreement, unknown for an unknown kind.
+  ///
+  /// In en, this message translates to:
+  /// **'MOST USED {kind}'**
+  String gearMostUsedOtherCaption(String kind);
+
+  /// No description provided for @coachTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Coach'**
+  String get coachTitle;
+
+  /// Self-identification banner over the Coach mock surfaces (global constraints: mock only behind a preview banner).
+  ///
+  /// In en, this message translates to:
+  /// **'PREVIEW · COACH COMING SOON'**
+  String get coachPreviewBanner;
+
+  /// No description provided for @coachProBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'PRO'**
+  String get coachProBadge;
+
+  /// Caption of the Coach pattern card. Mock content behind the preview banner.
+  ///
+  /// In en, this message translates to:
+  /// **'DETECTED PATTERN · 6 SESSIONS'**
+  String get coachDetectedPatternCaption;
+
+  /// No description provided for @coachSeeTheClipsCta.
+  ///
+  /// In en, this message translates to:
+  /// **'SEE THE CLIPS'**
+  String get coachSeeTheClipsCta;
+
+  /// No description provided for @coachDismissCta.
+  ///
+  /// In en, this message translates to:
+  /// **'DISMISS'**
+  String get coachDismissCta;
+
+  /// No description provided for @coachProgressionCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'PROGRESSION · 30 DAYS'**
+  String get coachProgressionCaption;
+
+  /// No description provided for @coachNextMilestoneCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'NEXT MILESTONE'**
+  String get coachNextMilestoneCaption;
+
+  /// No description provided for @coachMilestoneNowCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} M NOW'**
+  String coachMilestoneNowCaption(String value);
+
+  /// No description provided for @coachMilestoneTargetCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} M TARGET'**
+  String coachMilestoneTargetCaption(String value);
+
+  /// No description provided for @coachAskCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask the coach'**
+  String get coachAskCta;
+
+  /// No description provided for @coachChatThinking.
+  ///
+  /// In en, this message translates to:
+  /// **'Coach is thinking… (coming in phase 3)'**
+  String get coachChatThinking;
+
+  /// No description provided for @coachChatReadingCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'READING YOUR LAST {n} SESSIONS'**
+  String coachChatReadingCaption(int n);
+
+  /// No description provided for @coachChatFoilPer15Caption.
+  ///
+  /// In en, this message translates to:
+  /// **'FOIL TIME PER 15 MIN'**
+  String get coachChatFoilPer15Caption;
+
+  /// No description provided for @coachChatHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask about a session…'**
+  String get coachChatHint;
+
+  /// No description provided for @a11ySendMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Send'**
+  String get a11ySendMessage;
+
+  /// No description provided for @paywallPreviewBanner.
+  ///
+  /// In en, this message translates to:
+  /// **'PREVIEW · BILLING COMING SOON'**
+  String get paywallPreviewBanner;
+
+  /// No description provided for @paywallBillingComingSoon.
+  ///
+  /// In en, this message translates to:
+  /// **'Phase 2 — billing coming soon'**
+  String get paywallBillingComingSoon;
+
+  /// No description provided for @paywallHeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Pro is for riders who want the why, not just the what.'**
+  String get paywallHeadline;
+
+  /// No description provided for @paywallSubhead.
+  ///
+  /// In en, this message translates to:
+  /// **'Four things raw numbers can\'t give you.'**
+  String get paywallSubhead;
+
+  /// No description provided for @paywallFreeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tracking stays free. Forever.'**
+  String get paywallFreeTitle;
+
+  /// Free-tier banner body. {features} is the sentence built from paywallFreeFeaturesProvider's own list, so it can never promise a feature that isn't free.
+  ///
+  /// In en, this message translates to:
+  /// **'{features} No trial, no limits, no card.'**
+  String paywallFreeFeaturesSentence(String features);
+
+  /// No description provided for @paywallFeatureJumps.
+  ///
+  /// In en, this message translates to:
+  /// **'Jumps'**
+  String get paywallFeatureJumps;
+
+  /// No description provided for @paywallFeatureHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Height'**
+  String get paywallFeatureHeight;
+
+  /// No description provided for @paywallFeatureAirtime.
+  ///
+  /// In en, this message translates to:
+  /// **'Airtime'**
+  String get paywallFeatureAirtime;
+
+  /// No description provided for @paywallFeatureFoilTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Foil time'**
+  String get paywallFeatureFoilTime;
+
+  /// No description provided for @paywallFeatureSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Speed'**
+  String get paywallFeatureSpeed;
+
+  /// No description provided for @paywallFeatureFullHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Full history'**
+  String get paywallFeatureFullHistory;
+
+  /// No description provided for @paywallBenefitCoachTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'AI Coach'**
+  String get paywallBenefitCoachTitle;
+
+  /// No description provided for @paywallBenefitCoachBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Patterns and progression pulled from your own sessions.'**
+  String get paywallBenefitCoachBody;
+
+  /// No description provided for @paywallBenefitTrendsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Deep trends'**
+  String get paywallBenefitTrendsTitle;
+
+  /// No description provided for @paywallBenefitTrendsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Season-long charts beyond the free 30-day window.'**
+  String get paywallBenefitTrendsBody;
+
+  /// No description provided for @paywallBenefitSpotTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Spot intelligence'**
+  String get paywallBenefitSpotTitle;
+
+  /// No description provided for @paywallBenefitSpotBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Best periods at your spots, from your history and the community.'**
+  String get paywallBenefitSpotBody;
+
+  /// No description provided for @paywallBenefitExportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'GPX export'**
+  String get paywallBenefitExportTitle;
+
+  /// No description provided for @paywallBenefitExportBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Take any track with you, in the format every tool reads.'**
+  String get paywallBenefitExportBody;
+
+  /// No description provided for @paywallMonthlyCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'MONTHLY'**
+  String get paywallMonthlyCaption;
+
+  /// No description provided for @paywallYearlyCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'YEARLY · −{pct}%'**
+  String paywallYearlyCaption(int pct);
+
+  /// No description provided for @paywallGoProCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Go Pro'**
+  String get paywallGoProCta;
+
+  /// No description provided for @paywallCancelNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel in two taps, in this app.'**
+  String get paywallCancelNote;
+
+  /// No description provided for @spotOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'You need a connection for this spot.'**
+  String get spotOffline;
+
+  /// No description provided for @spotNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Spot not found.'**
+  String get spotNotFound;
+
+  /// No description provided for @spotLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the spot.'**
+  String get spotLoadError;
+
+  /// No description provided for @spotWeatherError.
+  ///
+  /// In en, this message translates to:
+  /// **'Weather didn\'t load — pull to retry.'**
+  String get spotWeatherError;
+
+  /// No description provided for @spotHomeCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'HOME SPOT'**
+  String get spotHomeCaption;
+
+  /// No description provided for @spotCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'SPOT'**
+  String get spotCaption;
+
+  /// No description provided for @spotSavedCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'★ SAVED'**
+  String get spotSavedCaption;
+
+  /// No description provided for @spotForecastNowCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FORECAST NOW'**
+  String get spotForecastNowCaption;
+
+  /// First fragment of the spot hero caption; the direction, temperature and tide fragments are appended with ' · '.
+  ///
+  /// In en, this message translates to:
+  /// **'GUST {gust}'**
+  String spotWindDetailCaption(int gust);
+
+  /// No description provided for @spotTideCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} M TIDE'**
+  String spotTideCaption(String value);
+
+  /// No description provided for @spotForecastProvenance.
+  ///
+  /// In en, this message translates to:
+  /// **'Open-Meteo model · not a live station'**
+  String get spotForecastProvenance;
+
+  /// Header of the day forecast card: the selected day tab plus the unit of the bars.
+  ///
+  /// In en, this message translates to:
+  /// **'{day} · KT'**
+  String spotDayKtCaption(String day);
+
+  /// No description provided for @spotJoinFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t join the group. Try again.'**
+  String get spotJoinFailed;
+
+  /// No description provided for @spotLeaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t leave the group. Try again.'**
+  String get spotLeaveFailed;
+
+  /// No description provided for @spotJoinCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'JOIN'**
+  String get spotJoinCaption;
+
+  /// No description provided for @spotLeaveCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'LEAVE'**
+  String get spotLeaveCaption;
+
+  /// No description provided for @spotTodayCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'TODAY AT THIS SPOT'**
+  String get spotTodayCaption;
+
+  /// No description provided for @spotAllSessionsLink.
+  ///
+  /// In en, this message translates to:
+  /// **'ALL ›'**
+  String get spotAllSessionsLink;
+
+  /// No description provided for @a11yAllSessions.
+  ///
+  /// In en, this message translates to:
+  /// **'All sessions'**
+  String get a11yAllSessions;
+
+  /// Meta line of a spot session row; {foilTime} is '—' when the session has no measured foil time.
+  ///
+  /// In en, this message translates to:
+  /// **'{sport} · {foilTime} FOIL'**
+  String spotSessionMetaCaption(String sport, String foilTime);
+
+  /// No description provided for @feedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Feed'**
+  String get feedTitle;
+
+  /// No description provided for @feedEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'The feed is empty — follow other riders or publish a session'**
+  String get feedEmpty;
+
+  /// No description provided for @feedOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'You need a connection for the feed — tracking stays free offline.'**
+  String get feedOffline;
+
+  /// No description provided for @feedLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the feed.'**
+  String get feedLoadError;
+
+  /// No description provided for @feedRefreshError.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh failed. Try again.'**
+  String get feedRefreshError;
+
+  /// No description provided for @feedLoadMoreError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load more posts. Try again.'**
+  String get feedLoadMoreError;
+
+  /// No description provided for @feedReactionError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not update the reaction. Try again.'**
+  String get feedReactionError;
+
+  /// No description provided for @feedNoHomeSpot.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a home spot in Profile to filter by spot.'**
+  String get feedNoHomeSpot;
+
+  /// No description provided for @feedFilterAllCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'ALL'**
+  String get feedFilterAllCaption;
+
+  /// No description provided for @feedFilterSpotCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'SPOT'**
+  String get feedFilterSpotCaption;
+
+  /// No description provided for @feedFilterFollowingCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FOLLOWING'**
+  String get feedFilterFollowingCaption;
+
+  /// No description provided for @feedLoadingMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading…'**
+  String get feedLoadingMore;
+
+  /// No description provided for @feedLoadMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Load more'**
+  String get feedLoadMore;
+
+  /// No description provided for @feedGoToSessions.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to sessions'**
+  String get feedGoToSessions;
+
+  /// No description provided for @feedLeaderboardsLink.
+  ///
+  /// In en, this message translates to:
+  /// **'LEADERBOARDS ›'**
+  String get feedLeaderboardsLink;
+
+  /// No description provided for @a11yLeaderboards.
+  ///
+  /// In en, this message translates to:
+  /// **'Leaderboards'**
+  String get a11yLeaderboards;
+
+  /// No description provided for @a11ySearchRiders.
+  ///
+  /// In en, this message translates to:
+  /// **'Search riders'**
+  String get a11ySearchRiders;
+
+  /// No description provided for @a11yOpenPost.
+  ///
+  /// In en, this message translates to:
+  /// **'Open {name}\'s post'**
+  String a11yOpenPost(String name);
+
+  /// No description provided for @a11yOpenProfileOf.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} — open profile'**
+  String a11yOpenProfileOf(String name);
+
+  /// Feed card meta line: the spot name (uppercased data) and the already-formatted relative time.
+  ///
+  /// In en, this message translates to:
+  /// **'{spot} · {timeAgo}'**
+  String feedPostMetaCaption(String spot, String timeAgo);
+
+  /// No description provided for @metricMaxHeightUnitCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'M MAX'**
+  String get metricMaxHeightUnitCaption;
+
+  /// No description provided for @metricKtTopCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'KT TOP'**
+  String get metricKtTopCaption;
+
+  /// No description provided for @metricPumpPerMinShortCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'PUMP/MIN'**
+  String get metricPumpPerMinShortCaption;
+
+  /// No description provided for @feedSpotRecordCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'M · SPOT RECORD'**
+  String get feedSpotRecordCaption;
+
+  /// Send-it action cell: the reaction glyph (▲ reacted, △ not) and the count. Glyphs, not words.
+  ///
+  /// In en, this message translates to:
+  /// **'{glyph} {count}'**
+  String feedSendItCaption(String glyph, int count);
+
+  /// No description provided for @a11ySendIt.
+  ///
+  /// In en, this message translates to:
+  /// **'Send it, {count}'**
+  String a11ySendIt(int count);
+
+  /// No description provided for @a11ySendItDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Send it, {count}, already sent'**
+  String a11ySendItDone(int count);
+
+  /// Comments action cell: the glyph and the count.
+  ///
+  /// In en, this message translates to:
+  /// **'◻ {count}'**
+  String feedCommentsCaption(int count);
+
+  /// Screen-reader label of an action cell while its request is in flight.
+  ///
+  /// In en, this message translates to:
+  /// **'{label}, sending'**
+  String a11yBusySuffix(String label);
+
+  /// No description provided for @riderSearchTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Search riders'**
+  String get riderSearchTitle;
+
+  /// No description provided for @riderSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Name or @username'**
+  String get riderSearchHint;
+
+  /// No description provided for @riderSearchOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'You need a connection to search riders.'**
+  String get riderSearchOffline;
+
+  /// No description provided for @riderSearchEmptyPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Search a rider by name or username.'**
+  String get riderSearchEmptyPrompt;
+
+  /// No description provided for @riderSearchError.
+  ///
+  /// In en, this message translates to:
+  /// **'Search failed. Try again.'**
+  String get riderSearchError;
+
+  /// No description provided for @riderSearchNoResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No rider found.'**
+  String get riderSearchNoResults;
+
+  /// A rider's username rendered as a handle.
+  ///
+  /// In en, this message translates to:
+  /// **'@{username}'**
+  String riderUsernameHandle(String username);
+
+  /// No description provided for @postOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'You need a connection for this post — tracking stays free offline.'**
+  String get postOffline;
+
+  /// No description provided for @postLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the post.'**
+  String get postLoadError;
+
+  /// No description provided for @postNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Post not found.'**
+  String get postNotFound;
+
+  /// No description provided for @postCommentError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not send the comment. Try again.'**
+  String get postCommentError;
+
+  /// No description provided for @postCommentsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Comments unavailable.'**
+  String get postCommentsUnavailable;
+
+  /// No description provided for @postOlderCommentsError.
+  ///
+  /// In en, this message translates to:
+  /// **'Older comments didn\'t load. Try again.'**
+  String get postOlderCommentsError;
+
+  /// No description provided for @postOlderCommentsCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'OLDER COMMENTS'**
+  String get postOlderCommentsCaption;
+
+  /// No description provided for @postSpotRecordCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'SPOT RECORD · HEIGHT'**
+  String get postSpotRecordCaption;
+
+  /// No description provided for @postBestJumpCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'BEST JUMP · HEIGHT'**
+  String get postBestJumpCaption;
+
+  /// No description provided for @postAirtimeCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds} S AIRTIME'**
+  String postAirtimeCaption(String seconds);
+
+  /// No description provided for @postOpenSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the session'**
+  String get postOpenSession;
+
+  /// No description provided for @metricRidingCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'RIDING'**
+  String get metricRidingCaption;
+
+  /// No description provided for @postSentItCta.
+  ///
+  /// In en, this message translates to:
+  /// **'▲ sent it · {count}'**
+  String postSentItCta(int count);
+
+  /// No description provided for @postSendItCta.
+  ///
+  /// In en, this message translates to:
+  /// **'△ send it · {count}'**
+  String postSendItCta(int count);
+
+  /// No description provided for @a11ySentIt.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent it, {count}'**
+  String a11ySentIt(int count);
+
+  /// Badge next to the post author's own comments.
+  ///
+  /// In en, this message translates to:
+  /// **'AUTHOR'**
+  String get postAuthorBadge;
+
+  /// No description provided for @postComposerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a comment…'**
+  String get postComposerHint;
+
+  /// No description provided for @leaderboardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Leaderboards'**
+  String get leaderboardTitle;
+
+  /// No description provided for @leaderboardFootnote.
+  ///
+  /// In en, this message translates to:
+  /// **'Public sessions only · refreshed hourly'**
+  String get leaderboardFootnote;
+
+  /// No description provided for @leaderboardOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'You need a connection for the leaderboard.'**
+  String get leaderboardOffline;
+
+  /// No description provided for @leaderboardError.
+  ///
+  /// In en, this message translates to:
+  /// **'Leaderboard unavailable. Try again.'**
+  String get leaderboardError;
+
+  /// No description provided for @leaderboardEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No published session for this period.'**
+  String get leaderboardEmpty;
+
+  /// No description provided for @leaderboardNoRank.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'re not in the leaderboard yet. Publish a public session to get in.'**
+  String get leaderboardNoRank;
+
+  /// No description provided for @leaderboardSignedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to see where you rank.'**
+  String get leaderboardSignedOut;
+
+  /// No description provided for @leaderboardMySessions.
+  ///
+  /// In en, this message translates to:
+  /// **'My sessions'**
+  String get leaderboardMySessions;
+
+  /// No description provided for @leaderboardScopeSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'LEADERBOARD OF'**
+  String get leaderboardScopeSheetTitle;
+
+  /// No description provided for @leaderboardScopeAllSpots.
+  ///
+  /// In en, this message translates to:
+  /// **'All spots'**
+  String get leaderboardScopeAllSpots;
+
+  /// No description provided for @leaderboardScopeHomeSpot.
+  ///
+  /// In en, this message translates to:
+  /// **'My home spot'**
+  String get leaderboardScopeHomeSpot;
+
+  /// No description provided for @leaderboardScopeSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search a spot…'**
+  String get leaderboardScopeSearch;
+
+  /// No description provided for @leaderboardChangeScopeLink.
+  ///
+  /// In en, this message translates to:
+  /// **'CHANGE ›'**
+  String get leaderboardChangeScopeLink;
+
+  /// No description provided for @a11yChangeLeaderboardScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Change the leaderboard scope'**
+  String get a11yChangeLeaderboardScope;
+
+  /// No description provided for @leaderboardPeriodWeekCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'WEEK'**
+  String get leaderboardPeriodWeekCaption;
+
+  /// No description provided for @leaderboardPeriodMonthCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'MONTH'**
+  String get leaderboardPeriodMonthCaption;
+
+  /// No description provided for @leaderboardPeriodAllCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'ALL'**
+  String get leaderboardPeriodAllCaption;
+
+  /// Leaderboard row meta: sport badge plus the already-pluralized jump count.
+  ///
+  /// In en, this message translates to:
+  /// **'{sport} · {jumps}'**
+  String leaderboardMetaCaption(String sport, String jumps);
+
+  /// No description provided for @profileFootnote.
+  ///
+  /// In en, this message translates to:
+  /// **'Sessions are stored on this device.'**
+  String get profileFootnote;
+
+  /// Profile footer: app version and the storage note.
+  ///
+  /// In en, this message translates to:
+  /// **'{version} · {note}'**
+  String profileVersionFootnote(String version, String note);
+
+  /// No description provided for @sportBothCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'WING + KITE'**
+  String get sportBothCaption;
+
+  /// No description provided for @levelCaptionLearning.
+  ///
+  /// In en, this message translates to:
+  /// **'LEARNING'**
+  String get levelCaptionLearning;
+
+  /// No description provided for @levelCaptionIntermediate.
+  ///
+  /// In en, this message translates to:
+  /// **'INTERMEDIATE'**
+  String get levelCaptionIntermediate;
+
+  /// No description provided for @levelCaptionAdvanced.
+  ///
+  /// In en, this message translates to:
+  /// **'ADVANCED'**
+  String get levelCaptionAdvanced;
+
+  /// No description provided for @visibilityPrivateShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Only you'**
+  String get visibilityPrivateShort;
+
+  /// No description provided for @visibilityFollowersShort.
+  ///
+  /// In en, this message translates to:
+  /// **'The riders who follow you'**
+  String get visibilityFollowersShort;
+
+  /// No description provided for @visibilityPublicShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Everyone, even without an account'**
+  String get visibilityPublicShort;
+
+  /// No description provided for @unitsMetric.
+  ///
+  /// In en, this message translates to:
+  /// **'Metres · knots'**
+  String get unitsMetric;
+
+  /// No description provided for @unitsImperial.
+  ///
+  /// In en, this message translates to:
+  /// **'Feet · mph'**
+  String get unitsImperial;
+
+  /// No description provided for @unitsMetricCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'METRES · KNOTS'**
+  String get unitsMetricCaption;
+
+  /// No description provided for @unitsImperialCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FEET · MPH'**
+  String get unitsImperialCaption;
+
+  /// No description provided for @profileNoHomeSpot.
+  ///
+  /// In en, this message translates to:
+  /// **'No home spot'**
+  String get profileNoHomeSpot;
+
+  /// No description provided for @profileHomeSpotError.
+  ///
+  /// In en, this message translates to:
+  /// **'Home spot didn\'t load — check your connection.'**
+  String get profileHomeSpotError;
+
+  /// No description provided for @profileToleranceSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Measurement & tolerance'**
+  String get profileToleranceSheetTitle;
+
+  /// No description provided for @profileSettingsCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'SETTINGS'**
+  String get profileSettingsCaption;
+
+  /// No description provided for @a11ySettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings'**
+  String get a11ySettings;
+
+  /// Profile header caption: sport, level and home spot, all already in caption form.
+  ///
+  /// In en, this message translates to:
+  /// **'{sport} · {level} · {spot}'**
+  String profileIdentityCaption(String sport, String level, String spot);
+
+  /// No description provided for @profileAccountLinked.
+  ///
+  /// In en, this message translates to:
+  /// **'Apple account linked'**
+  String get profileAccountLinked;
+
+  /// No description provided for @profileGuestCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'GUEST'**
+  String get profileGuestCaption;
+
+  /// No description provided for @profileCommunityLinked.
+  ///
+  /// In en, this message translates to:
+  /// **'Community connected'**
+  String get profileCommunityLinked;
+
+  /// No description provided for @profileSignInExplainer.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to publish and follow other riders'**
+  String get profileSignInExplainer;
+
+  /// No description provided for @profileSignOutFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-out failed. Try again.'**
+  String get profileSignOutFailed;
+
+  /// No description provided for @profileAccountSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Account'**
+  String get profileAccountSheetTitle;
+
+  /// No description provided for @profileSignOutExplainer.
+  ///
+  /// In en, this message translates to:
+  /// **'Recorded sessions and the ones queued for publishing stay on the phone: they will be published with the next account that signs in.'**
+  String get profileSignOutExplainer;
+
+  /// No description provided for @profileSignOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign out'**
+  String get profileSignOut;
+
+  /// No description provided for @profileSigningOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Signing out…'**
+  String get profileSigningOut;
+
+  /// No description provided for @profileUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile unavailable'**
+  String get profileUnavailable;
+
+  /// No description provided for @profilePickUsername.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a username'**
+  String get profilePickUsername;
+
+  /// Follower counter under the identity row. {count} is '—' while unknown — never a fabricated 0.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} followers'**
+  String profileFollowersCount(String count);
+
+  /// No description provided for @profileFollowingCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} following'**
+  String profileFollowingCount(String count);
+
+  /// No description provided for @a11yProfileLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile loading'**
+  String get a11yProfileLoading;
+
+  /// No description provided for @profileEditTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit profile'**
+  String get profileEditTitle;
+
+  /// No description provided for @profileEditLink.
+  ///
+  /// In en, this message translates to:
+  /// **'EDIT ›'**
+  String get profileEditLink;
+
+  /// No description provided for @errorAvatarUpload.
+  ///
+  /// In en, this message translates to:
+  /// **'Avatar upload failed. Try again.'**
+  String get errorAvatarUpload;
+
+  /// No description provided for @errorSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Save failed. Try again.'**
+  String get errorSaveFailed;
+
+  /// No description provided for @a11yChangeAvatar.
+  ///
+  /// In en, this message translates to:
+  /// **'Change avatar'**
+  String get a11yChangeAvatar;
+
+  /// No description provided for @profileNameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get profileNameLabel;
+
+  /// No description provided for @profileUsernameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Username'**
+  String get profileUsernameLabel;
+
+  /// No description provided for @profileSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving…'**
+  String get profileSaving;
+
+  /// No description provided for @profileSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get profileSave;
+
+  /// No description provided for @metricBestHeightUnitCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'BEST HEIGHT {unit}'**
+  String metricBestHeightUnitCaption(String unit);
+
+  /// No description provided for @metricBestAirtimeCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'BEST AIRTIME S'**
+  String get metricBestAirtimeCaption;
+
+  /// No description provided for @profileSettingsSport.
+  ///
+  /// In en, this message translates to:
+  /// **'Sport'**
+  String get profileSettingsSport;
+
+  /// No description provided for @profileSportSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'SPORT'**
+  String get profileSportSheetTitle;
+
+  /// No description provided for @profileSettingsLevel.
+  ///
+  /// In en, this message translates to:
+  /// **'Level'**
+  String get profileSettingsLevel;
+
+  /// No description provided for @profileLevelSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'LEVEL'**
+  String get profileLevelSheetTitle;
+
+  /// No description provided for @profileSettingsHomeSpot.
+  ///
+  /// In en, this message translates to:
+  /// **'Home spot'**
+  String get profileSettingsHomeSpot;
+
+  /// No description provided for @profileHomeSpotSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned on Home, default scope for the leaderboard'**
+  String get profileHomeSpotSubtitle;
+
+  /// No description provided for @profileHomeSpotNotSetCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'NOT SET'**
+  String get profileHomeSpotNotSetCaption;
+
+  /// No description provided for @profileSettingsPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Session privacy'**
+  String get profileSettingsPrivacy;
+
+  /// No description provided for @profilePrivacySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Proposed when you publish a session'**
+  String get profilePrivacySubtitle;
+
+  /// No description provided for @profilePrivacySheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'SESSION PRIVACY'**
+  String get profilePrivacySheetTitle;
+
+  /// No description provided for @profileSettingsUnits.
+  ///
+  /// In en, this message translates to:
+  /// **'Units'**
+  String get profileSettingsUnits;
+
+  /// No description provided for @profileUnitsSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'UNITS'**
+  String get profileUnitsSheetTitle;
+
+  /// No description provided for @profileSettingsTolerance.
+  ///
+  /// In en, this message translates to:
+  /// **'Measurement & tolerance'**
+  String get profileSettingsTolerance;
+
+  /// No description provided for @profileToleranceSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'How we compute height and airtime'**
+  String get profileToleranceSubtitle;
+
+  /// No description provided for @profileSettingsExport.
+  ///
+  /// In en, this message translates to:
+  /// **'Export my data'**
+  String get profileSettingsExport;
+
+  /// No description provided for @profileExportSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Every session as GPX + JSON, plus your profile'**
+  String get profileExportSubtitle;
+
+  /// No description provided for @profileExportTrailingCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'GPX · JSON'**
+  String get profileExportTrailingCaption;
+
+  /// No description provided for @profileSettingsBlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked users'**
+  String get profileSettingsBlocked;
+
+  /// No description provided for @profileSettingsGear.
+  ///
+  /// In en, this message translates to:
+  /// **'Gear / Quiver'**
+  String get profileSettingsGear;
+
+  /// No description provided for @profileExportFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Export failed. Try again.'**
+  String get profileExportFailed;
+
+  /// No description provided for @profileExportingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Exporting your data'**
+  String get profileExportingTitle;
+
+  /// No description provided for @profileExportingSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'GPX + JSON per session, plus your profile'**
+  String get profileExportingSubtitle;
+
+  /// A settings row's trailing value followed by the chevron glyph.
+  ///
+  /// In en, this message translates to:
+  /// **'{text} ›'**
+  String profileTrailingWithChevron(String text);
+
+  /// No description provided for @profileSettingsWatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch app'**
+  String get profileSettingsWatch;
+
+  /// No description provided for @watchPairedCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'PAIRED'**
+  String get watchPairedCaption;
+
+  /// No description provided for @watchNotPairedCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'NOT PAIRED'**
+  String get watchNotPairedCaption;
+
+  /// No description provided for @watchAppNotInstalledCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'APP NOT INSTALLED'**
+  String get watchAppNotInstalledCaption;
+
+  /// No description provided for @watchHelpReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Apple Watch is paired and the Kite watch app is installed. Sessions land here automatically after you stop a recording.'**
+  String get watchHelpReady;
+
+  /// No description provided for @watchHelpNotPaired.
+  ///
+  /// In en, this message translates to:
+  /// **'No Apple Watch is paired with this iPhone. Pair one in the Watch app on your iPhone, then install Kite from its App Store tab.'**
+  String get watchHelpNotPaired;
+
+  /// No description provided for @watchHelpAppNotInstalled.
+  ///
+  /// In en, this message translates to:
+  /// **'The Kite watch app is not installed. Open the Watch app on your iPhone, scroll to Available Apps and install Kite.'**
+  String get watchHelpAppNotInstalled;
+
+  /// No description provided for @watchHelpUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This device cannot pair with an Apple Watch. Recording requires an Apple Watch.'**
+  String get watchHelpUnsupported;
+
+  /// No description provided for @watchHelpUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch status is not available yet. Reopen the app with your Apple Watch nearby.'**
+  String get watchHelpUnknown;
+
+  /// No description provided for @subscriptionActiveCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'ACTIVE'**
+  String get subscriptionActiveCaption;
+
+  /// No description provided for @subscriptionNotActiveCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'NOT ACTIVE'**
+  String get subscriptionNotActiveCaption;
+
+  /// No description provided for @a11ySubscription.
+  ///
+  /// In en, this message translates to:
+  /// **'{plan}, {status}'**
+  String a11ySubscription(String plan, String status);
+
+  /// No description provided for @followListFollowersTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Followers'**
+  String get followListFollowersTitle;
+
+  /// No description provided for @followListFollowingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Following'**
+  String get followListFollowingTitle;
+
+  /// No description provided for @followListLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the list.'**
+  String get followListLoadError;
+
+  /// No description provided for @followListEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody, for now.'**
+  String get followListEmpty;
+
+  /// No description provided for @blockedUsersTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked users'**
+  String get blockedUsersTitle;
+
+  /// No description provided for @blockedUsersEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No blocked user.'**
+  String get blockedUsersEmpty;
+
+  /// No description provided for @blockedUnblock.
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock'**
+  String get blockedUnblock;
+
+  /// No description provided for @blockedUnblockFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock failed. Try again.'**
+  String get blockedUnblockFailed;
+
+  /// No description provided for @miniProfileUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile unavailable.'**
+  String get miniProfileUnavailable;
+
+  /// No description provided for @miniProfileBlockedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'You blocked this rider: unblock them to follow again.'**
+  String get miniProfileBlockedNote;
+
+  /// No description provided for @miniProfileUpdateFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Update failed. Try again.'**
+  String get miniProfileUpdateFailed;
+
+  /// No description provided for @miniProfileFollowersCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FOLLOWERS'**
+  String get miniProfileFollowersCaption;
+
+  /// No description provided for @miniProfileFollowingCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FOLLOWING'**
+  String get miniProfileFollowingCaption;
+
+  /// No description provided for @miniProfileBlockedCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'BLOCKED USER'**
+  String get miniProfileBlockedCaption;
+
+  /// No description provided for @miniProfileFollowCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FOLLOW'**
+  String get miniProfileFollowCaption;
+
+  /// No description provided for @miniProfileFollowingButtonCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FOLLOWING'**
+  String get miniProfileFollowingButtonCaption;
+
+  /// No description provided for @reportReasonSpam.
+  ///
+  /// In en, this message translates to:
+  /// **'Spam'**
+  String get reportReasonSpam;
+
+  /// No description provided for @reportReasonAbuse.
+  ///
+  /// In en, this message translates to:
+  /// **'Abusive behaviour'**
+  String get reportReasonAbuse;
+
+  /// No description provided for @reportReasonFakeData.
+  ///
+  /// In en, this message translates to:
+  /// **'Fake data'**
+  String get reportReasonFakeData;
+
+  /// No description provided for @reportReasonOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get reportReasonOther;
+
+  /// No description provided for @reportFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Report failed. Try again.'**
+  String get reportFailed;
+
+  /// No description provided for @blockFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Block failed. Try again.'**
+  String get blockFailed;
+
+  /// No description provided for @reportSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Report sent.'**
+  String get reportSent;
+
+  /// No description provided for @blockUserTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Block user'**
+  String get blockUserTitle;
+
+  /// No description provided for @blockUserBody.
+  ///
+  /// In en, this message translates to:
+  /// **'You won\'t see their content any more. You can unblock them later from Profile → Blocked users.'**
+  String get blockUserBody;
+
+  /// No description provided for @commonBlock.
+  ///
+  /// In en, this message translates to:
+  /// **'Block'**
+  String get commonBlock;
+
+  /// No description provided for @userBlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'User blocked.'**
+  String get userBlocked;
+
+  /// No description provided for @reportBlockActionsCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'ACTIONS'**
+  String get reportBlockActionsCaption;
+
+  /// No description provided for @reportUser.
+  ///
+  /// In en, this message translates to:
+  /// **'Report'**
+  String get reportUser;
+
+  /// No description provided for @reportReasonCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'REPORT REASON'**
+  String get reportReasonCaption;
+
+  /// No description provided for @routeNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Page not found.'**
+  String get routeNotFound;
+
+  /// No description provided for @routeGoHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get routeGoHome;
+
+  /// Header above the comment list, caption style: already uppercase. The natural-case form (postComments) is the one the screen reader speaks.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 COMMENT} other{{n} COMMENTS}}'**
+  String postCommentsCaption(int n);
+
+  /// Headline of the measurement footnote (ui-spec §2), caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'MEASUREMENT NOTE — always on screen, never hidden:'**
+  String get toleranceNoteHeadline;
+
+  /// Body of the measurement footnote. The three numbers come from domain/measurement_profile.dart, never from the mockup (N221).
+  ///
+  /// In en, this message translates to:
+  /// **'Watch GPS at about {gpsHz} Hz + IMU at {imuHz} Hz, aggregated into {windowS} s windows. Heights, airtimes and speeds are estimates from these samples: tolerance is not published yet — it will be measured against reference sessions before it appears here.'**
+  String toleranceNoteBody(int gpsHz, int imuHz, int windowS);
+
+  /// No description provided for @toleranceNoteInline.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch GPS ~{gpsHz} Hz + IMU {imuHz} Hz. Tolerance not yet measured.'**
+  String toleranceNoteInline(int gpsHz, int imuHz);
+
+  /// No description provided for @jumpArcNoteDecorative.
+  ///
+  /// In en, this message translates to:
+  /// **'Stylised arc from measured height and airtime — not a sensor trace. Shaded band is decorative, not a measurement band — tolerance not yet measured.'**
+  String get jumpArcNoteDecorative;
+
+  /// Same note once the field test (E13) has measured kJumpHeightToleranceM. {tolerance} arrives already carrying its plus-minus sign.
+  ///
+  /// In en, this message translates to:
+  /// **'Stylised arc from measured height and airtime — not a sensor trace. Shaded band = {tolerance} m tolerance.'**
+  String jumpArcNoteTolerance(String tolerance);
+
+  /// No description provided for @coachPrivacyNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Coach only reads your own session data and gear. It never sees other riders\' private sessions.'**
+  String get coachPrivacyNote;
 }
 
 class _AppLocalizationsDelegate

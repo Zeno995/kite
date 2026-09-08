@@ -13,6 +13,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/mono_label.dart';
@@ -145,7 +146,7 @@ class _BackButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: 'Back',
+      message: AppLocalizations.of(context).a11yBack,
       child: SizedBox(
         width: 48,
         height: 48,
@@ -192,7 +193,13 @@ class _SkipButton extends StatelessWidget {
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: KiteSpacing.s3),
-            child: Center(child: MonoLabel('Skip', color: colors.textTertiary)),
+            child: Center(
+              child: MonoLabel(
+                AppLocalizations.of(context).onboardingSkipCaption,
+                color: colors.textTertiary,
+                uppercase: false,
+              ),
+            ),
           ),
         ),
       ),
@@ -316,12 +323,9 @@ class OnboardingReliabilityNote extends StatelessWidget {
 
   final KiteColors colors;
 
-  static const String text =
-      'Sessions record on-device and sync later. Airplane mode, dead phone, '
-      "no signal — you don't lose a session.";
-
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: KiteSpacing.s4,
@@ -347,7 +351,7 @@ class OnboardingReliabilityNote extends StatelessWidget {
           const SizedBox(width: KiteSpacing.s2 + 3),
           Expanded(
             child: Text(
-              text,
+              l10n.onboardingReliabilityNote,
               style: TextStyle(
                 fontFamily: 'Archivo',
                 fontWeight: FontWeight.w400,

@@ -42,6 +42,13 @@ class MonoLabel extends StatelessWidget {
   /// dalla lingua). Chi passa una stringa che arriva da `AppLocalizations` —
   /// e quindi è già nella sua forma caption, chiave `*Caption` — mette
   /// `uppercase: false` e questo widget si limita allo stile.
+  ///
+  /// Resta `true` in un solo caso (E7.5): quando la *stessa* stringa serve
+  /// anche al lettore di schermo in caso naturale e il disegno la vuole
+  /// maiuscola — le label sopra i campi di testo (`_EditField`, `_Field`),
+  /// dove `Semantics(label:)` legge la forma naturale e la MonoLabel visiva
+  /// è `ExcludeSemantics`. Lì due chiavi ARB per la stessa parola sarebbero
+  /// solo rumore.
   final bool uppercase;
 
   @override

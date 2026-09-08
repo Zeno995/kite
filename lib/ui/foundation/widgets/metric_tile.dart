@@ -157,7 +157,7 @@ class MetricTile extends StatelessWidget {
       children: [
         Text(value, style: KiteText.metricMd(color: colors.textPrimary)),
         const SizedBox(height: 5),
-        MonoLabel(label, color: colors.textTertiary),
+        MonoLabel(label, color: colors.textTertiary, uppercase: false),
       ],
     );
   }
@@ -179,6 +179,7 @@ class MetricTile extends StatelessWidget {
               const SizedBox(height: 5),
               MonoLabel(
                 label,
+                uppercase: false,
                 color: colors.textTertiary,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -243,7 +244,7 @@ class MetricTile extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 7),
-        MonoLabel(label, color: colors.textTertiary),
+        MonoLabel(label, color: colors.textTertiary, uppercase: false),
       ],
     );
   }

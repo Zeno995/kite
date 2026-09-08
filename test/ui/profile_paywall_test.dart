@@ -34,6 +34,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../support/pump_localized.dart';
 
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
+
 const String _kSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
 
 /// Fake [SpotApi] — no network, same fixture shape
@@ -468,7 +470,7 @@ void main() {
         expect(find.text('NOT ACTIVE'), findsOneWidget);
         expect(find.textContaining('RENEWS'), findsNothing);
         expect(find.textContaining('€/YR'), findsNothing);
-        expect(find.text('ANTEPRIMA · BILLING IN ARRIVO'), findsOneWidget);
+        expect(find.text(_en.paywallPreviewBanner), findsOneWidget);
 
         await _settle(tester);
       },
@@ -571,7 +573,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Community collegata'), findsOneWidget);
+      expect(find.text(_en.profileCommunityLinked), findsOneWidget);
       expect(find.textContaining('in arrivo'), findsNothing);
       final Finder row = find.byKey(const ValueKey('profile-account-row'));
       expect(find.descendant(of: row, matching: find.text('›')), findsNothing);
@@ -587,7 +589,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('profile-sport-row')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Kitesurf'));
+      await tester.tap(find.text(_en.onboardingSportKite));
       await tester.pumpAndSettle();
 
       expect(prefs.sport, 'kite');
@@ -659,7 +661,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('profile-privacy-row')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Privata'));
+      await tester.tap(find.text(_en.visibilityPrivate));
       await tester.pumpAndSettle();
 
       expect(prefs.defaultVisibility, 'private');
@@ -727,7 +729,7 @@ void main() {
         // Due superfici, una nota ciascuna: caption dell'header e sottotitolo
         // della riga settings.
         expect(
-          find.text('Spot di casa non caricato — controlla la connessione.'),
+          find.text(_en.profileHomeSpotError),
           findsNWidgets(2),
         );
         await _settle(tester);
@@ -765,7 +767,7 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.text('Spot di casa non caricato — controlla la connessione.'),
+          find.text(_en.profileHomeSpotError),
           findsNWidgets(2),
         );
         await _settle(tester);
@@ -795,15 +797,15 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
         await tester.pumpAndSettle();
 
-        expect(find.text('Ricerca non riuscita. Riprova.'), findsOneWidget);
-        expect(find.text('Nessuno spot trovato.'), findsNothing);
+        expect(find.text(_en.spotSearchError), findsOneWidget);
+        expect(find.text(_en.spotSearchNoResults), findsNothing);
 
         // Il retry rifà davvero la richiesta: con la rete tornata, i
         // risultati compaiono senza ridigitare la query.
         api.throwOnSearch = false;
         await tester.tap(find.byKey(const ValueKey('spot-picker-retry')));
         await tester.pumpAndSettle();
-        expect(find.text('Ricerca non riuscita. Riprova.'), findsNothing);
+        expect(find.text(_en.spotSearchError), findsNothing);
         expect(find.text('Lo Stagnone'), findsOneWidget);
         await _settle(tester);
       },
@@ -835,7 +837,7 @@ void main() {
       final ScrollableState scrollState = tester.state<ScrollableState>(
         scrollable,
       );
-      final Finder settingsLabel = find.text('SETTINGS');
+      final Finder settingsLabel = find.text(_en.profileSettingsCaption);
       expect(scrollState.position.pixels, 0);
       expect(
         tester.getRect(settingsLabel).top,
@@ -908,7 +910,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('profile-subscription-card')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Tracking stays free. Forever.'), findsOneWidget);
+      expect(find.text(_en.paywallFreeTitle), findsOneWidget);
 
       await _settle(tester);
     });
@@ -929,9 +931,9 @@ void main() {
         await tester.pumpWidget(_profileApp(prefs, db));
         await tester.pumpAndSettle();
 
-        expect(find.text('OSPITE'), findsOneWidget);
+        expect(find.text(_en.profileGuestCaption), findsOneWidget);
         expect(
-          find.text('Accedi per pubblicare e seguire altri rider'),
+          find.text(_en.profileSignInExplainer),
           findsOneWidget,
         );
 
@@ -979,7 +981,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('rider@example.com'), findsOneWidget);
-        expect(find.text('OSPITE'), findsNothing);
+        expect(find.text(_en.profileGuestCaption), findsNothing);
 
         await _settle(tester);
       },
@@ -1007,7 +1009,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('profile-account-row')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('profile-signout-row')), findsOneWidget);
-      expect(find.textContaining('resteranno sul telefono'), findsOneWidget);
+      expect(find.text(_en.profileSignOutExplainer), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('profile-signout-row')));
       await tester.pumpAndSettle();
@@ -1055,21 +1057,21 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.text('Scegli uno username'), findsNothing);
+        expect(find.text(_en.profilePickUsername), findsNothing);
         // I contatori sono due Text distinti (N53: ognuno apre la sua lista).
-        expect(find.text('— follower'), findsOneWidget);
-        expect(find.text('— following'), findsOneWidget);
-        expect(find.text('0 follower'), findsNothing);
+        expect(find.text(_en.profileFollowersCount('—')), findsOneWidget);
+        expect(find.text(_en.profileFollowingCount('—')), findsOneWidget);
+        expect(find.text(_en.profileFollowersCount('0')), findsNothing);
 
         // Nessun foglio: non c'è ancora niente da modificare.
         await tester.tap(find.byKey(const ValueKey('profile-identity-row')));
         await tester.pumpAndSettle();
-        expect(find.text('Modifica profilo'), findsNothing);
+        expect(find.text(_en.profileEditTitle), findsNothing);
 
         api.gate!.complete();
         await tester.pumpAndSettle();
         expect(find.text('@riderone'), findsOneWidget);
-        expect(find.text('0 follower'), findsOneWidget);
+        expect(find.text(_en.profileFollowersCount('0')), findsOneWidget);
         expect(find.text('0 following'), findsOneWidget);
 
         await _settle(tester);
@@ -1091,7 +1093,7 @@ void main() {
 
         await tester.tap(find.byKey(const ValueKey('profile-identity-row')));
         await tester.pumpAndSettle();
-        expect(find.text('Modifica profilo'), findsOneWidget);
+        expect(find.text(_en.profileEditTitle), findsOneWidget);
         expect(find.byType(Image), findsNothing);
 
         // Esito di un upload riuscito: `uploadAvatarAction` scrive la riga e
@@ -1132,11 +1134,11 @@ void main() {
         await tester.pumpAndSettle();
 
         final SemanticsNode nome = tester.getSemantics(find.byType(TextField).at(0));
-        expect(nome.label, 'Nome');
+        expect(nome.label, _en.profileNameLabel);
         expect(nome.getSemanticsData().flagsCollection.isTextField, isTrue);
 
         final SemanticsNode username = tester.getSemantics(find.byType(TextField).at(1));
-        expect(username.label, 'Username');
+        expect(username.label, _en.profileUsernameLabel);
 
         handle.dispose();
         await _settle(tester);
@@ -1156,11 +1158,11 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const ValueKey('profile-identity-error')), findsOneWidget);
-        expect(find.text('Profilo non disponibile'), findsOneWidget);
-        expect(find.text('RIPROVA'), findsOneWidget);
+        expect(find.text(_en.profileUnavailable), findsOneWidget);
+        expect(find.text(_en.commonRetryCaption), findsOneWidget);
         // Data honesty: mai contatori inventati né "Scegli uno username" su errore.
-        expect(find.textContaining('0 follower'), findsNothing);
-        expect(find.text('Scegli uno username'), findsNothing);
+        expect(find.textContaining(_en.profileFollowersCount('0')), findsNothing);
+        expect(find.text(_en.profilePickUsername), findsNothing);
         // N301: al posto della riga c'è il blocco d'errore, quindi non c'è
         // modo di aprire il foglio "Modifica" su campi mai caricati.
         expect(find.byKey(const ValueKey('profile-identity-row')), findsNothing);
@@ -1231,11 +1233,11 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const ValueKey('profile-identity-row')), findsOneWidget);
-        expect(find.text('Scegli uno username'), findsOneWidget);
+        expect(find.text(_en.profilePickUsername), findsOneWidget);
         // N53: i due contatori sono ora tappabili separatamente (ognuno
         // apre la sua lista), quindi sono due Text distinti.
         expect(find.byKey(const ValueKey('profile-followers-count')), findsOneWidget);
-        expect(find.text('0 follower'), findsOneWidget);
+        expect(find.text(_en.profileFollowersCount('0')), findsOneWidget);
         expect(find.byKey(const ValueKey('profile-following-count')), findsOneWidget);
         expect(find.text('0 following'), findsOneWidget);
         // Fix round 1 — ui-spec §1.3/§4: il tap target dei due contatori
@@ -1266,14 +1268,14 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('profile-identity-row')));
         await tester.pumpAndSettle();
 
-        expect(find.text('Modifica profilo'), findsOneWidget);
+        expect(find.text(_en.profileEditTitle), findsOneWidget);
 
         // 2nd TextField in the sheet is Username (1st is Nome).
         await tester.enterText(find.byType(TextField).at(1), 'riderone');
-        await tester.tap(find.text('SALVA'));
+        await tester.tap(find.text(_en.profileSave.toUpperCase()));
         await tester.pumpAndSettle();
 
-        expect(find.text('Modifica profilo'), findsNothing); // sheet closed
+        expect(find.text(_en.profileEditTitle), findsNothing); // sheet closed
         expect(api.profiles['u1']!['username'], 'riderone');
 
         await _settle(tester);
@@ -1299,7 +1301,7 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.enterText(find.byType(TextField).at(1), 'taken');
-        await tester.tap(find.text('SALVA'));
+        await tester.tap(find.text(_en.profileSave.toUpperCase()));
         await tester.pumpAndSettle();
 
         // L'harness monta `en`: la copy esce dall'ARB, non da `data/`.
@@ -1311,7 +1313,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.text('Modifica profilo'), findsOneWidget); // sheet still open
+        expect(find.text(_en.profileEditTitle), findsOneWidget); // sheet still open
 
         // Dismiss before teardown.
         await tester.tapAt(const Offset(20, 20));
@@ -1339,12 +1341,12 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.enterText(find.byType(TextField).first, 'Marco');
-        await tester.tap(find.text('SALVA'));
+        await tester.tap(find.text(_en.profileSave.toUpperCase()));
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('Salvataggio non riuscito. Riprova.'), findsOneWidget);
-        expect(find.text('Modifica profilo'), findsOneWidget); // sheet still open
+        expect(find.text(_en.errorSaveFailed), findsOneWidget);
+        expect(find.text(_en.profileEditTitle), findsOneWidget); // sheet still open
 
         // Dismiss before teardown.
         await tester.tapAt(const Offset(20, 20));
@@ -1459,7 +1461,7 @@ void main() {
 
         // Free-tier banner: GPX export è premium (spec §3/§9), non può stare
         // nella lista "gratis".
-        expect(find.text('Tracking stays free. Forever.'), findsOneWidget);
+        expect(find.text(_en.paywallFreeTitle), findsOneWidget);
         expect(
           find.text('Jumps, height, airtime, foil time, speed, full history. No trial, no limits, no card.'),
           findsOneWidget,
@@ -1484,7 +1486,7 @@ void main() {
         expect(find.text('10-day forecast'), findsNothing);
 
         // Required self-identification banner (established pattern).
-        expect(find.text('ANTEPRIMA · BILLING IN ARRIVO'), findsOneWidget);
+        expect(find.text(_en.paywallPreviewBanner), findsOneWidget);
       },
     );
 
@@ -1532,7 +1534,7 @@ void main() {
       await tester.tap(find.text('GO PRO'));
       await tester.pump();
 
-      expect(find.text('Fase 2 — billing in arrivo'), findsOneWidget);
+      expect(find.text(_en.paywallBillingComingSoon), findsOneWidget);
       await tester.pumpAndSettle();
     });
   });

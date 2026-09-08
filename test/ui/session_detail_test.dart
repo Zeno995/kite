@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kite/data/db.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
@@ -33,6 +34,8 @@ import '../fixtures/fake_sync_api.dart';
 import '../fixtures/synth.dart';
 import '../support/pump_localized.dart';
 import 'harness/phone.dart';
+
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 /// Same rationale as `test/ui/home_test.dart` — `SessionDetailScreen` reads
 /// `sessionDetailProvider`/`sessionsStreamProvider`/`isAllTimePbProvider`,
@@ -783,14 +786,14 @@ void main() {
     await tester.pumpWidget(_appWith(db, 'dev-seed-wing-pb', prefs: await _prefs()));
     await tester.pumpAndSettle();
 
-    expect(find.text('PUBBLICATA'), findsOneWidget);
-    expect(find.text('PUBBLICA SESSIONE'), findsNothing);
+    expect(find.text(_en.syncStatusPublishedCaption), findsOneWidget);
+    expect(find.text(_en.sessionPublishCta.toUpperCase()), findsNothing);
     final Finder control = find.byKey(const ValueKey('publish-visibility-control'));
     expect(control, findsOneWidget);
     expect(tester.widget<KiteSegmentedControl>(control).selectedIndex, 2);
 
     await tester.ensureVisible(control);
-    await tester.tap(find.text('PRIVATA'));
+    await tester.tap(find.text(_en.visibilityPrivateCaption));
     await tester.pumpAndSettle();
 
     expect((await db.sessionDao.sessionById('dev-seed-wing-pb'))!.visibility, 'private');
@@ -821,11 +824,11 @@ void main() {
     await tester.ensureVisible(button);
     await tester.tap(button);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Rimuovi'));
+    await tester.tap(find.text(_en.commonRemove));
     await tester.pumpAndSettle();
 
     expect((await db.sessionDao.sessionById('dev-seed-wing-pb'))!.syncStatus, 'local');
-    expect(find.text('PUBBLICA SESSIONE'), findsOneWidget);
+    expect(find.text(_en.sessionPublishCta.toUpperCase()), findsOneWidget);
     await _settle(tester);
   });
 
@@ -860,7 +863,7 @@ void main() {
     // E un tap non apre nulla: la sessione resta come sta.
     await tester.tap(button);
     await tester.pumpAndSettle();
-    expect(find.text('Rimuovi'), findsNothing);
+    expect(find.text(_en.commonRemove), findsNothing);
     expect((await db.sessionDao.sessionById('dev-seed-wing-pb'))!.syncStatus, 'queued');
     await _settle(tester);
   });
@@ -885,7 +888,7 @@ void main() {
     expect(find.byKey(const ValueKey('session-edit-track-row')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('session-delete-row')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Elimina'));
+    await tester.tap(find.text(_en.commonDelete));
     await tester.pumpAndSettle();
 
     expect(await db.sessionDao.sessionById('dev-seed-no-jump'), isNull);
@@ -975,14 +978,14 @@ void main() {
     // dell'utente.
     expect(tester.widget<KiteSegmentedControl>(control).selectedIndex, 1);
     expect(
-      find.text('Follower: la vedono i rider che ti seguono.'),
+      find.text(_en.visibilityFollowersNote),
       findsOneWidget,
     );
 
-    await tester.tap(find.text('PRIVATA'));
+    await tester.tap(find.text(_en.visibilityPrivateCaption));
     await tester.pumpAndSettle();
     expect(
-      find.text('Privata: solo tu. Non compare nel feed né in classifica.'),
+      find.text(_en.visibilityPrivateNote),
       findsOneWidget,
     );
 
@@ -1016,7 +1019,7 @@ void main() {
 
       expect(tester.widget<KiteSegmentedControl>(control).selectedIndex, 0);
       expect(
-        find.text('Privata: solo tu. Non compare nel feed né in classifica.'),
+        find.text(_en.visibilityPrivateNote),
         findsOneWidget,
       );
 
@@ -1046,9 +1049,7 @@ void main() {
 
       expect(tester.widget<KiteSegmentedControl>(control).selectedIndex, 2);
       expect(
-        find.text(
-          'Pubblica: la vedono tutti e conta per la classifica dello spot.',
-        ),
+        find.text(_en.visibilityPublicNote),
         findsOneWidget,
       );
 
@@ -1101,16 +1102,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final Finder cta = find.text('PUBBLICA SESSIONE');
+    final Finder cta = find.text(_en.sessionPublishCta.toUpperCase());
     await tester.ensureVisible(cta);
     await tester.pumpAndSettle();
     await tester.tap(cta);
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Pubblicazione non riuscita. Riprova.'), findsOneWidget);
+    expect(find.text(_en.sessionPublishFailed), findsOneWidget);
     // Il bottone è tornato utilizzabile, non bloccato su "Pubblicazione…".
-    expect(find.text('PUBBLICA SESSIONE'), findsOneWidget);
+    expect(find.text(_en.sessionPublishCta.toUpperCase()), findsOneWidget);
 
     await _settle(tester);
   });

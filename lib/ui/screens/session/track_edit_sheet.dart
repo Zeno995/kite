@@ -6,10 +6,12 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/kite_log.dart';
 import '../../../data/providers.dart';
 import '../../../data/session_providers.dart';
 import '../../../data/session_repository.dart';
 import '../../../domain/track_point.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/kite_buttons.dart';
@@ -62,6 +64,7 @@ class _TrackEditSheetState extends ConsumerState<TrackEditSheet> {
   String? _error;
 
   Future<void> _apply(RawSession raw) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final RangeValues range = _range!;
     // Il container è quello della `ProviderScope` sopra la sheet, e sopravvive
     // alla sheet: catturarlo *prima* dell'await è ciò che tiene valido
@@ -89,20 +92,27 @@ class _TrackEditSheetState extends ConsumerState<TrackEditSheet> {
       container.invalidate(sessionDetailProvider(widget.sessionId));
       if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
     } on SessionPublishedError catch (e, st) {
-      debugPrintStack(stackTrace: st, label: 'reanalyze: $e');
+      KiteLog.w(
+        'track-edit',
+        'reanalyze(${widget.sessionId}) su sessione pubblicata',
+        error: e,
+        stackTrace: st,
+      );
       if (mounted) {
-        setState(
-          () => _error =
-              'Sessione pubblicata: rimuovila dalla community prima di modificarla.',
-        );
+        setState(() => _error = l10n.trackEditPublishedError);
       }
     } catch (e, st) {
       // Ogni altra causa (riga sparita, payload grezzo assente, errore del
       // motore): messaggio generico con retry. Dedurre «pubblicata» dal solo
       // tipo `StateError` darebbe all'utente una spiegazione falsa e
       // un'azione che non risolve nulla.
-      debugPrintStack(stackTrace: st, label: 'reanalyze: $e');
-      if (mounted) setState(() => _error = 'Modifica non riuscita. Riprova.');
+      KiteLog.w(
+        'track-edit',
+        'reanalyze(${widget.sessionId}) fallita',
+        error: e,
+        stackTrace: st,
+      );
+      if (mounted) setState(() => _error = l10n.trackEditFailed);
     } finally {
       if (mounted) setState(() => _applying = false);
     }
@@ -110,6 +120,7 @@ class _TrackEditSheetState extends ConsumerState<TrackEditSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     return SafeArea(
       child: Padding(
@@ -126,8 +137,7 @@ class _TrackEditSheetState extends ConsumerState<TrackEditSheet> {
             final RawSession? raw = snap.data;
             if (raw == null) {
               return Text(
-                'Modifica non disponibile: questa sessione è stata importata '
-                'prima che l\'app conservasse la registrazione completa.',
+                l10n.trackEditUnavailable,
                 style: KiteText.note(color: colors.textMuted),
               );
             }
@@ -147,13 +157,12 @@ class _TrackEditSheetState extends ConsumerState<TrackEditSheet> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Modifica traccia',
+                  l10n.sessionEditTrack,
                   style: KiteText.titleSm(color: colors.textPrimary),
                 ),
                 const SizedBox(height: KiteSpacing.s2),
                 Text(
-                  'Taglia il tragitto in auto o l\'attesa in spiaggia: metriche '
-                  'e salti vengono ricalcolati solo sull\'intervallo scelto.',
+                  l10n.trackEditSubtitle,
                   style: KiteText.note(color: colors.textMuted),
                 ),
                 const SizedBox(height: KiteSpacing.s4),
@@ -205,7 +214,7 @@ class _TrackEditSheetState extends ConsumerState<TrackEditSheet> {
                 KitePrimaryButton(
                   key: const ValueKey('track-edit-apply'),
                   colors: colors,
-                  label: _applying ? 'Ricalcolo…' : 'Applica',
+                  label: _applying ? l10n.trackEditApplying : l10n.trackEditApply,
                   onPressed: _applying ? null : () => _apply(raw),
                 ),
               ],

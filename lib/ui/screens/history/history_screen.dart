@@ -131,6 +131,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     final List<_MonthGroup> groups =
         _groupByMonth(periodSessions, Localizations.localeOf(context));
     final List<_HistoryEntry> entries = _flattenGroups(groups);
+    final AppLocalizations l10n = AppLocalizations.of(context);
 
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -158,13 +159,12 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                   loading: () => const SizedBox.shrink(),
                   error: (Object error, StackTrace stack) => _EmptyState(
                     colors: colors,
-                    text: 'Sessions unavailable — try reopening the app',
+                    text: l10n.errorSessionsUnavailable,
                   ),
                   data: (List<SessionListItem> list) => list.isEmpty
                       ? _EmptyState(
                           colors: colors,
-                          text:
-                              'No sessions yet — your first ride will land here',
+                          text: l10n.sessionsEmptyNone,
                         )
                       : CustomScrollView(
                           slivers: [
@@ -175,10 +175,10 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                 children: [
                                   KiteSegmentedControl(
                                     colors: colors,
-                                    labels: const [
-                                      'MONTH',
-                                      'SEASON',
-                                      'ALL TIME',
+                                    labels: [
+                                      l10n.historyPeriodMonthCaption,
+                                      l10n.historyPeriodSeasonCaption,
+                                      l10n.historyPeriodAllTimeCaption,
                                     ],
                                     selectedIndex: _period.index,
                                     onChanged: (i) => setState(
@@ -198,6 +198,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                     children: [
                                       Expanded(
                                         child: _foilTile(
+                                          l10n,
                                           colors,
                                           currentAvg.avgFoilPct,
                                           previousAvg?.avgFoilPct,
@@ -206,6 +207,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                       const SizedBox(width: KiteSpacing.s2),
                                       Expanded(
                                         child: _pumpTile(
+                                          l10n,
                                           colors,
                                           currentAvg.avgPumpPerMin,
                                           previousAvg?.avgPumpPerMin,
@@ -225,7 +227,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                   ),
                                   child: Center(
                                     child: Text(
-                                      'No sessions in this period',
+                                      l10n.historyNoSessionsInPeriod,
                                       style: KiteText.note(
                                         color: colors.textTertiary,
                                       ),
@@ -252,6 +254,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                             child: MonoLabel(
                                               label,
                                               color: colors.textTertiary,
+                                              uppercase: false,
                                             ),
                                           );
                                         case _SessionEntry(
@@ -286,8 +289,10 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                                       ),
                                                 ),
                                                 child: MonoLabel(
-                                                  'Elimina',
+                                                  l10n
+                                                      .historyDeleteSwipeCaption,
                                                   color: colors.alert,
+                                                  uppercase: false,
                                                 ),
                                               ),
                                               confirmDismiss: (_) =>
@@ -355,12 +360,6 @@ double? _bestHeight(SessionListItem s) {
 double _apexScale(double? bestHeightM, double? pbHeightM) {
   if (bestHeightM == null || pbHeightM == null || pbHeightM <= 0) return 0;
   return (bestHeightM / pbHeightM).clamp(0.0, 1.0);
-}
-
-String _durationLabel(int durationS) {
-  final int h = durationS ~/ 3600;
-  final int m = (durationS % 3600) ~/ 60;
-  return '${h}H${m.toString().padLeft(2, '0')}';
 }
 
 List<SessionListItem> _filterFrom(List<SessionListItem> sessions, DateTime? cutoff) {
@@ -513,15 +512,24 @@ List<_HistoryEntry> _flattenGroups(List<_MonthGroup> groups) {
 
 // ── Delta tiles ─────────────────────────────────────────────────────────
 
-Widget _foilTile(KiteColors colors, int? current, int? previous) {
+Widget _foilTile(
+  AppLocalizations l10n,
+  KiteColors colors,
+  int? current,
+  int? previous,
+) {
   if (current == null) {
-    return MetricTile.plain(colors: colors, value: '—', label: 'Avg foil time');
+    return MetricTile.plain(
+      colors: colors,
+      value: '—',
+      label: l10n.metricAvgFoilTimeCaption,
+    );
   }
   if (previous == null) {
     return MetricTile.plain(
       colors: colors,
       value: '$current%',
-      label: 'Avg foil time',
+      label: l10n.metricAvgFoilTimeCaption,
     );
   }
   final int diff = current - previous;
@@ -529,28 +537,37 @@ Widget _foilTile(KiteColors colors, int? current, int? previous) {
     colors: colors,
     value: '$current',
     unit: '%',
-    label: 'Avg foil time',
+    label: l10n.metricAvgFoilTimeCaption,
     deltaValue: '${diff.abs()}',
     deltaDirection: diff >= 0 ? DeltaDirection.up : DeltaDirection.down,
   );
 }
 
-Widget _pumpTile(KiteColors colors, int? current, int? previous) {
+Widget _pumpTile(
+  AppLocalizations l10n,
+  KiteColors colors,
+  int? current,
+  int? previous,
+) {
   if (current == null) {
-    return MetricTile.plain(colors: colors, value: '—', label: 'Pump / min avg');
+    return MetricTile.plain(
+      colors: colors,
+      value: '—',
+      label: l10n.metricPumpPerMinAvgCaption,
+    );
   }
   if (previous == null) {
     return MetricTile.plain(
       colors: colors,
       value: '$current',
-      label: 'Pump / min avg',
+      label: l10n.metricPumpPerMinAvgCaption,
     );
   }
   final int diff = current - previous;
   return MetricTile.delta(
     colors: colors,
     value: '$current',
-    label: 'Pump / min avg',
+    label: l10n.metricPumpPerMinAvgCaption,
     deltaValue: '${diff.abs()}',
     deltaDirection: diff >= 0 ? DeltaDirection.up : DeltaDirection.down,
   );
@@ -587,7 +604,7 @@ class _Header extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               KiteScreenTitle(
-                'History',
+                l10n.historyTitle,
                 color: colors.textPrimary,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -628,7 +645,7 @@ class _FilterButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: 'Filter',
+      label: AppLocalizations.of(context).a11yFilter,
       child: SizedBox(
         width: 48,
         height: 48,
@@ -697,13 +714,18 @@ class _MaxHeightChartCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final Locale locale = Localizations.localeOf(context);
     final bool hasData = heights.isNotEmpty;
     String? badge;
     if (pb != null) {
+      final String pbValue = pb!.toStringAsFixed(2);
       badge = pct == null
-          ? 'PB ${pb!.toStringAsFixed(2)}'
-          : '${pct! >= 0 ? '+' : ''}$pct% · PB ${pb!.toStringAsFixed(2)}';
+          ? l10n.historyPbBadge(pbValue)
+          : l10n.historyPbBadgeWithDelta(
+              '${pct! >= 0 ? '+' : ''}$pct%',
+              pbValue,
+            );
     }
 
     return Container(
@@ -724,7 +746,8 @@ class _MaxHeightChartCard extends StatelessWidget {
               // sulla larghezza della card — entrambi cedono e vanno a capo.
               Flexible(
                 child: MonoLabel(
-                  'Max height · last ${heights.length}',
+                  l10n.historyMaxHeightCaption(heights.length),
+                  uppercase: false,
                   color: colors.textTertiary,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -766,7 +789,7 @@ class _MaxHeightChartCard extends StatelessWidget {
                   )
                 : Center(
                     child: Text(
-                      'No jump data in this period',
+                      l10n.historyNoJumpData,
                       style: KiteText.note(color: colors.textTertiary),
                     ),
                   ),
@@ -892,9 +915,12 @@ class _MaxHeightPainter extends CustomPainter {
 
     canvas.drawCircle(pointAt(heights.length - 1), 4, Paint()..color = lineColor);
 
+    // Unità, non copy: il painter non ha un `BuildContext` e 'M' è il
+    // simbolo del metro (ui-spec §1.3), non una parola da tradurre.
+    final String axisLabel = '${axisMax.toInt()} M';
     final TextPainter tp = TextPainter(
       text: TextSpan(
-        text: '${axisMax.toInt()} M',
+        text: axisLabel,
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontSize: 9 * textScale,
@@ -944,14 +970,18 @@ class _SessionRow extends ConsumerWidget {
     final bool hasJumps = jumps.isNotEmpty;
     final double? bestHeight = _bestHeight(session);
     final String valueStr = bestHeight == null ? '—' : units.height(bestHeight);
-    final String unitCaption = !hasJumps ? 'NO JUMPS' : (isPB ? '${units.heightUnit} · PB' : units.heightUnit);
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String unitCaption = !hasJumps
+        ? l10n.sessionNoJumpsCaption
+        : (isPB ? l10n.sessionPbCaption(units.heightUnit) : units.heightUnit);
     final String dayStr = session.startedAt.day.toString().padLeft(2, '0');
     final String monthAbbrev =
         KiteFormat.monthAbbrev(Localizations.localeOf(context), session.startedAt);
-    final String spotLabel = session.spotName ?? 'Unnamed spot';
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final String metaCaption =
-        '${session.sport.label(l10n)} · ${_durationLabel(session.durationS)}';
+    final String spotLabel = session.spotName ?? l10n.sessionUnnamedSpot;
+    final String metaCaption = l10n.sessionSportDurationCaption(
+      session.sport.label(l10n),
+      l10n.duration(session.durationS),
+    );
 
     // N281/N282 — la riga si leggeva due volte (la label del nodo, poi ogni
     // testo disegnato), e la seconda passava per il '—' di una sessione
@@ -961,9 +991,9 @@ class _SessionRow extends ConsumerWidget {
       '$dayStr $monthAbbrev',
       spotLabel,
       session.sport.label(l10n),
-      _durationLabel(session.durationS),
-      if (hasJumps) '$valueStr ${units.heightUnit}' else 'nessun salto',
-      if (hasJumps && isPB) 'record personale',
+      l10n.duration(session.durationS),
+      if (hasJumps) '$valueStr ${units.heightUnit}' else l10n.a11yNoJumps,
+      if (hasJumps && isPB) l10n.a11yPersonalBest,
     ].join(', ');
 
     // N288: attenuare l'intera riga portava le caption a 8-9px sotto il 2.5:1

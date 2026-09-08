@@ -33,6 +33,8 @@ import '../fixtures/fake_feed_api.dart';
 import '../support/pump_localized.dart';
 import 'harness/phone.dart';
 
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
+
 /// Fake [ProfileApi] — no network, same technique
 /// `test/data/profile_repository_test.dart`'s own `FakeProfileApi` uses
 /// (duplicated locally per this codebase's established per-file-fixture
@@ -263,11 +265,11 @@ Future<void> _scrollToLoadMore(WidgetTester tester) async {
   // extent), che può ancora essere fuori dal viewport: senza `ensureVisible`
   // il tap successivo mancherebbe il bersaglio.
   await tester.scrollUntilVisible(
-    find.text('CARICA ALTRI'),
+    find.text(_en.feedLoadMore.toUpperCase()),
     300,
     scrollable: find.byType(Scrollable).first,
   );
-  await tester.ensureVisible(find.text('CARICA ALTRI'));
+  await tester.ensureVisible(find.text(_en.feedLoadMore.toUpperCase()));
   await tester.pumpAndSettle();
 }
 
@@ -290,7 +292,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.textContaining('Serve una connessione per il feed'),
+        find.text(_en.feedOffline),
         findsOneWidget,
       );
     });
@@ -301,11 +303,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text('Il feed è vuoto — segui altri rider o pubblica una sessione'),
+        find.text(_en.feedEmpty),
         findsOneWidget,
       );
-      expect(find.text('ACCEDI'), findsOneWidget);
-      expect(find.text('VAI ALLE SESSIONI'), findsNothing);
+      expect(find.text(_en.loginTitle.toUpperCase()), findsOneWidget);
+      expect(find.text(_en.feedGoToSessions.toUpperCase()), findsNothing);
     });
 
     testWidgets(
@@ -320,9 +322,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('VAI ALLE SESSIONI'), findsOneWidget);
+        expect(find.text(_en.feedGoToSessions.toUpperCase()), findsOneWidget);
 
-        await tester.tap(find.text('VAI ALLE SESSIONI'));
+        await tester.tap(find.text(_en.feedGoToSessions.toUpperCase()));
         await tester.pumpAndSettle();
 
         expect(find.text('HISTORY SCREEN'), findsOneWidget);
@@ -357,9 +359,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('FEED'));
+        await tester.tap(find.text(_en.tabFeedCaption));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('VAI ALLE SESSIONI'));
+        await tester.tap(find.text(_en.feedGoToSessions.toUpperCase()));
         await tester.pumpAndSettle();
 
         final StatefulNavigationShell shell = tester.widget(find.byType(StatefulNavigationShell));
@@ -457,7 +459,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Marco Fadda'), findsNothing);
-        expect(find.text('Non è stato possibile caricare il feed.'), findsOneWidget);
+        expect(find.text(_en.feedLoadError), findsOneWidget);
 
         // …e appena la lista torna leggibile, il feed si recupera senza i
         // post del bloccato.
@@ -523,13 +525,13 @@ void main() {
 
       await tester.pumpWidget(_wrap(const FeedScreen(), overrides: repoOverride(api)));
       await tester.pumpAndSettle();
-      expect(find.text('Non è stato possibile caricare il feed.'), findsOneWidget);
+      expect(find.text(_en.feedLoadError), findsOneWidget);
 
       await tester.fling(find.byType(CustomScrollView), const Offset(0, 300), 1000);
       await tester.pumpAndSettle();
 
       expect(find.text('Marco Fadda'), findsOneWidget);
-      expect(find.text('Non è stato possibile caricare il feed.'), findsNothing);
+      expect(find.text(_en.feedLoadError), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -546,7 +548,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Marco Fadda'), findsOneWidget, reason: 'i post caricati non spariscono');
-      expect(find.text('Aggiornamento non riuscito. Riprova.'), findsOneWidget);
+      expect(find.text(_en.feedRefreshError), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -570,12 +572,12 @@ void main() {
 
       api.failNextFetchFeedPage = Exception('network down');
       await _scrollToLoadMore(tester);
-      await tester.tap(find.text('CARICA ALTRI'));
+      await tester.tap(find.text(_en.feedLoadMore.toUpperCase()));
       await tester.pumpAndSettle();
 
-      expect(find.text('CARICA ALTRI'), findsOneWidget);
+      expect(find.text(_en.feedLoadMore.toUpperCase()), findsOneWidget);
       // Copia dedicata: un "carica altri" fallito non è un refresh fallito.
-      expect(find.text('Impossibile caricare altri post. Riprova.'), findsOneWidget);
+      expect(find.text(_en.feedLoadMoreError), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // La prima pagina resta a schermo.
@@ -721,7 +723,7 @@ void main() {
       expect(find.text('—'), findsOneWidget);
       // Never fabricated (no spot-record backend in fase 2): the hero
       // "M · SPOT RECORD" card variant never renders for real data.
-      expect(find.text('M · SPOT RECORD'), findsNothing);
+      expect(find.text(_en.feedSpotRecordCaption), findsNothing);
       // Nessun tracciato decorativo: la card di un post reale non contiene
       // alcun CustomPaint (A58) finché non esiste una traccia vera.
       expect(
@@ -762,10 +764,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('LEADERBOARDS ›'), findsOneWidget);
+      expect(find.text(_en.feedLeaderboardsLink), findsOneWidget);
       expect(find.byType(LeaderboardScreen), findsNothing);
 
-      await tester.tap(find.text('LEADERBOARDS ›'));
+      await tester.tap(find.text(_en.feedLeaderboardsLink));
       await tester.pumpAndSettle();
 
       expect(find.byType(LeaderboardScreen), findsOneWidget);
@@ -797,9 +799,9 @@ void main() {
       await _scrollToLoadMore(tester);
       expect(find.text('Rider 19'), findsOneWidget);
       expect(find.text('Rider 20'), findsNothing);
-      expect(find.text('CARICA ALTRI'), findsOneWidget);
+      expect(find.text(_en.feedLoadMore.toUpperCase()), findsOneWidget);
 
-      await tester.tap(find.text('CARICA ALTRI'));
+      await tester.tap(find.text(_en.feedLoadMore.toUpperCase()));
       await tester.pumpAndSettle();
 
       // La pagina 2 si attacca dove stava il bottone; l'ultima card si
@@ -812,7 +814,7 @@ void main() {
       );
       expect(find.text('Rider 24'), findsOneWidget);
       // Only 25 total sessions — no more pages left.
-      expect(find.text('CARICA ALTRI'), findsNothing);
+      expect(find.text(_en.feedLoadMore.toUpperCase()), findsNothing);
     });
 
     testWidgets('la card del feed monta l\'avatar del rider, non un cerchio vuoto (N67)', (tester) async {
@@ -878,19 +880,19 @@ void main() {
       expect(find.text('Friend Rider'), findsOneWidget);
       expect(find.text('Me'), findsOneWidget);
 
-      await tester.tap(find.text('SPOT'));
+      await tester.tap(find.text(_en.feedFilterSpotCaption));
       await tester.pumpAndSettle();
       expect(find.text('Home Rider'), findsOneWidget);
       expect(find.text('Friend Rider'), findsNothing);
       expect(find.text('Me'), findsNothing);
 
-      await tester.tap(find.text('FOLLOWING'));
+      await tester.tap(find.text(_en.feedFilterFollowingCaption));
       await tester.pumpAndSettle();
       expect(find.text('Home Rider'), findsNothing);
       expect(find.text('Friend Rider'), findsOneWidget);
       expect(find.text('Me'), findsOneWidget);
 
-      await tester.tap(find.text('ALL'));
+      await tester.tap(find.text(_en.feedFilterAllCaption));
       await tester.pumpAndSettle();
       expect(find.text('Home Rider'), findsOneWidget);
     });
@@ -907,9 +909,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('SPOT'));
+      await tester.tap(find.text(_en.feedFilterSpotCaption));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Imposta uno spot di casa'), findsOneWidget);
+      expect(find.text(_en.feedNoHomeSpot), findsOneWidget);
       expect(find.text('Marco Fadda'), findsOneWidget); // resta su ALL
     });
 
@@ -943,7 +945,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.text('Il feed è vuoto — segui altri rider o pubblica una sessione'),
+          find.text(_en.feedEmpty),
           findsNothing,
         );
         expect(find.text('Good Rider'), findsOneWidget);
@@ -975,19 +977,19 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          tester.getSemantics(find.bySemanticsLabel('Apri il post di Marco Fadda')),
+          tester.getSemantics(find.bySemanticsLabel(_en.a11yOpenPost('Marco Fadda'))),
           isSemantics(
             isButton: true,
             hasTapAction: true,
-            label: 'Apri il post di Marco Fadda',
+            label: _en.a11yOpenPost('Marco Fadda'),
           ),
         );
         // …e il contenuto della card resta leggibile riga per riga: la label
         // del bottone non si è anteposta a autore/spot/metriche (N281).
-        expect(find.bySemanticsLabel('Marco Fadda — open profile'), findsOneWidget);
+        expect(find.bySemanticsLabel(_en.a11yOpenProfileOf('Marco Fadda')), findsOneWidget);
         expect(find.text('LO STAGNONE · NOW'), findsOneWidget);
 
-        tester.semantics.tap(find.semantics.byLabel('Apri il post di Marco Fadda'));
+        tester.semantics.tap(find.semantics.byLabel(_en.a11yOpenPost('Marco Fadda')));
         await tester.pumpAndSettle();
 
         expect(find.text('POST p1'), findsOneWidget);
@@ -1063,7 +1065,7 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(api.addReactionCalls, 1, reason: 'il secondo tap non deve arrivare al server');
         expect(api.removeReactionCalls, 0);
-        expect(find.text('Non è stato possibile aggiornare la reazione. Riprova.'), findsNothing);
+        expect(find.text(_en.feedReactionError), findsNothing);
         expect(find.text('▲ 1'), findsOneWidget);
         expect(api.reactions['p1'], contains('me'));
         // Il tap "bloccato" è stato assorbito dalla cella, non è caduto sulla
@@ -1102,7 +1104,7 @@ void main() {
       await tester.pumpWidget(_wrap(const PostDetailScreen(postId: 'any')));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Serve una connessione per questo post'), findsOneWidget);
+      expect(find.text(_en.postOffline), findsOneWidget);
     });
 
     testWidgets('unknown post id: shows the not-found status message', (tester) async {
@@ -1112,7 +1114,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Post non trovato.'), findsOneWidget);
+      expect(find.text(_en.postNotFound), findsOneWidget);
     });
   });
 
@@ -1171,12 +1173,12 @@ void main() {
       expect(find.text('Mostruoso. Che kite avevi su?'), findsOneWidget);
       expect(find.text('9 m North Reach, con 24 nodi era al limite'), findsOneWidget);
       // Sofia is both the post author and the 2nd comment's author.
-      expect(find.text('AUTHOR'), findsOneWidget);
+      expect(find.text(_en.postAuthorBadge), findsOneWidget);
       // `MonoLabel` uppercases its text.
       expect(find.text('2 COMMENTS'), findsOneWidget);
       // A61/N179: etichetta onesta, niente airtime fabbricato, niente arco
       // trascritto dal mockup.
-      expect(find.text('BEST JUMP · HEIGHT'), findsOneWidget);
+      expect(find.text(_en.postBestJumpCaption), findsOneWidget);
       expect(find.textContaining('SPOT RECORD'), findsNothing);
       expect(find.textContaining('S AIRTIME'), findsNothing);
       // `find.byType(CustomPaint)` da solo troverebbe anche il `CustomPaint`
@@ -1257,7 +1259,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('Non è stato possibile aggiornare la reazione. Riprova.'), findsOneWidget);
+        expect(find.text(_en.feedReactionError), findsOneWidget);
         // Count never actually moved — the mutation genuinely failed, this
         // isn't an optimistic update left un-rolled-back.
         expect(find.textContaining('SEND IT · 168'), findsOneWidget);
@@ -1354,18 +1356,18 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.text('COMMENTI PRECEDENTI'));
-        expect(find.text('COMMENTI PRECEDENTI'), findsOneWidget);
+        await tester.ensureVisible(find.text(_en.postOlderCommentsCaption));
+        expect(find.text(_en.postOlderCommentsCaption), findsOneWidget);
 
         api.failNextFetchComments = Exception('network down');
-        await tester.tap(find.text('COMMENTI PRECEDENTI'));
+        await tester.tap(find.text(_en.postOlderCommentsCaption));
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('Commenti precedenti non caricati. Riprova.'), findsOneWidget);
+        expect(find.text(_en.postOlderCommentsError), findsOneWidget);
         // Nessuna riscrittura ottimistica: lo stato resta quello della prima
         // pagina, quindi il bottone di retry è ancora lì.
-        expect(find.text('COMMENTI PRECEDENTI'), findsOneWidget);
+        expect(find.text(_en.postOlderCommentsCaption), findsOneWidget);
       },
     );
 
@@ -1420,7 +1422,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('Non è stato possibile inviare il commento. Riprova.'), findsOneWidget);
+        expect(find.text(_en.postCommentError), findsOneWidget);
         // A62: quel che si è scritto non va perso — resta nel campo per un
         // secondo tentativo, come già succede per il rifiuto di moderazione.
         expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'sono offline');
@@ -1460,13 +1462,13 @@ void main() {
         // una lista che non ha caricato non è una lista vuota.
         expect(find.text('0 COMMENTS'), findsNothing);
         expect(find.text('2 COMMENTS'), findsOneWidget);
-        expect(find.text('Commenti non disponibili.'), findsOneWidget);
+        expect(find.text(_en.postCommentsUnavailable), findsOneWidget);
         expect(find.text('Mostruoso. Che kite avevi su?'), findsNothing);
 
-        await tester.tap(find.text('RIPROVA'));
+        await tester.tap(find.text(_en.commonRetry.toUpperCase()));
         await tester.pumpAndSettle();
 
-        expect(find.text('Commenti non disponibili.'), findsNothing);
+        expect(find.text(_en.postCommentsUnavailable), findsNothing);
         expect(find.text('Mostruoso. Che kite avevi su?'), findsOneWidget);
         expect(find.text('2 COMMENTS'), findsOneWidget);
       },
@@ -1609,11 +1611,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('▶ REPLAY THIS JUMP'), findsNothing);
-      expect(find.text('APRI LA SESSIONE'), findsNothing);
+      expect(find.text(_en.postOpenSession.toUpperCase()), findsNothing);
 
       auth.emitSignedIn(_fakeUser('sofia-id'));
       await tester.pumpAndSettle();
-      expect(find.text('APRI LA SESSIONE'), findsOneWidget);
+      expect(find.text(_en.postOpenSession.toUpperCase()), findsOneWidget);
     });
 
     testWidgets('N79: tap sul nome del commentatore apre il mini profilo di quell\'utente', (tester) async {
@@ -1652,7 +1654,7 @@ void main() {
       expect(find.text('⤴'), findsNothing);
       expect(
         tester.getSemantics(find.text('◻ 2')),
-        matchesSemantics(isButton: true, label: '2 commenti', hasTapAction: true),
+        matchesSemantics(isButton: true, label: _en.postComments(2), hasTapAction: true),
       );
       handle.dispose();
     });
@@ -1686,7 +1688,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.bySemanticsLabel('Marco Fadda — open profile').first);
+      await tester.tap(find.bySemanticsLabel(_en.a11yOpenProfileOf('Marco Fadda')).first);
       await tester.pumpAndSettle();
 
       expect(find.text('@marcof'), findsOneWidget);
@@ -1718,18 +1720,18 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.bySemanticsLabel('Marco Fadda — open profile').first);
+        await tester.tap(find.bySemanticsLabel(_en.a11yOpenProfileOf('Marco Fadda')).first);
         await tester.pumpAndSettle();
 
-        expect(find.text('FOLLOW'), findsOneWidget);
-        await tester.tap(find.text('FOLLOW'));
+        expect(find.text(_en.miniProfileFollowCaption), findsOneWidget);
+        await tester.tap(find.text(_en.miniProfileFollowCaption));
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('Aggiornamento non riuscito. Riprova.'), findsOneWidget);
+        expect(find.text(_en.miniProfileUpdateFailed), findsOneWidget);
         // Never actually flipped to Following — the mutation genuinely
         // failed.
-        expect(find.text('FOLLOW'), findsOneWidget);
+        expect(find.text(_en.miniProfileFollowCaption), findsOneWidget);
       },
     );
 
@@ -1780,9 +1782,9 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.bySemanticsLabel('More').first);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Blocca utente'));
+        await tester.tap(find.text(_en.blockUserTitle));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Blocca'));
+        await tester.tap(find.text(_en.commonBlock));
         await tester.pumpAndSettle();
 
         expect(profileApi.blocks, contains(('me', 'blocked-id')));
@@ -1818,14 +1820,14 @@ void main() {
       await tester.tap(find.bySemanticsLabel('More').first);
       await tester.pumpAndSettle();
 
-      expect(find.text('Segnala'), findsOneWidget);
-      expect(find.text('Blocca utente'), findsOneWidget);
+      expect(find.text(_en.reportUser), findsOneWidget);
+      expect(find.text(_en.blockUserTitle), findsOneWidget);
 
-      await tester.tap(find.text('Segnala'));
+      await tester.tap(find.text(_en.reportUser));
       await tester.pumpAndSettle();
 
-      expect(find.text('Spam'), findsOneWidget);
-      await tester.tap(find.text('Spam'));
+      expect(find.text(_en.reportReasonSpam), findsOneWidget);
+      await tester.tap(find.text(_en.reportReasonSpam));
       await tester.pumpAndSettle();
 
       expect(profileApi.reports.single, {
@@ -1834,7 +1836,7 @@ void main() {
         'target_id': 's1',
         'reason': 'spam',
       });
-      expect(find.text('Segnalazione inviata.'), findsOneWidget);
+      expect(find.text(_en.reportSent), findsOneWidget);
     });
 
     testWidgets('post detail "⋯" → Blocca utente → confirm records a real block', (tester) async {
@@ -1856,16 +1858,16 @@ void main() {
 
       await tester.tap(find.bySemanticsLabel('More').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Blocca utente'));
+      await tester.tap(find.text(_en.blockUserTitle));
       await tester.pumpAndSettle();
 
       // Confirmation dialog.
-      expect(find.text('Blocca'), findsOneWidget);
-      await tester.tap(find.text('Blocca'));
+      expect(find.text(_en.commonBlock), findsOneWidget);
+      await tester.tap(find.text(_en.commonBlock));
       await tester.pumpAndSettle();
 
       expect(profileApi.blocks, contains(('me', 'author-1')));
-      expect(find.text('Utente bloccato.'), findsOneWidget);
+      expect(find.text(_en.userBlocked), findsOneWidget);
     });
 
     testWidgets('a comment row\'s own "⋯" targets that comment, not the post', (tester) async {
@@ -1908,9 +1910,9 @@ void main() {
       // not the post header's.
       await tester.tap(moreButtons.at(1));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Segnala'));
+      await tester.tap(find.text(_en.reportUser));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Spam'));
+      await tester.tap(find.text(_en.reportReasonSpam));
       await tester.pumpAndSettle();
 
       expect(profileApi.reports.single['target_kind'], 'comment');
@@ -1947,18 +1949,18 @@ void main() {
       await tester.tap(find.text('apri'));
       await tester.pumpAndSettle();
 
-      expect(find.text('FOLLOW'), findsOneWidget);
+      expect(find.text(_en.miniProfileFollowCaption), findsOneWidget);
 
       await tester.tap(find.bySemanticsLabel('More').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Blocca utente'));
+      await tester.tap(find.text(_en.blockUserTitle));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Blocca'));
+      await tester.tap(find.text(_en.commonBlock));
       await tester.pumpAndSettle();
 
       expect(profileApi.blocks, contains(('me', 'marco-id')));
-      expect(find.text('FOLLOW'), findsNothing);
-      expect(find.text('UTENTE BLOCCATO'), findsOneWidget);
+      expect(find.text(_en.miniProfileFollowCaption), findsNothing);
+      expect(find.text(_en.miniProfileBlockedCaption), findsOneWidget);
     });
   });
 }

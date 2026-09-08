@@ -53,29 +53,10 @@ import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/wind_rose.dart';
 import '../../shell/router.dart';
 
-const String _kOfflineText = 'Serve una connessione per questo spot.';
-const String _kNotFoundText = 'Spot non trovato.';
-
-/// Distinto da [_kNotFoundText]: lo spot potrebbe esistere, la richiesta è
-/// fallita — e RIPROVA è il modo per ritentarla, non un backchevron muto
-/// (audit 9).
-const String _kLoadErrorText = 'Impossibile caricare lo spot.';
-const String _kNoWeatherCaption = 'Meteo non disponibile';
-
-/// Fetch ancora in corso — distinto dall'assenza di dato e dall'errore
-/// (N71): senza questo stato la hero e la card previsioni mostravano
-/// "Meteo non disponibile" fin dal primo frame, come se il fetch fosse già
-/// fallito. Stessa stringa di `home_screen.dart`'s `kWeatherLoadingCaption`,
-/// ridefinita qui (non importata) per non incrociare le due schermate.
-const String _kWeatherLoadingCaption = 'Caricamento…';
-
-/// Distinto da [_kNoWeatherCaption]: il meteo non manca, la richiesta è
-/// fallita — e il pull-to-refresh è il modo per riprovare (A10).
-const String _kWeatherErrorCaption = 'Meteo non caricato — trascina per riprovare.';
-
 /// Verbatim ODbL attribution (T11 contract) — replaces the mock's
 /// "ICON-EU + local station" forecast-provenance footnote, which described a
-/// forecast source this screen no longer uses.
+/// forecast source this screen no longer uses. Resta invariata in ogni
+/// lingua: è il testo che la licenza richiede.
 const String _kAttributionText = 'Spot data © OpenStreetMap contributors (ODbL)';
 
 /// 16-point compass → degrees, 0 = N clockwise. Duplicated locally from
@@ -168,12 +149,13 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
         ref.invalidate(weatherProvider(widget.spotId));
       },
       style: TextButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: colors.textPrimary),
-      child: const Text('RIPROVA'),
+      child: Text(AppLocalizations.of(context).commonRetryCaption),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
 
     // `spotRepositoryProvider` (not `supabaseClientProvider` directly) —
@@ -181,7 +163,7 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
     // document: widget tests force the "online" state via a single
     // repository override, no real `SupabaseClient` needed.
     final bool offline = ref.watch(spotRepositoryProvider) == null;
-    if (offline) return _statusScaffold(colors, _kOfflineText);
+    if (offline) return _statusScaffold(colors, l10n.spotOffline);
 
     final AsyncValue<SpotInfo?> spotAsync = ref.watch(spotInfoRealProvider(widget.spotId));
 
@@ -191,9 +173,9 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
         body: SafeArea(child: Center(child: CircularProgressIndicator(color: colors.signal))),
       ),
       error: (Object error, StackTrace stack) =>
-          _statusScaffold(colors, _kLoadErrorText, action: _retryAction(colors)),
+          _statusScaffold(colors, l10n.spotLoadError, action: _retryAction(colors)),
       data: (SpotInfo? spot) {
-        if (spot == null) return _statusScaffold(colors, _kNotFoundText);
+        if (spot == null) return _statusScaffold(colors, l10n.spotNotFound);
 
         final AsyncValue<WeatherSnapshot?> weatherAsync = ref.watch(weatherProvider(widget.spotId));
         final WeatherSnapshot? weather = weatherAsync.valueOrNull;
@@ -255,7 +237,7 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
                       const SizedBox(height: KiteSpacing.s6),
                       _SectionHeader(
                         colors: colors,
-                        title: 'Today at this spot',
+                        title: l10n.spotTodayCaption,
                         onTap: () => context.go(KiteRoutes.history),
                       ),
                       const SizedBox(height: KiteSpacing.s3),
@@ -295,7 +277,10 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String eyebrow = spot.isHomeSpot ? 'HOME SPOT' : 'SPOT';
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String eyebrow = spot.isHomeSpot
+        ? l10n.spotHomeCaption
+        : l10n.spotCaption;
     final List<String> captionParts = [
       spot.cityRegion.toUpperCase(),
       if (spot.flatDescriptor != null) spot.flatDescriptor!,
@@ -315,7 +300,11 @@ class _Header extends StatelessWidget {
                 children: [
                   BackChevron(colors: colors, onTap: () => _goBack(context)),
                   const SizedBox(width: 4),
-                  MonoLabel(eyebrow, color: colors.textTertiary),
+                  MonoLabel(
+                eyebrow,
+                color: colors.textTertiary,
+                uppercase: false,
+              ),
                 ],
               ),
               const SizedBox(height: 6),
@@ -355,7 +344,7 @@ class _SavedBadge extends StatelessWidget {
           borderRadius: BorderRadius.circular(KiteRadii.r1),
         ),
         child: Text(
-          '★ SAVED',
+          AppLocalizations.of(context).spotSavedCaption,
           style: TextStyle(
             fontFamily: 'IBMPlexMono',
             fontWeight: FontWeight.w600,
@@ -396,17 +385,20 @@ class _NowHeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final WindNow? w = wind;
     final String caption = w != null
         ? [
-            'GUST ${w.gustKt}',
+            l10n.spotWindDetailCaption(w.gustKt),
             if (w.dirDeg != null) '${w.dirLabel} ${w.dirDeg}°' else w.dirLabel,
             if (w.tempC != null) '${w.tempC}°C',
-            if (w.tideM != null) '${w.tideM} M TIDE',
+            if (w.tideM != null) l10n.spotTideCaption('${w.tideM}'),
           ].join(' · ')
         : (loading
-              ? _kWeatherLoadingCaption
-              : (weatherFailed ? _kWeatherErrorCaption : _kNoWeatherCaption));
+              ? l10n.homeWeatherLoading
+              : (weatherFailed
+                    ? l10n.spotWeatherError
+                    : l10n.homeWeatherUnavailable));
 
     return KiteCard(
       colors: colors,
@@ -420,7 +412,11 @@ class _NowHeroCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                MonoLabel('Forecast now', color: colors.signal),
+                MonoLabel(
+                  l10n.spotForecastNowCaption,
+                  color: colors.signal,
+                  uppercase: false,
+                ),
                 const SizedBox(height: 11),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -467,7 +463,7 @@ class _NowHeroCard extends StatelessWidget {
                 // Il numero è l'ora corrente del modello Open-Meteo, non una
                 // stazione: dirlo dove si legge il numero (N183).
                 Text(
-                  'Open-Meteo model · not a live station',
+                  l10n.spotForecastProvenance,
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
@@ -527,6 +523,7 @@ class _ForecastCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final int maxKt = forecast.map((h) => h.windKt).fold(0, (a, b) => a > b ? a : b);
     final List<double> normalized = [
       for (final h in forecast) maxKt == 0 ? 0.0 : h.windKt / maxKt,
@@ -554,7 +551,10 @@ class _ForecastCard extends StatelessWidget {
     final List<int> bestOrdered = bestIdx.toList()..sort();
     final String? bestLabel = bestOrdered.isEmpty
         ? null
-        : 'BEST WINDOW ${forecast[bestOrdered.first].hourLabel}–${forecast[bestOrdered.last].hourLabel}';
+        : l10n.homeBestWindowCaption(
+            forecast[bestOrdered.first].hourLabel,
+            forecast[bestOrdered.last].hourLabel,
+          );
 
     return Container(
       padding: const EdgeInsets.all(KiteSpacing.s4),
@@ -566,7 +566,11 @@ class _ForecastCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MonoLabel('${dayLabels[dayIndex]} · KT', color: colors.textTertiary),
+          MonoLabel(
+            l10n.spotDayKtCaption(dayLabels[dayIndex]),
+            color: colors.textTertiary,
+            uppercase: false,
+          ),
           const SizedBox(height: 12),
           KiteSegmentedControl(
             colors: colors,
@@ -580,8 +584,10 @@ class _ForecastCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
                 loading
-                    ? _kWeatherLoadingCaption
-                    : (weatherFailed ? _kWeatherErrorCaption : _kNoWeatherCaption),
+                    ? l10n.homeWeatherLoading
+                    : (weatherFailed
+                          ? l10n.spotWeatherError
+                          : l10n.homeWeatherUnavailable),
                 style: KiteText.note(color: colors.textTertiary),
               ),
             )
@@ -646,6 +652,7 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
   }
 
   Future<void> _handleJoin() async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     if (_busy) return;
     final bool signedIn = await ensureSignedIn(context, ref);
     if (!signedIn || !mounted) return;
@@ -654,20 +661,21 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
       await joinSpotGroupAction(ref, widget.spotId);
     } catch (e, st) {
       KiteLog.w('spot_group', 'join gruppo fallito', error: e, stackTrace: st);
-      if (mounted) _toast('Impossibile unirsi al gruppo. Riprova.');
+      if (mounted) _toast(l10n.spotJoinFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _handleLeave(String groupId) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     if (_busy) return;
     setState(() => _busy = true);
     try {
       await leaveSpotGroupAction(ref, widget.spotId, groupId: groupId);
     } catch (e, st) {
       KiteLog.w('spot_group', 'leave gruppo fallito', error: e, stackTrace: st);
-      if (mounted) _toast('Impossibile lasciare il gruppo. Riprova.');
+      if (mounted) _toast(l10n.spotLeaveFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -758,7 +766,10 @@ class _GroupActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String label = isMember ? 'LEAVE' : 'JOIN';
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String label = isMember
+        ? l10n.spotLeaveCaption
+        : l10n.spotJoinCaption;
     return Semantics(
       button: true,
       label: label,
@@ -809,10 +820,15 @@ class _SectionHeader extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         // N287 — titolo di sezione ('TODAY AT THIS SPOT').
-        MonoLabel(title, color: colors.textTertiary, isHeader: true),
+        MonoLabel(
+          title,
+          color: colors.textTertiary,
+          isHeader: true,
+          uppercase: false,
+        ),
         Semantics(
           button: true,
-          label: 'All sessions',
+          label: AppLocalizations.of(context).a11yAllSessions,
           onTap: onTap,
           // N281/N282 — il figlio disegna 'ALL ›': letto letteralmente
           // aggiungeva "single right-pointing angle quotation mark" dopo la
@@ -826,7 +842,7 @@ class _SectionHeader extends StatelessWidget {
               child: Align(
                 alignment: Alignment.centerRight,
                 child: Text(
-                  'ALL ›',
+                  AppLocalizations.of(context).spotAllSessionsLink,
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
@@ -854,8 +870,10 @@ class _SpotSessionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String metaCaption =
-        '${session.sport.label(l10n)} · ${session.foilTimeLabel ?? '—'} FOIL';
+    final String metaCaption = l10n.spotSessionMetaCaption(
+      session.sport.label(l10n),
+      session.foilTimeLabel ?? '—',
+    );
     final String valueStr = session.heightM?.toStringAsFixed(2) ?? '—';
 
     return Container(

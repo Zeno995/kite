@@ -30,6 +30,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../data/mock/mock_data.dart';
 import '../../../data/mock/mock_providers.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
@@ -39,13 +40,35 @@ import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/preview_banner.dart';
 import '../../shell/router.dart';
 
-/// Named after the actual mock surface (billing), not the screen (paywall),
-/// matching every sibling banner's domain-named convention (`community`,
-/// `coach`, `leaderboard`, `spot`).
-const String _kPreviewBannerText = 'Anteprima · billing in arrivo';
+/// Titolo e corpo di un beneficio, e il nome di una feature gratuita,
+/// arrivano dall'ARB: le stringhe di `mock_data.dart` sono l'identità della
+/// riga (e la chiave con cui [_benefitVisual] sceglie icona e colore), non
+/// la copy che si legge a schermo (E7.5).
+String _benefitTitle(AppLocalizations l10n, String id) => switch (id) {
+  'AI Coach' => l10n.paywallBenefitCoachTitle,
+  'Deep trends' => l10n.paywallBenefitTrendsTitle,
+  'Spot intelligence' => l10n.paywallBenefitSpotTitle,
+  'GPX export' => l10n.paywallBenefitExportTitle,
+  _ => id,
+};
 
-/// Task-specified literal copy for the CTA's coming-soon toast.
-const String _kBillingComingSoon = 'Fase 2 — billing in arrivo';
+String _benefitBody(AppLocalizations l10n, String id) => switch (id) {
+  'AI Coach' => l10n.paywallBenefitCoachBody,
+  'Deep trends' => l10n.paywallBenefitTrendsBody,
+  'Spot intelligence' => l10n.paywallBenefitSpotBody,
+  'GPX export' => l10n.paywallBenefitExportBody,
+  _ => '',
+};
+
+String _freeFeature(AppLocalizations l10n, String id) => switch (id) {
+  'Jumps' => l10n.paywallFeatureJumps,
+  'Height' => l10n.paywallFeatureHeight,
+  'Airtime' => l10n.paywallFeatureAirtime,
+  'Foil time' => l10n.paywallFeatureFoilTime,
+  'Speed' => l10n.paywallFeatureSpeed,
+  'Full history' => l10n.paywallFeatureFullHistory,
+  _ => id,
+};
 
 void _goBack(BuildContext context) {
   if (context.canPop()) {
@@ -59,7 +82,10 @@ void _showBillingSnack(BuildContext context, KiteColors colors) {
   ScaffoldMessenger.of(context).clearSnackBars();
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
-      content: Text(_kBillingComingSoon, style: KiteText.note(color: colors.textPrimary)),
+      content: Text(
+        AppLocalizations.of(context).paywallBillingComingSoon,
+        style: KiteText.note(color: colors.textPrimary),
+      ),
       backgroundColor: colors.bgRaised,
     ),
   );
@@ -70,6 +96,7 @@ final class PaywallScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     final List<String> freeFeatures = ref.watch(paywallFreeFeaturesProvider);
     final List<PaywallBenefit> benefits = ref.watch(paywallBenefitsProvider);
@@ -96,7 +123,7 @@ final class PaywallScreen extends ConsumerWidget {
                   Flexible(
                     child: PreviewBanner(
                       colors: colors,
-                      text: _kPreviewBannerText,
+                      text: l10n.paywallPreviewBanner,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -120,7 +147,7 @@ final class PaywallScreen extends ConsumerWidget {
                     _FreeBanner(colors: colors, features: freeFeatures),
                     const SizedBox(height: 22),
                     Text(
-                      "Pro is for riders who want the why, not just the what.",
+                      l10n.paywallHeadline,
                       style: TextStyle(
                         fontFamily: 'Archivo',
                         fontWeight: FontWeight.w700,
@@ -132,7 +159,7 @@ final class PaywallScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      "Four things raw numbers can't give you.",
+                      l10n.paywallSubhead,
                       style: TextStyle(
                         fontFamily: 'Archivo',
                         fontWeight: FontWeight.w400,
@@ -167,7 +194,7 @@ class _CloseButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: 'Close',
+      label: AppLocalizations.of(context).a11yClose,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -217,10 +244,13 @@ String _sentenceCaseFeature(String feature) {
   return feature[0].toLowerCase() + feature.substring(1);
 }
 
-String _freeFeaturesSentence(List<String> features) {
+String _freeFeaturesSentence(AppLocalizations l10n, List<String> features) {
   if (features.isEmpty) return '';
-  final String first = features.first;
-  final String rest = features.skip(1).map(_sentenceCaseFeature).join(', ');
+  final List<String> localized = [
+    for (final String f in features) _freeFeature(l10n, f),
+  ];
+  final String first = localized.first;
+  final String rest = localized.skip(1).map(_sentenceCaseFeature).join(', ');
   return rest.isEmpty ? '$first.' : '$first, $rest.';
 }
 
@@ -232,6 +262,7 @@ class _FreeBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
@@ -258,7 +289,7 @@ class _FreeBanner extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Tracking stays free. Forever.',
+                  l10n.paywallFreeTitle,
                   style: TextStyle(
                     fontFamily: 'Archivo',
                     fontWeight: FontWeight.w600,
@@ -269,7 +300,9 @@ class _FreeBanner extends StatelessWidget {
                 ),
                 const SizedBox(height: 7),
                 Text(
-                  '${_freeFeaturesSentence(features)} No trial, no limits, no card.',
+                  l10n.paywallFreeFeaturesSentence(
+                    _freeFeaturesSentence(l10n, features),
+                  ),
                   style: TextStyle(
                     fontFamily: 'Archivo',
                     fontWeight: FontWeight.w400,
@@ -367,6 +400,7 @@ class _BenefitCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final _BenefitVisual visual = _benefitVisual(benefit.title, colors);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
@@ -381,7 +415,7 @@ class _BenefitCard extends StatelessWidget {
           visual.icon,
           const SizedBox(height: 11),
           Text(
-            benefit.title,
+            _benefitTitle(l10n, benefit.title),
             style: TextStyle(
               fontFamily: 'Archivo',
               fontWeight: FontWeight.w600,
@@ -392,7 +426,7 @@ class _BenefitCard extends StatelessWidget {
           ),
           const SizedBox(height: 7),
           Text(
-            benefit.body,
+            _benefitBody(l10n, benefit.title),
             style: TextStyle(
               fontFamily: 'Archivo',
               fontWeight: FontWeight.w400,
@@ -417,6 +451,7 @@ class _Footer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final Locale locale = Localizations.localeOf(context);
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -435,7 +470,7 @@ class _Footer extends StatelessWidget {
                 Expanded(
                   child: _PriceCard(
                     colors: colors,
-                    label: 'MONTHLY',
+                    label: l10n.paywallMonthlyCaption,
                     price: KiteFormat.euro(locale, pricing.monthlyPriceEur),
                     highlighted: false,
                   ),
@@ -444,7 +479,7 @@ class _Footer extends StatelessWidget {
                 Expanded(
                   child: _PriceCard(
                     colors: colors,
-                    label: 'YEARLY · −${pricing.yearlyDiscountPct}%',
+                    label: l10n.paywallYearlyCaption(pricing.yearlyDiscountPct),
                     price: KiteFormat.euro(locale, pricing.yearlyPriceEur),
                     highlighted: true,
                   ),
@@ -457,12 +492,12 @@ class _Footer extends StatelessWidget {
             // introduttiva configurata (C3).
             KitePrimaryButton(
               colors: colors,
-              label: 'Go Pro',
+              label: l10n.paywallGoProCta,
               onPressed: () => _showBillingSnack(context, colors),
             ),
             const SizedBox(height: 10),
             Text(
-              'Cancel in two taps, in this app.',
+              l10n.paywallCancelNote,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontFamily: 'IBMPlexMono',

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/data/community/leaderboard_providers.dart';
 import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/providers.dart';
@@ -16,6 +17,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'harness/phone.dart';
 
 import '../support/pump_localized.dart';
+
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 /// Fake [LeaderboardApi] — no network, same technique
 /// `test/data/leaderboard_providers_test.dart`'s own fake uses.
@@ -60,7 +63,7 @@ class _FakeLeaderboardApi implements LeaderboardApi {
 /// "Tutti gli spot" option: with `spotRepositoryProvider` left un-overridden
 /// (`null`, same offline-first default `leaderboardRepositoryProvider`
 /// documents), the row would *also* fall back to "Tutti gli spot" while the
-/// home spot is in scope, making `find.text('Tutti gli spot')` ambiguous.
+/// home spot is in scope, making `find.text(_en.leaderboardScopeAllSpots)` ambiguous.
 class _FakeSpotApi implements SpotApi {
   @override
   Future<Map<String, dynamic>?> fetchById(String id) async =>
@@ -132,7 +135,7 @@ void main() {
       await tester.pumpWidget(_wrap(prefs));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Serve una connessione per la classifica'), findsOneWidget);
+      expect(find.text(_en.leaderboardOffline), findsOneWidget);
     });
   });
 
@@ -221,8 +224,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // KiteOutlineButton uppercases its label (KiteText.uppercase).
-      expect(find.text('ACCEDI'), findsOneWidget);
-      expect(find.textContaining('Accedi per vedere la tua posizione'), findsOneWidget);
+      expect(find.text(_en.loginTitle.toUpperCase()), findsOneWidget);
+      expect(find.text(_en.leaderboardSignedOut), findsOneWidget);
       // Never calls get_my_rank while signed out, and never shows a You row.
       expect(api.callLog.any((c) => c.startsWith('fetchMyRank')), isFalse);
       expect(find.text('8.42'), findsNothing);
@@ -246,7 +249,7 @@ void main() {
       expect(find.text('You'), findsOneWidget);
       expect(find.text('14'), findsOneWidget);
       expect(find.text('8.42'), findsOneWidget);
-      expect(find.text('ACCEDI'), findsNothing);
+      expect(find.text(_en.loginTitle.toUpperCase()), findsNothing);
     });
 
     testWidgets('the signed-in user never appears twice (own row filtered from the ranked list)', (tester) async {
@@ -287,7 +290,7 @@ void main() {
       expect(chipByLabel('HEIGHT').selected, isTrue);
       expect(chipByLabel('DISTANCE').selected, isFalse);
 
-      await tester.tap(find.text('DISTANCE'));
+      await tester.tap(find.text(_en.metricDistance));
       await tester.pumpAndSettle();
 
       expect(chipByLabel('HEIGHT').selected, isFalse);
@@ -304,7 +307,7 @@ void main() {
 
       expect(api.callLog.any((c) => c.contains('fetchLeaderboard:month:')), isTrue);
 
-      await tester.tap(find.text('WEEK'));
+      await tester.tap(find.text(_en.leaderboardPeriodWeekCaption));
       await tester.pumpAndSettle();
 
       expect(api.callLog.any((c) => c.contains('fetchLeaderboard:week:')), isTrue);
@@ -329,7 +332,7 @@ void main() {
       await tester.pumpWidget(wrapOnline(prefs, api));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Solo sessioni pubbliche · aggiornata ogni ora'), findsOneWidget);
+      expect(find.textContaining(_en.leaderboardFootnote), findsOneWidget);
     });
 
     testWidgets('no ANTEPRIMA mock-preview banner — this screen graduated to real data', (tester) async {
@@ -354,7 +357,7 @@ void main() {
       expect(find.byKey(const ValueKey('leaderboard-sport-segmented')), findsOneWidget);
       expect(api.callLog.where((c) => c.contains(':wing:')), isNotEmpty);
 
-      await tester.tap(find.text('KITE'));
+      await tester.tap(find.text(_en.sportKite));
       await tester.pumpAndSettle();
 
       expect(api.callLog.where((c) => c.contains(':kite:')), isNotEmpty);
@@ -383,11 +386,11 @@ void main() {
       expect(tester.getSemantics(row).flagsCollection.isButton, isTrue);
       await tester.tap(row);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Tutti gli spot'));
+      await tester.tap(find.text(_en.leaderboardScopeAllSpots));
       await tester.pumpAndSettle();
 
       expect(api.callLog.last, endsWith(':-'));
-      expect(find.text('Tutti gli spot'), findsOneWidget); // riga aggiornata
+      expect(find.text(_en.leaderboardScopeAllSpots), findsOneWidget); // riga aggiornata
       handle.dispose();
     });
 
@@ -435,18 +438,18 @@ void main() {
       await tester.pumpWidget(wrapOnline(prefs, api));
       await tester.pumpAndSettle();
 
-      expect(find.text('Classifica non disponibile. Riprova.'), findsOneWidget);
-      expect(find.text('RIPROVA'), findsOneWidget);
-      expect(find.text('Nessuna sessione pubblicata per questo periodo.'), findsNothing);
+      expect(find.text(_en.leaderboardError), findsOneWidget);
+      expect(find.text(_en.commonRetry.toUpperCase()), findsOneWidget);
+      expect(find.text(_en.leaderboardEmpty), findsNothing);
 
       // Il retry ri-esegue davvero la RPC: dopo il fix del fake la lista appare.
       api
         ..throwOnFetch = false
         ..rows.add(_row(rank: 1, userId: 'u1', displayName: 'Andrea Bianco', value: 14.80));
-      await tester.tap(find.text('RIPROVA'));
+      await tester.tap(find.text(_en.commonRetry.toUpperCase()));
       await tester.pumpAndSettle();
 
-      expect(find.text('Classifica non disponibile. Riprova.'), findsNothing);
+      expect(find.text(_en.leaderboardError), findsNothing);
       expect(find.text('Andrea Bianco'), findsOneWidget);
     });
 
@@ -460,7 +463,7 @@ void main() {
       await tester.pumpWidget(wrapOnline(prefs, api));
       await tester.pumpAndSettle();
 
-      expect(find.text('Nessuna sessione pubblicata per questo periodo.'), findsOneWidget);
+      expect(find.text(_en.leaderboardEmpty), findsOneWidget);
     });
 
     testWidgets('N77: loggato ma senza rank → card "non sei ancora in classifica"', (tester) async {
@@ -483,10 +486,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text('Non sei ancora in classifica. Pubblica una sessione pubblica per entrarci.'),
+        find.text(_en.leaderboardNoRank),
         findsOneWidget,
       );
-      expect(find.text('ACCEDI'), findsNothing);
+      expect(find.text(_en.loginTitle.toUpperCase()), findsNothing);
       expect(find.text('You'), findsNothing);
     });
 
@@ -527,7 +530,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('DISTANCE'));
+      await tester.tap(find.text(_en.metricDistance));
       await tester.pumpAndSettle();
 
       // 15230 m → 15.2 KM (mai '15230.00' senza unità).
@@ -535,7 +538,7 @@ void main() {
       expect(find.text('KM'), findsNWidgets(2)); // riga + You card
       expect(find.text('15230.00'), findsNothing);
 
-      await tester.tap(find.text('AIRTIME'));
+      await tester.tap(find.text(_en.metricAirtime));
       await tester.pumpAndSettle();
 
       // 4523 s → 1H15 sulla You card; 15230 s → 4H13 sulla riga.

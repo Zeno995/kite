@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/data/community/profile_repository.dart';
 import 'package:kite/ui/foundation/widgets/mini_profile_sheet.dart';
 import 'package:kite/ui/screens/feed/rider_search_screen.dart';
 
 import '../data/profile_repository_test.dart' show FakeProfileApi;
 import '../support/pump_localized.dart';
+
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 void main() {
   testWidgets('typing searches (debounced) and rows open the mini profile', (tester) async {
@@ -17,7 +20,7 @@ void main() {
       child: localizedHome(home: const RiderSearchScreen()),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('Cerca un rider per nome o username.'), findsOneWidget);
+    expect(find.text(_en.riderSearchEmptyPrompt), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey('rider-search-field')), 'mar');
     await tester.pump(const Duration(milliseconds: 350));

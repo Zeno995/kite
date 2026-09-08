@@ -1,10 +1,14 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/data/community/profile_repository.dart';
 import 'package:kite/ui/screens/profile/follow_list_screen.dart';
 
 import '../data/profile_repository_test.dart' show FakeProfileApi;
 import '../support/pump_localized.dart';
+
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 void main() {
   testWidgets('followers list renders the embedded profiles', (tester) async {
@@ -16,7 +20,7 @@ void main() {
       child: localizedHome(home: const FollowListScreen(userId: 'me', followers: true)),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('Follower'), findsOneWidget);
+    expect(find.text(_en.followListFollowersTitle), findsOneWidget);
     expect(find.text('Marco Fadda'), findsOneWidget);
   });
 }

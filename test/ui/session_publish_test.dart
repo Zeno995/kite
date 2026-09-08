@@ -9,6 +9,7 @@ import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/data/session_dao.dart';
 import 'package:kite/data/sync/sync_api.dart';
 import 'package:kite/data/sync/sync_service.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/metrics/metrics_engine.dart';
 import 'package:kite/ui/screens/session/session_detail_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,6 +18,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../fixtures/fake_sync_api.dart';
 import '../fixtures/synth.dart';
 import '../support/pump_localized.dart';
+
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 class _FakeAuthClient implements AuthClient {
   _FakeAuthClient(this._user);
@@ -55,21 +58,11 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// Finds a UI label by the string the app passes it, not by the string that
-/// ends up on screen: `KiteSegmentedControl`/`KiteOutlineButton`/`MonoLabel`
-/// all render their label through `KiteText.uppercase()`, so `'Pubblica'` is
-/// painted as `'PUBBLICA'` and a literal `find.text('Pubblica')` matches
-/// nothing. The uppercasing is styling, not content — keeping the call sites
-/// spelled the way the brief (and the widget's own API) spells them keeps the
-/// copy under test readable and greppable against `session_detail_screen.dart`.
-///
-/// DECISIONE DI RECORD (round di fix 3): deviazione dal brief accettata come
-/// definitiva. Il brief scrive `find.text('Pubblica')`; quella forma letterale
-/// è soddisfabile solo se la schermata smette di rendere le label in mono
-/// maiuscolo, perché Flutter non ha un `text-transform` e `KiteText.uppercase`
-/// è per forza una trasformazione della stringa (`typography.dart:98-111`).
-/// Smettere di maiuscolare violerebbe ui-spec §1.3/§4, cioè romperebbe la UI
-/// per far combaciare un finder: il costo non è proporzionato al beneficio.
+/// Le label dei bottoni sono l'ultimo posto in cui `KiteText.uppercase()`
+/// resta (ui-spec §1.4: mono 600 +.14em UPPERCASE, convenzione di E7.1):
+/// l'ARB porta la forma naturale ('Publish session') e il bottone la disegna
+/// maiuscola. Chip, segmenti e MonoLabel prendono invece la forma caption
+/// già dall'ARB, e per quelle `toUpperCase()` è l'identità.
 Finder _label(String text) => find.text(text.toUpperCase());
 
 /// Runs one real `SyncService.drainOnce()` and remounts `SessionDetailScreen`
@@ -138,21 +131,21 @@ void main() {
   testWidgets('Pubblica → In coda… → drain → Pubblicata (N3)', (tester) async {
     await tester.pumpWidget(_app(db, sync, sessionId, prefs));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(_label('Pubblica'));
-    await tester.tap(_label('Pubblica'));
+    await tester.ensureVisible(_label(_en.visibilityPublicCaption));
+    await tester.tap(_label(_en.visibilityPublicCaption));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(_label('Pubblica sessione'));
-    await tester.tap(_label('Pubblica sessione'));
+    await tester.ensureVisible(_label(_en.sessionPublishCta));
+    await tester.tap(_label(_en.sessionPublishCta));
     await tester.pumpAndSettle();
 
-    expect(_label('In coda…'), findsOneWidget);
+    expect(_label(_en.syncStatusQueuedCaption), findsOneWidget);
     final SessionMeta queued = (await db.sessionDao.metaById(sessionId))!;
     expect(queued.syncStatus, 'queued');
     expect(queued.visibility, 'public');
     expect(queued.publishedByUserId, 'me');
 
     await _drainAndRemount(tester, db, sync, sessionId, prefs);
-    expect(_label('Pubblicata'), findsOneWidget);
+    expect(_label(_en.syncStatusPublishedCaption), findsOneWidget);
     expect(api.sessions.keys, [sessionId]);
     await _settle(tester);
   });
@@ -161,21 +154,21 @@ void main() {
     api.failNextCall('publishSession', const SyncPermanentException('23514', 'max_jump_m fuori range'));
     await tester.pumpWidget(_app(db, sync, sessionId, prefs));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(_label('Pubblica sessione'));
-    await tester.tap(_label('Pubblica sessione'));
+    await tester.ensureVisible(_label(_en.sessionPublishCta));
+    await tester.tap(_label(_en.sessionPublishCta));
     await tester.pumpAndSettle();
     await _drainAndRemount(tester, db, sync, sessionId, prefs);
 
-    expect(_label('Pubblicazione non riuscita'), findsOneWidget);
+    expect(_label(_en.syncStatusFailedCaption), findsOneWidget);
     expect(find.textContaining('23514'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('RIPROVA'));
-    await tester.tap(find.text('RIPROVA'));
+    await tester.ensureVisible(find.text(_en.commonRetryCaption));
+    await tester.tap(find.text(_en.commonRetryCaption));
     await tester.pumpAndSettle();
-    expect(_label('In coda…'), findsOneWidget);
+    expect(_label(_en.syncStatusQueuedCaption), findsOneWidget);
 
     await _drainAndRemount(tester, db, sync, sessionId, prefs);
-    expect(_label('Pubblicata'), findsOneWidget);
+    expect(_label(_en.syncStatusPublishedCaption), findsOneWidget);
     await _settle(tester);
   });
 
@@ -183,15 +176,15 @@ void main() {
     api.failNextCall('publishSession', const SyncPermanentException('42501', 'rls'));
     await tester.pumpWidget(_app(db, sync, sessionId, prefs));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(_label('Pubblica sessione'));
-    await tester.tap(_label('Pubblica sessione'));
+    await tester.ensureVisible(_label(_en.sessionPublishCta));
+    await tester.tap(_label(_en.sessionPublishCta));
     await tester.pumpAndSettle();
     await _drainAndRemount(tester, db, sync, sessionId, prefs);
 
-    await tester.ensureVisible(find.text('RIPORTA A LOCALE'));
-    await tester.tap(find.text('RIPORTA A LOCALE'));
+    await tester.ensureVisible(find.text(_en.sessionDiscardToLocalCaption));
+    await tester.tap(find.text(_en.sessionDiscardToLocalCaption));
     await tester.pumpAndSettle();
-    expect(_label('Pubblica sessione'), findsOneWidget);
+    expect(_label(_en.sessionPublishCta), findsOneWidget);
     expect((await db.sessionDao.metaById(sessionId))!.syncStatus, 'local');
     await _settle(tester);
   });

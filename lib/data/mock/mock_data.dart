@@ -533,11 +533,6 @@ const List<String> mockCoachSuggestedReplies = [
   'Plan next week',
 ];
 
-/// Coach 8.2 privacy footnote — testo esatto.
-const String mockCoachPrivacyNote =
-    'Coach only reads your own session data and gear. It never sees other '
-    "riders' private sessions.";
-
 // ── 10.1 Profile / 11.1 Paywall — subscription ─────────────────────────────
 
 /// Stato abbonamento — Profile 10.1 card + Paywall 11.1 pricing.

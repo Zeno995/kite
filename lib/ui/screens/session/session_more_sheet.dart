@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/kite_log.dart';
 import '../../../data/session_delete_action.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../export/session_export.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
@@ -20,6 +22,7 @@ Future<void> showSessionMoreSheet(
   required bool published,
   required bool hasRaw,
 }) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
   final KiteColors colors = context.kiteColors;
   return showModalBottomSheet<void>(
     context: context,
@@ -34,15 +37,19 @@ Future<void> showSessionMoreSheet(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            MonoLabel('Sessione', color: colors.textMuted),
+            MonoLabel(
+              l10n.sessionCaption,
+              color: colors.textMuted,
+              uppercase: false,
+            ),
             const SizedBox(height: KiteSpacing.s3),
             SessionSheetRow(
               rowKey: const ValueKey('session-edit-track-row'),
               colors: colors,
-              label: 'Modifica traccia',
+              label: l10n.sessionEditTrack,
               subtitle: published
-                  ? 'Rimuovi prima dalla community'
-                  : (hasRaw ? null : 'Non disponibile per questa sessione'),
+                  ? l10n.sessionEditTrackPublishedNote
+                  : (hasRaw ? null : l10n.sessionEditTrackUnavailableNote),
               onTap: (published || !hasRaw)
                   ? null
                   : () async {
@@ -53,16 +60,21 @@ Future<void> showSessionMoreSheet(
             SessionSheetRow(
               rowKey: const ValueKey('session-export-row'),
               colors: colors,
-              label: 'Esporta GPX + JSON',
+              label: l10n.sessionExport,
               onTap: () async {
                 Navigator.of(sheetContext).pop();
                 try {
                   await exportSessionAction(ref, sessionId);
                 } catch (e, st) {
-                  debugPrintStack(stackTrace: st, label: 'exportSessionAction: $e');
+                  KiteLog.w(
+                    'session',
+                    'exportSessionAction($sessionId) fallita',
+                    error: e,
+                    stackTrace: st,
+                  );
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                      content: Text('Export non riuscito. Riprova.', style: KiteText.note(color: colors.textPrimary)),
+                      content: Text(l10n.sessionExportFailed, style: KiteText.note(color: colors.textPrimary)),
                       backgroundColor: colors.bgRaised,
                     ));
                   }
@@ -72,7 +84,7 @@ Future<void> showSessionMoreSheet(
             SessionSheetRow(
               rowKey: const ValueKey('session-delete-row'),
               colors: colors,
-              label: 'Elimina sessione',
+              label: l10n.sessionDelete,
               destructive: true,
               onTap: () async {
                 Navigator.of(sheetContext).pop();
@@ -93,21 +105,20 @@ Future<bool> confirmAndDeleteSession(
   required bool published,
   bool leaveScreen = true,
 }) async {
+  final AppLocalizations l10n = AppLocalizations.of(context);
   final KiteColors colors = context.kiteColors;
   final bool? ok = await showDialog<bool>(
     context: context,
     builder: (BuildContext d) => AlertDialog(
       backgroundColor: colors.bgRaised,
-      title: Text('Elimina sessione', style: KiteText.titleSm(color: colors.textPrimary)),
+      title: Text(l10n.sessionDelete, style: KiteText.titleSm(color: colors.textPrimary)),
       content: Text(
-        published
-            ? 'Verrà rimossa anche dalla community. Metriche e PB derivati verranno ricalcolati. Non si può annullare.'
-            : 'Metriche e PB derivati verranno ricalcolati. Non si può annullare.',
+        published ? l10n.sessionDeleteBodyPublished : l10n.sessionDeleteBody,
         style: KiteText.body(color: colors.textSecondary),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(d).pop(false), child: Text('Annulla', style: KiteText.body(color: colors.textMuted))),
-        TextButton(onPressed: () => Navigator.of(d).pop(true), child: Text('Elimina', style: KiteText.body(color: colors.alert))),
+        TextButton(onPressed: () => Navigator.of(d).pop(false), child: Text(l10n.commonCancel, style: KiteText.body(color: colors.textMuted))),
+        TextButton(onPressed: () => Navigator.of(d).pop(true), child: Text(l10n.commonDelete, style: KiteText.body(color: colors.alert))),
       ],
     ),
   );
@@ -115,10 +126,15 @@ Future<bool> confirmAndDeleteSession(
   try {
     await deleteSessionAction(ref, sessionId);
   } catch (e, st) {
-    debugPrintStack(stackTrace: st, label: 'deleteSessionAction: $e');
+    KiteLog.w(
+      'session',
+      'deleteSessionAction($sessionId) fallita',
+      error: e,
+      stackTrace: st,
+    );
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Eliminazione non riuscita. Riprova.', style: KiteText.note(color: colors.textPrimary)),
+        content: Text(l10n.sessionDeleteFailed, style: KiteText.note(color: colors.textPrimary)),
         backgroundColor: colors.bgRaised,
       ));
     }

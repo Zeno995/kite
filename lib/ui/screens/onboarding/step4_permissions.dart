@@ -11,6 +11,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/kite_buttons.dart';
@@ -39,6 +40,7 @@ class PermissionsStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return OnboardingScaffold(
       colors: colors,
       step: 4,
@@ -46,31 +48,28 @@ class PermissionsStep extends StatelessWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Two permissions, asked on the Watch', style: onboardingH1(color: colors.textPrimary)),
+          Text(l10n.onboardingPermissionsTitle, style: onboardingH1(color: colors.textPrimary)),
           const SizedBox(height: KiteSpacing.s6),
           _NameField(colors: colors, value: displayName, onChanged: onDisplayNameChanged),
           const SizedBox(height: KiteSpacing.s6),
           _PermissionCard(
             colors: colors,
             icon: KiteIcon.gpsLock(color: colors.ok, size: 22),
-            title: 'Location',
-            body: 'The Watch asks for it at your first session start. It records your '
-                'track on the Watch itself — the phone can stay in the van.',
+            title: l10n.onboardingPermissionsLocationTitle,
+            body: l10n.onboardingPermissionsLocationBody,
           ),
           const SizedBox(height: KiteSpacing.s3),
           _PermissionCard(
             colors: colors,
             icon: OnboardingIcons.heart(color: colors.alert, size: 22),
-            title: 'Apple Health',
-            body: 'Required: every session runs as a Health workout, which is what '
-                'keeps GPS alive in the background. Heart rate and calories are '
-                'saved to Health. The Watch asks at your first session.',
+            title: l10n.onboardingPermissionsHealthTitle,
+            body: l10n.onboardingPermissionsHealthBody,
           ),
           const SizedBox(height: KiteSpacing.s6 + 2),
           OnboardingReliabilityNote(colors: colors),
         ],
       ),
-      footer: KitePrimaryButton(colors: colors, label: 'Start riding', onPressed: onFinish),
+      footer: KitePrimaryButton(colors: colors, label: l10n.onboardingPermissionsFinish, onPressed: onFinish),
     );
   }
 }
@@ -157,7 +156,7 @@ class _NameFieldState extends State<_NameField> {
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(vertical: 14),
           border: InputBorder.none,
-          hintText: 'Your name (optional)',
+          hintText: AppLocalizations.of(context).onboardingPermissionsNameHint,
           hintStyle: TextStyle(
             fontFamily: 'Archivo',
             fontWeight: FontWeight.w400,

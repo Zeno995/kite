@@ -1,0 +1,16 @@
+# Unità, simboli e nomi propri che non sono copy (ui-spec §1.3). Una riga = un letterale esatto.
+KT
+M
+S
+H
+%
+±0.2
+—
+·
+▲
+▸▸
+◂◂
+●
+Kite
+Kite Pro
+© OpenStreetMap contributors

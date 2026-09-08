@@ -11,6 +11,7 @@ import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/session_providers.dart';
 import 'package:kite/dev/dev_seed.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
@@ -23,6 +24,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/pump_localized.dart';
 import 'harness/phone.dart';
+
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 const String _kHomeSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
 
@@ -174,7 +177,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expectNoOverflow(tester);
-      expect(find.text('Meteo non disponibile'), findsOneWidget);
+      expect(find.text(_en.homeWeatherUnavailable), findsOneWidget);
 
       await _settle(tester);
     });
@@ -188,20 +191,20 @@ void main() {
 
       // Nothing about a spot renders: no label, no fallback caption, and no
       // dashed add tile — the first screen goes straight to the sessions.
-      expect(find.text('HOME SPOT'), findsNothing);
+      expect(find.text(_en.homeSpotCaption), findsNothing);
       expect(find.text('HOME SPOT · DEMO'), findsNothing);
-      expect(find.textContaining('Meteo non disponibile'), findsNothing);
+      expect(find.text(_en.homeWeatherUnavailable), findsNothing);
       expect(find.text('+'), findsNothing);
       // And still never a fabricated number.
       expect(find.text('22'), findsNothing);
       // The section that follows it is what the user lands on
       // (MonoLabel uppercases the header copy).
-      expect(find.text('LAST SESSION'), findsOneWidget);
+      expect(find.text(_en.homeLastSessionCaption), findsOneWidget);
 
       // Senza home spot la fascia collassa, ma resta UNA affordance per
       // impostarlo (A17): un outline button, mai la tile '+' finta.
       expect(find.byKey(const ValueKey('home-set-spot-cta')), findsOneWidget);
-      expect(find.text('SET YOUR HOME SPOT'), findsOneWidget);
+      expect(find.text(_en.homeSetSpotCta.toUpperCase()), findsOneWidget);
 
       await _settle(tester);
     });
@@ -211,8 +214,8 @@ void main() {
       await tester.pumpWidget(_appWith(db, prefs));
       await tester.pumpAndSettle();
 
-      expect(find.text('HOME SPOT'), findsOneWidget);
-      expect(find.textContaining('Meteo non disponibile'), findsOneWidget);
+      expect(find.text(_en.homeSpotCaption), findsOneWidget);
+      expect(find.text(_en.homeWeatherUnavailable), findsOneWidget);
 
       await _settle(tester);
     });
@@ -224,8 +227,8 @@ void main() {
 
       // Same outcome as an unset pref: the band collapses instead of
       // querying a family provider keyed on garbage input.
-      expect(find.text('HOME SPOT'), findsNothing);
-      expect(find.textContaining('Meteo non disponibile'), findsNothing);
+      expect(find.text(_en.homeSpotCaption), findsNothing);
+      expect(find.text(_en.homeWeatherUnavailable), findsNothing);
 
       await _settle(tester);
     });
@@ -263,12 +266,12 @@ void main() {
 
       expect(find.text('Lo Stagnone'), findsOneWidget);
       expect(find.text('22'), findsOneWidget);
-      expect(find.text('GUST 27 · SSE'), findsOneWidget);
-      expect(find.text('HOME SPOT'), findsOneWidget);
+      expect(find.text(_en.homeGustCaption(27, 'SSE')), findsOneWidget);
+      expect(find.text(_en.homeSpotCaption), findsOneWidget);
       expect(find.text('HOME SPOT · DEMO'), findsNothing);
       expect(find.textContaining('dati demo, non live'), findsNothing);
-      expect(find.textContaining('Meteo non disponibile'), findsNothing);
-      expect(find.text('OPEN-METEO FORECAST'), findsOneWidget);
+      expect(find.text(_en.homeWeatherUnavailable), findsNothing);
+      expect(find.text(_en.homeForecastSourceCaption), findsOneWidget);
 
       await _settle(tester);
     });
@@ -341,9 +344,9 @@ void main() {
     // All 4 seed sessions land within the last ~8 days, so the tile row is
     // populated (non-empty-state numbers) — exact values aren't sample'd by
     // the spec for the dev seed, only the tile labels are asserted here.
-    expect(find.text('SESSIONS'), findsOneWidget);
-    expect(find.text('ON WATER'), findsOneWidget);
-    expect(find.text('FOIL TIME'), findsOneWidget);
+    expect(find.text(_en.metricSessionsCaption), findsOneWidget);
+    expect(find.text(_en.metricOnWaterCaption), findsOneWidget);
+    expect(find.text(_en.metricFoilTime), findsOneWidget);
 
     await _settle(tester);
   });
@@ -354,8 +357,8 @@ void main() {
     await tester.pumpWidget(_appWith(db, prefs));
     await tester.pumpAndSettle();
 
-    expect(find.text('No sessions yet — your first ride will land here'), findsOneWidget);
-    expect(find.text('ALL 0 ›'), findsOneWidget);
+    expect(find.text(_en.sessionsEmptyNone), findsOneWidget);
+    expect(find.text(_en.homeAllSessionsLink(0)), findsOneWidget);
     // 30-day tiles still render (all zeros), not hidden alongside the
     // last-session empty state.
     expect(find.text('0'), findsOneWidget);
@@ -383,7 +386,7 @@ void main() {
 
       // Still loading — no emission yet. Before the fix, `sessions.length`
       // defaulted to 0 here and rendered a briefly-wrong "ALL 0 ›".
-      expect(find.text('ALL 0 ›'), findsNothing);
+      expect(find.text(_en.homeAllSessionsLink(0)), findsNothing);
       expect(find.textContaining('ALL '), findsNothing);
 
       // First (genuinely empty) emission lands — the link must now appear
@@ -393,7 +396,7 @@ void main() {
       controller.add(const []);
       await tester.pump();
       await tester.pump();
-      expect(find.text('ALL 0 ›'), findsOneWidget);
+      expect(find.text(_en.homeAllSessionsLink(0)), findsOneWidget);
 
       await _settle(tester);
     },
@@ -418,7 +421,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Apple Watch'), findsOneWidget);
-      expect(find.text('No sessions yet — your first ride will land here'), findsNothing);
+      expect(find.text(_en.sessionsEmptyNone), findsNothing);
 
       await _settle(tester);
     });
@@ -442,7 +445,7 @@ void main() {
       await tester.pumpWidget(appWithPairing(db, prefs, null));
       await tester.pumpAndSettle();
 
-      expect(find.text('No sessions yet — your first ride will land here'), findsOneWidget);
+      expect(find.text(_en.sessionsEmptyNone), findsOneWidget);
       expect(find.textContaining('Apple Watch'), findsNothing);
 
       await _settle(tester);
@@ -463,7 +466,7 @@ void main() {
       )));
       await tester.pumpAndSettle();
 
-      expect(find.text('No sessions yet — your first ride will land here'), findsOneWidget);
+      expect(find.text(_en.sessionsEmptyNone), findsOneWidget);
       expect(find.textContaining('pair one to start tracking'), findsNothing);
 
       await _settle(tester);
@@ -520,7 +523,7 @@ void main() {
 
       expect(find.text('0:00'), findsNothing);
       expect(find.text('FOIL'), findsNothing);
-      expect(find.text('AIRTIME S'), findsOneWidget);
+      expect(find.text(_en.metricAirtimeSecondsCaption), findsOneWidget);
       expect(find.text('2.35'), findsOneWidget);
 
       await _settle(tester);
@@ -532,7 +535,7 @@ void main() {
       await tester.pumpWidget(_appWith(db, prefs));
       await tester.pumpAndSettle();
 
-      expect(find.text('Hi, Enzo'), findsOneWidget);
+      expect(find.text(_en.homeGreetingCalm('Enzo')), findsOneWidget);
       expect(find.textContaining('Rider'), findsNothing);
       expect(find.text('E'), findsOneWidget); // avatar initial
 
@@ -574,7 +577,7 @@ void main() {
       await tester.pumpWidget(appWithWind(5));
       await tester.pumpAndSettle();
       expect(find.text("Wind's up, Rider"), findsNothing);
-      expect(find.text('Hi, Rider'), findsOneWidget);
+      expect(find.text(_en.homeGreetingCalm('Rider')), findsOneWidget);
       await _settle(tester);
     });
 
@@ -588,12 +591,12 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('No sessions yet — your first ride will land here'), findsNothing);
+      expect(find.text(_en.sessionsEmptyNone), findsNothing);
 
       controller.add(const []);
       await tester.pump();
       await tester.pump();
-      expect(find.text('No sessions yet — your first ride will land here'), findsOneWidget);
+      expect(find.text(_en.sessionsEmptyNone), findsOneWidget);
 
       await _settle(tester);
     });
@@ -633,16 +636,16 @@ void main() {
       await tester.pump();
 
       expect(find.text('Lo Stagnone'), findsOneWidget);
-      expect(find.text('Caricamento…'), findsOneWidget);
-      expect(find.text('Meteo non disponibile'), findsNothing);
+      expect(find.text(_en.homeWeatherLoading), findsOneWidget);
+      expect(find.text(_en.homeWeatherUnavailable), findsNothing);
       expect(find.byType(WindRose), findsNothing);
 
       // Risposta vuota = nessun dato: ora (e solo ora) la caption onesta.
       weatherApi.gate.complete(WeatherPayload.empty);
       await tester.pumpAndSettle();
 
-      expect(find.text('Caricamento…'), findsNothing);
-      expect(find.text('Meteo non disponibile'), findsOneWidget);
+      expect(find.text(_en.homeWeatherLoading), findsNothing);
+      expect(find.text(_en.homeWeatherUnavailable), findsOneWidget);
 
       await _settle(tester);
     },

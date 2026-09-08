@@ -273,5 +273,1208 @@
         "type": "String"
       }
     }
-  }
+  },
+  "onboardingStepCaption": "STEP {current} OF {total}",
+  "@onboardingStepCaption": {
+    "description": "Onboarding step counter drawn on screen, caption style: already uppercase, rendered verbatim.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "a11yStepProgress": "Step {current} of {total}",
+  "@a11yStepProgress": {
+    "description": "Screen-reader label of the onboarding step indicator bars. Natural case: it is spoken, not drawn.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "onboardingSkipCaption": "SKIP",
+  "@onboardingSkipCaption": {
+    "description": "Onboarding skip link, caption style: already uppercase, rendered verbatim."
+  },
+  "onboardingContinue": "Continue",
+  "onboardingSportTitle": "What do you ride?",
+  "onboardingSportSubtitle": "This sets which metrics we record. You can change it before any session.",
+  "onboardingSportWing": "Wingfoil",
+  "onboardingSportWingCaption": "FOIL TIME · PUMP RATE · TACKS · VMG",
+  "@onboardingSportWingCaption": {
+    "description": "Metrics recorded for wingfoil, caption style: already uppercase."
+  },
+  "onboardingSportKite": "Kitesurf",
+  "onboardingSportKiteCaption": "JUMP HEIGHT · AIRTIME · SPEED",
+  "onboardingSportBoth": "Both",
+  "onboardingSportBothCaption": "PICK PER SESSION ON THE WATCH",
+  "onboardingSportFootnote": "Works with Apple Watch alone.\nNo extra sensor to buy.",
+  "onboardingLevelTitle": "Where are you now?",
+  "onboardingLevelSubtitle": "Only used to calibrate Coach advice. It never gates a metric.",
+  "onboardingLevelLearning": "Learning",
+  "onboardingLevelLearningCaption": "Still working on consistent riding upwind",
+  "onboardingLevelIntermediate": "Intermediate",
+  "onboardingLevelIntermediateCaption": "Riding both ways, jumping or foiling, chasing numbers",
+  "onboardingLevelAdvanced": "Advanced",
+  "onboardingLevelAdvancedCaption": "Tricks, high jumps, racing, coaching others",
+  "onboardingLevelNote": "We never gate a metric behind level. This only shapes what Coach says to you.",
+  "onboardingSpotTitle": "Your home spot",
+  "onboardingSpotSubtitle": "Pinned to your dashboard with the wind forecast and the best window today.",
+  "onboardingSpotSetHome": "Set as home spot",
+  "onboardingSpotContinueWithout": "Continue without one",
+  "onboardingPermissionsTitle": "Two permissions, asked on the Watch",
+  "onboardingPermissionsNameHint": "Your name (optional)",
+  "onboardingPermissionsLocationTitle": "Location",
+  "onboardingPermissionsLocationBody": "The Watch asks for it at your first session start. It records your track on the Watch itself — the phone can stay in the van.",
+  "onboardingPermissionsHealthTitle": "Apple Health",
+  "onboardingPermissionsHealthBody": "Required: every session runs as a Health workout, which is what keeps GPS alive in the background. Heart rate and calories are saved to Health. The Watch asks at your first session.",
+  "onboardingPermissionsFinish": "Start riding",
+  "onboardingReliabilityNote": "Sessions record on-device and sync later. Airplane mode, dead phone, no signal — you don't lose a session.",
+  "spotPickerTitle": "Pick a spot",
+  "spotSearchHint": "Search spots by name",
+  "spotSearchResultsCaption": "RESULTS",
+  "@spotSearchResultsCaption": {
+    "description": "Header above the spot search results, caption style: already uppercase."
+  },
+  "spotSearchOffline": "You need a connection to search for a spot.",
+  "spotSearchEmptyPrompt": "Search for a spot by name.",
+  "spotSearchSearching": "Searching…",
+  "spotSearchNoResults": "No spot found.",
+  "spotSearchError": "Search failed. Try again.",
+  "homeGreeting": "Wind's up, {name}",
+  "@homeGreeting": {
+    "description": "Home header greeting when the home-spot forecast is at or above kWindsUpMinKt.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "homeGreetingCalm": "Hi, {name}",
+  "@homeGreetingCalm": {
+    "description": "Home header greeting with no forecast, or below the planing threshold — it asserts nothing about the wind (N182).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "homeSetSpotCta": "Set your home spot",
+  "homeSpotCaption": "HOME SPOT",
+  "@homeSpotCaption": {
+    "description": "Caption above the home-spot hero card, already uppercase."
+  },
+  "homeWeatherUnavailable": "Weather unavailable",
+  "homeWeatherLoading": "Loading…",
+  "homeSpotErrorNote": "Spot data didn’t load — pull to retry.",
+  "homeGustCaption": "GUST {gust} · {dir}",
+  "@homeGustCaption": {
+    "description": "Wind detail next to the hero numeral, caption style: already uppercase.",
+    "placeholders": {
+      "gust": {
+        "type": "int"
+      },
+      "dir": {
+        "type": "String"
+      }
+    }
+  },
+  "homeForecastSourceCaption": "OPEN-METEO FORECAST",
+  "@homeForecastSourceCaption": {
+    "description": "Provenance of the wind numbers, caption style: already uppercase."
+  },
+  "homeBestWindowCaption": "BEST WINDOW {from}–{to}",
+  "@homeBestWindowCaption": {
+    "description": "Best forecast window of the day, caption style: already uppercase. {from}/{to} are already-formatted hour labels.",
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "homeNoWindowTodayCaption": "NO USABLE WINDOW TODAY",
+  "homeFullForecastLink": "FULL FORECAST ›",
+  "@homeFullForecastLink": {
+    "description": "Trailing link of the hero card, caption style: already uppercase."
+  },
+  "homeLastSessionCaption": "LAST SESSION",
+  "homeAllSessionsLink": "ALL {n} ›",
+  "@homeAllSessionsLink": {
+    "description": "Trailing link of the Last session header, caption style: already uppercase.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "errorSessionsUnavailable": "Sessions unavailable — try reopening the app",
+  "homeThirtyDaysCaption": "30 DAYS",
+  "homeTrendsLink": "TRENDS ›",
+  "homeEmptyWatchNotPaired": "Kite records from your Apple Watch — pair one to start tracking",
+  "homeEmptyWatchUnsupported": "Kite records from an Apple Watch — this device can't pair with one",
+  "homeEmptyWatchAppNotInstalled": "Install Kite on your wrist: Watch app on your iPhone → Kite → Install",
+  "homeEmptyWatchReady": "Start a session from your wrist — it lands here when you stop",
+  "sessionsEmptyNone": "No sessions yet — your first ride will land here",
+  "sessionNoJumpsCaption": "NO JUMPS",
+  "@sessionNoJumpsCaption": {
+    "description": "Unit caption under the height hero when the session has no jump at all — never a fabricated 0."
+  },
+  "sessionPbCaption": "{unit} · PB",
+  "@sessionPbCaption": {
+    "description": "Unit caption under the height hero when the session holds the personal best. {unit} is the already-localized unit symbol.",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionMetaCaption": "{spot} · {duration} · {jumps}",
+  "@sessionMetaCaption": {
+    "description": "Meta line of a session card: spot, duration and the already-pluralized jump count.",
+    "placeholders": {
+      "spot": {
+        "type": "String"
+      },
+      "duration": {
+        "type": "String"
+      },
+      "jumps": {
+        "type": "String"
+      }
+    }
+  },
+  "metricFoilCaption": "FOIL",
+  "metricAirtimeSecondsCaption": "AIRTIME S",
+  "@metricAirtimeSecondsCaption": {
+    "description": "Mini-stat caption of the best airtime in seconds, already uppercase."
+  },
+  "metricSessionsCaption": "SESSIONS",
+  "metricOnWaterCaption": "ON WATER",
+  "historyTitle": "History",
+  "historyPeriodMonthCaption": "MONTH",
+  "historyPeriodSeasonCaption": "SEASON",
+  "historyPeriodAllTimeCaption": "ALL TIME",
+  "historyNoSessionsInPeriod": "No sessions in this period",
+  "historyDeleteSwipeCaption": "DELETE",
+  "@historyDeleteSwipeCaption": {
+    "description": "Swipe-to-delete background of a history row, caption style: already uppercase."
+  },
+  "historyMaxHeightCaption": "MAX HEIGHT · LAST {n}",
+  "@historyMaxHeightCaption": {
+    "description": "Header of the max-height chart, caption style: already uppercase. {n} is how many sessions are charted.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "historyPbBadge": "PB {value}",
+  "@historyPbBadge": {
+    "description": "All-time personal best badge on the chart card. {value} is already formatted with the rider's units.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "historyPbBadgeWithDelta": "{delta} · PB {value}",
+  "@historyPbBadgeWithDelta": {
+    "description": "Same badge with the period-over-period delta in front ({delta} arrives signed and with its % sign).",
+    "placeholders": {
+      "delta": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "historyNoJumpData": "No jump data in this period",
+  "sessionUnnamedSpot": "Unnamed spot",
+  "metricAvgFoilTimeCaption": "AVG FOIL TIME",
+  "metricPumpPerMinAvgCaption": "PUMP / MIN AVG",
+  "sessionSportDurationCaption": "{sport} · {duration}",
+  "@sessionSportDurationCaption": {
+    "description": "Meta line of a history row: sport badge and duration, both already formatted.",
+    "placeholders": {
+      "sport": {
+        "type": "String"
+      },
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "a11yFilter": "Filter",
+  "a11yNoJumps": "no jump",
+  "@a11yNoJumps": {
+    "description": "Spoken fragment inside a session row label when the session has no jump."
+  },
+  "a11yPersonalBest": "personal best",
+  "@a11yPersonalBest": {
+    "description": "Spoken fragment inside a session row label when the session holds the all-time PB."
+  },
+  "sessionErrorLoad": "Could not load this session.",
+  "sessionNotFound": "Session not found.",
+  "sessionNewPbCaption": "NEW PB",
+  "sessionNewPbDeltaCaption": "NEW PB +{delta} M",
+  "@sessionNewPbDeltaCaption": {
+    "description": "PB badge with how much the previous best was beaten by, in metres.",
+    "placeholders": {
+      "delta": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionDateCaption": "{date} · {from}–{to} · {duration}",
+  "@sessionDateCaption": {
+    "description": "Session header subtitle: date, start–end time and duration, all already formatted.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      },
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionCaption": "SESSION",
+  "sessionOrdinalCaption": "SESSION {n}",
+  "@sessionOrdinalCaption": {
+    "description": "Session header eyebrow with the session's ordinal in the rider's history.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "sessionWindNotAppliedNote": "Wind {deg}° ({dir}) {kt} kt logged for this session, but not applied to its turns: turns are counted, not classified.",
+  "@sessionWindNotAppliedNote": {
+    "placeholders": {
+      "deg": {
+        "type": "int"
+      },
+      "dir": {
+        "type": "String"
+      },
+      "kt": {
+        "type": "int"
+      }
+    }
+  },
+  "sessionWindUnknownNote": "Wind unknown for this session: turns are counted, not classified.",
+  "sessionWindForecastNote": "Wind {deg}° from the spot forecast at session time.",
+  "@sessionWindForecastNote": {
+    "placeholders": {
+      "deg": {
+        "type": "int"
+      }
+    }
+  },
+  "sessionWindForecastAxisNote": "Wind {deg}° — spot forecast, refined with this session's sailing axis.",
+  "@sessionWindForecastAxisNote": {
+    "placeholders": {
+      "deg": {
+        "type": "int"
+      }
+    }
+  },
+  "metricTopSpeedCaption": "TOP SPEED {unit}",
+  "@metricTopSpeedCaption": {
+    "description": "Metric tile caption; {unit} is the rider's speed unit symbol (KT / MPH).",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "metricFoilTimeRatioCaption": "FOIL TIME · {pct}%",
+  "@metricFoilTimeRatioCaption": {
+    "placeholders": {
+      "pct": {
+        "type": "int"
+      }
+    }
+  },
+  "metricFoilTimeUnknownCaption": "FOIL TIME · —",
+  "@metricFoilTimeUnknownCaption": {
+    "description": "Foil tile caption when the foil time was never measured — never a fabricated 0."
+  },
+  "metricPumpPerMinCaption": "PUMP / MIN",
+  "metricGybesLandedCaption": "GYBES LANDED",
+  "metricTurnsLandedCaption": "TURNS LANDED",
+  "@metricTurnsLandedCaption": {
+    "description": "Used instead of metricGybesLandedCaption when no wind is known, so the turns can't be classified (N222)."
+  },
+  "metricJumpsCaption": "JUMPS",
+  "metricAvgHeightCaption": "AVG HEIGHT {unit}",
+  "@metricAvgHeightCaption": {
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "metricCleanLandingsCaption": "CLEAN LANDINGS",
+  "metricHeightUnitCaption": "HEIGHT {unit}",
+  "@metricHeightUnitCaption": {
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "metricLandingCaption": "LANDING",
+  "metricUpwindVmgCaption": "UPWIND VMG KT",
+  "metricUpwindAngleCaption": "UPWIND ANGLE °",
+  "conditionWindCaption": "WIND",
+  "conditionGustCaption": "GUST",
+  "conditionDirCaption": "DIR",
+  "conditionAirCaption": "AIR",
+  "sessionNoGpsTrack": "No GPS track",
+  "sessionMapPillCaption": "{distance} · {jumps} ▲",
+  "@sessionMapPillCaption": {
+    "description": "Map plate pill: distance and the already-pluralized jump count. The ▲ glyph is ui-spec §3 3.1's literal.",
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      },
+      "jumps": {
+        "type": "String"
+      }
+    }
+  },
+  "mapModeSpeedCaption": "SPEED",
+  "mapModeFoilCaption": "FOIL",
+  "sessionBestJumpCaption": "BEST JUMP · #{index} · {time}",
+  "@sessionBestJumpCaption": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionReplayCta": "▶ REPLAY",
+  "@sessionReplayCta": {
+    "description": "Hero jump card CTA, caption style: already uppercase."
+  },
+  "sessionNoJumps": "No jumps this session",
+  "sessionJumpsWithoutHeight": "{n, plural, =1{1 jump · height not measured} other{{n} jumps · height not measured}}",
+  "@sessionJumpsWithoutHeight": {
+    "description": "Jumps really detected but with no measurable height (N317) — distinct from sessionNoJumps.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "sessionEnableMotionFitness": "Enable Motion & Fitness on the watch to measure height",
+  "visibilityPrivate": "Private",
+  "visibilityFollowers": "Followers",
+  "visibilityPublic": "Public",
+  "visibilityPrivateCaption": "PRIVATE",
+  "visibilityFollowersCaption": "FOLLOWERS",
+  "visibilityPublicCaption": "PUBLIC",
+  "visibilityPrivateNote": "Private: only you. It shows up neither in the feed nor in the leaderboard.",
+  "visibilityFollowersNote": "Followers: the riders who follow you can see it.",
+  "visibilityPublicNote": "Public: everyone can see it and it counts for the spot leaderboard.",
+  "sessionVisibilityChangeFailed": "Couldn’t change it. Try again.",
+  "sessionPublishFailed": "Publishing failed. Try again.",
+  "sessionUnpublishCta": "Remove from the community",
+  "sessionUnpublishBody": "The session disappears from the feed, the leaderboard and your public profile. It stays on your phone and you can publish it again.",
+  "commonRemove": "Remove",
+  "sessionUnpublishFailed": "Removal failed. Try again.",
+  "sessionDiaryCaption": "DIARY",
+  "sessionDiaryFeelingCaption": "FEELING",
+  "a11yFeeling": "Feeling {n}",
+  "@a11yFeeling": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "sessionDiaryNotesCaption": "NOTES",
+  "sessionDiaryNotesHint": "Conditions, what worked, what didn't…",
+  "sessionDiaryGearCaption": "GEAR",
+  "sessionDiaryNoGear": "No gear in the quiver — add it from Profile → Gear / Quiver.",
+  "sessionDiarySaving": "Saving…",
+  "sessionDiarySave": "Save diary",
+  "gearNameSize": "{name} {size}",
+  "@gearNameSize": {
+    "description": "A gear item written out: its name and its size label, both rider-entered data.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionShareCaption": "SHARE",
+  "sessionPublishing": "Publishing…",
+  "sessionPublishCta": "Publish session",
+  "sessionRemoving": "Removing…",
+  "syncStatusFailedCaption": "PUBLISHING FAILED",
+  "syncStatusQueuedCaption": "QUEUED…",
+  "syncStatusPublishedCaption": "PUBLISHED",
+  "commonRetryCaption": "RETRY",
+  "sessionDiscardToLocalCaption": "BACK TO LOCAL",
+  "sessionEditTrack": "Edit track",
+  "sessionEditTrackPublishedNote": "Remove it from the community first",
+  "sessionEditTrackUnavailableNote": "Not available for this session",
+  "sessionExport": "Export GPX + JSON",
+  "sessionExportFailed": "Export failed. Try again.",
+  "sessionDelete": "Delete session",
+  "sessionDeleteBody": "Derived metrics and PBs will be recomputed. This can't be undone.",
+  "sessionDeleteBodyPublished": "It will be removed from the community too. Derived metrics and PBs will be recomputed. This can't be undone.",
+  "commonDelete": "Delete",
+  "sessionDeleteFailed": "Delete failed. Try again.",
+  "trackEditPublishedError": "Session published: remove it from the community before editing it.",
+  "trackEditFailed": "Edit failed. Try again.",
+  "trackEditUnavailable": "Editing unavailable: this session was imported before the app kept the full recording.",
+  "trackEditSubtitle": "Trim the drive over or the wait on the beach: metrics and jumps are recomputed on the chosen range only.",
+  "trackEditApplying": "Recomputing…",
+  "trackEditApply": "Apply",
+  "jumpReplayErrorLoad": "Could not load this jump.",
+  "jumpNotFound": "Jump not found.",
+  "a11yClose": "Close",
+  "a11yShare": "Share",
+  "a11yPlay": "Play",
+  "a11yPause": "Pause",
+  "a11yScrubValue": "{elapsed} s of {total} s",
+  "@a11yScrubValue": {
+    "description": "Spoken value of the jump replay scrub slider.",
+    "placeholders": {
+      "elapsed": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "jumpReplayCounterCaption": "JUMP {current} OF {total}",
+  "@jumpReplayCounterCaption": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "jumpReplayMetresCaption": "METRES",
+  "jumpReplayPreviousBestCaption": "{value} PREVIOUS BEST",
+  "@jumpReplayPreviousBestCaption": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "jumpReplayPopCaption": "POP",
+  "jumpReplayLandCaption": "LAND",
+  "jumpReplayApexCaption": "APEX {seconds} S",
+  "@jumpReplayApexCaption": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "jumpReplayPlayCta": "▶ PLAY",
+  "jumpReplayPauseCta": "❚❚ PAUSE",
+  "metricPopSpeedCaption": "POP SPEED KT",
+  "metricImpactCaption": "IMPACT",
+  "gearTitle": "Quiver",
+  "gearCategoryAllCaption": "ALL",
+  "gearCategoryWingsCaption": "WINGS",
+  "gearCategoryKitesCaption": "KITES",
+  "gearCategoryBoardsCaption": "BOARDS",
+  "gearCategoryFoilsCaption": "FOILS",
+  "gearKindWingCaption": "WING",
+  "@gearKindWingCaption": {
+    "description": "Gear kind chip. The kind itself ('wing') is a wire value in GearItems.kind, never copy."
+  },
+  "gearKindKiteCaption": "KITE",
+  "gearKindBoardCaption": "BOARD",
+  "gearKindFoilCaption": "FOIL",
+  "gearMostUsedWingCaption": "MOST USED WING",
+  "gearMostUsedKiteCaption": "MOST USED KITE",
+  "gearMostUsedBoardCaption": "MOST USED BOARD",
+  "gearMostUsedFoilCaption": "MOST USED FOIL",
+  "gearErrorUnavailable": "Quiver unavailable — reopen the app",
+  "gearEmptyCategory": "No gear in this category",
+  "gearEmpty": "No gear yet — add your quiver",
+  "gearAddCta": "+ Add gear",
+  "a11yAddGear": "Add gear",
+  "a11yEditGear": "Edit {name}",
+  "@a11yEditGear": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "a11yGearRow": "{name}, {caption}",
+  "@a11yGearRow": {
+    "description": "Screen-reader label of a quiver row: the gear name plus its already-formatted usage caption.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "caption": {
+        "type": "String"
+      }
+    }
+  },
+  "metricTimeCaption": "TIME",
+  "metricBestHeightCaption": "BEST HEIGHT",
+  "gearSessionsPerMonthCaption": "SESSIONS PER MONTH",
+  "gearRowCaption": "{n, plural, =1{1 SESSION} other{{n} SESSIONS}} · {hours}",
+  "@gearRowCaption": {
+    "description": "Quiver row caption: session count and tracked hours ({hours} already carries its own unit).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "gearInsightPbSentence": "Your PB ({value} m) came on the {name}.",
+  "@gearInsightPbSentence": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "gearInsightUnderused": "{pb} The {name} is under-used — {sessions} of {total}.",
+  "@gearInsightUnderused": {
+    "description": "PB sentence followed by the under-used gear note. {sessions} is the already-pluralized session count.",
+    "placeholders": {
+      "pb": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      },
+      "sessions": {
+        "type": "String"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "gearInsightPreviewCaption": "INSIGHT · PREVIEW",
+  "@gearInsightPreviewCaption": {
+    "description": "Preview badge on the quiver insight — the copy is a heuristic, not a Coach answer."
+  },
+  "gearNameRequired": "Give it a name.",
+  "gearDeleteFailed": "Could not delete. Try again.",
+  "gearDeleteTitle": "Delete {name}?",
+  "@gearDeleteTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "gearDeleteBody": "It leaves your quiver and every session that used it, published ones included. Those sessions keep all their own data.",
+  "gearAddTitle": "Add gear",
+  "gearEditTitle": "Edit gear",
+  "gearNameLabel": "Name",
+  "gearNameHint": "Duotone Slick",
+  "@gearNameHint": {
+    "description": "Placeholder in the gear name field: an example of a real gear name."
+  },
+  "gearSizeLabel": "Size",
+  "gearSaving": "Saving…",
+  "gearSave": "Save",
+  "gearDeleteCta": "Delete gear",
+  "gearMostUsedOtherCaption": "MOST USED {kind}",
+  "@gearMostUsedOtherCaption": {
+    "description": "Fallback caption of the featured quiver card for a kind outside kGearKinds (a legacy or hand-written row). The Italian form avoids gender agreement, unknown for an unknown kind.",
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "coachTitle": "Coach",
+  "coachPreviewBanner": "PREVIEW · COACH COMING SOON",
+  "@coachPreviewBanner": {
+    "description": "Self-identification banner over the Coach mock surfaces (global constraints: mock only behind a preview banner)."
+  },
+  "coachProBadge": "PRO",
+  "coachDetectedPatternCaption": "DETECTED PATTERN · 6 SESSIONS",
+  "@coachDetectedPatternCaption": {
+    "description": "Caption of the Coach pattern card. Mock content behind the preview banner."
+  },
+  "coachSeeTheClipsCta": "SEE THE CLIPS",
+  "coachDismissCta": "DISMISS",
+  "coachProgressionCaption": "PROGRESSION · 30 DAYS",
+  "coachNextMilestoneCaption": "NEXT MILESTONE",
+  "coachMilestoneNowCaption": "{value} M NOW",
+  "@coachMilestoneNowCaption": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "coachMilestoneTargetCaption": "{value} M TARGET",
+  "@coachMilestoneTargetCaption": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "coachAskCta": "Ask the coach",
+  "coachChatThinking": "Coach is thinking… (coming in phase 3)",
+  "coachChatReadingCaption": "READING YOUR LAST {n} SESSIONS",
+  "@coachChatReadingCaption": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "coachChatFoilPer15Caption": "FOIL TIME PER 15 MIN",
+  "coachChatHint": "Ask about a session…",
+  "a11ySendMessage": "Send",
+  "paywallPreviewBanner": "PREVIEW · BILLING COMING SOON",
+  "paywallBillingComingSoon": "Phase 2 — billing coming soon",
+  "paywallHeadline": "Pro is for riders who want the why, not just the what.",
+  "paywallSubhead": "Four things raw numbers can't give you.",
+  "paywallFreeTitle": "Tracking stays free. Forever.",
+  "paywallFreeFeaturesSentence": "{features} No trial, no limits, no card.",
+  "@paywallFreeFeaturesSentence": {
+    "description": "Free-tier banner body. {features} is the sentence built from paywallFreeFeaturesProvider's own list, so it can never promise a feature that isn't free.",
+    "placeholders": {
+      "features": {
+        "type": "String"
+      }
+    }
+  },
+  "paywallFeatureJumps": "Jumps",
+  "paywallFeatureHeight": "Height",
+  "paywallFeatureAirtime": "Airtime",
+  "paywallFeatureFoilTime": "Foil time",
+  "paywallFeatureSpeed": "Speed",
+  "paywallFeatureFullHistory": "Full history",
+  "paywallBenefitCoachTitle": "AI Coach",
+  "paywallBenefitCoachBody": "Patterns and progression pulled from your own sessions.",
+  "paywallBenefitTrendsTitle": "Deep trends",
+  "paywallBenefitTrendsBody": "Season-long charts beyond the free 30-day window.",
+  "paywallBenefitSpotTitle": "Spot intelligence",
+  "paywallBenefitSpotBody": "Best periods at your spots, from your history and the community.",
+  "paywallBenefitExportTitle": "GPX export",
+  "paywallBenefitExportBody": "Take any track with you, in the format every tool reads.",
+  "paywallMonthlyCaption": "MONTHLY",
+  "paywallYearlyCaption": "YEARLY · −{pct}%",
+  "@paywallYearlyCaption": {
+    "placeholders": {
+      "pct": {
+        "type": "int"
+      }
+    }
+  },
+  "paywallGoProCta": "Go Pro",
+  "paywallCancelNote": "Cancel in two taps, in this app.",
+  "spotOffline": "You need a connection for this spot.",
+  "spotNotFound": "Spot not found.",
+  "spotLoadError": "Could not load the spot.",
+  "spotWeatherError": "Weather didn't load — pull to retry.",
+  "spotHomeCaption": "HOME SPOT",
+  "spotCaption": "SPOT",
+  "spotSavedCaption": "★ SAVED",
+  "spotForecastNowCaption": "FORECAST NOW",
+  "spotWindDetailCaption": "GUST {gust}",
+  "@spotWindDetailCaption": {
+    "description": "First fragment of the spot hero caption; the direction, temperature and tide fragments are appended with ' · '.",
+    "placeholders": {
+      "gust": {
+        "type": "int"
+      }
+    }
+  },
+  "spotTideCaption": "{value} M TIDE",
+  "@spotTideCaption": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "spotForecastProvenance": "Open-Meteo model · not a live station",
+  "spotDayKtCaption": "{day} · KT",
+  "@spotDayKtCaption": {
+    "description": "Header of the day forecast card: the selected day tab plus the unit of the bars.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "spotJoinFailed": "Couldn't join the group. Try again.",
+  "spotLeaveFailed": "Couldn't leave the group. Try again.",
+  "spotJoinCaption": "JOIN",
+  "spotLeaveCaption": "LEAVE",
+  "spotTodayCaption": "TODAY AT THIS SPOT",
+  "spotAllSessionsLink": "ALL ›",
+  "a11yAllSessions": "All sessions",
+  "spotSessionMetaCaption": "{sport} · {foilTime} FOIL",
+  "@spotSessionMetaCaption": {
+    "description": "Meta line of a spot session row; {foilTime} is '—' when the session has no measured foil time.",
+    "placeholders": {
+      "sport": {
+        "type": "String"
+      },
+      "foilTime": {
+        "type": "String"
+      }
+    }
+  },
+  "feedTitle": "Feed",
+  "feedEmpty": "The feed is empty — follow other riders or publish a session",
+  "feedOffline": "You need a connection for the feed — tracking stays free offline.",
+  "feedLoadError": "Could not load the feed.",
+  "feedRefreshError": "Refresh failed. Try again.",
+  "feedLoadMoreError": "Could not load more posts. Try again.",
+  "feedReactionError": "Could not update the reaction. Try again.",
+  "feedNoHomeSpot": "Set a home spot in Profile to filter by spot.",
+  "feedFilterAllCaption": "ALL",
+  "feedFilterSpotCaption": "SPOT",
+  "feedFilterFollowingCaption": "FOLLOWING",
+  "feedLoadingMore": "Loading…",
+  "feedLoadMore": "Load more",
+  "feedGoToSessions": "Go to sessions",
+  "feedLeaderboardsLink": "LEADERBOARDS ›",
+  "a11yLeaderboards": "Leaderboards",
+  "a11ySearchRiders": "Search riders",
+  "a11yOpenPost": "Open {name}'s post",
+  "@a11yOpenPost": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "a11yOpenProfileOf": "{name} — open profile",
+  "@a11yOpenProfileOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "feedPostMetaCaption": "{spot} · {timeAgo}",
+  "@feedPostMetaCaption": {
+    "description": "Feed card meta line: the spot name (uppercased data) and the already-formatted relative time.",
+    "placeholders": {
+      "spot": {
+        "type": "String"
+      },
+      "timeAgo": {
+        "type": "String"
+      }
+    }
+  },
+  "metricMaxHeightUnitCaption": "M MAX",
+  "metricKtTopCaption": "KT TOP",
+  "metricPumpPerMinShortCaption": "PUMP/MIN",
+  "feedSpotRecordCaption": "M · SPOT RECORD",
+  "feedSendItCaption": "{glyph} {count}",
+  "@feedSendItCaption": {
+    "description": "Send-it action cell: the reaction glyph (▲ reacted, △ not) and the count. Glyphs, not words.",
+    "placeholders": {
+      "glyph": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "a11ySendIt": "Send it, {count}",
+  "@a11ySendIt": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "a11ySendItDone": "Send it, {count}, already sent",
+  "@a11ySendItDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "feedCommentsCaption": "◻ {count}",
+  "@feedCommentsCaption": {
+    "description": "Comments action cell: the glyph and the count.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "a11yBusySuffix": "{label}, sending",
+  "@a11yBusySuffix": {
+    "description": "Screen-reader label of an action cell while its request is in flight.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "riderSearchTitle": "Search riders",
+  "riderSearchHint": "Name or @username",
+  "riderSearchOffline": "You need a connection to search riders.",
+  "riderSearchEmptyPrompt": "Search a rider by name or username.",
+  "riderSearchError": "Search failed. Try again.",
+  "riderSearchNoResults": "No rider found.",
+  "riderUsernameHandle": "@{username}",
+  "@riderUsernameHandle": {
+    "description": "A rider's username rendered as a handle.",
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
+  "postOffline": "You need a connection for this post — tracking stays free offline.",
+  "postLoadError": "Could not load the post.",
+  "postNotFound": "Post not found.",
+  "postCommentError": "Could not send the comment. Try again.",
+  "postCommentsUnavailable": "Comments unavailable.",
+  "postOlderCommentsError": "Older comments didn't load. Try again.",
+  "postOlderCommentsCaption": "OLDER COMMENTS",
+  "postSpotRecordCaption": "SPOT RECORD · HEIGHT",
+  "postBestJumpCaption": "BEST JUMP · HEIGHT",
+  "postAirtimeCaption": "{seconds} S AIRTIME",
+  "@postAirtimeCaption": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "postOpenSession": "Open the session",
+  "metricRidingCaption": "RIDING",
+  "postSentItCta": "▲ sent it · {count}",
+  "@postSentItCta": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "postSendItCta": "△ send it · {count}",
+  "@postSendItCta": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "a11ySentIt": "Sent it, {count}",
+  "@a11ySentIt": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "postAuthorBadge": "AUTHOR",
+  "@postAuthorBadge": {
+    "description": "Badge next to the post author's own comments."
+  },
+  "postComposerHint": "Add a comment…",
+  "leaderboardTitle": "Leaderboards",
+  "leaderboardFootnote": "Public sessions only · refreshed hourly",
+  "leaderboardOffline": "You need a connection for the leaderboard.",
+  "leaderboardError": "Leaderboard unavailable. Try again.",
+  "leaderboardEmpty": "No published session for this period.",
+  "leaderboardNoRank": "You're not in the leaderboard yet. Publish a public session to get in.",
+  "leaderboardSignedOut": "Sign in to see where you rank.",
+  "leaderboardMySessions": "My sessions",
+  "leaderboardScopeSheetTitle": "LEADERBOARD OF",
+  "leaderboardScopeAllSpots": "All spots",
+  "leaderboardScopeHomeSpot": "My home spot",
+  "leaderboardScopeSearch": "Search a spot…",
+  "leaderboardChangeScopeLink": "CHANGE ›",
+  "a11yChangeLeaderboardScope": "Change the leaderboard scope",
+  "leaderboardPeriodWeekCaption": "WEEK",
+  "leaderboardPeriodMonthCaption": "MONTH",
+  "leaderboardPeriodAllCaption": "ALL",
+  "leaderboardMetaCaption": "{sport} · {jumps}",
+  "@leaderboardMetaCaption": {
+    "description": "Leaderboard row meta: sport badge plus the already-pluralized jump count.",
+    "placeholders": {
+      "sport": {
+        "type": "String"
+      },
+      "jumps": {
+        "type": "String"
+      }
+    }
+  },
+  "profileFootnote": "Sessions are stored on this device.",
+  "profileVersionFootnote": "{version} · {note}",
+  "@profileVersionFootnote": {
+    "description": "Profile footer: app version and the storage note.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "note": {
+        "type": "String"
+      }
+    }
+  },
+  "sportBothCaption": "WING + KITE",
+  "levelCaptionLearning": "LEARNING",
+  "levelCaptionIntermediate": "INTERMEDIATE",
+  "levelCaptionAdvanced": "ADVANCED",
+  "visibilityPrivateShort": "Only you",
+  "visibilityFollowersShort": "The riders who follow you",
+  "visibilityPublicShort": "Everyone, even without an account",
+  "unitsMetric": "Metres · knots",
+  "unitsImperial": "Feet · mph",
+  "unitsMetricCaption": "METRES · KNOTS",
+  "unitsImperialCaption": "FEET · MPH",
+  "profileNoHomeSpot": "No home spot",
+  "profileHomeSpotError": "Home spot didn't load — check your connection.",
+  "profileToleranceSheetTitle": "Measurement & tolerance",
+  "profileSettingsCaption": "SETTINGS",
+  "a11ySettings": "Settings",
+  "profileIdentityCaption": "{sport} · {level} · {spot}",
+  "@profileIdentityCaption": {
+    "description": "Profile header caption: sport, level and home spot, all already in caption form.",
+    "placeholders": {
+      "sport": {
+        "type": "String"
+      },
+      "level": {
+        "type": "String"
+      },
+      "spot": {
+        "type": "String"
+      }
+    }
+  },
+  "profileAccountLinked": "Apple account linked",
+  "profileGuestCaption": "GUEST",
+  "profileCommunityLinked": "Community connected",
+  "profileSignInExplainer": "Sign in to publish and follow other riders",
+  "profileSignOutFailed": "Sign-out failed. Try again.",
+  "profileAccountSheetTitle": "Account",
+  "profileSignOutExplainer": "Recorded sessions and the ones queued for publishing stay on the phone: they will be published with the next account that signs in.",
+  "profileSignOut": "Sign out",
+  "profileSigningOut": "Signing out…",
+  "profileUnavailable": "Profile unavailable",
+  "profilePickUsername": "Pick a username",
+  "profileFollowersCount": "{count} followers",
+  "@profileFollowersCount": {
+    "description": "Follower counter under the identity row. {count} is '—' while unknown — never a fabricated 0.",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "profileFollowingCount": "{count} following",
+  "@profileFollowingCount": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "a11yProfileLoading": "Profile loading",
+  "profileEditTitle": "Edit profile",
+  "profileEditLink": "EDIT ›",
+  "errorAvatarUpload": "Avatar upload failed. Try again.",
+  "errorSaveFailed": "Save failed. Try again.",
+  "a11yChangeAvatar": "Change avatar",
+  "profileNameLabel": "Name",
+  "profileUsernameLabel": "Username",
+  "profileSaving": "Saving…",
+  "profileSave": "Save",
+  "metricBestHeightUnitCaption": "BEST HEIGHT {unit}",
+  "@metricBestHeightUnitCaption": {
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "metricBestAirtimeCaption": "BEST AIRTIME S",
+  "profileSettingsSport": "Sport",
+  "profileSportSheetTitle": "SPORT",
+  "profileSettingsLevel": "Level",
+  "profileLevelSheetTitle": "LEVEL",
+  "profileSettingsHomeSpot": "Home spot",
+  "profileHomeSpotSubtitle": "Pinned on Home, default scope for the leaderboard",
+  "profileHomeSpotNotSetCaption": "NOT SET",
+  "profileSettingsPrivacy": "Session privacy",
+  "profilePrivacySubtitle": "Proposed when you publish a session",
+  "profilePrivacySheetTitle": "SESSION PRIVACY",
+  "profileSettingsUnits": "Units",
+  "profileUnitsSheetTitle": "UNITS",
+  "profileSettingsTolerance": "Measurement & tolerance",
+  "profileToleranceSubtitle": "How we compute height and airtime",
+  "profileSettingsExport": "Export my data",
+  "profileExportSubtitle": "Every session as GPX + JSON, plus your profile",
+  "profileExportTrailingCaption": "GPX · JSON",
+  "profileSettingsBlocked": "Blocked users",
+  "profileSettingsGear": "Gear / Quiver",
+  "profileExportFailed": "Export failed. Try again.",
+  "profileExportingTitle": "Exporting your data",
+  "profileExportingSubtitle": "GPX + JSON per session, plus your profile",
+  "profileTrailingWithChevron": "{text} ›",
+  "@profileTrailingWithChevron": {
+    "description": "A settings row's trailing value followed by the chevron glyph.",
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "profileSettingsWatch": "Watch app",
+  "watchPairedCaption": "PAIRED",
+  "watchNotPairedCaption": "NOT PAIRED",
+  "watchAppNotInstalledCaption": "APP NOT INSTALLED",
+  "watchHelpReady": "Your Apple Watch is paired and the Kite watch app is installed. Sessions land here automatically after you stop a recording.",
+  "watchHelpNotPaired": "No Apple Watch is paired with this iPhone. Pair one in the Watch app on your iPhone, then install Kite from its App Store tab.",
+  "watchHelpAppNotInstalled": "The Kite watch app is not installed. Open the Watch app on your iPhone, scroll to Available Apps and install Kite.",
+  "watchHelpUnsupported": "This device cannot pair with an Apple Watch. Recording requires an Apple Watch.",
+  "watchHelpUnknown": "Watch status is not available yet. Reopen the app with your Apple Watch nearby.",
+  "subscriptionActiveCaption": "ACTIVE",
+  "subscriptionNotActiveCaption": "NOT ACTIVE",
+  "a11ySubscription": "{plan}, {status}",
+  "@a11ySubscription": {
+    "placeholders": {
+      "plan": {
+        "type": "String"
+      },
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "followListFollowersTitle": "Followers",
+  "followListFollowingTitle": "Following",
+  "followListLoadError": "Could not load the list.",
+  "followListEmpty": "Nobody, for now.",
+  "blockedUsersTitle": "Blocked users",
+  "blockedUsersEmpty": "No blocked user.",
+  "blockedUnblock": "Unblock",
+  "blockedUnblockFailed": "Unblock failed. Try again.",
+  "miniProfileUnavailable": "Profile unavailable.",
+  "miniProfileBlockedNote": "You blocked this rider: unblock them to follow again.",
+  "miniProfileUpdateFailed": "Update failed. Try again.",
+  "miniProfileFollowersCaption": "FOLLOWERS",
+  "miniProfileFollowingCaption": "FOLLOWING",
+  "miniProfileBlockedCaption": "BLOCKED USER",
+  "miniProfileFollowCaption": "FOLLOW",
+  "miniProfileFollowingButtonCaption": "FOLLOWING",
+  "reportReasonSpam": "Spam",
+  "reportReasonAbuse": "Abusive behaviour",
+  "reportReasonFakeData": "Fake data",
+  "reportReasonOther": "Other",
+  "reportFailed": "Report failed. Try again.",
+  "blockFailed": "Block failed. Try again.",
+  "reportSent": "Report sent.",
+  "blockUserTitle": "Block user",
+  "blockUserBody": "You won't see their content any more. You can unblock them later from Profile → Blocked users.",
+  "commonBlock": "Block",
+  "userBlocked": "User blocked.",
+  "reportBlockActionsCaption": "ACTIONS",
+  "reportUser": "Report",
+  "reportReasonCaption": "REPORT REASON",
+  "routeNotFound": "Page not found.",
+  "routeGoHome": "Home",
+  "postCommentsCaption": "{n, plural, =1{1 COMMENT} other{{n} COMMENTS}}",
+  "@postCommentsCaption": {
+    "description": "Header above the comment list, caption style: already uppercase. The natural-case form (postComments) is the one the screen reader speaks.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "toleranceNoteHeadline": "MEASUREMENT NOTE — always on screen, never hidden:",
+  "@toleranceNoteHeadline": {
+    "description": "Headline of the measurement footnote (ui-spec §2), caption style: already uppercase."
+  },
+  "toleranceNoteBody": "Watch GPS at about {gpsHz} Hz + IMU at {imuHz} Hz, aggregated into {windowS} s windows. Heights, airtimes and speeds are estimates from these samples: tolerance is not published yet — it will be measured against reference sessions before it appears here.",
+  "@toleranceNoteBody": {
+    "description": "Body of the measurement footnote. The three numbers come from domain/measurement_profile.dart, never from the mockup (N221).",
+    "placeholders": {
+      "gpsHz": {
+        "type": "int"
+      },
+      "imuHz": {
+        "type": "int"
+      },
+      "windowS": {
+        "type": "int"
+      }
+    }
+  },
+  "toleranceNoteInline": "Watch GPS ~{gpsHz} Hz + IMU {imuHz} Hz. Tolerance not yet measured.",
+  "@toleranceNoteInline": {
+    "placeholders": {
+      "gpsHz": {
+        "type": "int"
+      },
+      "imuHz": {
+        "type": "int"
+      }
+    }
+  },
+  "jumpArcNoteDecorative": "Stylised arc from measured height and airtime — not a sensor trace. Shaded band is decorative, not a measurement band — tolerance not yet measured.",
+  "jumpArcNoteTolerance": "Stylised arc from measured height and airtime — not a sensor trace. Shaded band = {tolerance} m tolerance.",
+  "@jumpArcNoteTolerance": {
+    "description": "Same note once the field test (E13) has measured kJumpHeightToleranceM. {tolerance} arrives already carrying its plus-minus sign.",
+    "placeholders": {
+      "tolerance": {
+        "type": "String"
+      }
+    }
+  },
+  "coachPrivacyNote": "Coach only reads your own session data and gear. It never sees other riders' private sessions."
 }

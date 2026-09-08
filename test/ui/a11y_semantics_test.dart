@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/domain/community_models.dart';
 import 'package:kite/domain/weather_utils.dart';
 import 'package:kite/ui/foundation/tokens.dart';
@@ -10,6 +11,8 @@ import 'package:kite/ui/foundation/widgets/kite_semantics.dart';
 import 'package:kite/ui/foundation/widgets/metric_tile.dart';
 import 'package:kite/ui/foundation/widgets/mono_label.dart';
 import 'package:kite/ui/foundation/widgets/wind_rose.dart';
+
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 const KiteColors _colors = KiteColors.dark;
 
@@ -131,9 +134,9 @@ void main() {
         ),
       ),
     );
-    expect(tester.getSemantics(find.text('History')), isSemantics(isHeader: true));
-    expect(tester.getSemantics(find.text('SETTINGS')), isSemantics(isHeader: true));
-    expect(tester.getSemantics(find.text('FOIL TIME')), isSemantics(isHeader: false));
+    expect(tester.getSemantics(find.text(_en.historyTitle)), isSemantics(isHeader: true));
+    expect(tester.getSemantics(find.text(_en.profileSettingsCaption)), isSemantics(isHeader: true));
+    expect(tester.getSemantics(find.text(_en.metricFoilTime)), isSemantics(isHeader: false));
     handle.dispose();
   });
 

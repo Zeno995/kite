@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../data/community/profile_repository.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
@@ -49,6 +50,7 @@ class _RiderSearchScreenState extends ConsumerState<RiderSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     final bool offline = ref.watch(profileRepositoryProvider) == null;
     final AsyncValue<List<Profile>> results = (_query.length < 2 || offline)
@@ -56,13 +58,13 @@ class _RiderSearchScreenState extends ConsumerState<RiderSearchScreen> {
         : ref.watch(profileSearchProvider(_query));
     final List<Profile> riders = results.valueOrNull ?? const [];
     final String status = offline
-        ? 'Serve una connessione per cercare rider.'
+        ? l10n.riderSearchOffline
         : _query.length < 2
-        ? 'Cerca un rider per nome o username.'
+        ? l10n.riderSearchEmptyPrompt
         : results.hasError
-        ? 'Ricerca non riuscita. Riprova.'
+        ? l10n.riderSearchError
         : (riders.isEmpty && !results.isLoading)
-        ? 'Nessun rider trovato.'
+        ? l10n.riderSearchNoResults
         : '';
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -78,7 +80,7 @@ class _RiderSearchScreenState extends ConsumerState<RiderSearchScreen> {
                   onTap: () => context.canPop() ? context.pop() : context.go(KiteRoutes.feed),
                 ),
                 const SizedBox(width: 4),
-                Text('Cerca rider', style: KiteText.titleLg(color: colors.textPrimary)),
+                Text(l10n.riderSearchTitle, style: KiteText.titleLg(color: colors.textPrimary)),
               ]),
               const SizedBox(height: KiteSpacing.s4),
               Container(
@@ -102,7 +104,7 @@ class _RiderSearchScreenState extends ConsumerState<RiderSearchScreen> {
                       decoration: InputDecoration(
                         isDense: true,
                         border: InputBorder.none,
-                        hintText: 'Nome o @username',
+                        hintText: l10n.riderSearchHint,
                         hintStyle: TextStyle(
                           fontFamily: 'Archivo',
                           fontSize: 13.5,
@@ -166,7 +168,12 @@ class RiderRow extends StatelessWidget {
             children: [
               Text(profile.displayLabel, style: KiteText.body(color: colors.textPrimary)),
               if (profile.username != null)
-                Text('@${profile.username}', style: KiteText.note(color: colors.textTertiary)),
+                Text(
+                  AppLocalizations.of(
+                    context,
+                  ).riderUsernameHandle(profile.username!),
+                  style: KiteText.note(color: colors.textTertiary),
+                ),
             ],
           ),
         ),

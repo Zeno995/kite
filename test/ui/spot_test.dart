@@ -225,7 +225,7 @@ void main() {
       await tester.pumpWidget(_wrap(_kSpotUuid, prefs));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Serve una connessione per questo spot'), findsOneWidget);
+      expect(find.text(_en.spotOffline), findsOneWidget);
     });
 
     testWidgets('unknown spot id: shows the not-found status message', (tester) async {
@@ -241,7 +241,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Spot non trovato.'), findsOneWidget);
+      expect(find.text(_en.spotNotFound), findsOneWidget);
     });
 
     testWidgets('errore di rete sullo spot: messaggio dedicato + RIPROVA che ricarica (A9)', (tester) async {
@@ -258,11 +258,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Impossibile caricare lo spot.'), findsOneWidget);
-      expect(find.text('Spot non trovato.'), findsNothing);
+      expect(find.text(_en.spotLoadError), findsOneWidget);
+      expect(find.text(_en.spotNotFound), findsNothing);
 
       api.failNext = false;
-      await tester.tap(find.text('RIPROVA'));
+      await tester.tap(find.text(_en.commonRetryCaption));
       await tester.pumpAndSettle();
 
       expect(find.text('Lo Stagnone'), findsWidgets);
@@ -279,7 +279,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Spot non trovato.'), findsOneWidget);
+      expect(find.text(_en.spotNotFound), findsOneWidget);
     });
   });
 
@@ -355,7 +355,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('BEST WINDOW 17:00–18:00'), findsOneWidget);
+      expect(find.text(_en.homeBestWindowCaption('17:00', '18:00')), findsOneWidget);
     });
 
     testWidgets('marks HOME SPOT when the spot id matches the saved home spot pref', (tester) async {
@@ -375,7 +375,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('HOME SPOT'), findsOneWidget);
+      expect(find.text(_en.homeSpotCaption), findsOneWidget);
       expect(find.text('SPOT'), findsNothing);
     });
 
@@ -397,7 +397,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('SPOT'), findsOneWidget);
-      expect(find.text('HOME SPOT'), findsNothing);
+      expect(find.text(_en.homeSpotCaption), findsNothing);
     });
 
     testWidgets('no country on the spot row: caption falls back to the honest "—", never fabricated', (
@@ -443,7 +443,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Lo Stagnone'), findsOneWidget);
-      expect(find.textContaining('Meteo non disponibile'), findsWidgets);
+      expect(find.text(_en.homeWeatherUnavailable), findsWidgets);
       expect(find.text('22'), findsNothing);
     });
 
@@ -471,14 +471,14 @@ void main() {
       await tester.pump();
 
       expect(find.text('Lo Stagnone'), findsOneWidget);
-      expect(find.text('Caricamento…'), findsNWidgets(2)); // hero + card previsioni
-      expect(find.text('Meteo non disponibile'), findsNothing);
+      expect(find.text(_en.homeWeatherLoading), findsNWidgets(2)); // hero + card previsioni
+      expect(find.text(_en.homeWeatherUnavailable), findsNothing);
 
       weatherApi.gate.complete(WeatherPayload.empty);
       await tester.pumpAndSettle();
 
-      expect(find.text('Caricamento…'), findsNothing);
-      expect(find.text('Meteo non disponibile'), findsNWidgets(2));
+      expect(find.text(_en.homeWeatherLoading), findsNothing);
+      expect(find.text(_en.homeWeatherUnavailable), findsNWidgets(2));
     });
 
     testWidgets('switching the TOMORROW day tab swaps the forecast bar data to the real bucketed hours', (
@@ -516,7 +516,7 @@ void main() {
 
       final ForecastBars after = tester.widget<ForecastBars>(find.byType(ForecastBars));
       expect(after.values, isNot(equals(before.values)));
-      expect(find.text('TOMORROW · KT'), findsOneWidget);
+      expect(find.text(_en.spotDayKtCaption(_en.spotDayTomorrow)), findsOneWidget);
     });
 
     testWidgets('renders the verbatim OSM attribution footer', (tester) async {
@@ -576,9 +576,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('FORECAST NOW'), findsOneWidget);
+      expect(find.text(_en.spotForecastNowCaption), findsOneWidget);
       expect(find.text('NOW'), findsNothing);
-      expect(find.text('Open-Meteo model · not a live station'), findsOneWidget);
+      expect(find.text(_en.spotForecastProvenance), findsOneWidget);
     });
 
     testWidgets(
@@ -601,8 +601,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('JOIN'), findsNothing);
-        expect(find.text('Today at this spot'), findsNothing);
+        expect(find.text(_en.spotJoinCaption), findsNothing);
+        expect(find.text(_en.spotTodayCaption), findsNothing);
       },
     );
   });
@@ -636,7 +636,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('JOIN'), findsOneWidget);
+      expect(find.text(_en.spotJoinCaption), findsOneWidget);
       expect(find.text(_en.spotMembers(0)), findsOneWidget);
       // "Lo Stagnone" is both the header title and the group card title —
       // exactly 2 (contract: "nome = nome spot").
@@ -652,7 +652,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('JOIN'));
+      await tester.tap(find.text(_en.spotJoinCaption));
       await tester.pumpAndSettle();
 
       expect(
@@ -675,10 +675,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('JOIN'));
+      await tester.tap(find.text(_en.spotJoinCaption));
       await tester.pumpAndSettle();
 
-      expect(find.text('LEAVE'), findsOneWidget);
+      expect(find.text(_en.spotLeaveCaption), findsOneWidget);
       expect(find.text(_en.spotMembers(1)), findsOneWidget);
       expect(groupApi.groupsBySpot[_kSpotUuid], isNotNull);
     });
@@ -699,12 +699,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('JOIN'));
+        await tester.tap(find.text(_en.spotJoinCaption));
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('Impossibile unirsi al gruppo. Riprova.'), findsOneWidget);
-        expect(find.text('JOIN'), findsOneWidget);
+        expect(find.text(_en.spotJoinFailed), findsOneWidget);
+        expect(find.text(_en.spotJoinCaption), findsOneWidget);
         expect(groupApi.groupsBySpot[_kSpotUuid], isNull);
       },
     );
@@ -726,13 +726,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('LEAVE'), findsOneWidget);
+      expect(find.text(_en.spotLeaveCaption), findsOneWidget);
       expect(find.text(_en.spotMembers(2)), findsOneWidget);
 
-      await tester.tap(find.text('LEAVE'));
+      await tester.tap(find.text(_en.spotLeaveCaption));
       await tester.pumpAndSettle();
 
-      expect(find.text('JOIN'), findsOneWidget);
+      expect(find.text(_en.spotJoinCaption), findsOneWidget);
       expect(find.text(_en.spotMembers(1)), findsOneWidget);
     });
 
@@ -754,13 +754,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('LEAVE'), findsOneWidget);
-        await tester.tap(find.text('LEAVE'));
+        expect(find.text(_en.spotLeaveCaption), findsOneWidget);
+        await tester.tap(find.text(_en.spotLeaveCaption));
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('Impossibile lasciare il gruppo. Riprova.'), findsOneWidget);
-        expect(find.text('LEAVE'), findsOneWidget);
+        expect(find.text(_en.spotLeaveFailed), findsOneWidget);
+        expect(find.text(_en.spotLeaveCaption), findsOneWidget);
         expect(find.text(_en.spotMembers(1)), findsOneWidget);
       },
     );

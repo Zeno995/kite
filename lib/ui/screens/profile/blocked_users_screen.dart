@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/kite_log.dart';
 import '../../../data/community/feed_providers.dart' show unblockUserAndRefreshFeed;
 import '../../../data/community/profile_repository.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
@@ -31,10 +33,13 @@ class _BlockedUsersScreenState extends ConsumerState<BlockedUsersScreen> {
     try {
       await unblockUserAndRefreshFeed(ref, id);
     } catch (e, st) {
-      debugPrintStack(stackTrace: st, label: 'unblock: $e');
+      KiteLog.w('block', 'sblocco di $id fallito', error: e, stackTrace: st);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Sblocco non riuscito. Riprova.', style: KiteText.note(color: context.kiteColors.textPrimary)),
+          content: Text(
+            AppLocalizations.of(context).blockedUnblockFailed,
+            style: KiteText.note(color: context.kiteColors.textPrimary),
+          ),
           backgroundColor: context.kiteColors.bgRaised,
         ));
       }
@@ -45,6 +50,7 @@ class _BlockedUsersScreenState extends ConsumerState<BlockedUsersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     final AsyncValue<List<Profile>> blocked = ref.watch(blockedProfilesProvider);
     return Scaffold(
@@ -58,19 +64,19 @@ class _BlockedUsersScreenState extends ConsumerState<BlockedUsersScreen> {
               Row(children: [
                 BackChevron(colors: colors, onTap: () => context.canPop() ? context.pop() : context.go(KiteRoutes.profile)),
                 const SizedBox(width: 4),
-                Text('Utenti bloccati', style: KiteText.titleLg(color: colors.textPrimary)),
+                Text(l10n.blockedUsersTitle, style: KiteText.titleLg(color: colors.textPrimary)),
               ]),
               const SizedBox(height: KiteSpacing.s5),
               Expanded(
                 child: blocked.when(
                   loading: () => Center(child: CircularProgressIndicator(color: colors.signal)),
                   error: (Object e, StackTrace st) => Column(children: [
-                    Text('Impossibile caricare la lista.', style: KiteText.note(color: colors.textTertiary)),
+                    Text(l10n.followListLoadError, style: KiteText.note(color: colors.textTertiary)),
                     const SizedBox(height: KiteSpacing.s3),
-                    KiteOutlineButton(colors: colors, label: 'Riprova', onPressed: () => ref.invalidate(blockedProfilesProvider)),
+                    KiteOutlineButton(colors: colors, label: l10n.commonRetry, onPressed: () => ref.invalidate(blockedProfilesProvider)),
                   ]),
                   data: (List<Profile> list) => list.isEmpty
-                      ? Text('Nessun utente bloccato.', style: KiteText.note(color: colors.textTertiary))
+                      ? Text(l10n.blockedUsersEmpty, style: KiteText.note(color: colors.textTertiary))
                       : ListView.separated(
                           itemCount: list.length,
                           separatorBuilder: (_, _) => const SizedBox(height: KiteSpacing.s2),
@@ -86,7 +92,7 @@ class _BlockedUsersScreenState extends ConsumerState<BlockedUsersScreen> {
                                 TextButton(
                                   key: ValueKey('blocked-unblock-${p.id}'),
                                   onPressed: _busy.contains(p.id) ? null : () => _unblock(p.id),
-                                  child: Text('Sblocca', style: KiteText.body(color: colors.signal)),
+                                  child: Text(l10n.blockedUnblock, style: KiteText.body(color: colors.signal)),
                                 ),
                               ]),
                             );

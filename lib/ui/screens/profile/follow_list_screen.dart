@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../data/community/profile_repository.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
@@ -27,6 +28,7 @@ final class FollowListScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     final FutureProviderFamily<List<Profile>, String> family =
         followers ? followersProvider : followingProvider;
@@ -46,7 +48,9 @@ final class FollowListScreen extends ConsumerWidget {
                 ),
                 const SizedBox(width: 4),
                 Text(
-                  followers ? 'Follower' : 'Following',
+                  followers
+                      ? l10n.followListFollowersTitle
+                      : l10n.followListFollowingTitle,
                   style: KiteText.titleLg(color: colors.textPrimary),
                 ),
               ]),
@@ -55,16 +59,16 @@ final class FollowListScreen extends ConsumerWidget {
                 child: list.when(
                   loading: () => Center(child: CircularProgressIndicator(color: colors.signal)),
                   error: (Object e, StackTrace st) => Column(children: [
-                    Text('Impossibile caricare la lista.', style: KiteText.note(color: colors.textTertiary)),
+                    Text(l10n.followListLoadError, style: KiteText.note(color: colors.textTertiary)),
                     const SizedBox(height: KiteSpacing.s3),
                     KiteOutlineButton(
                       colors: colors,
-                      label: 'Riprova',
+                      label: l10n.commonRetry,
                       onPressed: () => ref.invalidate(family(userId)),
                     ),
                   ]),
                   data: (List<Profile> riders) => riders.isEmpty
-                      ? Text('Nessuno, per ora.', style: KiteText.note(color: colors.textTertiary))
+                      ? Text(l10n.followListEmpty, style: KiteText.note(color: colors.textTertiary))
                       : ListView.separated(
                           itemCount: riders.length,
                           separatorBuilder: (_, _) => const SizedBox(height: KiteSpacing.s2),

@@ -95,7 +95,11 @@ class ForecastBars extends StatelessWidget {
               border: Border.all(color: colors.signal.withValues(alpha: 0.4)),
               borderRadius: BorderRadius.circular(KiteRadii.r1),
             ),
-            child: MonoLabel(bestWindowLabel!, color: colors.signal),
+            child: MonoLabel(
+                bestWindowLabel!,
+                color: colors.signal,
+                uppercase: false,
+              ),
           ),
         ],
       ],

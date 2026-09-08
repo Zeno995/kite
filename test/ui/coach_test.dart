@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kite/data/mock/mock_data.dart';
 import 'package:kite/ui/screens/coach/coach_chat_screen.dart';
@@ -8,6 +9,8 @@ import 'package:kite/ui/screens/coach/coach_screen.dart';
 import 'package:kite/ui/shell/router.dart';
 
 import '../support/pump_localized.dart';
+
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 /// Pure MOCK (ui-spec §3 8.1/8.2) — every value comes from
 /// `data/mock/mock_providers.dart`'s `Provider`s, none of which touch the
@@ -43,9 +46,9 @@ void main() {
       await tester.pumpWidget(_wrap(const CoachScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('Coach'), findsOneWidget);
+      expect(find.text(_en.coachTitle), findsOneWidget);
       expect(find.text('3 NEW INSIGHTS FROM 14 SESSIONS'), findsOneWidget);
-      expect(find.text('PRO'), findsOneWidget);
+      expect(find.text(_en.coachProBadge), findsOneWidget);
     });
 
     testWidgets('renders the Detected Pattern card headline + comparison bars', (
@@ -63,7 +66,7 @@ void main() {
       expect(find.text('TOESIDE'), findsOneWidget);
       expect(find.text('C · 2.9G'), findsOneWidget);
       expect(find.text('SEE THE 6 CLIPS'), findsOneWidget);
-      expect(find.text('DISMISS'), findsOneWidget);
+      expect(find.text(_en.coachDismissCta), findsOneWidget);
     });
 
     testWidgets('renders the Progression card headline', (tester) async {
@@ -106,7 +109,7 @@ void main() {
       await tester.pumpWidget(_wrap(const CoachScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('ANTEPRIMA · COACH IN ARRIVO'), findsOneWidget);
+      expect(find.text(_en.coachPreviewBanner), findsOneWidget);
     });
 
     testWidgets('the sticky ASK THE COACH CTA pushes the chat screen', (
@@ -119,7 +122,7 @@ void main() {
       await tester.tap(find.text('✦ ASK THE COACH'));
       await tester.pumpAndSettle();
 
-      expect(find.text('READING YOUR LAST 14 SESSIONS'), findsOneWidget);
+      expect(find.text(_en.coachChatReadingCaption(14)), findsOneWidget);
       expect(
         find.text('Perché ieri il foil time è calato nel finale?'),
         findsOneWidget,
@@ -134,7 +137,7 @@ void main() {
       await tester.pumpWidget(_wrap(const CoachChatScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('READING YOUR LAST 14 SESSIONS'), findsOneWidget);
+      expect(find.text(_en.coachChatReadingCaption(14)), findsOneWidget);
       expect(
         find.text('Perché ieri il foil time è calato nel finale?'),
         findsOneWidget,
@@ -147,7 +150,7 @@ void main() {
       await tester.pumpWidget(_wrap(const CoachChatScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('FOIL TIME PER 15 MIN'), findsOneWidget);
+      expect(find.text(_en.coachChatFoilPer15Caption), findsOneWidget);
       expect(
         find.textContaining('un\'ala più grande o un foil con più portanza'),
         findsOneWidget,
@@ -169,7 +172,7 @@ void main() {
       await tester.pumpWidget(_wrap(const CoachChatScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text(mockCoachPrivacyNote), findsOneWidget);
+      expect(find.text(_en.coachPrivacyNote), findsOneWidget);
     });
 
     testWidgets('shows the required ANTEPRIMA mock-preview banner', (
@@ -178,7 +181,7 @@ void main() {
       await tester.pumpWidget(_wrap(const CoachChatScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('ANTEPRIMA · COACH IN ARRIVO'), findsOneWidget);
+      expect(find.text(_en.coachPreviewBanner), findsOneWidget);
     });
 
     testWidgets('tapping a suggested chip appends an ephemeral exchange', (
@@ -189,7 +192,7 @@ void main() {
 
       const String chip = 'Which wing should I buy?';
       expect(find.text(chip), findsOneWidget);
-      expect(find.text('Coach is thinking… (arrivo in fase 3)'), findsNothing);
+      expect(find.text(_en.coachChatThinking), findsNothing);
 
       // The chip row sits below the fold at `flutter_test`'s default 800×600
       // surface (same reasoning `jump_replay_test.dart` documents for its
@@ -202,7 +205,7 @@ void main() {
       // same text — 2 instances total.
       expect(find.text(chip), findsNWidgets(2));
       expect(
-        find.text('Coach is thinking… (arrivo in fase 3)'),
+        find.text(_en.coachChatThinking),
         findsOneWidget,
       );
     });
@@ -219,7 +222,7 @@ void main() {
 
       expect(find.text('Test question?'), findsOneWidget);
       expect(
-        find.text('Coach is thinking… (arrivo in fase 3)'),
+        find.text(_en.coachChatThinking),
         findsOneWidget,
       );
     });

@@ -73,6 +73,7 @@ final class SessionDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     final AsyncValue<SessionDetail?> detailAsync = ref.watch(
       sessionDetailProvider(sessionId),
@@ -86,13 +87,13 @@ final class SessionDetailScreen extends ConsumerWidget {
               Center(child: CircularProgressIndicator(color: colors.signal)),
           error: (error, stack) => _StatusMessage(
             colors: colors,
-            message: 'Could not load this session.',
+            message: l10n.sessionErrorLoad,
           ),
           data: (SessionDetail? detail) {
             if (detail == null) {
               return _StatusMessage(
                 colors: colors,
-                message: 'Session not found.',
+                message: l10n.sessionNotFound,
               );
             }
             return _SessionDetailBody(sessionId: sessionId, detail: detail);
@@ -149,6 +150,7 @@ class _SessionDetailBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     final List<SessionListItem> allSessions =
         ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
@@ -195,12 +197,15 @@ class _SessionDetailBody extends ConsumerWidget {
         sessionId,
       );
       pbLabel = previousBest == null
-          ? 'New PB'
-          : 'New PB +${(bestJump.heightM - previousBest).toStringAsFixed(2)} M';
+          ? l10n.sessionNewPbCaption
+          : l10n.sessionNewPbDeltaCaption(
+              (bestJump.heightM - previousBest).toStringAsFixed(2),
+            );
     }
 
     final UnitFormat units = ref.watch(unitsProvider);
     final List<Widget> tiles = _metricTiles(
+      l10n: l10n,
       sport: detail.sport,
       metrics: detail.metrics,
       colors: colors,
@@ -307,6 +312,7 @@ class _SessionDetailBody extends ConsumerWidget {
                 ToleranceNote.inline(
                   colors: colors,
                   text: windProvenanceNote(
+                    l10n,
                     detail.metrics.wind,
                     conditions: detail.conditions,
                   ),
@@ -394,16 +400,19 @@ double? _previousBestExcluding(
   return best;
 }
 
-String _dateCaption(Locale locale, DateTime startedAt, int durationS) {
+String _dateCaption(
+  AppLocalizations l10n,
+  Locale locale,
+  DateTime startedAt,
+  int durationS,
+) {
   final DateTime end = startedAt.add(Duration(seconds: durationS));
-  return '${KiteFormat.dayMonth(locale, startedAt)} · '
-      '${KiteFormat.hm(startedAt)}–${KiteFormat.hm(end)} · ${_durationLabel(durationS)}';
-}
-
-String _durationLabel(int durationS) {
-  final int h = durationS ~/ 3600;
-  final int m = (durationS % 3600) ~/ 60;
-  return '${h}H${m.toString().padLeft(2, '0')}';
+  return l10n.sessionDateCaption(
+    KiteFormat.dayMonth(locale, startedAt),
+    KiteFormat.hm(startedAt),
+    KiteFormat.hm(end),
+    l10n.duration(durationS),
+  );
 }
 
 String _gearCaption(List<GearRow> gear) {
@@ -428,21 +437,25 @@ String _gearCaption(List<GearRow> gear) {
 /// conosciamo — è lì sopra — ma non è stato applicato alle manovre di
 /// questa sessione» (sessione pubblicata prima dell'arricchimento, quindi
 /// immutabile, o backfill non ancora passato).
-String windProvenanceNote(SessionWind? wind, {SessionConditions? conditions}) {
+String windProvenanceNote(
+  AppLocalizations l10n,
+  SessionWind? wind, {
+  SessionConditions? conditions,
+}) {
   if (wind == null) {
     if (conditions != null) {
-      return 'Wind ${conditions.dirDeg}° (${conditions.dirLabel}) '
-          '${conditions.windKn} kt logged for this session, but not applied '
-          'to its turns: turns are counted, not classified.';
+      return l10n.sessionWindNotAppliedNote(
+        conditions.dirDeg,
+        conditions.dirLabel,
+        conditions.windKn,
+      );
     }
-    return 'Wind unknown for this session: turns are counted, not classified.';
+    return l10n.sessionWindUnknownNote;
   }
   final int deg = wind.fromDeg.round() % 360;
   return switch (wind.source) {
-    WindSource.forecast =>
-      'Wind $deg° from the spot forecast at session time.',
-    WindSource.forecastAxis =>
-      'Wind $deg° — spot forecast, refined with this session\'s sailing axis.',
+    WindSource.forecast => l10n.sessionWindForecastNote(deg),
+    WindSource.forecastAxis => l10n.sessionWindForecastAxisNote(deg),
   };
 }
 
@@ -453,6 +466,7 @@ String windProvenanceNote(SessionWind? wind, {SessionConditions? conditions}) {
 /// `sport == Sport.wing`). Top speed (+ delta vs the previous session, any
 /// sport) is shared by both.
 List<Widget> _metricTiles({
+  required AppLocalizations l10n,
   required Sport sport,
   required SessionMetrics metrics,
   required KiteColors colors,
@@ -460,7 +474,7 @@ List<Widget> _metricTiles({
   required UnitFormat units,
 }) {
   final String topSpeed = units.speedMs(metrics.speed.maxSpeedMs);
-  final String speedLabel = 'Top speed ${units.speedUnit.toLowerCase()}';
+  final String speedLabel = l10n.metricTopSpeedCaption(units.speedUnit);
   final Widget speedTile = topSpeedDeltaKt == null
       ? MetricTile.plain(colors: colors, value: topSpeed, label: speedLabel)
       : MetricTile.delta(
@@ -485,10 +499,12 @@ List<Widget> _metricTiles({
       final int foilTimeS = foil.foilTimeS;
       foilValue =
           '${foilTimeS ~/ 60}:${(foilTimeS % 60).toString().padLeft(2, '0')}';
-      foilLabel = 'Foil time · ${(foil.foilRatio * 100).round()}%';
+      foilLabel = l10n.metricFoilTimeRatioCaption(
+        (foil.foilRatio * 100).round(),
+      );
     } else {
       foilValue = '—';
-      foilLabel = 'Foil time · —';
+      foilLabel = l10n.metricFoilTimeUnknownCaption;
     }
 
     // Pump rate normalizzato sul tempo in movimento *misurato* (i secondi
@@ -513,7 +529,9 @@ List<Widget> _metricTiles({
             .where((Maneuver m) => m.kind == ManeuverKind.gybe)
             .toList()
         : metrics.maneuvers;
-    final String turnLabel = classified ? 'Gybes landed' : 'Turns landed';
+    final String turnLabel = classified
+        ? l10n.metricGybesLandedCaption
+        : l10n.metricTurnsLandedCaption;
     // A52: una manovra senza velocità di uscita non è né riuscita né
     // fallita — fuori dal denominatore, non contata come fallimento.
     final List<Maneuver> judged =
@@ -525,7 +543,11 @@ List<Widget> _metricTiles({
     return [
       MetricTile.plain(colors: colors, value: foilValue, label: foilLabel),
       speedTile,
-      MetricTile.plain(colors: colors, value: pumpValue, label: 'Pump / min'),
+      MetricTile.plain(
+        colors: colors,
+        value: pumpValue,
+        label: l10n.metricPumpPerMinCaption,
+      ),
       MetricTile.progress(
         colors: colors,
         value: totalTurns == 0 ? '—' : '${(turnRatio * 100).round()}',
@@ -552,12 +574,16 @@ List<Widget> _metricTiles({
   final int cleanPct = (cleanRatio * 100).round();
 
   return [
-    MetricTile.plain(colors: colors, value: '${jumps.length}', label: 'Jumps'),
+    MetricTile.plain(
+      colors: colors,
+      value: '${jumps.length}',
+      label: l10n.metricJumpsCaption,
+    ),
     speedTile,
     MetricTile.plain(
       colors: colors,
       value: jumps.isEmpty ? '—' : avgHeight.toStringAsFixed(2),
-      label: 'Avg height m',
+      label: l10n.metricAvgHeightCaption(units.heightUnit),
     ),
     MetricTile.progress(
       colors: colors,
@@ -565,7 +591,7 @@ List<Widget> _metricTiles({
       unit: jumps.isEmpty ? null : '%',
       fraction: '$cleanCount/${jumps.length}',
       progress: cleanRatio,
-      label: 'Clean landings',
+      label: l10n.metricCleanLandingsCaption,
     ),
   ];
 }
@@ -605,7 +631,7 @@ class _Header extends StatelessWidget {
     final String? name = spotName;
     final String title = (name != null && name.trim().isNotEmpty)
         ? name
-        : 'Unnamed spot';
+        : l10n.sessionUnnamedSpot;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -622,8 +648,11 @@ class _Header extends StatelessWidget {
                   BackChevron(colors: colors, onTap: onBack, size: 26),
                   const SizedBox(width: 8),
                   MonoLabel(
-                    ordinal == null ? 'Session' : 'Session $ordinal',
+                    ordinal == null
+                        ? l10n.sessionCaption
+                        : l10n.sessionOrdinalCaption(ordinal!),
                     color: colors.textTertiary,
+                    uppercase: false,
                   ),
                 ],
               ),
@@ -636,7 +665,12 @@ class _Header extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                _dateCaption(Localizations.localeOf(context), startedAt, durationS),
+                _dateCaption(
+                  l10n,
+                  Localizations.localeOf(context),
+                  startedAt,
+                  durationS,
+                ),
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,
@@ -834,7 +868,7 @@ class _MapPlateState extends State<_MapPlate> {
           else
             Center(
               child: Text(
-                'No GPS track',
+                l10n.sessionNoGpsTrack,
                 style: KiteText.note(color: colors.textTertiary),
               ),
             ),
@@ -846,7 +880,10 @@ class _MapPlateState extends State<_MapPlate> {
                 colors: colors,
                 // Trailing `▲` glyph — ui-spec §3 3.1's mockup literal for
                 // this pill.
-                text: '$distanceLabel · ${l10n.sessionJumps(jumpCount)} ▲',
+                text: l10n.sessionMapPillCaption(
+                  distanceLabel,
+                  l10n.sessionJumps(jumpCount),
+                ),
               ),
             ),
             Positioned(
@@ -856,7 +893,7 @@ class _MapPlateState extends State<_MapPlate> {
                 children: [
                   _ToggleChip(
                     colors: colors,
-                    label: 'SPEED',
+                    label: l10n.mapModeSpeedCaption,
                     active: _mode == _MapMode.speed,
                     onTap: () => setState(() => _mode = _MapMode.speed),
                   ),
@@ -867,7 +904,7 @@ class _MapPlateState extends State<_MapPlate> {
                     const SizedBox(width: 6),
                     _ToggleChip(
                       colors: colors,
-                      label: 'FOIL',
+                      label: l10n.mapModeFoilCaption,
                       active: _mode == _MapMode.foil,
                       onTap: () => setState(() => _mode = _MapMode.foil),
                     ),
@@ -1179,13 +1216,15 @@ class _BestJumpRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final String hm = KiteFormat.hm(takeoffAt);
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Flexible(
           child: MonoLabel(
-            'Best jump · #$index · $hm',
+            l10n.sessionBestJumpCaption(index, hm),
+            uppercase: false,
             color: colors.textTertiary,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -1196,6 +1235,7 @@ class _BestJumpRow extends StatelessWidget {
           Flexible(
             child: MonoLabel(
               pbLabel!,
+              uppercase: false,
               color: colors.signal,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -1280,7 +1320,8 @@ class _HeroJumpCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 7),
                         MonoLabel(
-                          'Height ${units.heightUnit.toLowerCase()}',
+                          l10n.metricHeightUnitCaption(units.heightUnit),
+                          uppercase: false,
                           color: colors.textMuted,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1321,7 +1362,8 @@ class _HeroJumpCard extends StatelessWidget {
                             ),
                             const SizedBox(height: 4),
                             MonoLabel(
-                              'Airtime s',
+                              l10n.metricAirtimeSecondsCaption,
+                              uppercase: false,
                               color: colors.textTertiary,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1344,7 +1386,8 @@ class _HeroJumpCard extends StatelessWidget {
                             ),
                             const SizedBox(height: 4),
                             MonoLabel(
-                              'Landing',
+                              l10n.metricLandingCaption,
+                              uppercase: false,
                               color: colors.textTertiary,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1369,7 +1412,7 @@ class _HeroJumpCard extends StatelessWidget {
                         onTap: onReplay,
                         child: Center(
                           child: Text(
-                            '▶ REPLAY',
+                            l10n.sessionReplayCta,
                             style: TextStyle(
                               fontFamily: 'IBMPlexMono',
                               fontWeight: FontWeight.w600,
@@ -1422,10 +1465,9 @@ class _EmptyJumpsCard extends StatelessWidget {
   /// "nessun salto": va detto, con il motivo e senza inventare un numero.
   final int jumpsWithoutHeight;
 
-  String get _jumpWord => jumpsWithoutHeight == 1 ? 'jump' : 'jumps';
-
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final bool measured = jumpsWithoutHeight == 0;
     return KiteCard(
       colors: colors,
@@ -1437,15 +1479,15 @@ class _EmptyJumpsCard extends StatelessWidget {
             children: [
               Text(
                 measured
-                    ? 'No jumps this session'
-                    : '$jumpsWithoutHeight $_jumpWord · height not measured',
+                    ? l10n.sessionNoJumps
+                    : l10n.sessionJumpsWithoutHeight(jumpsWithoutHeight),
                 textAlign: TextAlign.center,
                 style: KiteText.note(color: colors.textTertiary),
               ),
               if (!measured) ...[
                 const SizedBox(height: 6),
                 Text(
-                  'Enable Motion & Fitness on the watch to measure height',
+                  l10n.sessionEnableMotionFitness,
                   textAlign: TextAlign.center,
                   style: KiteText.note(color: colors.textTertiary),
                 ),
@@ -1488,8 +1530,11 @@ void _showJumpsSheet(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 MonoLabel(
-                  'All ${jumps.length} jumps',
+                  AppLocalizations.of(
+                    sheetContext,
+                  ).sessionAllJumps(jumps.length),
                   color: colors.textMuted,
+                  uppercase: false,
                 ),
                 const SizedBox(height: KiteSpacing.s4),
                 // `Flexible` + `ListView`: la lista prende lo spazio che
@@ -1643,6 +1688,7 @@ class _UpwindRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final UpwindStats? u = upwind;
     // Stessa regola del motore: `UpwindStats.isReliable` è l'unica soglia di
     // onestà della bolina, condivisa fra persistenza e visualizzazione.
@@ -1653,7 +1699,7 @@ class _UpwindRow extends StatelessWidget {
           child: MetricTile.plain(
             colors: colors,
             value: measured ? (u.vmgMs * kMsToKt).toStringAsFixed(1) : '—',
-            label: 'Upwind VMG kt',
+            label: l10n.metricUpwindVmgCaption,
           ),
         ),
         const SizedBox(width: KiteSpacing.s2),
@@ -1661,7 +1707,7 @@ class _UpwindRow extends StatelessWidget {
           child: MetricTile.plain(
             colors: colors,
             value: measured ? '${u.avgAngleDeg.round()}' : '—',
-            label: 'Upwind angle °',
+            label: l10n.metricUpwindAngleCaption,
           ),
         ),
       ],
@@ -1684,6 +1730,7 @@ class _ConditionsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final SessionConditions? c = conditions;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
@@ -1702,21 +1749,33 @@ class _ConditionsRow extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Flexible(
-                  child: _ConditionCell(colors: colors, label: 'Wind', value: c?.windKn.toString()),
-                ),
-                const SizedBox(width: 18),
-                Flexible(
-                  child: _ConditionCell(colors: colors, label: 'Gust', value: c?.gustKn.toString()),
-                ),
-                const SizedBox(width: 18),
-                Flexible(
-                  child: _ConditionCell(colors: colors, label: 'Dir', value: c?.dirLabel),
+                  child: _ConditionCell(
+                    colors: colors,
+                    label: l10n.conditionWindCaption,
+                    value: c?.windKn.toString(),
+                  ),
                 ),
                 const SizedBox(width: 18),
                 Flexible(
                   child: _ConditionCell(
                     colors: colors,
-                    label: 'Air',
+                    label: l10n.conditionGustCaption,
+                    value: c?.gustKn.toString(),
+                  ),
+                ),
+                const SizedBox(width: 18),
+                Flexible(
+                  child: _ConditionCell(
+                    colors: colors,
+                    label: l10n.conditionDirCaption,
+                    value: c?.dirLabel,
+                  ),
+                ),
+                const SizedBox(width: 18),
+                Flexible(
+                  child: _ConditionCell(
+                    colors: colors,
+                    label: l10n.conditionAirCaption,
                     value: c?.tempC == null ? null : '${c!.tempC}°',
                   ),
                 ),
@@ -1775,7 +1834,7 @@ class _ConditionCell extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          label.toUpperCase(),
+          label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -1796,7 +1855,6 @@ class _ConditionCell extends StatelessWidget {
 /// [SyncApi]/the server expect these exact lowercase strings, never the
 /// Italian labels below.
 const List<String> kVisibilityValues = ['private', 'followers', 'public'];
-const List<String> _kVisibilityLabels = ['Privata', 'Follower', 'Pubblica'];
 
 /// A23: una sessione mai pubblicata ha `visibility: 'private'` solo per il
 /// default di colonna (`Sessions.visibility`), non per una scelta
@@ -1814,11 +1872,14 @@ const List<String> _kVisibilityLabels = ['Privata', 'Follower', 'Pubblica'];
 const int kPublishDefaultVisibilityIndex = 1;
 
 /// Didascalia sotto il selettore: dice cosa vede chi, per ciascuna opzione.
-const List<String> kVisibilityCaptions = [
-  'Privata: solo tu. Non compare nel feed né in classifica.',
-  'Follower: la vedono i rider che ti seguono.',
-  'Pubblica: la vedono tutti e conta per la classifica dello spot.',
-];
+/// Uno `switch` sul valore wire, mai una lista const di stringhe: la copy
+/// sta nell'ARB (E7.5).
+String visibilityNote(AppLocalizations l10n, String value) => switch (value) {
+  'private' => l10n.visibilityPrivateNote,
+  'followers' => l10n.visibilityFollowersNote,
+  'public' => l10n.visibilityPublicNote,
+  _ => '',
+};
 
 /// Publish CTA + visibility picker + sync status row — copy from
 /// AppLocalizations (E7), mono uppercase labels matching the rest of this
@@ -1892,7 +1953,11 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
         error: e,
         stackTrace: st,
       );
-      if (mounted) setState(() => _error = 'Salvataggio non riuscito. Riprova.');
+      if (mounted) {
+        setState(
+          () => _error = AppLocalizations.of(context).errorSaveFailedRetry,
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1900,14 +1965,23 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = widget.colors;
     final List<GearRollupItem> quiver = ref.watch(gearRollupProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MonoLabel('Diario', color: colors.textTertiary),
+        MonoLabel(
+          l10n.sessionDiaryCaption,
+          color: colors.textTertiary,
+          uppercase: false,
+        ),
         const SizedBox(height: 10),
-        MonoLabel('Sensazione', color: colors.textMuted),
+        MonoLabel(
+          l10n.sessionDiaryFeelingCaption,
+          color: colors.textMuted,
+          uppercase: false,
+        ),
         const SizedBox(height: 6),
         Wrap(
           spacing: 6,
@@ -1915,7 +1989,7 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
             for (int f = 1; f <= 5; f++)
               _ChipTapTarget(
                 key: ValueKey('diary-feeling-$f'),
-                semanticsLabel: 'Sensazione $f',
+                semanticsLabel: l10n.a11yFeeling(f),
                 selected: _feeling == f,
                 onTap: () => setState(() => _feeling = _feeling == f ? null : f),
                 child: KiteChip(colors: colors, label: '$f', selected: _feeling == f),
@@ -1923,7 +1997,11 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
           ],
         ),
         const SizedBox(height: 12),
-        MonoLabel('Note', color: colors.textMuted),
+        MonoLabel(
+          l10n.sessionDiaryNotesCaption,
+          color: colors.textMuted,
+          uppercase: false,
+        ),
         const SizedBox(height: 6),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1945,7 +2023,7 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
               isDense: true,
               counterText: '',
               border: InputBorder.none,
-              hintText: 'Condizioni, cosa ha funzionato, cosa no…',
+              hintText: l10n.sessionDiaryNotesHint,
               hintStyle: TextStyle(
                 fontFamily: 'Archivo',
                 fontSize: 13.5,
@@ -1955,11 +2033,15 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
           ),
         ),
         const SizedBox(height: 12),
-        MonoLabel('Gear', color: colors.textMuted),
+        MonoLabel(
+          l10n.sessionDiaryGearCaption,
+          color: colors.textMuted,
+          uppercase: false,
+        ),
         const SizedBox(height: 6),
         if (quiver.isEmpty)
           Text(
-            'Nessun gear nel quiver — aggiungilo da Profilo → Gear / Quiver.',
+            l10n.sessionDiaryNoGear,
             style: KiteText.note(color: colors.textTertiary),
           )
         else
@@ -1970,7 +2052,10 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
               for (final GearRollupItem item in quiver)
                 _ChipTapTarget(
                   key: ValueKey('diary-gear-${item.gear.id}'),
-                  semanticsLabel: '${item.gear.name} ${item.gear.sizeLabel}',
+                  semanticsLabel: l10n.gearNameSize(
+                    item.gear.name,
+                    item.gear.sizeLabel,
+                  ),
                   selected: _gear.contains(item.gear.id),
                   onTap: () => setState(() {
                     _gear = _gear.contains(item.gear.id)
@@ -1979,7 +2064,10 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
                   }),
                   child: KiteChip(
                     colors: colors,
-                    label: '${item.gear.name} ${item.gear.sizeLabel}',
+                    label: l10n.gearNameSize(
+                      item.gear.name,
+                      item.gear.sizeLabel,
+                    ),
                     selected: _gear.contains(item.gear.id),
                   ),
                 ),
@@ -1993,7 +2081,7 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
         KiteOutlineButton(
           key: const ValueKey('diary-save-button'),
           colors: colors,
-          label: _saving ? 'Salvataggio…' : 'Salva diario',
+          label: _saving ? l10n.sessionDiarySaving : l10n.sessionDiarySave,
           onPressed: _saving ? null : _save,
         ),
       ],
@@ -2116,6 +2204,7 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
   /// `update_session_meta`; il gate `ensureSignedIn` evita di accodare con
   /// utente nullo (il worker si metterebbe in pausa).
   Future<void> _changeVisibility(int i) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     if (_changingVisibility) return;
     final int previous = _segmentIndex;
     setState(() {
@@ -2147,7 +2236,7 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Modifica non riuscita. Riprova.',
+              l10n.sessionVisibilityChangeFailed,
               style: KiteText.note(color: widget.colors.textPrimary),
             ),
             backgroundColor: widget.colors.bgRaised,
@@ -2160,6 +2249,7 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
   }
 
   Future<void> _publish() async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     // Set before any `await` (fix round 1, Finding 1 — concausa UI): the
     // button reads `_submitting` at build time, so flipping it here first,
     // synchronously, disables it as soon as the next frame lands instead of
@@ -2199,7 +2289,7 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Pubblicazione non riuscita. Riprova.',
+              l10n.sessionPublishFailed,
               style: KiteText.note(color: widget.colors.textPrimary),
             ),
             backgroundColor: widget.colors.bgRaised,
@@ -2216,24 +2306,25 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
   /// l'effetto è visibile agli altri e la ripubblicazione non ricrea né
   /// reazioni né commenti.
   Future<void> _unpublish() async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = widget.colors;
     final bool? ok = await showDialog<bool>(
       context: context,
       builder: (BuildContext d) => AlertDialog(
         backgroundColor: colors.bgRaised,
-        title: Text('Rimuovi dalla community', style: KiteText.titleSm(color: colors.textPrimary)),
+        title: Text(l10n.sessionUnpublishCta, style: KiteText.titleSm(color: colors.textPrimary)),
         content: Text(
-          'La sessione sparisce da feed, leaderboard e profilo pubblico. Resta sul tuo telefono e potrai ripubblicarla.',
+          l10n.sessionUnpublishBody,
           style: KiteText.body(color: colors.textSecondary),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(d).pop(false),
-            child: Text('Annulla', style: KiteText.body(color: colors.textMuted)),
+            child: Text(l10n.commonCancel, style: KiteText.body(color: colors.textMuted)),
           ),
           TextButton(
             onPressed: () => Navigator.of(d).pop(true),
-            child: Text('Rimuovi', style: KiteText.body(color: colors.alert)),
+            child: Text(l10n.commonRemove, style: KiteText.body(color: colors.alert)),
           ),
         ],
       ),
@@ -2256,7 +2347,7 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Rimozione non riuscita. Riprova.',
+              l10n.sessionUnpublishFailed,
               style: KiteText.note(color: colors.textPrimary),
             ),
             backgroundColor: colors.bgRaised,
@@ -2297,13 +2388,18 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
     // quando l'utente è davvero disconnesso.
     ref.watch(isSignedInProvider);
 
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = widget.colors;
     final bool neverPublished = widget.syncStatus == 'local';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MonoLabel('Condividi', color: colors.textMuted),
+        MonoLabel(
+          l10n.sessionShareCaption,
+          color: colors.textMuted,
+          uppercase: false,
+        ),
         const SizedBox(height: 10),
         // Il controllo resta anche a sessione pubblicata (A20): la
         // visibilità è l'unico metadato che prima della pubblicazione si
@@ -2311,7 +2407,11 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
         KiteSegmentedControl(
           key: const ValueKey('publish-visibility-control'),
           colors: colors,
-          labels: _kVisibilityLabels,
+          labels: [
+            l10n.visibilityPrivateCaption,
+            l10n.visibilityFollowersCaption,
+            l10n.visibilityPublicCaption,
+          ],
           selectedIndex: _segmentIndex,
           onChanged: neverPublished
               ? (int i) => setState(() => _segmentIndex = i)
@@ -2319,14 +2419,16 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
         ),
         const SizedBox(height: 8),
         Text(
-          kVisibilityCaptions[_segmentIndex],
+          visibilityNote(l10n, kVisibilityValues[_segmentIndex]),
           style: KiteText.note(color: colors.textTertiary),
         ),
         const SizedBox(height: 12),
         if (neverPublished)
           KiteOutlineButton(
             colors: colors,
-            label: _submitting ? 'Pubblicazione…' : 'Pubblica sessione',
+            label: _submitting
+                ? l10n.sessionPublishing
+                : l10n.sessionPublishCta,
             onPressed: _submitting ? null : _publish,
           )
         else
@@ -2354,7 +2456,9 @@ class _PublishSectionState extends ConsumerState<_PublishSection> {
               KiteOutlineButton(
                 key: const ValueKey('publish-unpublish-button'),
                 colors: colors,
-                label: _submitting ? 'Rimozione…' : 'Rimuovi dalla community',
+                label: _submitting
+                    ? l10n.sessionRemoving
+                    : l10n.sessionUnpublishCta,
                 onPressed: _submitting || widget.syncStatus == 'queued'
                     ? null
                     : _unpublish,
@@ -2392,14 +2496,17 @@ class _SyncStatusRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final bool failed = syncStatus == 'failed';
     final bool queued = syncStatus == 'queued';
     final Color dotColor = failed
         ? colors.textPrimary
         : (queued ? colors.textTertiary : colors.ok);
     final String label = failed
-        ? 'Pubblicazione non riuscita'
-        : (queued ? 'In coda…' : 'Pubblicata');
+        ? l10n.syncStatusFailedCaption
+        : (queued
+              ? l10n.syncStatusQueuedCaption
+              : l10n.syncStatusPublishedCaption);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2414,7 +2521,7 @@ class _SyncStatusRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            MonoLabel(label, color: colors.textSecondary),
+            MonoLabel(label, color: colors.textSecondary, uppercase: false),
           ],
         ),
         if (failed) ...[
@@ -2434,7 +2541,7 @@ class _SyncStatusRow extends StatelessWidget {
                   minimumSize: const Size(48, 48),
                   foregroundColor: colors.textPrimary,
                 ),
-                child: const Text('RIPROVA'),
+                child: Text(l10n.commonRetryCaption),
               ),
               const SizedBox(width: 8),
               TextButton(
@@ -2443,7 +2550,7 @@ class _SyncStatusRow extends StatelessWidget {
                   minimumSize: const Size(48, 48),
                   foregroundColor: colors.textSecondary,
                 ),
-                child: const Text('RIPORTA A LOCALE'),
+                child: Text(l10n.sessionDiscardToLocalCaption),
               ),
             ],
           ),

@@ -48,8 +48,6 @@ import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/preview_banner.dart';
 import '../../shell/router.dart';
 
-const String _kPreviewBannerText = 'Anteprima · coach in arrivo';
-
 final class CoachScreen extends ConsumerWidget {
   const CoachScreen({super.key});
 
@@ -92,7 +90,10 @@ final class CoachScreen extends ConsumerWidget {
               const SizedBox(height: 14),
               Align(
                 alignment: Alignment.centerLeft,
-                child: PreviewBanner(colors: colors, text: _kPreviewBannerText),
+                child: PreviewBanner(
+                  colors: colors,
+                  text: AppLocalizations.of(context).coachPreviewBanner,
+                ),
               ),
               const SizedBox(height: KiteSpacing.s5),
               if (pattern != null) _PatternCard(colors: colors, insight: pattern),
@@ -147,7 +148,10 @@ class _Header extends StatelessWidget {
                 children: [
                   KiteIcon.coach(color: colors.coach, size: 19),
                   const SizedBox(width: 9),
-                  KiteScreenTitle('Coach', color: colors.textPrimary),
+                  KiteScreenTitle(
+                    AppLocalizations.of(context).coachTitle,
+                    color: colors.textPrimary,
+                  ),
                 ],
               ),
               const SizedBox(height: 9),
@@ -183,7 +187,7 @@ class _ProBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(KiteRadii.r1),
       ),
       child: Text(
-        'PRO',
+        AppLocalizations.of(context).coachProBadge,
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontWeight: FontWeight.w600,
@@ -255,7 +259,11 @@ class _PatternCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              MonoLabel('DETECTED PATTERN · 6 SESSIONS', color: colors.coach),
+              MonoLabel(
+                AppLocalizations.of(context).coachDetectedPatternCaption,
+                color: colors.coach,
+                uppercase: false,
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -289,7 +297,9 @@ class _PatternCard extends StatelessWidget {
           const SizedBox(height: 14),
           _PatternActions(
             colors: colors,
-            primaryLabel: insight.primaryActionLabel ?? 'SEE THE CLIPS',
+            primaryLabel:
+                insight.primaryActionLabel ??
+                AppLocalizations.of(context).coachSeeTheClipsCta,
           ),
         ],
       ),
@@ -393,7 +403,7 @@ class _PatternActions extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Text(
-            'DISMISS',
+            AppLocalizations.of(context).coachDismissCta,
             style: TextStyle(
               fontFamily: 'IBMPlexMono',
               fontWeight: FontWeight.w500,
@@ -428,7 +438,11 @@ class _ProgressionCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          MonoLabel('PROGRESSION · 30 DAYS', color: colors.ok),
+          MonoLabel(
+            AppLocalizations.of(context).coachProgressionCaption,
+            color: colors.ok,
+            uppercase: false,
+          ),
           const SizedBox(height: 11),
           Text(insight.headline, style: _cardHeadline(color: colors.textPrimary)),
           if (series.isNotEmpty) ...[
@@ -588,13 +602,18 @@ class _MilestoneCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final double ratio = (insight.progressRatio ?? 0).clamp(0, 1);
     final String? nowLabel = insight.currentValue == null
         ? null
-        : '${insight.currentValue!.toStringAsFixed(2)} M NOW';
+        : l10n.coachMilestoneNowCaption(
+            insight.currentValue!.toStringAsFixed(2),
+          );
     final String? targetLabel = insight.targetValue == null
         ? null
-        : '${insight.targetValue!.toStringAsFixed(2)} M TARGET';
+        : l10n.coachMilestoneTargetCaption(
+            insight.targetValue!.toStringAsFixed(2),
+          );
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -605,7 +624,11 @@ class _MilestoneCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          MonoLabel('NEXT MILESTONE', color: colors.signal),
+          MonoLabel(
+            l10n.coachNextMilestoneCaption,
+            color: colors.signal,
+            uppercase: false,
+          ),
           const SizedBox(height: 11),
           Text(insight.headline, style: _cardHeadline(color: colors.textPrimary)),
           const SizedBox(height: 12),
@@ -690,7 +713,7 @@ class _StickyAskCoach extends StatelessWidget {
       ),
       child: KiteCoachButton(
         colors: colors,
-        label: 'Ask the coach',
+        label: AppLocalizations.of(context).coachAskCta,
         onPressed: onTap,
       ),
     );

@@ -47,36 +47,20 @@ import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/spark_arc.dart';
 import '../../shell/router.dart';
 
-/// Contract's exact empty-feed copy — same text whether signed in or out,
-/// only the CTA below it changes.
-const String _kEmptyFeedText = 'Il feed è vuoto — segui altri rider o pubblica una sessione';
-
-const String _kOfflineText =
-    'Serve una connessione per il feed — il tracking resta libero offline.';
-
-const String _kLoadErrorText = 'Non è stato possibile caricare il feed.';
-
-/// Copia di un pull-to-refresh fallito — l'errore si racconta con una
-/// SnackBar, mai svuotando la lista già a schermo (audit 35).
-const String _kRefreshErrorText = 'Aggiornamento non riuscito. Riprova.';
-
-/// A59 — copia dedicata al "Carica altri" fallito: dice che è la *pagina
-/// successiva* a non essere arrivata, non che il feed a schermo sia vecchio.
-const String _kLoadMoreErrorText = 'Impossibile caricare altri post. Riprova.';
-
-/// A98 — un SEND IT dalla card che non passa.
-const String _kReactionErrorText = 'Non è stato possibile aggiornare la reazione. Riprova.';
-
-/// Copia mostrata quando si tocca SPOT senza uno spot di casa impostato — il
-/// filtro resta su ALL invece di applicarsi silenziosamente a nulla (A60).
-const String _kNoHomeSpotText = 'Imposta uno spot di casa in Profilo per filtrare per spot.';
-
-/// Chip → [FeedFilter], nell'ordine in cui compaiono in [KiteFilterRow].
-const List<(FeedFilter, String)> _kFilters = [
-  (FeedFilter.all, 'ALL'),
-  (FeedFilter.spot, 'SPOT'),
-  (FeedFilter.following, 'FOLLOWING'),
+/// Ordine dei chip in [KiteFilterRow]. Le caption escono dall'ARB
+/// ([_filterCaption]): qui restano solo i valori di filtro.
+const List<FeedFilter> _kFilters = [
+  FeedFilter.all,
+  FeedFilter.spot,
+  FeedFilter.following,
 ];
+
+String _filterCaption(AppLocalizations l10n, FeedFilter filter) =>
+    switch (filter) {
+      FeedFilter.all => l10n.feedFilterAllCaption,
+      FeedFilter.spot => l10n.feedFilterSpotCaption,
+      FeedFilter.following => l10n.feedFilterFollowingCaption,
+    };
 
 final class FeedScreen extends ConsumerStatefulWidget {
   const FeedScreen({super.key});
@@ -121,9 +105,9 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
   /// SnackBar e resta sul filtro corrente, il secondo apre il login sheet
   /// prima di applicare il filtro (A60).
   Future<void> _selectFilter(int i) async {
-    final FeedFilter filter = _kFilters[i].$1;
+    final FeedFilter filter = _kFilters[i];
     if (filter == FeedFilter.spot && ref.read(homeSpotIdProvider) == null) {
-      _showToast(_kNoHomeSpotText);
+      _showToast(AppLocalizations.of(context).feedNoHomeSpot);
       return;
     }
     if (filter == FeedFilter.following && !ref.read(isSignedInProvider)) {
@@ -141,15 +125,17 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
   }
 
   Future<void> _handleRefresh() async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final Object? error = await ref.read(feedPostsProvider.notifier).refresh();
-    if (error != null && mounted) _showToast(_kRefreshErrorText);
+    if (error != null && mounted) _showToast(l10n.feedRefreshError);
   }
 
   Future<void> _handleLoadMore() async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     setState(() => _loadingMoreTap = true);
     try {
       final Object? error = await ref.read(feedPostsProvider.notifier).loadMore();
-      if (error != null && mounted) _showToast(_kLoadMoreErrorText);
+      if (error != null && mounted) _showToast(l10n.feedLoadMoreError);
     } finally {
       if (mounted) setState(() => _loadingMoreTap = false);
     }
@@ -159,6 +145,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
   /// detail. Stesso contratto del bottone in 5.2: `ensureSignedIn` prima,
   /// errore raccontato con una SnackBar, mai inghiottito.
   Future<void> _handleSendIt(FeedPost post) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     // Il flag si alza *prima* di qualunque `await` (login sheet compreso):
     // il secondo tap di un doppio tap arriva mentre il primo è ancora
     // sospeso, quindi alzarlo dopo l'await non chiuderebbe la finestra.
@@ -170,7 +157,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
       await toggleReaction(_container, post.id, currentlyReacted: post.reacted);
     } catch (e, st) {
       KiteLog.w('reaction', 'toggle reazione fallito su ${post.id}', error: e, stackTrace: st);
-      if (mounted) _showToast(_kReactionErrorText);
+      if (mounted) _showToast(l10n.feedReactionError);
     } finally {
       _reactingPostIds.remove(post.id);
       if (mounted) setState(() {});
@@ -196,6 +183,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     // than `supabaseClientProvider` directly so a widget test can put this
     // screen in its "online" state with a `feedRepositoryProvider` override
     // alone, without needing a real/fake `SupabaseClient`.
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final bool offline = ref.watch(feedRepositoryProvider) == null;
     final bool isSignedIn = ref.watch(isSignedInProvider);
     final AsyncValue<FeedPostsState> feedAsync = ref.watch(feedPostsProvider);
@@ -220,11 +208,11 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                KiteScreenTitle('Feed', color: colors.textPrimary),
+                KiteScreenTitle(l10n.feedTitle, color: colors.textPrimary),
                 const SizedBox(width: 8),
                 Semantics(
                   button: true,
-                  label: 'Cerca rider',
+                  label: l10n.a11ySearchRiders,
                   child: InkWell(
                     key: const ValueKey('feed-search-button'),
                     onTap: () async {
@@ -243,8 +231,8 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
             ),
             KiteFilterRow(
               colors: colors,
-              labels: [for (final f in _kFilters) f.$2],
-              selectedIndex: _kFilters.indexWhere((f) => f.$1 == filter),
+              labels: [for (final f in _kFilters) _filterCaption(l10n, f)],
+              selectedIndex: _kFilters.indexOf(filter),
               onChanged: _selectFilter,
             ),
           ],
@@ -287,7 +275,9 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
               if (offline)
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: KiteSpacing.s5),
-                  sliver: SliverToBoxAdapter(child: _FeedMessage(colors: colors, text: _kOfflineText)),
+                  sliver: SliverToBoxAdapter(
+                    child: _FeedMessage(colors: colors, text: l10n.feedOffline),
+                  ),
                 )
               else
                 ...feedAsync.when<List<Widget>>(
@@ -309,7 +299,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                     SliverPadding(
                       padding: const EdgeInsets.symmetric(horizontal: KiteSpacing.s5),
                       sliver: SliverToBoxAdapter(
-                        child: _FeedMessage(colors: colors, text: _kLoadErrorText),
+                        child: _FeedMessage(colors: colors, text: l10n.feedLoadError),
                       ),
                     ),
                   ],
@@ -376,7 +366,9 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
           sliver: SliverToBoxAdapter(
             child: KiteOutlineButton(
               colors: colors,
-              label: _loadingMoreTap ? 'Caricamento…' : 'Carica altri',
+              label: _loadingMoreTap
+                  ? AppLocalizations.of(context).feedLoadingMore
+                  : AppLocalizations.of(context).feedLoadMore,
               onPressed: _loadingMoreTap ? null : _handleLoadMore,
             ),
           ),
@@ -425,19 +417,20 @@ class _EmptyFeed extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 40),
       child: Column(
         children: [
           Text(
-            _kEmptyFeedText,
+            l10n.feedEmpty,
             textAlign: TextAlign.center,
             style: KiteText.note(color: colors.textTertiary),
           ),
           const SizedBox(height: KiteSpacing.s4),
           KiteOutlineButton(
             colors: colors,
-            label: isSignedIn ? 'Vai alle sessioni' : 'Accedi',
+            label: isSignedIn ? l10n.feedGoToSessions : l10n.loginTitle,
             onPressed: isSignedIn ? onGoToSessions : onSignIn,
           ),
         ],
@@ -463,7 +456,7 @@ class _LeaderboardLink extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: 'Leaderboards',
+      label: AppLocalizations.of(context).a11yLeaderboards,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -471,7 +464,11 @@ class _LeaderboardLink extends StatelessWidget {
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           child: Align(
             alignment: Alignment.centerRight,
-            child: MonoLabel('Leaderboards ›', color: colors.textSecondary),
+            child: MonoLabel(
+              AppLocalizations.of(context).feedLeaderboardsLink,
+              color: colors.textSecondary,
+              uppercase: false,
+            ),
           ),
         ),
       ),
@@ -541,7 +538,7 @@ class _FeedCard extends StatelessWidget {
         Positioned.fill(
           child: Semantics(
             button: true,
-            label: 'Apri il post di ${post.authorName}',
+            label: AppLocalizations.of(context).a11yOpenPost(post.authorName),
             onTap: onTap,
             child: const SizedBox.expand(),
           ),
@@ -614,7 +611,9 @@ class _CardHeader extends StatelessWidget {
         children: [
           Semantics(
             button: true,
-            label: '${post.authorName} — open profile',
+            label: AppLocalizations.of(
+              context,
+            ).a11yOpenProfileOf(post.authorName),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: onAvatarTap,
@@ -644,8 +643,10 @@ class _CardHeader extends StatelessWidget {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  '${post.spotName.toUpperCase()} · '
-                  '${AppLocalizations.of(context).timeAgo(post.startedAt, now)}',
+                  AppLocalizations.of(context).feedPostMetaCaption(
+                    post.spotName.toUpperCase(),
+                    AppLocalizations.of(context).timeAgo(post.startedAt, now),
+                  ),
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
@@ -711,6 +712,7 @@ class _MetricRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     // Flexible (loose fit, not Expanded/tight) around each cell: a cell
     // whose content already fits its quarter-share renders at its own
     // natural width exactly as before (no visual change for the current
@@ -726,7 +728,7 @@ class _MetricRow extends StatelessWidget {
             child: _MetricCell(
               colors: colors,
               value: post.heightM?.toStringAsFixed(2) ?? '—',
-              label: 'M MAX',
+              label: l10n.metricMaxHeightUnitCaption,
               valueColor: colors.signal,
             ),
           ),
@@ -735,7 +737,7 @@ class _MetricRow extends StatelessWidget {
             child: _MetricCell(
               colors: colors,
               value: post.foilTimeLabel ?? '—',
-              label: 'FOIL',
+              label: l10n.mapModeFoilCaption,
             ),
           ),
           const SizedBox(width: 18),
@@ -743,7 +745,7 @@ class _MetricRow extends StatelessWidget {
             child: _MetricCell(
               colors: colors,
               value: post.topSpeedKt?.toStringAsFixed(1) ?? '—',
-              label: 'KT TOP',
+              label: l10n.metricKtTopCaption,
             ),
           ),
           const SizedBox(width: 18),
@@ -751,7 +753,7 @@ class _MetricRow extends StatelessWidget {
             child: _MetricCell(
               colors: colors,
               value: post.pumpPerMin?.toString() ?? '—',
-              label: 'PUMP/MIN',
+              label: l10n.metricPumpPerMinShortCaption,
             ),
           ),
         ],
@@ -850,7 +852,7 @@ class _HeroRecordInline extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'M · SPOT RECORD',
+                  AppLocalizations.of(context).feedSpotRecordCaption,
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w500,
@@ -905,6 +907,7 @@ class _ActionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Pieno = ho già reagito, vuoto = non ancora — mai da `isSpotRecord`.
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final String sendItGlyph = post.reacted ? '▲' : '△';
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -915,10 +918,10 @@ class _ActionBar extends StatelessWidget {
           Expanded(
             child: _ActionCell(
               colors: colors,
-              text: '$sendItGlyph ${post.sendItCount}',
+              text: l10n.feedSendItCaption(sendItGlyph, post.sendItCount),
               semanticLabel: post.reacted
-                  ? 'Send it, ${post.sendItCount}, già inviato'
-                  : 'Send it, ${post.sendItCount}',
+                  ? l10n.a11ySendItDone(post.sendItCount)
+                  : l10n.a11ySendIt(post.sendItCount),
               onTap: onSendIt,
               busy: reacting,
             ),
@@ -927,8 +930,8 @@ class _ActionBar extends StatelessWidget {
           Expanded(
             child: _ActionCell(
               colors: colors,
-              text: '◻ ${post.commentCount}',
-              semanticLabel: '${post.commentCount} commenti',
+              text: l10n.feedCommentsCaption(post.commentCount),
+              semanticLabel: l10n.postComments(post.commentCount),
             ),
           ),
         ],
@@ -995,7 +998,9 @@ class _ActionCell extends StatelessWidget {
     return Semantics(
       button: onTap != null,
       enabled: onTap == null ? null : !busy,
-      label: busy ? '$semanticLabel, invio in corso' : semanticLabel,
+      label: busy
+          ? AppLocalizations.of(context).a11yBusySuffix(semanticLabel)
+          : semanticLabel,
       // N281 — `excludeSemantics` scarta anche l'azione del figlio: senza
       // questa riga la cella era annunciata come bottone ma senza tap.
       onTap: onTap,

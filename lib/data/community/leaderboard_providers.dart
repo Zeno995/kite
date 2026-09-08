@@ -25,15 +25,16 @@ import 'spot_repository.dart';
 /// period segmented control maps onto these. `all` replaces the mockup's
 /// decorative `SEASON` label (no `'season'` value exists server-side).
 enum LeaderboardPeriod {
-  week('week', 'WEEK'),
-  month('month', 'MONTH'),
-  all('all', 'ALL');
+  week('week'),
+  month('month'),
+  all('all');
 
-  const LeaderboardPeriod(this.wire, this.label);
+  const LeaderboardPeriod(this.wire);
 
-  /// `p_period` wire value.
+  /// `p_period` wire value. La caption del segmento vive nell'ARB
+  /// (`LeaderboardPeriodL10n.label`, `ui/foundation/l10n_ext.dart`): il nome
+  /// dell'enum è contratto col server, non copy (E7.5).
   final String wire;
-  final String label;
 }
 
 /// The 5 server metrics (`leaderboard_mv`, T5) the metric chip row maps
@@ -336,15 +337,16 @@ final leaderboardProvider = FutureProvider.autoDispose.family<LeaderboardPage, L
   );
 });
 
-/// Nome dello spot in vigore per la riga di scope — `'Tutti gli spot'` con
-/// [spotId] `null` (classifica globale).
-final leaderboardSpotNameProvider = FutureProvider.autoDispose.family<String, String?>((
+/// Nome dello spot in vigore per la riga di scope. `null` = classifica
+/// globale (o spot non risolvibile): la copy "tutti gli spot" è della UI e
+/// vive nell'ARB, non qui (E7.5 — il data layer non produce testo visibile).
+final leaderboardSpotNameProvider = FutureProvider.autoDispose.family<String?, String?>((
   ref,
   spotId,
 ) async {
-  if (spotId == null) return 'Tutti gli spot';
+  if (spotId == null) return null;
   final SpotRepository? repo = ref.watch(spotRepositoryProvider);
-  if (repo == null) return 'Tutti gli spot';
+  if (repo == null) return null;
   final SpotInfo? spot = await repo.fetchById(spotId);
-  return spot?.name ?? 'Tutti gli spot';
+  return spot?.name;
 });

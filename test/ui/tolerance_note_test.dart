@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/widgets.dart';
 import 'package:kite/domain/measurement_profile.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/ui/foundation/widgets/tolerance_note.dart';
 
 /// Guardia permanente contro il ritorno del copy di mockup: `100 Hz` (il
@@ -9,6 +11,8 @@ import 'package:kite/ui/foundation/widgets/tolerance_note.dart';
 /// con WOO (validazione mai eseguita). Erano trascritti verbatim da
 /// `docs/design/ui-spec.md`, che è un mockup, e mostrati in Profile e in
 /// ogni dettaglio sessione come se fossero dati (N221).
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
+
 void main() {
   test('nessun claim di misura non verificato in lib/ (N221)', () {
     final RegExp banned = RegExp(r'±\s?0\.2|100\s?Hz|\bWOO\b');
@@ -28,23 +32,23 @@ void main() {
   });
 
   test('il copy cita le frequenze reali di campionamento', () {
-    expect(kToleranceNoteBody, contains('$kImuSampleHz Hz'));
-    expect(kToleranceNoteBody, contains('$kGpsNominalHz Hz'));
-    expect(kToleranceNoteInline, contains('$kImuSampleHz Hz'));
+    expect(toleranceNoteBody(_en), contains('$kImuSampleHz Hz'));
+    expect(toleranceNoteBody(_en), contains('$kGpsNominalHz Hz'));
+    expect(toleranceNoteInline(_en), contains('$kImuSampleHz Hz'));
   });
 
   test('finché la tolleranza non è misurata, il copy lo dice e non dà numeri', () {
     expect(kJumpHeightToleranceM, isNull,
         reason: 'nessun ± può comparire prima del field test (E13)');
-    expect(kToleranceNoteBody.toLowerCase(), contains('not published yet'));
-    expect(kJumpArcNote.toLowerCase(), contains('not yet measured'));
+    expect(toleranceNoteBody(_en).toLowerCase(), contains('not published yet'));
+    expect(kiteJumpArcNote(_en).toLowerCase(), contains('not yet measured'));
   });
 
   test('la nota del jump replay segue il dato, non il mockup (N178)', () {
     // Ramo di oggi: nessuna tolleranza misurata, nessun numero in copy, e la
     // banda ombreggiata dichiarata per quello che è.
-    final String senzaTolleranza = jumpArcNote(toleranceM: null);
-    expect(senzaTolleranza, kJumpArcNote);
+    final String senzaTolleranza = jumpArcNote(_en, toleranceM: null);
+    expect(senzaTolleranza, kiteJumpArcNote(_en));
     expect(senzaTolleranza, contains('not a sensor trace'));
     expect(senzaTolleranza, contains('Shaded band is decorative'));
     expect(senzaTolleranza, isNot(contains('\u00b1')));
@@ -54,12 +58,12 @@ void main() {
     // `kJumpHeightToleranceM` porta un valore misurato — nessun altro
     // intervento sul copy. Il numero vive solo qui, nel test, mai in `lib/`.
     expect(
-      jumpArcNote(toleranceM: 0.2),
+      jumpArcNote(_en, toleranceM: 0.2),
       'Stylised arc from measured height and airtime — not a sensor trace. '
       'Shaded band = \u00b10.2 m tolerance.',
     );
-    expect(jumpArcNote(toleranceM: 0.35), endsWith('\u00b10.35 m tolerance.'));
-    expect(jumpArcNote(toleranceM: 1), endsWith('\u00b11 m tolerance.'));
+    expect(jumpArcNote(_en, toleranceM: 0.35), endsWith('\u00b10.35 m tolerance.'));
+    expect(jumpArcNote(_en, toleranceM: 1), endsWith('\u00b11 m tolerance.'));
   });
 
   test('il valore di kImuSampleHz è quello imposto dal watch', () {

@@ -49,19 +49,6 @@ import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/report_block_sheet.dart';
 import '../../shell/router.dart';
 
-const String _kOfflineText =
-    'Serve una connessione per questo post — il tracking resta libero offline.';
-
-const String _kLoadErrorText = 'Non è stato possibile caricare il post.';
-
-const String _kNotFoundText = 'Post non trovato.';
-
-/// A62 — invio commento fallito per rete/RLS.
-const String _kCommentErrorText = 'Non è stato possibile inviare il commento. Riprova.';
-
-/// A63 — la lista commenti non ha caricato. Non è "nessun commento".
-const String _kCommentsUnavailableText = 'Commenti non disponibili.';
-
 void _goBack(BuildContext context) {
   if (context.canPop()) {
     context.pop();
@@ -116,6 +103,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
   }
 
   Future<void> _handleSendIt(bool currentlyReacted) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     if (_reacting) return;
     final bool signedIn = await ensureSignedIn(context, ref);
     if (!signedIn || !mounted) return;
@@ -128,18 +116,19 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
       // like nothing happened, with the state reloading on the next
       // provider refresh to reveal it never actually toggled.
       KiteLog.w('reaction', 'toggle reazione fallito su ${widget.postId}', error: e, stackTrace: st);
-      if (mounted) _showToast(context, 'Non è stato possibile aggiornare la reazione. Riprova.');
+      if (mounted) _showToast(context, l10n.feedReactionError);
     } finally {
       if (mounted) setState(() => _reacting = false);
     }
   }
 
   Future<void> _handleLoadOlderComments() async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     // Fix round 1, Important 1: `loadOlder` ora torna l'errore invece di
     // lanciarlo senza handler — qui lo si mostra con lo stesso toast usato
     // per gli altri fallimenti di questa schermata.
     final Object? error = await ref.read(postCommentsProvider(widget.postId).notifier).loadOlder();
-    if (error != null && mounted) _showToast(context, 'Commenti precedenti non caricati. Riprova.');
+    if (error != null && mounted) _showToast(context, l10n.postOlderCommentsError);
   }
 
   Future<void> _handleSend() async {
@@ -164,7 +153,9 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
       // A62: il testo resta nel composer (nessuna `clear` in questo ramo) per
       // un nuovo tentativo.
       KiteLog.w('feed', 'invio commento fallito su ${widget.postId}', error: e, stackTrace: st);
-      if (mounted) _showToast(context, _kCommentErrorText);
+      if (mounted) {
+        _showToast(context, AppLocalizations.of(context).postCommentError);
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -207,12 +198,13 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     // See `feed_screen.dart`'s identical comment — `feedRepositoryProvider`
     // (not `supabaseClientProvider` directly) so widget tests can force the
     // "online" state via a single override.
     final bool offline = ref.watch(feedRepositoryProvider) == null;
-    if (offline) return _statusScaffold(colors, _kOfflineText);
+    if (offline) return _statusScaffold(colors, l10n.postOffline);
 
     final AsyncValue<PostDetail?> postAsync = ref.watch(feedPostProvider(widget.postId));
 
@@ -223,11 +215,9 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
           child: Center(child: CircularProgressIndicator(color: colors.signal)),
         ),
       ),
-      error: (Object error, StackTrace stack) => _statusScaffold(colors, _kLoadErrorText),
+      error: (Object error, StackTrace stack) => _statusScaffold(colors, l10n.postLoadError),
       data: (PostDetail? detail) {
-        if (detail == null) return _statusScaffold(colors, _kNotFoundText);
-
-        final AppLocalizations l10n = AppLocalizations.of(context);
+        if (detail == null) return _statusScaffold(colors, l10n.postNotFound);
 
         // A63: loading ed errore restano distinti da "nessun commento" — la
         // lista ha i suoi stati sotto, e il contatore qui sopra è sempre
@@ -333,9 +323,10 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                         ),
                         const SizedBox(height: 22),
                         MonoLabel(
-                          l10n.postComments(post.commentCount),
+                          l10n.postCommentsCaption(post.commentCount),
                           key: _commentsKey,
                           color: colors.textTertiary,
+                          uppercase: false,
                         ),
                         const SizedBox(height: 14),
                         commentsAsync.when(
@@ -361,7 +352,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                                       alignment: Alignment.center,
                                       constraints: const BoxConstraints(minHeight: 48),
                                       child: Text(
-                                        'COMMENTI PRECEDENTI',
+                                        l10n.postOlderCommentsCaption,
                                         style: TextStyle(
                                           fontFamily: 'IBMPlexMono',
                                           fontWeight: FontWeight.w500,
@@ -479,7 +470,7 @@ class _Header extends StatelessWidget {
             children: [
               Semantics(
                 button: true,
-                label: '${post.authorName} — open profile',
+                label: l10n.a11yOpenProfileOf(post.authorName),
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: onAvatarTap,
@@ -514,8 +505,10 @@ class _Header extends StatelessWidget {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      '${post.spotName.toUpperCase()} · '
-                      '${AppLocalizations.of(context).timeAgo(post.startedAt, now)}',
+                      l10n.feedPostMetaCaption(
+                        post.spotName.toUpperCase(),
+                        l10n.timeAgo(post.startedAt, now),
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -586,7 +579,10 @@ class _RecordCard extends StatelessWidget {
   Widget build(BuildContext context) {
     // `isSpotRecord` è sempre false per i post reali (feed_repository.dart:
     // 545): l'etichetta lo dice, invece di dichiarare un record inesistente.
-    final String label = post.isSpotRecord ? 'Spot record · height' : 'Best jump · height';
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String label = post.isSpotRecord
+        ? l10n.postSpotRecordCaption
+        : l10n.postBestJumpCaption;
     final double? airtimeS = post.airtimeS;
     return KiteCard(
       colors: colors,
@@ -595,7 +591,7 @@ class _RecordCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          MonoLabel(label, color: colors.signal),
+          MonoLabel(label, color: colors.signal, uppercase: false),
           const SizedBox(height: 14),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -612,7 +608,7 @@ class _RecordCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'METRES',
+                      l10n.jumpReplayMetresCaption,
                       style: TextStyle(
                         fontFamily: 'IBMPlexMono',
                         fontWeight: FontWeight.w500,
@@ -626,7 +622,7 @@ class _RecordCard extends StatelessWidget {
                     if (airtimeS != null) ...[
                       const SizedBox(height: 7),
                       Text(
-                        '${airtimeS.toStringAsFixed(2)} S AIRTIME',
+                        l10n.postAirtimeCaption(airtimeS.toStringAsFixed(2)),
                         style: TextStyle(
                           fontFamily: 'IBMPlexMono',
                           fontWeight: FontWeight.w400,
@@ -642,7 +638,7 @@ class _RecordCard extends StatelessWidget {
           ),
           if (onOpenSession != null) ...[
             const SizedBox(height: 16),
-            KiteOutlineButton(colors: colors, label: 'Apri la sessione', onPressed: onOpenSession),
+            KiteOutlineButton(colors: colors, label: l10n.postOpenSession, onPressed: onOpenSession),
           ],
         ],
       ),
@@ -660,13 +656,14 @@ class _StatsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Row(
       children: [
         Expanded(
           child: _StatCell(
             colors: colors,
             value: post.jumpsCount?.toString() ?? '—',
-            label: 'Jumps',
+            label: l10n.metricJumpsCaption,
           ),
         ),
         const SizedBox(width: 8),
@@ -674,7 +671,7 @@ class _StatsRow extends StatelessWidget {
           child: _StatCell(
             colors: colors,
             value: post.topSpeedKt?.toStringAsFixed(1) ?? '—',
-            label: 'Kt top',
+            label: l10n.metricKtTopCaption,
           ),
         ),
         const SizedBox(width: 8),
@@ -683,8 +680,8 @@ class _StatsRow extends StatelessWidget {
             colors: colors,
             value: post.durationS == null
                 ? '—'
-                : AppLocalizations.of(context).duration(post.durationS!),
-            label: 'Riding',
+                : l10n.duration(post.durationS!),
+            label: l10n.metricRidingCaption,
           ),
         ),
       ],
@@ -721,7 +718,7 @@ class _StatCell extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 5),
-          MonoLabel(label, color: colors.textTertiary),
+          MonoLabel(label, color: colors.textTertiary, uppercase: false),
         ],
       ),
     );
@@ -771,6 +768,7 @@ class _ReactionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Row(
       children: [
         Expanded(
@@ -782,18 +780,20 @@ class _ReactionBar extends StatelessWidget {
           child: Semantics(
             button: true,
             enabled: onSendIt != null,
-            label: reacted ? 'Sent it, $sendItCount' : 'Send it, $sendItCount',
+            label: reacted
+                ? l10n.a11ySentIt(sendItCount)
+                : l10n.a11ySendIt(sendItCount),
             onTap: onSendIt,
             excludeSemantics: true,
             child: reacted
                 ? KiteOutlineButton(
                     colors: colors,
-                    label: '▲ sent it · $sendItCount',
+                    label: l10n.postSentItCta(sendItCount),
                     onPressed: onSendIt,
                   )
                 : KitePrimaryButton(
                     colors: colors,
-                    label: '△ send it · $sendItCount',
+                    label: l10n.postSendItCta(sendItCount),
                     onPressed: onSendIt,
                   ),
           ),
@@ -801,8 +801,8 @@ class _ReactionBar extends StatelessWidget {
         const SizedBox(width: 8),
         _ReactionCountChip(
           colors: colors,
-          text: '◻ $commentCount',
-          semanticLabel: '$commentCount commenti',
+          text: l10n.feedCommentsCaption(commentCount),
+          semanticLabel: l10n.postComments(commentCount),
           onTap: onComments,
         ),
       ],
@@ -908,9 +908,16 @@ class _CommentsError extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(_kCommentsUnavailableText, style: KiteText.note(color: colors.textTertiary)),
+        Text(
+          AppLocalizations.of(context).postCommentsUnavailable,
+          style: KiteText.note(color: colors.textTertiary),
+        ),
         const SizedBox(height: KiteSpacing.s3),
-        KiteOutlineButton(colors: colors, label: 'Riprova', onPressed: onRetry),
+        KiteOutlineButton(
+          colors: colors,
+          label: AppLocalizations.of(context).commonRetry,
+          onPressed: onRetry,
+        ),
       ],
     );
   }
@@ -948,7 +955,7 @@ class _CommentRow extends StatelessWidget {
       children: [
         Semantics(
           button: true,
-          label: '${comment.authorName} — open profile',
+          label: l10n.a11yOpenProfileOf(comment.authorName),
           excludeSemantics: true,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -1056,7 +1063,7 @@ class _AuthorBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(2),
       ),
       child: Text(
-        'AUTHOR',
+        AppLocalizations.of(context).postAuthorBadge,
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontWeight: FontWeight.w600,
@@ -1128,7 +1135,7 @@ class _Composer extends StatelessWidget {
                 ),
                 decoration: InputDecoration(
                   isDense: true,
-                  hintText: 'Add a comment…',
+                  hintText: l10n.postComposerHint,
                   hintStyle: TextStyle(
                     fontFamily: 'Archivo',
                     fontSize: 12.5,

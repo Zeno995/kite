@@ -61,6 +61,7 @@ import '../../../data/session_providers.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
@@ -88,15 +89,21 @@ void _goBack(BuildContext context) {
 // specific session's).
 
 enum _Category {
-  all('ALL'),
-  wings('WINGS'),
-  kites('KITES'),
-  boards('BOARDS'),
-  foils('FOILS');
+  all,
+  wings,
+  kites,
+  boards,
+  foils;
 
-  const _Category(this.label);
-
-  final String label;
+  /// Caption del chip, dall'ARB (E7.5): il nome dell'enum è un valore di
+  /// codice, non copy.
+  String label(AppLocalizations l10n) => switch (this) {
+    _Category.all => l10n.gearCategoryAllCaption,
+    _Category.wings => l10n.gearCategoryWingsCaption,
+    _Category.kites => l10n.gearCategoryKitesCaption,
+    _Category.boards => l10n.gearCategoryBoardsCaption,
+    _Category.foils => l10n.gearCategoryFoilsCaption,
+  };
 
   /// Maps a chip to `GearItems.kind` (`db.dart`: plain text, documented
   /// `'kite'|'wing'|'board'`, extended additively here with `'foil'` — see
@@ -130,6 +137,7 @@ class _GearScreenState extends ConsumerState<GearScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     final AsyncValue<List<GearRollupItem>> rollupsAsync = ref.watch(gearRollupAsyncProvider);
     final List<GearRollupItem> rollups = rollupsAsync.valueOrNull ?? const [];
@@ -180,7 +188,7 @@ class _GearScreenState extends ConsumerState<GearScreen> {
               const SizedBox(height: KiteSpacing.s4),
               KiteFilterRow(
                 colors: colors,
-                labels: [for (final c in _Category.values) c.label],
+                labels: [for (final c in _Category.values) c.label(l10n)],
                 selectedIndex: _Category.values.indexOf(_category),
                 onChanged: (int i) =>
                     setState(() => _category = _Category.values[i]),
@@ -194,7 +202,7 @@ class _GearScreenState extends ConsumerState<GearScreen> {
                   error: (Object error, StackTrace stack) => _EmptyState(
                     colors: colors,
                     onAdd: () => showGearEditSheet(context, ref),
-                    text: 'Quiver non disponibile — riapri l\'app',
+                    text: l10n.gearErrorUnavailable,
                     // Review round 1 (Important): il testo da solo non
                     // basta — l'utente deve poter rilanciare gli stream
                     // senza dover davvero riaprire l'app.
@@ -233,7 +241,7 @@ class _GearScreenState extends ConsumerState<GearScreen> {
                                   ),
                                   child: Center(
                                     child: Text(
-                                      'No gear in this category',
+                                      l10n.gearEmptyCategory,
                                       style: KiteText.note(
                                         color: colors.textTertiary,
                                       ),
@@ -313,7 +321,7 @@ class _Header extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              KiteScreenTitle('Quiver', color: colors.textPrimary),
+              KiteScreenTitle(l10n.gearTitle, color: colors.textPrimary),
               const SizedBox(height: 8),
               Text(
                 itemCount == null || hoursTracked == null
@@ -346,7 +354,7 @@ class _AddButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: 'Add gear',
+      label: AppLocalizations.of(context).a11yAddGear,
       child: InkWell(
         key: const ValueKey('gear-add-button'),
         onTap: onTap,
@@ -378,7 +386,7 @@ class _EmptyState extends StatelessWidget {
   const _EmptyState({
     required this.colors,
     required this.onAdd,
-    this.text = 'No gear yet — add your quiver',
+    this.text,
     this.onRetry,
   });
 
@@ -386,9 +394,9 @@ class _EmptyState extends StatelessWidget {
   final VoidCallback onAdd;
 
   /// N311: il ramo `error` di `gearRollupAsyncProvider` riusa questo stato
-  /// con una copy diversa ("Quiver non disponibile — riapri l'app") invece
-  /// di un secondo widget quasi identico.
-  final String text;
+  /// con una copy diversa ([gearErrorUnavailable]) invece di un secondo
+  /// widget quasi identico. `null` = quiver davvero vuoto.
+  final String? text;
 
   /// Review round 1 (Important) — non nullo solo dal ramo `error`: senza
   /// azione, quel testo violava il vincolo globale "dove l'utente è
@@ -401,6 +409,7 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final VoidCallback? retry = onRetry;
     return Center(
       child: Padding(
@@ -409,7 +418,7 @@ class _EmptyState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              text,
+              text ?? l10n.gearEmpty,
               textAlign: TextAlign.center,
               style: KiteText.note(color: colors.textTertiary),
             ),
@@ -417,11 +426,11 @@ class _EmptyState extends StatelessWidget {
             // `KitePrimaryButton`/`KiteOutlineButton` uppercasano la label:
             // rendono esattamente `+ ADD GEAR` o `RIPROVA`.
             if (retry != null)
-              KiteOutlineButton(colors: colors, label: 'Riprova', onPressed: retry)
+              KiteOutlineButton(colors: colors, label: l10n.commonRetry, onPressed: retry)
             else
               KitePrimaryButton(
                 colors: colors,
-                label: '+ Add gear',
+                label: l10n.gearAddCta,
                 onPressed: onAdd,
               ),
           ],
@@ -454,11 +463,12 @@ class _FeaturedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final bool isPb = isPbHeight(item.bestHeightM, allTimeBestHeight);
 
     return Semantics(
       button: true,
-      label: 'Edit ${item.gear.name}',
+      label: l10n.a11yEditGear(item.gear.name),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(KiteRadii.r3),
@@ -503,8 +513,9 @@ class _FeaturedCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 6),
                         MonoLabel(
-                          'Most used ${item.gear.kind}',
+                          l10n.gearMostUsedCaption(item.gear.kind),
                           color: colors.measure,
+                          uppercase: false,
                         ),
                       ],
                     ),
@@ -546,7 +557,7 @@ class _PbChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(KiteRadii.r1),
       ),
       child: Text(
-        'PB ${heightM.toStringAsFixed(2)}',
+        AppLocalizations.of(context).historyPbBadge(heightM.toStringAsFixed(2)),
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontWeight: FontWeight.w600,
@@ -570,17 +581,18 @@ class _StatsGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final List<Widget> cells = [
       _StatCell(
         colors: colors,
         value: '${item.sessionCount}',
-        label: 'Sessions',
+        label: l10n.metricSessionsCaption,
       ),
       _StatCell(
         colors: colors,
         value: formatHoursValue(item.hoursTracked),
         unit: formatHoursUnit(item.hoursTracked),
-        label: 'Time',
+        label: l10n.metricTimeCaption,
       ),
     ];
     if (item.bestHeightM != null) {
@@ -589,7 +601,7 @@ class _StatsGrid extends StatelessWidget {
           colors: colors,
           value: item.bestHeightM!.toStringAsFixed(2),
           unit: 'M',
-          label: 'Best height',
+          label: l10n.metricBestHeightCaption,
           valueColor: isPb ? colors.signal : null,
         ),
       );
@@ -646,7 +658,7 @@ class _StatCell extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 5),
-        MonoLabel(label, color: colors.textTertiary),
+        MonoLabel(label, color: colors.textTertiary, uppercase: false),
       ],
     );
   }
@@ -706,7 +718,11 @@ class _SessionsPerMonthChart extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MonoLabel('Sessions per month', color: colors.textTertiary),
+        MonoLabel(
+          AppLocalizations.of(context).gearSessionsPerMonthCaption,
+          color: colors.textTertiary,
+          uppercase: false,
+        ),
         const SizedBox(height: 10),
         SizedBox(
           height: 34,
@@ -776,6 +792,7 @@ class _GearRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final bool isPb = isPbHeight(item.bestHeightM, allTimeBestHeight);
     // Task rule: "trailing best-height (amber if all-time PB) or usage %
     // for foils/boards" — foils/boards trail on foil-ratio usage, every
@@ -798,12 +815,14 @@ class _GearRow extends StatelessWidget {
       valueColor = isPb ? colors.signal : colors.textSecondary;
     }
 
-    final String caption =
-        '${item.sessionCount} SESSIONS · ${formatHours(item.hoursTracked)}';
+    final String caption = l10n.gearRowCaption(
+      item.sessionCount,
+      formatHours(item.hoursTracked),
+    );
 
     return Semantics(
       button: true,
-      label: '${item.gear.name}, $caption',
+      label: l10n.a11yGearRow(item.gear.name, caption),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(KiteRadii.r2),
@@ -1010,12 +1029,19 @@ class _RecommendationFootnote extends StatelessWidget {
 
     // Fatti, non generalizzazioni: il PB è una misura, "all your best
     // heights" no.
-    final String pbSentence = 'Your PB (${pb.toStringAsFixed(2)} m) came on the ${pbItem.gear.name}.';
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String pbSentence = l10n.gearInsightPbSentence(
+      pb.toStringAsFixed(2),
+      pbItem.gear.name,
+    );
     final String copy = underused == null
         ? pbSentence
-        : '$pbSentence The ${underused.gear.name} is under-used — '
-              '${AppLocalizations.of(context).gearUnderusedSessions(underused.sessionCount)} '
-              'of $totalSessions.';
+        : l10n.gearInsightUnderused(
+            pbSentence,
+            underused.gear.name,
+            l10n.gearUnderusedSessions(underused.sessionCount),
+            totalSessions,
+          );
 
     return Container(
       key: const ValueKey('gear-recommendation-footnote'),
@@ -1037,7 +1063,11 @@ class _RecommendationFootnote extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                MonoLabel('Insight · Anteprima', color: colors.coach),
+                MonoLabel(
+                  l10n.gearInsightPreviewCaption,
+                  color: colors.coach,
+                  uppercase: false,
+                ),
                 const SizedBox(height: 6),
                 Text(
                   copy,

@@ -55,30 +55,17 @@ import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/wind_rose.dart';
 import '../../shell/router.dart';
 
-/// T11 data-honesty fallback (global-constraints.md) — no homeSpot set, or a
-/// homeSpot set but weather unavailable (offline, upstream failure): the
-/// hero shows this instead of a fabricated number.
-const String _kNoWeatherCaption = 'Meteo non disponibile';
-
-/// Fetch ancora in corso — distinto dall'assenza di dato (N71): mostrarne
-/// uno al posto dell'altro faceva sembrare rotto ogni cold start.
-const String kWeatherLoadingCaption = 'Caricamento…';
-
 /// Sotto questa soglia il saluto non afferma "Wind's up": 12 kt è il
 /// minimo di pianata per un'ala/kite medio (N182). Senza forecast (nessun
 /// home spot, offline) il saluto resta neutro.
 const int kWindsUpMinKt = 12;
-
-/// Distinto da [_kNoWeatherCaption]: qui il meteo (o lo spot stesso, E1.9)
-/// non manca, la richiesta è fallita — e il pull-to-refresh è il modo per
-/// riprovare (A10, A9).
-const String _kSpotErrorNote = 'Dati dello spot non caricati — trascina per riprovare.';
 
 final class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     final DateTime now = ref.watch(appClockProvider);
 
@@ -188,7 +175,7 @@ final class HomeScreen extends ConsumerWidget {
                   if (homeSpotAsync.hasError || weatherAsync.hasError) ...[
                     const SizedBox(height: KiteSpacing.s2),
                     Text(
-                      _kSpotErrorNote,
+                      l10n.homeSpotErrorNote,
                       style: KiteText.note(color: colors.textTertiary),
                     ),
                   ],
@@ -204,7 +191,7 @@ final class HomeScreen extends ConsumerWidget {
                   KiteOutlineButton(
                     key: const ValueKey('home-set-spot-cta'),
                     colors: colors,
-                    label: 'Set your home spot',
+                    label: l10n.homeSetSpotCta,
                     onPressed: () async {
                       final SpotInfo? spot = await showSpotPickerSheet(context, ref);
                       if (spot == null) return;
@@ -216,12 +203,12 @@ final class HomeScreen extends ConsumerWidget {
                 const SizedBox(height: KiteSpacing.s6),
                 _SectionHeader(
                   colors: colors,
-                  title: 'Last session',
+                  title: l10n.homeLastSessionCaption,
                   // `null` until the stream's first emission lands — avoids a
                   // one-frame "ALL 0 ›" flash on a fresh app start, before the
                   // real count (possibly non-zero) is known.
                   actionLabel: sessionsAsync.when<String?>(
-                    data: (list) => 'ALL ${list.length} ›',
+                    data: (list) => l10n.homeAllSessionsLink(list.length),
                     loading: () => null,
                     error: (_, _) => null,
                   ),
@@ -235,12 +222,12 @@ final class HomeScreen extends ConsumerWidget {
                   loading: () => const SizedBox.shrink(),
                   error: (Object error, StackTrace stack) => _NoteCard(
                     colors: colors,
-                    text: 'Sessions unavailable — try reopening the app',
+                    text: l10n.errorSessionsUnavailable,
                   ),
                   data: (List<SessionListItem> list) => list.isEmpty
                       ? _NoteCard(
                           colors: colors,
-                          text: _emptySessionsNote(pairing),
+                          text: _emptySessionsNote(l10n, pairing),
                         )
                       : _LastSessionCard(
                           colors: colors,
@@ -253,8 +240,8 @@ final class HomeScreen extends ConsumerWidget {
                 const SizedBox(height: KiteSpacing.s6),
                 _SectionHeader(
                   colors: colors,
-                  title: '30 days',
-                  actionLabel: 'TRENDS ›',
+                  title: l10n.homeThirtyDaysCaption,
+                  actionLabel: l10n.homeTrendsLink,
                   onTap: () => context.go(KiteRoutes.history),
                 ),
                 const SizedBox(height: KiteSpacing.s3),
@@ -293,11 +280,11 @@ class _Header extends StatelessWidget {
 
   /// "Wind's up" solo quando c'è un forecast reale sopra [kWindsUpMinKt];
   /// altrimenti un saluto che non afferma nulla sul vento (N182).
-  String get _greeting {
+  String _greeting(AppLocalizations l10n) {
     final int? kt = windKt;
     return kt != null && kt >= kWindsUpMinKt
-        ? "Wind's up, $riderName"
-        : 'Hi, $riderName';
+        ? l10n.homeGreeting(riderName)
+        : l10n.homeGreetingCalm(riderName);
   }
 
   @override
@@ -324,7 +311,7 @@ class _Header extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                _greeting,
+                _greeting(l10n),
                 style: TextStyle(
                   fontFamily: 'Archivo',
                   fontWeight: FontWeight.w700,
@@ -433,6 +420,7 @@ class _HomeSpotHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final WindNow? wind = weather?.now;
     final List<HourlyForecast> forecast = weather?.hourly ?? const [];
 
@@ -445,9 +433,11 @@ class _HomeSpotHero extends StatelessWidget {
       for (final h in forecast) maxKt == 0 ? 0.0 : h.windKt / maxKt,
     ];
     final String windowLabel = bestIdx.isEmpty
-        ? 'NESSUNA FINESTRA UTILE OGGI'
-        : 'BEST WINDOW ${forecast[bestIdx.first].hourLabel}–'
-              '${forecast[bestIdx.last].hourLabel}';
+        ? l10n.homeNoWindowTodayCaption
+        : l10n.homeBestWindowCaption(
+            forecast[bestIdx.first].hourLabel,
+            forecast[bestIdx.last].hourLabel,
+          );
 
     return KiteCard(
       colors: colors,
@@ -466,7 +456,11 @@ class _HomeSpotHero extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      MonoLabel('Home spot', color: colors.signal),
+                      MonoLabel(
+                        l10n.homeSpotCaption,
+                        color: colors.signal,
+                        uppercase: false,
+                      ),
                       const SizedBox(height: 11),
                       Text(
                         homeSpot?.name ?? '—',
@@ -524,10 +518,13 @@ class _HomeSpotHero extends StatelessWidget {
                               padding: const EdgeInsets.only(bottom: 6),
                               child: Text(
                                 wind != null
-                                    ? 'GUST ${wind.gustKt} · ${wind.dirLabel}'
+                                    ? l10n.homeGustCaption(
+                                        wind.gustKt,
+                                        wind.dirLabel,
+                                      )
                                     : (loading
-                                          ? kWeatherLoadingCaption
-                                          : _kNoWeatherCaption),
+                                          ? l10n.homeWeatherLoading
+                                          : l10n.homeWeatherUnavailable),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -543,7 +540,11 @@ class _HomeSpotHero extends StatelessWidget {
                       ),
                       if (wind != null) ...[
                         const SizedBox(height: 8),
-                        MonoLabel('Open-Meteo forecast', color: colors.textTertiary),
+                        MonoLabel(
+                          l10n.homeForecastSourceCaption,
+                          color: colors.textTertiary,
+                          uppercase: false,
+                        ),
                       ],
                     ],
                   ),
@@ -600,7 +601,7 @@ class _HomeSpotHero extends StatelessWidget {
                         ),
                       ),
                       _TapLink(
-                        text: 'FULL FORECAST ›',
+                        text: l10n.homeFullForecastLink,
                         color: colors.textTertiary,
                         onTap: onFullForecastTap,
                       ),
@@ -615,7 +616,7 @@ class _HomeSpotHero extends StatelessWidget {
               child: Align(
                 alignment: Alignment.centerRight,
                 child: _TapLink(
-                  text: 'FULL FORECAST ›',
+                  text: l10n.homeFullForecastLink,
                   color: colors.textTertiary,
                   onTap: onFullForecastTap,
                 ),
@@ -657,6 +658,7 @@ class _SectionHeader extends StatelessWidget {
         Flexible(
           child: MonoLabel(
             title,
+            uppercase: false,
             color: colors.textTertiary,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -725,21 +727,21 @@ class _TapLink extends StatelessWidget {
 /// — nessun Watch, device che non può abbinarne uno, watch app da
 /// installare, tutto pronto — e un quinto (`unknown`) che non diagnostica
 /// nulla perché non sa nulla.
-String _emptySessionsNote(WatchPairing pairing) {
+String _emptySessionsNote(AppLocalizations l10n, WatchPairing pairing) {
   switch (pairing) {
     case WatchPairing.notPaired:
-      return 'Kite records from your Apple Watch — pair one to start tracking';
+      return l10n.homeEmptyWatchNotPaired;
     // Il target Runner è "1,2": l'app gira anche su iPad, dove
     // `WCSession.isSupported()` è false e nessun Watch è abbinabile.
     // Dire "pair one" lì sarebbe un'istruzione inattuabile.
     case WatchPairing.unsupported:
-      return 'Kite records from an Apple Watch — this device can\'t pair with one';
+      return l10n.homeEmptyWatchUnsupported;
     case WatchPairing.appNotInstalled:
-      return 'Install Kite on your wrist: Watch app on your iPhone → Kite → Install';
+      return l10n.homeEmptyWatchAppNotInstalled;
     case WatchPairing.ready:
-      return 'Start a session from your wrist — it lands here when you stop';
+      return l10n.homeEmptyWatchReady;
     case WatchPairing.unknown:
-      return 'No sessions yet — your first ride will land here';
+      return l10n.sessionsEmptyNone;
   }
 }
 
@@ -790,12 +792,6 @@ class _LastSessionCard extends ConsumerWidget {
   final bool isPB;
   final DateTime now;
 
-  static String _durationLabel(int durationS) {
-    final int h = durationS ~/ 3600;
-    final int m = (durationS % 3600) ~/ 60;
-    return '${h}H${m.toString().padLeft(2, '0')}';
-  }
-
   static String _foilTimeLabel(int seconds) {
     final int m = seconds ~/ 60;
     final int s = seconds % 60;
@@ -813,12 +809,14 @@ class _LastSessionCard extends ConsumerWidget {
         : null;
     final String heightStr = heroHeight == null ? '—' : units.height(heroHeight);
     final String unitCaption = !hasJumps
-        ? 'NO JUMPS'
-        : (isPB ? '${units.heightUnit} · PB' : units.heightUnit);
+        ? l10n.sessionNoJumpsCaption
+        : (isPB ? l10n.sessionPbCaption(units.heightUnit) : units.heightUnit);
     final String spotLabel = (session.spotName ?? '—').toUpperCase();
-    final String metaCaption =
-        '$spotLabel · ${_durationLabel(session.durationS)} · '
-        '${l10n.sessionJumps(jumps.length)}';
+    final String metaCaption = l10n.sessionMetaCaption(
+      spotLabel,
+      l10n.duration(session.durationS),
+      l10n.sessionJumps(jumps.length),
+    );
     final FoilMetrics? foil = session.metrics.foil;
     // Foil time esiste solo per il wing (metrics_engine.dart:21-23): per il
     // kite la mini-stat mostra il miglior airtime, mai "0:00 FOIL" (A66).
@@ -826,7 +824,7 @@ class _LastSessionCard extends ConsumerWidget {
     final String primaryLabel;
     if (foil != null) {
       primaryValue = _foilTimeLabel(foil.foilTimeS);
-      primaryLabel = 'Foil';
+      primaryLabel = l10n.metricFoilCaption;
     } else {
       final int? bestAirtimeMs = hasJumps
           ? jumps.map((j) => j.airtimeMs).reduce((a, b) => a > b ? a : b)
@@ -834,7 +832,7 @@ class _LastSessionCard extends ConsumerWidget {
       primaryValue = bestAirtimeMs == null
           ? '—'
           : (bestAirtimeMs / 1000).toStringAsFixed(2);
-      primaryLabel = 'Airtime s';
+      primaryLabel = l10n.metricAirtimeSecondsCaption;
     }
     final String topSpeedStr = units.speedMs(session.metrics.speed.maxSpeedMs);
 
@@ -1005,7 +1003,7 @@ class _MiniStat extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 5),
-        MonoLabel(label, color: colors.textTertiary),
+        MonoLabel(label, color: colors.textTertiary, uppercase: false),
       ],
     );
   }
@@ -1162,6 +1160,7 @@ class _ThirtyDayTiles extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final int? deltaPct = stats.foilTimeDeltaPct;
     final String deltaValue = deltaPct == null
         ? '—'
@@ -1176,7 +1175,7 @@ class _ThirtyDayTiles extends StatelessWidget {
           child: MetricTile.plain(
             colors: colors,
             value: '${stats.sessionCount}',
-            label: 'Sessions',
+            label: l10n.metricSessionsCaption,
           ),
         ),
         const SizedBox(width: KiteSpacing.s2),
@@ -1184,7 +1183,7 @@ class _ThirtyDayTiles extends StatelessWidget {
           child: MetricTile.plain(
             colors: colors,
             value: formatHours(stats.hoursOnWater),
-            label: 'On water',
+            label: l10n.metricOnWaterCaption,
           ),
         ),
         const SizedBox(width: KiteSpacing.s2),
@@ -1193,7 +1192,7 @@ class _ThirtyDayTiles extends StatelessWidget {
             colors: colors,
             value: deltaValue,
             valueColor: deltaColor,
-            label: 'Foil time',
+            label: l10n.metricFoilTime,
           ),
         ),
       ],
@@ -1234,7 +1233,7 @@ class _ColoredStatTile extends StatelessWidget {
         children: [
           Text(value, style: KiteText.metricMd(color: valueColor)),
           const SizedBox(height: 5),
-          MonoLabel(label, color: colors.textTertiary),
+          MonoLabel(label, color: colors.textTertiary, uppercase: false),
         ],
       ),
     );

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/data/session_providers.dart';
@@ -20,6 +21,8 @@ import 'package:kite/ui/screens/gear/gear_screen.dart';
 
 import '../fixtures/fake_sync_api.dart';
 import '../support/pump_localized.dart';
+
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 /// Same rationale as `test/ui/history_test.dart` — `GearScreen` reads
 /// `gearRollupProvider`/`profileStatsProvider`, both layered on Drift's
@@ -220,7 +223,7 @@ void main() {
       // "North Reach 9.0" is the one item that lands as a plain row (not
       // featured) in this fixture — 1 session, ~1h48 ≈ 2h rounded.
       expect(find.byKey(const ValueKey('gear-row-g-kite-90')), findsOneWidget);
-      expect(find.text('1 SESSIONS · 1.8 H'), findsOneWidget);
+      expect(find.text(_en.gearRowCaption(1, '1.8 H')), findsOneWidget);
 
       // No wind data exists anywhere in this schema (BINDING CONTROLLER
       // DECISION, gear_screen.dart's file doc comment) — assert the
@@ -297,7 +300,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('No gear yet — add your quiver'), findsOneWidget);
-    expect(find.text('+ ADD GEAR'), findsOneWidget);
+    expect(find.text(_en.gearAddCta.toUpperCase()), findsOneWidget);
     expect(find.byKey(const ValueKey('gear-featured-card')), findsNothing);
 
     await _settle(tester);
@@ -307,11 +310,11 @@ void main() {
     await tester.pumpWidget(_appWith(db));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('+ ADD GEAR'));
+    await tester.tap(find.text(_en.gearAddCta.toUpperCase()));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('gear-name-field')), findsOneWidget);
 
-    await tester.tap(find.text('KITE'));
+    await tester.tap(find.text(_en.sportKite));
     await tester.enterText(find.byKey(const ValueKey('gear-name-field')), 'North Reach');
     await tester.enterText(find.byKey(const ValueKey('gear-size-field')), '9.0');
     await tester.tap(find.byKey(const ValueKey('gear-save-button')));
@@ -549,15 +552,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Quiver non disponibile — riapri l\'app'), findsOneWidget);
-      expect(find.text('RIPROVA'), findsOneWidget);
-      expect(find.text('+ ADD GEAR'), findsNothing);
+      expect(find.text(_en.gearErrorUnavailable), findsOneWidget);
+      expect(find.text(_en.commonRetry.toUpperCase()), findsOneWidget);
+      expect(find.text(_en.gearAddCta.toUpperCase()), findsNothing);
 
-      await tester.tap(find.text('RIPROVA'));
+      await tester.tap(find.text(_en.commonRetry.toUpperCase()));
       await tester.pumpAndSettle();
 
       expect(attempt, 2);
-      expect(find.text('Quiver non disponibile — riapri l\'app'), findsNothing);
+      expect(find.text(_en.gearErrorUnavailable), findsNothing);
       expect(find.text('No gear yet — add your quiver'), findsOneWidget);
 
       await _settle(tester);

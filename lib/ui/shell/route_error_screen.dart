@@ -5,12 +5,11 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../foundation/tokens.dart';
 import '../foundation/typography.dart';
 import '../foundation/widgets/kite_buttons.dart';
 import '../foundation/widgets/kite_context.dart';
-
-const String kRouteErrorText = 'Pagina non trovata.';
 
 class KiteRouteErrorScreen extends StatelessWidget {
   const KiteRouteErrorScreen({super.key, required this.onHome});
@@ -19,6 +18,7 @@ class KiteRouteErrorScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -30,12 +30,12 @@ class KiteRouteErrorScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                kRouteErrorText,
+                l10n.routeNotFound,
                 textAlign: TextAlign.center,
                 style: KiteText.body(color: colors.textSecondary),
               ),
               const SizedBox(height: KiteSpacing.s5),
-              KiteOutlineButton(colors: colors, label: 'Home', onPressed: onHome),
+              KiteOutlineButton(colors: colors, label: l10n.routeGoHome, onPressed: onHome),
             ],
           ),
         ),

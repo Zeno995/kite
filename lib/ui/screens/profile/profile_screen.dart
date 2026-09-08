@@ -106,57 +106,41 @@ import '../../shell/router.dart';
 /// E4.1: il footer non promette più una cancellazione account che non
 /// esiste (E9 aggiungerà davvero "Elimina account" e potrà estendere questa
 /// frase per spiegare cosa succede ai dati pubblicati).
-const String kFootnoteBody = 'Sessions are stored on this device.';
-
-/// Stesso testo del banner del Paywall: la card abbonamento resta mock
-/// finché E10 non collega StoreKit (A19).
-const String kProfileBillingPreviewText = 'Anteprima · billing in arrivo';
-
-/// `KitePreferences.setSport` stores `'kite'` / `'wing'` / `'both'`
-/// (`data/providers.dart`'s doc comment on that setter) — `'both'` renders
-/// as `WING + KITE`, matching ui-spec §3 10.1's sample caption verbatim
-/// ordering. `null` (no onboarding sport saved yet) falls back to the same
-/// default onboarding itself ships pre-selected (`onboarding_flow.dart`'s
-/// `_sport = 'wing'`).
-String _sportLabel(String? sport) {
-  switch (sport) {
-    case 'both':
-      return 'WING + KITE';
-    case 'kite':
-      return 'KITE';
-    case 'wing':
-    default:
-      return 'WING';
-  }
-}
-
 /// Le tre scelte d'identità che l'onboarding raccoglie una volta sola e che
 /// da E4.2 restano modificabili dalle righe settings (A17), più la privacy
 /// di default (A75). I `value` sono i literal già scritti in
-/// `KitePreferences`.
-const List<ChoiceOption> kSportOptions = [
-  ChoiceOption('wing', 'Wingfoil'),
-  ChoiceOption('kite', 'Kitesurf'),
-  ChoiceOption('both', 'Both', caption: 'Pick per session on the Watch'),
+/// `KitePreferences`; le label escono dall'ARB (E7.5), quindi sono funzioni
+/// di [AppLocalizations] e non più liste const di stringhe.
+List<ChoiceOption> sportOptions(AppLocalizations l10n) => [
+  ChoiceOption('wing', l10n.onboardingSportWing),
+  ChoiceOption('kite', l10n.onboardingSportKite),
+  ChoiceOption(
+    'both',
+    l10n.onboardingSportBoth,
+    caption: l10n.onboardingSportBothCaption,
+  ),
 ];
-const List<ChoiceOption> kLevelOptions = [
-  ChoiceOption('learning', 'Learning'),
-  ChoiceOption('intermediate', 'Intermediate'),
-  ChoiceOption('advanced', 'Advanced'),
+
+List<ChoiceOption> levelOptions(AppLocalizations l10n) => [
+  for (final String id in ['learning', 'intermediate', 'advanced'])
+    ChoiceOption(id, l10n.levelLabel(id)),
 ];
 
 /// Stessi valori wire di `kVisibilityValues` in session_detail_screen.dart.
-const List<ChoiceOption> kVisibilityOptions = [
-  ChoiceOption('private', 'Privata', caption: 'Solo tu'),
-  ChoiceOption('followers', 'Follower', caption: 'Chi ti segue'),
-  ChoiceOption('public', 'Pubblica', caption: 'Tutti, anche senza account'),
+List<ChoiceOption> visibilityOptions(AppLocalizations l10n) => [
+  for (final String value in const ['private', 'followers', 'public'])
+    ChoiceOption(
+      value,
+      l10n.visibilityLabel(value),
+      caption: l10n.visibilityShort(value),
+    ),
 ];
 
 /// `KitePreferences.units` — l'unico settaggio di questa card con effetto
 /// reale sui numeri mostrati (`unitsProvider`, A73).
-const List<ChoiceOption> kUnitsOptions = [
-  ChoiceOption('metric', 'Metres · knots'),
-  ChoiceOption('imperial', 'Feet · mph'),
+List<ChoiceOption> unitsOptions(AppLocalizations l10n) => [
+  ChoiceOption('metric', l10n.unitsMetric),
+  ChoiceOption('imperial', l10n.unitsImperial),
 ];
 
 /// Tre stati distinti, non due: "nessuno spot impostato" e "spot impostato
@@ -176,9 +160,9 @@ class HomeSpotLabel {
 
   /// Testo da mostrare dove prima stava il nome: mai un id grezzo, mai un
   /// default plausibile; `—` quando lo spot c'è ma non si è potuto leggere.
-  String get display => switch (status) {
+  String display(AppLocalizations l10n) => switch (status) {
     HomeSpotStatus.resolved => name!,
-    HomeSpotStatus.notSet => 'No home spot',
+    HomeSpotStatus.notSet => l10n.profileNoHomeSpot,
     HomeSpotStatus.loading || HomeSpotStatus.unresolved => '—',
   };
 
@@ -186,11 +170,6 @@ class HomeSpotLabel {
   /// da dichiarare.
   bool get showsError => status == HomeSpotStatus.unresolved;
 }
-
-/// Stessa nota di `home_screen.dart` (`_kSpotErrorNote`): un errore su
-/// `spotInfoRealProvider` non deve sparire in silenzio.
-const String _kHomeSpotErrorNote =
-    'Spot di casa non caricato — controlla la connessione.';
 
 final homeSpotLabelProvider = Provider<HomeSpotLabel>((ref) {
   final String? id = ref.watch(homeSpotIdProvider);
@@ -205,11 +184,6 @@ final homeSpotLabelProvider = Provider<HomeSpotLabel>((ref) {
   if (spotAsync.isLoading) return const HomeSpotLabel(HomeSpotStatus.loading);
   return const HomeSpotLabel(HomeSpotStatus.unresolved);
 });
-
-/// `KitePreferences.units` is `'metric'` (default) or `'imperial'` — real
-/// preference, no mock involved.
-String _unitsLabel(String units) =>
-    units == 'imperial' ? 'FEET · MPH' : 'METRES · KNOTS';
 
 /// `KitePreferences.locale` is `null` (follow the system) or an explicit
 /// `'it'`/`'en'` override — resolved to its localized name. Il trailing è mono
@@ -294,7 +268,7 @@ void _showToleranceSheet(BuildContext context, KiteColors colors) {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Measurement & tolerance',
+                AppLocalizations.of(sheetContext).profileToleranceSheetTitle,
                 style: KiteText.titleSm(color: colors.textPrimary),
               ),
               const SizedBox(height: KiteSpacing.s4),
@@ -334,6 +308,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     final KitePreferences prefs = ref.watch(preferencesProvider);
     final ProfileStats stats = ref.watch(profileStatsProvider);
@@ -388,8 +363,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               _PbGrid(colors: colors, stats: stats),
               const SizedBox(height: 26),
               MonoLabel(
-                'Settings',
+                l10n.profileSettingsCaption,
                 key: _settingsKey,
+                uppercase: false,
                 color: colors.textTertiary,
                 // N287 — titolo di sezione.
                 isHeader: true,
@@ -399,17 +375,23 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               const SizedBox(height: KiteSpacing.s4),
               Align(
                 alignment: Alignment.centerLeft,
-                child: PreviewBanner(colors: colors, text: kProfileBillingPreviewText),
+                child: PreviewBanner(
+                  colors: colors,
+                  text: l10n.paywallPreviewBanner,
+                ),
               ),
               const SizedBox(height: KiteSpacing.s2),
               _SubscriptionCard(colors: colors, subscription: subscription),
               const SizedBox(height: KiteSpacing.s4),
               Text(
-                '${ref.watch(appVersionLabelProvider).when(
-                  data: (String v) => v,
-                  loading: () => '—',
-                  error: (Object e, StackTrace st) => '—',
-                )} · $kFootnoteBody',
+                l10n.profileVersionFootnote(
+                  ref.watch(appVersionLabelProvider).when(
+                    data: (String v) => v,
+                    loading: () => '—',
+                    error: (Object e, StackTrace st) => '—',
+                  ),
+                  l10n.profileFootnote,
+                ),
                 style: KiteText.note(color: colors.textTertiary),
               ),
             ],
@@ -439,15 +421,17 @@ class _IdentityHeader extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final String initial = riderName[0].toUpperCase();
     // Nessun nome inventato: senza uno spot di casa reale (uuid valido e
     // riga letta) la caption lo dichiara, invece di ripiegare sul default
     // dell'onboarding (A17).
     final HomeSpotLabel homeSpot = ref.watch(homeSpotLabelProvider);
-    final String caption =
-        '${_sportLabel(prefs.sport)} · '
-        '${(prefs.level ?? 'intermediate').toUpperCase()} · '
-        '${homeSpot.display.toUpperCase()}';
+    final String caption = l10n.profileIdentityCaption(
+      l10n.sportPrefCaption(prefs.sport),
+      l10n.levelCaption(prefs.level ?? 'intermediate'),
+      homeSpot.display(l10n).toUpperCase(),
+    );
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -503,7 +487,7 @@ class _IdentityHeader extends ConsumerWidget {
               if (homeSpot.showsError) ...[
                 const SizedBox(height: 4),
                 Text(
-                  _kHomeSpotErrorNote,
+                  l10n.profileHomeSpotError,
                   style: KiteText.note(color: colors.textTertiary),
                 ),
               ],
@@ -519,7 +503,7 @@ class _IdentityHeader extends ConsumerWidget {
         // crosshair ticks).
         Semantics(
           button: true,
-          label: 'Settings',
+          label: AppLocalizations.of(context).a11ySettings,
           child: InkWell(
             key: const ValueKey('profile-settings-icon'),
             borderRadius: BorderRadius.circular(4),
@@ -575,6 +559,7 @@ class _AccountRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final bool signedIn = user != null;
     return Container(
       key: const ValueKey('profile-account-row'),
@@ -586,8 +571,12 @@ class _AccountRow extends StatelessWidget {
       child: _SettingsRow(
         colors: colors,
         // Exact guest copy per task spec — do not reword.
-        label: signedIn ? (user!.email ?? 'Account Apple collegato') : 'OSPITE',
-        subtitle: signedIn ? 'Community collegata' : 'Accedi per pubblicare e seguire altri rider',
+        label: signedIn
+            ? (user!.email ?? l10n.profileAccountLinked)
+            : l10n.profileGuestCaption,
+        subtitle: signedIn
+            ? l10n.profileCommunityLinked
+            : l10n.profileSignInExplainer,
         trailingDotColor: signedIn ? colors.ok : null,
         // N85: la vecchia copy "profilo completo in arrivo" prometteva uno
         // schermo che non esiste; il chevron da solo non fa meglio — non
@@ -639,7 +628,11 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> {
       if (mounted) Navigator.of(context).pop();
     } catch (e, st) {
       KiteLog.w('account', 'signOutAction fallito', error: e, stackTrace: st);
-      if (mounted) setState(() => _error = 'Uscita non riuscita. Riprova.');
+      if (mounted) {
+        setState(
+          () => _error = AppLocalizations.of(context).profileSignOutFailed,
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -647,6 +640,7 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = widget.colors;
     return SafeArea(
       child: Padding(
@@ -655,12 +649,10 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Account', style: KiteText.titleSm(color: colors.textPrimary)),
+            Text(l10n.profileAccountSheetTitle, style: KiteText.titleSm(color: colors.textPrimary)),
             const SizedBox(height: KiteSpacing.s3),
             Text(
-              'Le sessioni registrate e quelle in coda di pubblicazione '
-              'resteranno sul telefono: verranno pubblicate con il prossimo '
-              'account che accede.',
+              l10n.profileSignOutExplainer,
               style: KiteText.body(color: colors.textSecondary),
             ),
             if (_error != null) ...[
@@ -670,7 +662,7 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> {
             const SizedBox(height: KiteSpacing.s4),
             Semantics(
               button: true,
-              label: 'Esci',
+              label: l10n.profileSignOut,
               child: InkWell(
                 key: const ValueKey('profile-signout-row'),
                 onTap: _busy ? null : _signOut,
@@ -678,7 +670,7 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> {
                   constraints: const BoxConstraints(minHeight: 48),
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    _busy ? 'Uscita…' : 'Esci',
+                    _busy ? l10n.profileSigningOut : l10n.profileSignOut,
                     style: TextStyle(
                       fontFamily: 'Archivo',
                       fontWeight: FontWeight.w500,
@@ -714,6 +706,7 @@ class _RealIdentitySection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (ref.watch(profileRepositoryProvider) == null) return const SizedBox.shrink();
 
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<Profile?> profileAsync = ref.watch(myProfileProvider);
     final AsyncValue<ProfileCounts> countsAsync = ref.watch(profileCountsProvider(userId));
 
@@ -746,7 +739,7 @@ class _RealIdentitySection extends ConsumerWidget {
           children: [
             Expanded(
               child: Text(
-                'Profilo non disponibile',
+                l10n.profileUnavailable,
                 style: KiteText.note(color: colors.textTertiary),
               ),
             ),
@@ -765,7 +758,7 @@ class _RealIdentitySection extends ConsumerWidget {
                   fontSize: 10,
                 ),
               ),
-              child: const Text('RIPROVA'),
+              child: Text(l10n.commonRetryCaption),
             ),
           ],
         ),
@@ -776,10 +769,16 @@ class _RealIdentitySection extends ConsumerWidget {
     // senza username — e non apre un foglio "Modifica" su campi mai caricati.
     final String usernameLabel = profileLoading
         ? '—'
-        : (profile?.username != null ? '@${profile!.username}' : 'Scegli uno username');
+        : (profile?.username != null
+              ? l10n.riderUsernameHandle(profile!.username!)
+              : l10n.profilePickUsername);
     // Durante il caricamento i contatori sono `—`, mai 0 (data honesty).
-    final String followersLabel = '${counts == null ? '—' : counts.followers} follower';
-    final String followingLabel = '${counts == null ? '—' : counts.following} following';
+    final String followersLabel = l10n.profileFollowersCount(
+      counts == null ? '—' : '${counts.followers}',
+    );
+    final String followingLabel = l10n.profileFollowingCount(
+      counts == null ? '—' : '${counts.following}',
+    );
     final TextStyle countsStyle = TextStyle(
       fontFamily: 'IBMPlexMono',
       fontWeight: FontWeight.w400,
@@ -791,7 +790,7 @@ class _RealIdentitySection extends ConsumerWidget {
       button: !profileLoading,
       // Durante il caricamento la riga non è un bottone: annunciarla ancora
       // come "Modifica profilo" prometterebbe un'azione che non c'è.
-      label: profileLoading ? 'Profilo in caricamento' : 'Modifica profilo',
+      label: profileLoading ? l10n.a11yProfileLoading : l10n.profileEditTitle,
       child: InkWell(
         key: const ValueKey('profile-identity-row'),
         borderRadius: BorderRadius.circular(KiteRadii.r2),
@@ -820,7 +819,7 @@ class _RealIdentitySection extends ConsumerWidget {
               KiteAvatar(
                 colors: colors,
                 avatarUrl: profile?.avatarUrl,
-                name: profile?.displayLabel ?? 'Rider',
+                name: profile?.displayLabel ?? kRiderFallbackName,
                 size: 40,
               ),
               const SizedBox(width: 12),
@@ -868,7 +867,7 @@ class _RealIdentitySection extends ConsumerWidget {
                 ),
               ),
               Text(
-                profileLoading ? '—' : 'Modifica ›',
+                profileLoading ? '—' : l10n.profileEditLink,
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,
@@ -996,7 +995,11 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
       // picker spinner just... stop, with no explanation and the old
       // avatar still showing.
       KiteLog.w('avatar', 'upload avatar fallito', error: e, stackTrace: st);
-      if (mounted) setState(() => _error = 'Caricamento avatar non riuscito. Riprova.');
+      if (mounted) {
+        setState(
+          () => _error = AppLocalizations.of(context).errorAvatarUpload,
+        );
+      }
     } finally {
       if (mounted) setState(() => _pickingAvatar = false);
     }
@@ -1027,7 +1030,9 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
       // Fix round 1, Important 3 — same reasoning as `_pickAvatar`'s
       // identical broadened catch.
       KiteLog.w('profile', 'salvataggio profilo fallito', error: e, stackTrace: st);
-      if (mounted) setState(() => _error = 'Salvataggio non riuscito. Riprova.');
+      if (mounted) {
+        setState(() => _error = AppLocalizations.of(context).errorSaveFailed);
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1035,6 +1040,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     // A71: `watch`, non `widget.profile` — dopo `uploadAvatarAction` il
     // provider è invalidato e il cerchio deve mostrare la nuova immagine
@@ -1052,12 +1058,12 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Modifica profilo', style: KiteText.titleSm(color: colors.textPrimary)),
+            Text(l10n.profileEditTitle, style: KiteText.titleSm(color: colors.textPrimary)),
             const SizedBox(height: KiteSpacing.s4),
             Center(
               child: Semantics(
                 button: true,
-                label: 'Cambia avatar',
+                label: l10n.a11yChangeAvatar,
                 child: GestureDetector(
                   onTap: _pickingAvatar ? null : _pickAvatar,
                   child: Opacity(
@@ -1065,7 +1071,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                     child: KiteAvatar(
                       colors: colors,
                       avatarUrl: profile?.avatarUrl,
-                      name: profile?.displayLabel ?? 'Rider',
+                      name: profile?.displayLabel ?? kRiderFallbackName,
                       size: 72,
                     ),
                   ),
@@ -1073,9 +1079,9 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
               ),
             ),
             const SizedBox(height: KiteSpacing.s5),
-            _EditField(colors: colors, label: 'Nome', controller: _displayNameController),
+            _EditField(colors: colors, label: l10n.profileNameLabel, controller: _displayNameController),
             const SizedBox(height: KiteSpacing.s3),
-            _EditField(colors: colors, label: 'Username', controller: _usernameController),
+            _EditField(colors: colors, label: l10n.profileUsernameLabel, controller: _usernameController),
             if (_error != null) ...[
               const SizedBox(height: KiteSpacing.s3),
               Text(_error!, style: TextStyle(fontFamily: 'Archivo', fontSize: 11.5, color: colors.alert)),
@@ -1083,7 +1089,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
             const SizedBox(height: KiteSpacing.s5),
             KitePrimaryButton(
               colors: colors,
-              label: _saving ? 'Salvataggio…' : 'Salva',
+              label: _saving ? l10n.profileSaving : l10n.profileSave,
               onPressed: _saving ? null : _save,
             ),
           ],
@@ -1151,6 +1157,7 @@ class _PbGrid extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final UnitFormat units = ref.watch(unitsProvider);
     return Column(
       children: [
@@ -1162,7 +1169,7 @@ class _PbGrid extends ConsumerWidget {
                 key: const ValueKey('profile-pb-best-height'),
                 colors: colors,
                 value: stats.bestHeightM == null ? '—' : units.height(stats.bestHeightM!),
-                label: 'Best height ${units.heightUnit.toLowerCase()}',
+                label: l10n.metricBestHeightUnitCaption(units.heightUnit),
                 isPb: true,
               ),
             ),
@@ -1171,7 +1178,7 @@ class _PbGrid extends ConsumerWidget {
               child: _PbCell(
                 colors: colors,
                 value: stats.bestAirtimeS?.toStringAsFixed(2) ?? '—',
-                label: 'Best airtime s',
+                label: l10n.metricBestAirtimeCaption,
               ),
             ),
           ],
@@ -1184,7 +1191,7 @@ class _PbGrid extends ConsumerWidget {
               child: _PbCell(
                 colors: colors,
                 value: stats.topSpeedKt == null ? '—' : units.speedMs(stats.topSpeedKt! / kMsToKt),
-                label: 'Top speed ${units.speedUnit.toLowerCase()}',
+                label: l10n.metricTopSpeedCaption(units.speedUnit),
               ),
             ),
             const SizedBox(width: 8),
@@ -1193,7 +1200,7 @@ class _PbGrid extends ConsumerWidget {
                 colors: colors,
                 value: formatHoursValue(stats.hoursOnWater),
                 unit: formatHoursUnit(stats.hoursOnWater),
-                label: 'On water',
+                label: l10n.metricOnWaterCaption,
               ),
             ),
           ],
@@ -1316,12 +1323,12 @@ class _SettingsCard extends ConsumerWidget {
       _SettingsRow(
         key: const ValueKey('profile-sport-row'),
         colors: colors,
-        label: 'Sport',
-        trailingText: _sportLabel(prefs.sport),
+        label: l10n.profileSettingsSport,
+        trailingText: l10n.sportPrefCaption(prefs.sport),
         onTap: () => unawaited(
           pick(
-            title: 'SPORT',
-            options: kSportOptions,
+            title: l10n.profileSportSheetTitle,
+            options: sportOptions(l10n),
             selected: prefs.sport ?? 'wing',
             save: prefs.setSport,
           ),
@@ -1330,12 +1337,12 @@ class _SettingsCard extends ConsumerWidget {
       _SettingsRow(
         key: const ValueKey('profile-level-row'),
         colors: colors,
-        label: 'Level',
-        trailingText: (prefs.level ?? 'intermediate').toUpperCase(),
+        label: l10n.profileSettingsLevel,
+        trailingText: l10n.levelCaption(prefs.level ?? 'intermediate'),
         onTap: () => unawaited(
           pick(
-            title: 'LEVEL',
-            options: kLevelOptions,
+            title: l10n.profileLevelSheetTitle,
+            options: levelOptions(l10n),
             selected: prefs.level ?? 'intermediate',
             save: prefs.setLevel,
           ),
@@ -1344,16 +1351,16 @@ class _SettingsCard extends ConsumerWidget {
       _SettingsRow(
         key: const ValueKey('profile-homespot-row'),
         colors: colors,
-        label: 'Home spot',
+        label: l10n.profileSettingsHomeSpot,
         // Impostato ma non risolvibile non è "non impostato": il valore
         // diventa '—' e il sottotitolo dichiara l'errore, invece di
         // affermare che non ne hai uno.
         subtitle: homeSpot.showsError
-            ? _kHomeSpotErrorNote
-            : 'Pinned on Home, default scope for the leaderboard',
+            ? l10n.profileHomeSpotError
+            : l10n.profileHomeSpotSubtitle,
         trailingText: homeSpot.status == HomeSpotStatus.notSet
-            ? 'NOT SET'
-            : homeSpot.display.toUpperCase(),
+            ? l10n.profileHomeSpotNotSetCaption
+            : homeSpot.display(l10n).toUpperCase(),
         onTap: () async {
           final SpotInfo? spot = await showSpotPickerSheet(context, ref);
           if (spot == null) return;
@@ -1364,13 +1371,13 @@ class _SettingsCard extends ConsumerWidget {
       _SettingsRow(
         key: const ValueKey('profile-privacy-row'),
         colors: colors,
-        label: 'Session privacy',
-        subtitle: 'Proposed when you publish a session',
-        trailingText: prefs.defaultVisibility.toUpperCase(),
+        label: l10n.profileSettingsPrivacy,
+        subtitle: l10n.profilePrivacySubtitle,
+        trailingText: l10n.visibilityCaption(prefs.defaultVisibility),
         onTap: () => unawaited(
           pick(
-            title: 'SESSION PRIVACY',
-            options: kVisibilityOptions,
+            title: l10n.profilePrivacySheetTitle,
+            options: visibilityOptions(l10n),
             selected: prefs.defaultVisibility,
             save: prefs.setDefaultVisibility,
           ),
@@ -1378,12 +1385,12 @@ class _SettingsCard extends ConsumerWidget {
       ),
       _SettingsRow(
         colors: colors,
-        label: 'Units',
-        trailingText: _unitsLabel(prefs.units),
+        label: l10n.profileSettingsUnits,
+        trailingText: l10n.unitsCaption(prefs.units),
         onTap: () => unawaited(
           pick(
-            title: 'UNITS',
-            options: kUnitsOptions,
+            title: l10n.profileUnitsSheetTitle,
+            options: unitsOptions(l10n),
             selected: prefs.units,
             save: prefs.setUnits,
           ),
@@ -1401,29 +1408,29 @@ class _SettingsCard extends ConsumerWidget {
       _WatchRow(colors: colors),
       _SettingsRow(
         colors: colors,
-        label: 'Measurement & tolerance',
-        subtitle: 'How we compute height and airtime',
+        label: l10n.profileSettingsTolerance,
+        subtitle: l10n.profileToleranceSubtitle,
         onTap: () => _showToleranceSheet(context, colors),
       ),
       _SettingsRow(
         key: const ValueKey('profile-export-row'),
         colors: colors,
-        label: 'Export my data',
-        subtitle: 'Every session as GPX + JSON, plus your profile',
-        trailingText: 'GPX · JSON',
+        label: l10n.profileSettingsExport,
+        subtitle: l10n.profileExportSubtitle,
+        trailingText: l10n.profileExportTrailingCaption,
         onTap: () => _runExportAll(context, ref, colors),
       ),
       if (signedIn)
         _SettingsRow(
           key: const ValueKey('profile-blocked-row'),
           colors: colors,
-          label: 'Blocked users',
+          label: l10n.profileSettingsBlocked,
           onTap: () => context.push(KiteRoutes.blockedUsers),
         ),
       _SettingsRow(
         key: const ValueKey('profile-gear-row'),
         colors: colors,
-        label: 'Gear / Quiver',
+        label: l10n.profileSettingsGear,
         onTap: () => context.push(KiteRoutes.gear),
       ),
     ];
@@ -1479,10 +1486,13 @@ Future<void> _runExportAll(BuildContext context, WidgetRef ref, KiteColors color
       onWritten: closeDialog,
     );
   } catch (e, st) {
-    debugPrintStack(stackTrace: st, label: 'exportAllDataAction: $e');
+    KiteLog.w('export', 'exportAllDataAction fallita', error: e, stackTrace: st);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Export failed. Try again.', style: KiteText.note(color: colors.textPrimary)),
+        content: Text(
+          AppLocalizations.of(context).profileExportFailed,
+          style: KiteText.note(color: colors.textPrimary),
+        ),
         backgroundColor: colors.bgRaised,
       ));
     }
@@ -1515,10 +1525,13 @@ class _ExportProgressDialog extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Exporting your data', style: KiteText.titleSm(color: colors.textPrimary)),
+                Text(
+                  AppLocalizations.of(context).profileExportingTitle,
+                  style: KiteText.titleSm(color: colors.textPrimary),
+                ),
                 const SizedBox(height: KiteSpacing.s2),
                 Text(
-                  'GPX + JSON per session, plus your profile',
+                  AppLocalizations.of(context).profileExportingSubtitle,
                   style: KiteText.note(color: colors.textSecondary),
                 ),
                 const SizedBox(height: KiteSpacing.s4),
@@ -1646,7 +1659,13 @@ class _SettingsRow extends StatelessWidget {
               ],
               if (trailingText != null || hasChevron)
                 Text(
-                  !hasChevron ? trailingText! : (trailingText == null ? '›' : '$trailingText ›'),
+                  !hasChevron
+                      ? trailingText!
+                      : (trailingText == null
+                            ? '›'
+                            : AppLocalizations.of(
+                                context,
+                              ).profileTrailingWithChevron(trailingText!)),
                   style: TextStyle(
                     fontFamily: trailingText == null ? 'Archivo' : 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
@@ -1673,15 +1692,19 @@ class _WatchRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final WatchPairing pairing =
         ref.watch(watchStatusProvider).valueOrNull?.pairing ?? WatchPairing.unknown;
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final (String text, Color? color) = switch (pairing) {
-      WatchPairing.ready => ('PAIRED', colors.ok),
-      WatchPairing.notPaired => ('NOT PAIRED', colors.alert),
-      WatchPairing.appNotInstalled => ('APP NOT INSTALLED', colors.alert),
+      WatchPairing.ready => (l10n.watchPairedCaption, colors.ok),
+      WatchPairing.notPaired => (l10n.watchNotPairedCaption, colors.alert),
+      WatchPairing.appNotInstalled => (
+        l10n.watchAppNotInstalledCaption,
+        colors.alert,
+      ),
       WatchPairing.unsupported || WatchPairing.unknown => ('—', null),
     };
     return _SettingsRow(
       colors: colors,
-      label: 'Watch app',
+      label: l10n.profileSettingsWatch,
       trailingText: text,
       trailingColor: color,
       trailingDotColor: color,
@@ -1690,18 +1713,14 @@ class _WatchRow extends ConsumerWidget {
   }
 }
 
-String _watchHelpText(WatchPairing pairing) => switch (pairing) {
-  WatchPairing.ready =>
-    'Your Apple Watch is paired and the Kite watch app is installed. Sessions land here automatically after you stop a recording.',
-  WatchPairing.notPaired =>
-    'No Apple Watch is paired with this iPhone. Pair one in the Watch app on your iPhone, then install Kite from its App Store tab.',
-  WatchPairing.appNotInstalled =>
-    'The Kite watch app is not installed. Open the Watch app on your iPhone, scroll to Available Apps and install Kite.',
-  WatchPairing.unsupported =>
-    'This device cannot pair with an Apple Watch. Recording requires an Apple Watch.',
-  WatchPairing.unknown =>
-    'Watch status is not available yet. Reopen the app with your Apple Watch nearby.',
-};
+String _watchHelpText(AppLocalizations l10n, WatchPairing pairing) =>
+    switch (pairing) {
+      WatchPairing.ready => l10n.watchHelpReady,
+      WatchPairing.notPaired => l10n.watchHelpNotPaired,
+      WatchPairing.appNotInstalled => l10n.watchHelpAppNotInstalled,
+      WatchPairing.unsupported => l10n.watchHelpUnsupported,
+      WatchPairing.unknown => l10n.watchHelpUnknown,
+    };
 
 void _showWatchHelpSheet(BuildContext context, KiteColors colors, WatchPairing pairing) {
   unawaited(showModalBottomSheet<void>(
@@ -1717,9 +1736,15 @@ void _showWatchHelpSheet(BuildContext context, KiteColors colors, WatchPairing p
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Watch app', style: KiteText.titleSm(color: colors.textPrimary)),
+            Text(
+              AppLocalizations.of(sheetContext).profileSettingsWatch,
+              style: KiteText.titleSm(color: colors.textPrimary),
+            ),
             const SizedBox(height: KiteSpacing.s4),
-            Text(_watchHelpText(pairing), style: KiteText.note(color: colors.textSecondary)),
+            Text(
+              _watchHelpText(AppLocalizations.of(sheetContext), pairing),
+              style: KiteText.note(color: colors.textSecondary),
+            ),
           ],
         ),
       ),
@@ -1737,7 +1762,10 @@ class _SubscriptionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String statusWord = subscription.isActive ? 'ACTIVE' : 'NOT ACTIVE';
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String statusWord = subscription.isActive
+        ? l10n.subscriptionActiveCaption
+        : l10n.subscriptionNotActiveCaption;
     // Solo i segmenti realmente valorizzati: con il mock inattivo la riga
     // è il solo `NOT ACTIVE`, mai "· RENEWS … · …€/YR" vuoti o inventati.
     final String detail = [
@@ -1747,7 +1775,7 @@ class _SubscriptionCard extends StatelessWidget {
     ].join(' · ');
     return Semantics(
       button: true,
-      label: '${subscription.planLabel}, $statusWord',
+      label: l10n.a11ySubscription(subscription.planLabel, statusWord),
       child: InkWell(
         onTap: () => context.push(KiteRoutes.paywall),
         borderRadius: BorderRadius.circular(KiteRadii.r2),

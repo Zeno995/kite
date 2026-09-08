@@ -10,6 +10,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../../domain/measurement_profile.dart';
+import '../../../l10n/app_localizations.dart';
 import '../tokens.dart';
 import '../typography.dart';
 
@@ -23,19 +24,18 @@ import '../typography.dart';
 /// copy di mockup trascritto verbatim e mostrato all'utente come dato
 /// (N221). Finché il field test non produce i residui, la nota dichiara
 /// *come* si misura e ammette che la tolleranza non c'è ancora.
-const String kToleranceNoteHeadline =
-    'MEASUREMENT NOTE — always on screen, never hidden:';
-const String kToleranceNoteBody =
-    'Watch GPS at about $kGpsNominalHz Hz + IMU at $kImuSampleHz Hz, '
-    'aggregated into ${kImuWindowMs ~/ 1000} s windows. Heights, airtimes '
-    'and speeds are estimates from these samples: tolerance is not '
-    'published yet — it will be measured against reference sessions before '
-    'it appears here.';
+String toleranceNoteHeadline(AppLocalizations l10n) =>
+    l10n.toleranceNoteHeadline;
+
+String toleranceNoteBody(AppLocalizations l10n) => l10n.toleranceNoteBody(
+  kGpsNominalHz,
+  kImuSampleHz,
+  kImuWindowMs ~/ 1000,
+);
 
 /// Variante inline (ui-spec §2: "no box, just note-style mono text").
-const String kToleranceNoteInline =
-    'Watch GPS ~$kGpsNominalHz Hz + IMU $kImuSampleHz Hz. '
-    'Tolerance not yet measured.';
+String toleranceNoteInline(AppLocalizations l10n) =>
+    l10n.toleranceNoteInline(kGpsNominalHz, kImuSampleHz);
 
 /// Nota sotto l'arco di altitudine del jump replay. L'arco è una parabola
 /// stilizzata costruita dai valori del salto (altezza e airtime), non una
@@ -53,14 +53,12 @@ const String kToleranceNoteInline =
 ///
 /// [toleranceM] è un parametro solo per poter esercitare entrambi i rami
 /// nei test: in app il valore è sempre quello del profilo di misura.
-String jumpArcNote({double? toleranceM = kJumpHeightToleranceM}) {
-  const String head =
-      'Stylised arc from measured height and airtime — not a sensor trace.';
-  if (toleranceM == null) {
-    return '$head Shaded band is decorative, not a measurement band — '
-        'tolerance not yet measured.';
-  }
-  return '$head Shaded band = ${_formatMetres(toleranceM)} m tolerance.';
+String jumpArcNote(
+  AppLocalizations l10n, {
+  double? toleranceM = kJumpHeightToleranceM,
+}) {
+  if (toleranceM == null) return l10n.jumpArcNoteDecorative;
+  return l10n.jumpArcNoteTolerance(_formatMetres(toleranceM));
 }
 
 /// Il valore di tolleranza col segno, senza zeri decimali inutili
@@ -74,16 +72,23 @@ String _formatMetres(double m) {
 }
 
 /// La nota mostrata in app, derivata da [kJumpHeightToleranceM].
-String get kJumpArcNote => jumpArcNote();
+String kiteJumpArcNote(AppLocalizations l10n) => jumpArcNote(l10n);
+
+/// Sentinella di "usa la nota standard": distinta da `null`, che i due
+/// chiamanti con copy propria usano per *togliere* headline o body.
+const String _kStandardNote = '\u0000standard';
 
 class ToleranceNote extends StatelessWidget {
   /// Dashed-border box variant — `1px dashed rgba(255,255,255,.16–.18)`
   /// border, `r-2`, info-circle glyph + mono note text.
+  /// [headline]/[body] `null` non significa "vuoto" ma "usa la nota
+  /// standard": la copy di default esce dall'ARB e serve un `BuildContext`,
+  /// quindi non può essere un valore di default nel costruttore.
   const ToleranceNote({
     super.key,
     required this.colors,
-    this.headline = kToleranceNoteHeadline,
-    this.body = kToleranceNoteBody,
+    this.headline = _kStandardNote,
+    this.body = _kStandardNote,
   }) : _inline = false,
        _inlineText = null;
 
@@ -92,7 +97,7 @@ class ToleranceNote extends StatelessWidget {
   const ToleranceNote.inline({
     super.key,
     required this.colors,
-    String text = kToleranceNoteInline,
+    String? text,
   }) : _inline = true,
        _inlineText = text,
        headline = null,
@@ -106,12 +111,19 @@ class ToleranceNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     if (_inline) {
       return Text(
-        _inlineText!,
+        _inlineText ?? toleranceNoteInline(l10n),
         style: KiteText.note(color: colors.textTertiary),
       );
     }
+    final String? resolvedHeadline = identical(headline, _kStandardNote)
+        ? toleranceNoteHeadline(l10n)
+        : headline;
+    final String? resolvedBody = identical(body, _kStandardNote)
+        ? toleranceNoteBody(l10n)
+        : body;
     return CustomPaint(
       painter: _DashedBorderPainter(
         color: colors.hairline,
@@ -131,11 +143,11 @@ class ToleranceNote extends StatelessWidget {
             Expanded(
               child: Text.rich(
                 TextSpan(
-                  text: headline != null ? '$headline\n' : '',
+                  text: resolvedHeadline != null ? '$resolvedHeadline\n' : '',
                   style: KiteText.note(color: colors.textMuted),
                   children: [
                     TextSpan(
-                      text: body,
+                      text: resolvedBody,
                       style: KiteText.note(color: colors.textTertiary),
                     ),
                   ],
