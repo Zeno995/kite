@@ -19,21 +19,21 @@ struct SummaryView: View {
 
   var body: some View {
     VStack(spacing: 6) {
-      Text("Sessione conclusa")
+      Text("summary.title")
         .font(.headline)
         .foregroundStyle(.white)
         .padding(.bottom, 4)
 
-      statRow(label: "Durata", value: durationText)
-      statRow(label: "Distanza", value: distanceText)
-      statRow(label: "Salti", value: "\(payload.jumpsOnDevice.count)")
-      statRow(label: "Salto max", value: maxJumpText)
+      statRow(label: "summary.duration", value: durationText)
+      statRow(label: "summary.distance", value: distanceText)
+      statRow(label: "summary.jumps", value: "\(payload.jumpsOnDevice.count)")
+      statRow(label: "summary.maxJump", value: maxJumpText)
 
       // N236: i valori del polso vengono dal solo barometro on-device;
       // l'iPhone li raffina con la fusione baro/IMU (jump_refiner.dart) e può
       // mostrare cifre diverse. Etichettarli come stima è l'unico modo onesto
       // di presentarli senza far sembrare inaffidabile la misura.
-      Text("≈ stima live · valori definitivi sull'iPhone")
+      Text("summary.estimateNote")
         .font(WatchTheme.label)
         .foregroundStyle(WatchTheme.textSecondary)
         .multilineTextAlignment(.center)
@@ -51,7 +51,7 @@ struct SummaryView: View {
       }
 
       // N167: suggerimento di `DiscardPolicy` per una sessione breve —
-      // informativo, non blocca "Fine": è l'utente a decidere.
+      // informativo, non blocca "summary.done": è l'utente a decidere.
       if let hint = model.discardHint {
         Text("\(hint): scartare?")
           .font(.caption)
@@ -66,7 +66,7 @@ struct SummaryView: View {
         Button(role: .destructive) {
           model.discard()
         } label: {
-          Text("Scarta")
+          Text("summary.discard")
             .frame(maxWidth: .infinity, minHeight: 56)
         }
         .buttonStyle(.bordered)
@@ -74,7 +74,7 @@ struct SummaryView: View {
         Button {
           model.finish()
         } label: {
-          Text("Fine")
+          Text("summary.done")
             .font(.title3.bold())
             .frame(maxWidth: .infinity, minHeight: 56)
         }
@@ -87,7 +87,7 @@ struct SummaryView: View {
     .background(Color.black)
   }
 
-  private func statRow(label: String, value: String) -> some View {
+  private func statRow(label: LocalizedStringKey, value: String) -> some View {
     HStack {
       Text(label)
         .foregroundStyle(.white.opacity(0.85))

@@ -14,20 +14,20 @@ struct StartView: View {
 
   var body: some View {
     VStack(spacing: 8) {
-      Text("Kite")
+      Text("start.title")
         .font(.headline)
         .foregroundStyle(WatchTheme.textPrimary)
 
       // N163: due righe a piena larghezza — 56×56 per bersaglio (ui-spec §1.5
       // "min tap target 48×48, Watch 56×56"), niente più due bottoni da 44 pt
       // affiancati a 8 pt di distanza con i guanti in neoprene.
-      sportButton(.kite, label: "Kite")
-      sportButton(.wing, label: "Wing")
+      sportButton(.kite, label: "start.kite")
+      sportButton(.wing, label: "start.wing")
 
       Button {
         model.start(sport: selectedSport)
       } label: {
-        Text("Start")
+        Text("start.button")
           .font(.title3.bold())
           .frame(maxWidth: .infinity, minHeight: 56)
       }
@@ -64,7 +64,7 @@ struct StartView: View {
     }
   }
 
-  private func sportButton(_ sport: Sport, label: String) -> some View {
+  private func sportButton(_ sport: Sport, label: LocalizedStringKey) -> some View {
     Button {
       storedSport = SportPreference.encode(sport)
     } label: {

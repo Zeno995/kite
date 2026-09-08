@@ -18,13 +18,13 @@ struct InSessionView: View {
         .font(WatchTheme.metric(40))
         .monospacedDigit()
         .foregroundStyle(WatchTheme.textPrimary)
-      Text("nodi")
+      Text("session.knots")
         .font(WatchTheme.label)
         .foregroundStyle(WatchTheme.textSecondary)
 
       HStack(spacing: 16) {
-        statColumn(value: DurationFormat.hms(model.live.elapsedS), label: "durata")
-        statColumn(value: distanceText, label: "km")
+        statColumn(value: DurationFormat.hms(model.live.elapsedS), label: "session.duration")
+        statColumn(value: distanceText, label: "session.km")
       }
       .padding(.top, 2)
 
@@ -39,7 +39,7 @@ struct InSessionView: View {
       Button {
         model.requestStop()   // E3.5: conferma a due passi
       } label: {
-        Text("Stop")
+        Text("session.stop")
           .font(.title3.bold())
           .frame(maxWidth: .infinity, minHeight: 56)
       }
@@ -130,14 +130,14 @@ struct InSessionView: View {
           Button {
             model.confirmStop()
           } label: {
-            Text("Termina sessione").frame(maxWidth: .infinity, minHeight: 48)
+            Text("session.stopConfirm").frame(maxWidth: .infinity, minHeight: 48)
           }
           .buttonStyle(.borderedProminent)
           .tint(WatchTheme.alert)
           Button {
             model.dismissStopPrompt()
           } label: {
-            Text("Continua").frame(maxWidth: .infinity, minHeight: 48)
+            Text("session.continue").frame(maxWidth: .infinity, minHeight: 48)
           }
           .buttonStyle(.bordered)
         }
@@ -160,7 +160,7 @@ struct InSessionView: View {
     }
   }
 
-  private func statColumn(value: String, label: String) -> some View {
+  private func statColumn(value: String, label: LocalizedStringKey) -> some View {
     VStack(spacing: 1) {
       Text(value)
         .font(.body.bold())
@@ -173,6 +173,11 @@ struct InSessionView: View {
   }
 
   /// Nodi = m/s * 1.94384, 1 decimale. Senza fix recente: "—".
+  ///
+  /// Numerali via `String(format:)` con `.` decimale in ogni lingua — stessa
+  /// decisione dell'app (ui-spec §1.3 "Numerali"): i valori misurati sono
+  /// strumento, non prosa, e restano identici IT/EN. Non usare `formatted()`
+  /// (che localizzerebbe la virgola).
   private var speedText: String {
     guard let speedMs = model.live.speedMs else { return "—" }
     return String(format: "%.1f", speedMs * 1.94384)
