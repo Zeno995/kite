@@ -5,6 +5,7 @@
 import {
   cacheKey,
   isFresh,
+  jwtSubject,
   mapOpenMeteoResponse,
   roundCoord,
   STALE_TTL_MS,
@@ -51,17 +52,45 @@ export interface CacheStore {
  */
 export type WeatherLog = (message: string, detail: Record<string, unknown>) => void;
 
+/** Richieste ammesse per identità in un'ora. */
+export const WEATHER_RATE_LIMIT_PER_HOUR = 60;
+
+/** Contatore condiviso: le Edge Function sono stateless, la memoria di
+ * processo non può contare fra worker diversi. `true` = richiesta ammessa. */
+export interface RateLimiter {
+  hit(bucketKey: string): Promise<boolean>;
+}
+
 export interface WeatherDeps {
   db: CacheStore;
+  rateLimiter: RateLimiter;
   fetchUpstream: (url: URL) => Promise<Response>;
   now: () => Date;
   log: WeatherLog;
 }
 
-export function jsonResponse(body: unknown, status: number): Response {
+/**
+ * Chiave del rate limit: l'utente quando c'è una sessione, altrimenti l'IP
+ * del client. `x-forwarded-for` è una lista, il primo elemento è il client
+ * originale.
+ */
+export function requestIdentity(req: Request): string {
+  const auth = req.headers.get('Authorization') ?? '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const sub = jwtSubject(token);
+  if (sub) return `uid:${sub}`;
+  const forwarded = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
+  return forwarded ? `ip:${forwarded}` : 'ip:unknown';
+}
+
+export function jsonResponse(
+  body: unknown,
+  status: number,
+  extraHeaders: Record<string, string> = {},
+): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    headers: { ...corsHeaders, 'Content-Type': 'application/json', ...extraHeaders },
   });
 }
 
@@ -100,6 +129,22 @@ export async function handleWeather(req: Request, deps: WeatherDeps): Promise<Re
   const { lat, lon } = validation.value;
   const key = cacheKey(lat, lon);
   const now = deps.now();
+
+  const bucket = requestIdentity(req);
+  try {
+    if (!(await deps.rateLimiter.hit(bucket))) {
+      deps.log('weather rate limited', { bucket, key });
+      return jsonResponse(
+        { error: 'rate limit', reason: `max ${WEATHER_RATE_LIMIT_PER_HOUR} richieste/ora` },
+        429,
+        { 'Retry-After': '3600' },
+      );
+    }
+  } catch (e) {
+    // Fail-open deliberato: un contatore rotto non deve togliere il meteo a
+    // tutti. Il log è l'unico segnale che la protezione è giù.
+    deps.log('weather rate limiter failed', { bucket, message: String(e) });
+  }
 
   let cached: CachedRow | null = null;
   try {

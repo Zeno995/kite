@@ -8,8 +8,10 @@ import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import {
   handleWeather,
   jsonResponse,
+  WEATHER_RATE_LIMIT_PER_HOUR,
   type CachedRow,
   type CacheStore,
+  type RateLimiter,
 } from './handler.ts';
 import type { NormalizedPayload } from './lib.ts';
 
@@ -40,6 +42,22 @@ function cacheStore(client: SupabaseClient): CacheStore {
   };
 }
 
+// Contatore condiviso su `weather_rate_limit`: insert-or-increment atomico in
+// una sola RPC, così due worker concorrenti non si sovrascrivono a vicenda.
+function rateLimiter(client: SupabaseClient): RateLimiter {
+  return {
+    async hit(bucketKey: string): Promise<boolean> {
+      const { data, error } = await client.rpc('weather_rate_hit', {
+        p_key: bucketKey,
+        p_limit: WEATHER_RATE_LIMIT_PER_HOUR,
+        p_window_seconds: 3600,
+      });
+      if (error) throw new Error(error.message);
+      return data === true;
+    },
+  };
+}
+
 Deno.serve((req: Request) => {
   // Env iniettate automaticamente dalla piattaforma Supabase per ogni Edge
   // Function: service_role, MAI esposta al client Flutter (serve solo qui,
@@ -52,6 +70,7 @@ Deno.serve((req: Request) => {
   const client = createClient(supabaseUrl, serviceRoleKey);
   return handleWeather(req, {
     db: cacheStore(client),
+    rateLimiter: rateLimiter(client),
     // 5 s: oltre, una connessione aperta che non manda byte terrebbe occupato
     // un worker della Edge Function e lascerebbe il client appeso (A80).
     // L'AbortError finisce nel catch del handler, che ricade sulla cache

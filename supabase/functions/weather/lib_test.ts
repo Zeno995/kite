@@ -3,6 +3,7 @@ import {
   CACHE_TTL_MS,
   cacheKey,
   isFresh,
+  jwtSubject,
   localNaiveToUtcIso,
   mapOpenMeteoResponse,
   type OpenMeteoResponse,
@@ -343,4 +344,27 @@ Deno.test('mapOpenMeteoResponse: fuori dalle transizioni il risultato è identic
     '2026-08-04T12:00:00.000Z',
     '2026-08-04T13:00:00.000Z',
   ]);
+});
+
+// --- identità del chiamante (A78) ---
+
+function jwt(payload: Record<string, unknown>): string {
+  const b64 = (o: unknown) =>
+    btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64(payload)}.firma-non-verificata`;
+}
+
+Deno.test('jwtSubject estrae il sub da un JWT ben formato', () => {
+  assertEquals(jwtSubject(jwt({ sub: 'ab12', role: 'authenticated' })), 'ab12');
+});
+
+Deno.test('jwtSubject: anon key senza sub => null (si ricadrà sull IP)', () => {
+  assertEquals(jwtSubject(jwt({ role: 'anon', iss: 'supabase' })), null);
+});
+
+Deno.test('jwtSubject non lancia su input spazzatura', () => {
+  assertEquals(jwtSubject(''), null);
+  assertEquals(jwtSubject('non-un-jwt'), null);
+  assertEquals(jwtSubject('a.b.c'), null);
+  assertEquals(jwtSubject(`${'x'.repeat(4)}.${'!'.repeat(5)}.y`), null);
 });

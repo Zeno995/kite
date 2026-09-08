@@ -276,3 +276,23 @@ export function mapOpenMeteoResponse(
     hourly,
   };
 }
+
+/**
+ * `sub` di un JWT già verificato dal gateway (verify_jwt = true in
+ * config.toml): qui serve solo a distinguere i chiamanti per il rate limit,
+ * quindi la firma non viene ricontrollata. La anon key non ha `sub` e
+ * restituisce `null`: il chiamante ricade sull'IP.
+ */
+export function jwtSubject(token: string): string | null {
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[1].length === 0) return null;
+  const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+  const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+  try {
+    const payload = JSON.parse(atob(padded)) as { sub?: unknown };
+    return typeof payload.sub === 'string' && payload.sub.length > 0 ? payload.sub : null;
+  } catch {
+    // Token illeggibile: nessuna identità, non un errore da propagare.
+    return null;
+  }
+}

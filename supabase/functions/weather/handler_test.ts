@@ -8,6 +8,7 @@ import {
   handleWeather,
   type CachedRow,
   type CacheStore,
+  type RateLimiter,
   type WeatherDeps,
 } from './handler.ts';
 import { CACHE_TTL_MS, type NormalizedPayload } from './lib.ts';
@@ -55,17 +56,32 @@ class FakeCacheStore implements CacheStore {
   }
 }
 
+class FakeRateLimiter implements RateLimiter {
+  constructor(public allow = true) {}
+
+  readonly keys: string[] = [];
+  fail = false;
+
+  hit(bucketKey: string): Promise<boolean> {
+    this.keys.push(bucketKey);
+    if (this.fail) return Promise.reject(new Error('rpc boom'));
+    return Promise.resolve(this.allow);
+  }
+}
+
 interface Harness {
   deps: WeatherDeps;
   store: FakeCacheStore;
   fetched: URL[];
   logs: Array<{ message: string; detail: Record<string, unknown> }>;
+  rateLimiter: FakeRateLimiter;
 }
 
 function harness(
   respond: (url: URL) => Promise<Response>,
   store: FakeCacheStore = new FakeCacheStore(),
   now: Date = NOW,
+  rateLimiter: FakeRateLimiter = new FakeRateLimiter(),
 ): Harness {
   const fetched: URL[] = [];
   const logs: Array<{ message: string; detail: Record<string, unknown> }> = [];
@@ -73,8 +89,10 @@ function harness(
     store,
     fetched,
     logs,
+    rateLimiter,
     deps: {
       db: store,
+      rateLimiter,
       fetchUpstream: (url: URL) => {
         fetched.push(url);
         return respond(url);
@@ -353,4 +371,70 @@ Deno.test('senza nulla in cache resta il 502', async () => {
 
   assertEquals(res.status, 502);
   assertEquals(h.logs[0].detail.servedStale, false);
+});
+
+// --- rate limit (A78) ---
+
+function authed(sub: string, query = 'lat=37.66&lon=12.47'): Request {
+  const b64 = (o: unknown) =>
+    btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const token = `${b64({ alg: 'HS256' })}.${b64({ sub })}.sig`;
+  return new Request(`https://edge.test/weather?${query}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+Deno.test('la chiave del rate limit è l uid quando il JWT ha un sub', async () => {
+  const h = harness(okUpstream);
+
+  await handleWeather(authed('rider-1'), h.deps);
+
+  assertEquals(h.rateLimiter.keys, ['uid:rider-1']);
+});
+
+Deno.test('senza sub si ricade sul primo IP di x-forwarded-for', async () => {
+  const h = harness(okUpstream);
+  const req = new Request('https://edge.test/weather?lat=37.66&lon=12.47', {
+    headers: { 'x-forwarded-for': '203.0.113.7, 10.0.0.1' },
+  });
+
+  await handleWeather(req, h.deps);
+
+  assertEquals(h.rateLimiter.keys, ['ip:203.0.113.7']);
+});
+
+Deno.test('oltre il limite: 429 con Retry-After, nessuna fetch e nessuna lettura di cache', async () => {
+  const h = harness(never, new FakeCacheStore(), NOW, new FakeRateLimiter(false));
+
+  const res = await handleWeather(authed('rider-1'), h.deps);
+  const body = await res.json();
+
+  assertEquals(res.status, 429);
+  assertEquals(body.error, 'rate limit');
+  assertEquals(res.headers.get('Retry-After'), '3600');
+  assertEquals(res.headers.get('Access-Control-Allow-Origin'), '*');
+  assertEquals(h.fetched.length, 0);
+  assertEquals(h.store.readCalls.length, 0);
+  assertEquals(h.logs[0].message, 'weather rate limited');
+  assertEquals(h.logs[0].detail.bucket, 'uid:rider-1');
+});
+
+Deno.test('un limiter rotto non blocca il meteo: fail-open con log', async () => {
+  const limiter = new FakeRateLimiter();
+  limiter.fail = true;
+  const h = harness(okUpstream, new FakeCacheStore(), NOW, limiter);
+
+  const res = await handleWeather(authed('rider-1'), h.deps);
+
+  assertEquals(res.status, 200);
+  assertEquals(h.logs.map((l) => l.message), ['weather rate limiter failed']);
+});
+
+Deno.test('OPTIONS e metodi non ammessi non consumano quota', async () => {
+  const h = harness(never);
+
+  await handleWeather(new Request('https://edge.test/weather', { method: 'OPTIONS' }), h.deps);
+  await handleWeather(new Request('https://edge.test/weather', { method: 'DELETE' }), h.deps);
+
+  assertEquals(h.rateLimiter.keys, []);
 });
