@@ -696,4 +696,37 @@ void main() {
       await _settle(tester);
     });
   });
+
+  testWidgets('N284/N286: onboarding — progresso annunciato una volta sola e card di scelta con stato', (tester) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    final KitePreferences prefs = await _freshPrefs();
+    await tester.pumpWidget(_appWith(prefs, _freshDb()));
+    await tester.pumpAndSettle();
+
+    // Il progresso è annunciato una volta sola: il testo visibile
+    // "STEP 1 OF 4" è escluso, la label vive sull'indicatore.
+    expect(find.text('STEP 1 OF 4'), findsOneWidget);
+    expect(find.bySemanticsLabel('Step 1 of 4'), findsOneWidget);
+
+    expect(
+      tester.getSemantics(find.text('Wingfoil')),
+      isSemantics(isChecked: true, isInMutuallyExclusiveGroup: true),
+    );
+    expect(tester.getSemantics(find.text('Kitesurf')), isSemantics(isChecked: false));
+    // Il '✓' del checkbox non va letto come "check mark".
+    expect(find.bySemanticsLabel('✓'), findsNothing);
+
+    await tester.tap(find.text('CONTINUE')); // 1 -> 2
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Step 2 of 4'), findsOneWidget);
+
+    await tester.tap(find.text('SKIP')); // 2 -> 3
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SKIP')); // 3 -> 4
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Step 4 of 4'), findsOneWidget);
+
+    handle.dispose();
+    await _settle(tester);
+  });
 }

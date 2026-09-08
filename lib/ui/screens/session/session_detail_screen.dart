@@ -1994,11 +1994,10 @@ class _DiarySectionState extends ConsumerState<_DiarySection> {
   }
 }
 
-/// Porta un [KiteChip] al tap target minimo di ui-spec §4 (48×48) senza
-/// toccare il widget di fondazione, che nasce come chip di *filtro*
-/// secondario (`KiteFilterRow`) e in quel ruolo la sua altezza da ~30 px è
-/// quella del mockup. Qui i chip sono invece il comando principale del
-/// diario — una cifra da 9.5 px larga ~29 px non è un bersaglio.
+/// Porta un [KiteChip] al tap target minimo di ui-spec §4 (48×48) anche in
+/// *larghezza*: da E6.16 il chip di fondazione garantisce da sé i 48 px di
+/// altezza, ma una cifra da 9.5 px resta larga ~29 px, e qui i chip sono il
+/// comando principale del diario, non un filtro secondario.
 ///
 /// Il gesto sta sul box esterno (opaco, così l'intera area conta) e il chip
 /// resta puramente visivo: nessun `onTap`, nessun secondo bersaglio annidato.
@@ -2025,6 +2024,12 @@ class _ChipTapTarget extends StatelessWidget {
       button: true,
       selected: selected,
       label: semanticsLabel,
+      // E6.16 — [KiteChip] dichiara ora un proprio nodo `button + selected`:
+      // senza `excludeSemantics` VoiceOver leggerebbe due volte lo stesso
+      // chip, la seconda come un bottone inattivabile. Escludendo i figli si
+      // perde anche la loro `onTap`, che va quindi ridichiarata qui.
+      onTap: onTap,
+      excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,

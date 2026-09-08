@@ -35,7 +35,12 @@ class SportStep extends StatelessWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          MonoLabel('Step 1 of 4', color: colors.textTertiary),
+          // N286 — il progresso è già annunciato dallo StepIndicator in cima
+          // allo scaffold: qui il testo resta a schermo (è nel mockup) ma
+          // smette di duplicare l'annuncio.
+          ExcludeSemantics(
+            child: MonoLabel('Step 1 of 4', color: colors.textTertiary),
+          ),
           const SizedBox(height: KiteSpacing.s3 + 2),
           Text(
             'What do you ride?',

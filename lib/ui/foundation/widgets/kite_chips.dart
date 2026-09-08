@@ -24,33 +24,57 @@ class KiteChip extends StatelessWidget {
   final bool selected;
   final VoidCallback? onTap;
 
+  /// ui-spec §1.5: "min tap target 48×48". Il chip resta disegnato ~28px
+  /// alto (ui-spec §2); a crescere è solo l'area toccabile attorno.
+  static const double minTapTarget = 48;
+
   @override
   Widget build(BuildContext context) {
     final Color background = selected ? colors.textPrimary : Colors.transparent;
     final Color foreground = selected ? colors.bgInk : colors.textSecondary;
-    return InkWell(
+    return Semantics(
+      button: true,
+      selected: selected,
+      // Label in caso naturale ('Airtime'), non il testo UPPERCASE del
+      // figlio: si legge meglio ed evita il doppio annuncio.
+      label: label,
       onTap: onTap,
-      borderRadius: BorderRadius.circular(KiteRadii.r1),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(KiteRadii.r1),
-          // Control boundary (fix round 1, N292 review): a selectable
-          // chip's own border is a control, not a decorative divider —
-          // [hairlineStrong], not [hairline] (WCAG 1.4.11, ≥3:1). The
-          // mockup's literal inactive-chip border (`rgba(255,255,255,.18)`)
-          // predates the WCAG re-tune and no longer guides this choice.
-          border: selected ? null : Border.all(color: colors.hairlineStrong),
-        ),
-        child: Text(
-          KiteText.uppercase(label),
-          style: TextStyle(
-            fontFamily: 'IBMPlexMono',
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            fontSize: 9.5,
-            letterSpacing: 0.1 * 9.5,
-            color: foreground,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(KiteRadii.r1),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: minTapTarget),
+          // `widthFactor: 1` — nel Wrap di KiteFilterRow il chip deve
+          // mantenere la propria larghezza intrinseca, non espandersi.
+          child: Center(
+            widthFactor: 1,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: background,
+                borderRadius: BorderRadius.circular(KiteRadii.r1),
+                // Control boundary (fix round 1, N292 review): a selectable
+                // chip's own border is a control, not a decorative divider —
+                // [hairlineStrong], not [hairline] (WCAG 1.4.11, ≥3:1). The
+                // mockup's literal inactive-chip border
+                // (`rgba(255,255,255,.18)`) predates the WCAG re-tune and no
+                // longer guides this choice.
+                border: selected
+                    ? null
+                    : Border.all(color: colors.hairlineStrong),
+              ),
+              child: Text(
+                KiteText.uppercase(label),
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  fontSize: 9.5,
+                  letterSpacing: 0.1 * 9.5,
+                  color: foreground,
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -162,24 +186,31 @@ class _Segment extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return Semantics(
+      button: true,
+      selected: active,
+      label: label,
       onTap: onTap,
-      child: Container(
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: active ? colors.bgRaised : Colors.transparent,
-          border: showLeftDivider
-              ? Border(left: BorderSide(color: colors.hairline))
-              : null,
-        ),
-        child: Text(
-          KiteText.uppercase(label),
-          style: TextStyle(
-            fontFamily: 'IBMPlexMono',
-            fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-            fontSize: 10,
-            letterSpacing: 0.1 * 10,
-            color: active ? colors.textPrimary : colors.textSecondary,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active ? colors.bgRaised : Colors.transparent,
+            border: showLeftDivider
+                ? Border(left: BorderSide(color: colors.hairline))
+                : null,
+          ),
+          child: Text(
+            KiteText.uppercase(label),
+            style: TextStyle(
+              fontFamily: 'IBMPlexMono',
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              fontSize: 10,
+              letterSpacing: 0.1 * 10,
+              color: active ? colors.textPrimary : colors.textSecondary,
+            ),
           ),
         ),
       ),

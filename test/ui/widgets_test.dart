@@ -319,4 +319,132 @@ void main() {
     expect(label.style?.color, KiteColors.light.onSignal);
     expect(KiteColors.light.onSignal, const Color(0xFFFFFFFF));
   });
+
+  group('a11y dei controlli condivisi (E6.16)', () {
+    testWidgets('N271: KiteToggle ha label, stato toggled e azione di tap', (
+      tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      bool value = false;
+      await tester.pumpWidget(
+        _wrap(
+          StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) => KiteToggle(
+              colors: _colors,
+              value: value,
+              semanticLabel: 'Apple Health',
+              onChanged: (bool v) => setState(() => value = v),
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        tester.getSemantics(find.byType(KiteToggle)),
+        isSemantics(
+          label: 'Apple Health',
+          isToggled: false,
+          isEnabled: true,
+          hasEnabledState: true,
+          hasToggledState: true,
+          hasTapAction: true,
+        ),
+      );
+
+      await tester.tap(find.byType(KiteToggle));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(find.byType(KiteToggle)),
+        isSemantics(label: 'Apple Health', isToggled: true),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('N271: un KiteToggle bloccato (onChanged null) si annuncia disabilitato', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _wrap(
+          const KiteToggle(colors: _colors, value: true, onChanged: null, semanticLabel: 'Location'),
+        ),
+      );
+      expect(
+        tester.getSemantics(find.byType(KiteToggle)),
+        isSemantics(label: 'Location', isToggled: true, isEnabled: false, hasEnabledState: true),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('N276/N284: KiteChip è alto >= 48 e dichiara selected, non solo il colore', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _wrap(
+          SizedBox(
+            width: 320,
+            child: KiteFilterRow(
+              colors: _colors,
+              labels: const ['Height', 'Airtime'],
+              selectedIndex: 1,
+              onChanged: (_) {},
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.getSize(find.byType(KiteChip).first).height, greaterThanOrEqualTo(48));
+      await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+
+      expect(
+        tester.getSemantics(find.byType(KiteChip).at(1)),
+        isSemantics(label: 'Airtime', isButton: true, isSelected: true, hasTapAction: true),
+      );
+      expect(
+        tester.getSemantics(find.byType(KiteChip).first),
+        isSemantics(label: 'Height', isSelected: false),
+      );
+      // Il chip resta disegnato 28px: cresce solo l'area toccabile.
+      expect(find.text('HEIGHT'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('N284: il segmento attivo di KiteSegmentedControl si annuncia selected', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _wrap(
+          SizedBox(
+            width: 320,
+            child: KiteSegmentedControl(
+              colors: _colors,
+              labels: const ['Week', 'Month'],
+              selectedIndex: 0,
+              onChanged: (_) {},
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        tester.getSemantics(find.text('WEEK')),
+        isSemantics(label: 'Week', isButton: true, isSelected: true, hasTapAction: true),
+      );
+      expect(
+        tester.getSemantics(find.text('MONTH')),
+        isSemantics(label: 'Month', isSelected: false),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('N286: StepIndicator annuncia a che passo siamo', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _wrap(
+          const SizedBox(
+            width: 300,
+            child: StepIndicator(colors: _colors, stepCount: 4, currentStep: 2),
+          ),
+        ),
+      );
+      expect(find.bySemanticsLabel('Step 2 of 4'), findsOneWidget);
+      handle.dispose();
+    });
+  });
 }
