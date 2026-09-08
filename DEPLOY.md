@@ -10,6 +10,9 @@ la watch app: viaggia dentro l'IPA dell'iPhone e arriva sul polso da sola.
 | Bundle ID | `com.enzocorsiero.kite` |
 | Bundle ID watch | `com.enzocorsiero.kite.watchkitapp` |
 | Apple Team ID | `25T7KR6CEZ` |
+| Privacy Policy URL | https://enzocorsiero.github.io/kite/legal/privacy.html |
+| Support URL | https://enzocorsiero.github.io/kite/legal/support.html |
+| Termini di servizio | https://enzocorsiero.github.io/kite/legal/terms.html |
 | IPA Store | https://n8n.srv1478214.hstgr.cloud/apps |
 | App ID sullo store | _da assegnare alla creazione_ |
 | Credenziali store | `IPA_STORE_EMAIL` / `IPA_STORE_PASSWORD` in `~/Projects/Personal/ipa-store/credentials/.env` |
@@ -17,6 +20,14 @@ la watch app: viaggia dentro l'IPA dell'iPhone e arriva sul polso da sola.
 | Scadenza profili | _annotare alla creazione: 12 mesi_ |
 
 Le credenziali non vanno mai scritte qui: lo script le legge dal `.env`.
+
+Le tre pagine vivono in `docs/legal/` e sono servite da GitHub Pages
+(*Settings → Pages → branch `main`, folder `/docs`*). Sono i valori da incollare
+nei campi obbligatori *Privacy Policy URL* e *Support URL* di App Store Connect.
+Con un dominio proprio, ricompilare con
+`--dart-define=KITE_LEGAL_BASE_URL=https://<dominio>/legal` e aggiornare questa
+tabella: `test/legal/legal_docs_test.dart` verifica che i link qui e le costanti
+in `lib/config/legal_urls.dart` coincidano.
 
 ## Comando
 
