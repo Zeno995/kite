@@ -1,0 +1,149 @@
+// Orchestrazione della Edge Function `weather`, estratta da index.ts per
+// poterla provare con `deno test` (N6): qui dentro non c'è `createClient`,
+// non c'è `fetch` globale, non c'è `Deno.env` — ogni I/O passa da
+// `WeatherDeps`. index.ts costruisce le dipendenze reali e non fa altro.
+import {
+  cacheKey,
+  isFresh,
+  mapOpenMeteoResponse,
+  validateCoords,
+  type NormalizedPayload,
+  type OpenMeteoResponse,
+} from './lib.ts';
+
+export const OPEN_METEO_URL = 'https://api.open-meteo.com/v1/forecast';
+
+// L'app nativa non ha bisogno di CORS, ma un preflight da browser (pagina di
+// debug, test manuale, futuro target web) arriva come OPTIONS senza lat/lon e
+// oggi si prendeva un 400 da `validateCoords` (N105). Gli header stanno su
+// OGNI risposta, errori compresi: un 502 senza CORS in un browser diventa un
+// generico "network error" senza status leggibile.
+export const corsHeaders: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Max-Age': '86400',
+};
+
+/** Riga di `weather_cache` già normalizzata in camelCase dall'adapter. */
+export interface CachedRow {
+  payload: unknown;
+  fetchedAt: string;
+}
+
+/**
+ * Accesso a `weather_cache`. Entrambi i metodi possono lanciare: la cache è
+ * best-effort e il handler logga e prosegue, ma un fallimento silenzioso la
+ * disattiverebbe di fatto senza lasciare traccia.
+ */
+export interface CacheStore {
+  read(key: string): Promise<CachedRow | null>;
+  write(key: string, payload: NormalizedPayload): Promise<void>;
+}
+
+/**
+ * Log strutturato iniettabile. In produzione è `console.error` (i log della
+ * Edge Function finiscono nella dashboard Supabase); nei test è un array su
+ * cui asserire, così «il 502 dice perché» smette di essere una promessa e
+ * diventa un test (N207).
+ */
+export type WeatherLog = (message: string, detail: Record<string, unknown>) => void;
+
+export interface WeatherDeps {
+  db: CacheStore;
+  fetchUpstream: (url: URL) => Promise<Response>;
+  now: () => Date;
+  log: WeatherLog;
+}
+
+export function jsonResponse(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
+export function buildForecastUrl(lat: number, lon: number): URL {
+  const url = new URL(OPEN_METEO_URL);
+  url.searchParams.set('latitude', String(lat));
+  url.searchParams.set('longitude', String(lon));
+  url.searchParams.set(
+    'hourly',
+    'wind_speed_10m,wind_gusts_10m,wind_direction_10m,temperature_2m',
+  );
+  url.searchParams.set('wind_speed_unit', 'kn');
+  url.searchParams.set('forecast_days', '3');
+  url.searchParams.set('timezone', 'auto');
+  return url;
+}
+
+export async function handleWeather(req: Request, deps: WeatherDeps): Promise<Response> {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders });
+  }
+  if (req.method !== 'GET') {
+    return jsonResponse({ error: 'method', reason: `${req.method} non supportato` }, 405);
+  }
+
+  const url = new URL(req.url);
+  const validation = validateCoords(url.searchParams.get('lat'), url.searchParams.get('lon'));
+  if (!validation.ok) {
+    return jsonResponse({ error: validation.error }, 400);
+  }
+  const { lat, lon } = validation.value;
+  const key = cacheKey(lat, lon);
+  const now = deps.now();
+
+  let cached: CachedRow | null = null;
+  try {
+    cached = await deps.db.read(key);
+  } catch (e) {
+    deps.log('weather_cache select failed', { key, message: String(e) });
+  }
+
+  if (cached && isFresh(cached.fetchedAt, now)) {
+    return jsonResponse({ ...(cached.payload as NormalizedPayload), cached: true }, 200);
+  }
+
+  // Ogni ramo di fallimento passa da qui: la causa finisce sia nei log del
+  // progetto sia nel corpo della risposta come `reason`, così un 502 non è
+  // più indistinguibile da un altro.
+  const fail = (reason: string, detail: Record<string, unknown>): Response => {
+    deps.log('weather upstream failed', { key, reason, ...detail });
+    return jsonResponse({ error: 'upstream', reason }, 502);
+  };
+
+  let upstream: Response;
+  try {
+    upstream = await deps.fetchUpstream(buildForecastUrl(lat, lon));
+  } catch (e) {
+    return fail('fetch', { message: String(e) });
+  }
+  if (!upstream.ok) {
+    return fail('status', { status: upstream.status });
+  }
+
+  let raw: OpenMeteoResponse;
+  try {
+    raw = await upstream.json();
+  } catch (e) {
+    return fail('json', { message: String(e) });
+  }
+
+  let normalized: NormalizedPayload;
+  try {
+    normalized = mapOpenMeteoResponse(raw);
+  } catch (e) {
+    // Risposta upstream inattesa/malformata: mai un payload inventato.
+    return fail('mapping', { message: String(e) });
+  }
+
+  try {
+    await deps.db.write(key, normalized);
+  } catch (e) {
+    // Cache best-effort: il dato appena ottenuto si serve comunque.
+    deps.log('weather_cache upsert failed', { key, message: String(e) });
+  }
+
+  return jsonResponse({ ...normalized, cached: false }, 200);
+}

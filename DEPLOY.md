@@ -203,3 +203,32 @@ reporting spento (nessun errore, nessun invio). Gli errori non fatali dei
 crash con le integrazioni native. `uploadSymbols=true` nell'ExportOptions e
 `sentry-cli debug-files upload` nello script (se `SENTRY_AUTH_TOKEN`,
 `SENTRY_ORG`, `SENTRY_PROJECT` sono in `.env`) simbolicano gli stack nativi.
+
+## Edge Functions
+
+Il deploy delle function è indipendente da quello dell'app: l'IPA non le
+contiene, girano su Supabase. Vanno ripubblicate a mano ogni volta che si
+tocca qualcosa sotto `supabase/functions/`.
+
+```bash
+supabase login                     # una volta per macchina
+supabase functions deploy weather --project-ref "$SUPABASE_PROJECT_REF"
+```
+
+`SUPABASE_PROJECT_REF` sta nel `.env` della repo (lo stesso che legge
+`tool/db.sh`). Prima di pubblicare:
+
+```bash
+deno test supabase/functions/weather/
+```
+
+Le migration del database sono un passo separato:
+
+```bash
+tool/db.sh psql -v ON_ERROR_STOP=1 -c 'begin' -f supabase/migrations/<file>.sql -c 'rollback'
+tool/db.sh push
+```
+
+Ordine quando un task cambia sia schema sia function: prima `tool/db.sh push`,
+poi `supabase functions deploy` — la function nuova può contare su una tabella
+nuova, quella vecchia non deve dipendere da una tabella che non c'è ancora.

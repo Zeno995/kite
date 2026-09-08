@@ -382,6 +382,14 @@ inspector_port = 8083
 # The Deno major version to use.
 deno_version = 2
 
+# La function `weather` è chiamata solo dall'app con la sessione/anon key:
+# verify_jwt resta ON. Era già il default, ma non essendo dichiarato non c'era
+# modo di accorgersi di un cambio di default della CLI (N207). Il preflight
+# OPTIONS non porta Authorization e il gateway lo lascia passare: la gestione
+# CORS vive in handler.ts.
+[functions.weather]
+verify_jwt = true
+
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 
