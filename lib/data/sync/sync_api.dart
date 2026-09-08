@@ -46,8 +46,10 @@ abstract interface class SyncApi {
   /// RPC `update_session_meta` — the only way to touch a published
   /// session's `notes`/`feeling`/`visibility`/`spot_id`/`conditions` after
   /// the initial publish. Server applies last-write-wins on
-  /// `client_updated_at`: a stale call (older `clientUpdatedAt` than what's
-  /// already stored) is silently a no-op, never an error.
+  /// `client_updated_at` (clamped to `now() + 5 min`, E8.1) and **returns
+  /// the number of rows it updated**: `1` = accepted, `0` = a newer
+  /// `client_updated_at` is already stored, so this edit did *not* land.
+  /// Callers must not treat `0` as success.
   ///
   /// Ogni chiamata manda lo **stato completo** della riga locale, non un
   /// patch: i campi passati `null` azzerano le colonne corrispondenti. Da
@@ -57,7 +59,7 @@ abstract interface class SyncApi {
   /// `conditions` su questa RPC quella riga remota restava senza spot e
   /// senza condizioni per sempre, perché `publishSession` è
   /// insert-or-ignore.
-  Future<void> updateSessionMeta({
+  Future<int> updateSessionMeta({
     required String sessionId,
     String? notes,
     int? feeling,
@@ -150,6 +152,20 @@ class SyncAuthException implements Exception {
 
   @override
   String toString() => 'SyncAuthException(${code.name}${detail == null ? '' : ': $detail'})';
+}
+
+/// Sollevata da [SyncService] quando `update_session_meta` ha riferito `0`
+/// righe: il server ha un `client_updated_at` più recente di quello mandato
+/// (un orologio andato avanti, o un altro dispositivo che ha modificato la
+/// stessa sessione dopo di noi). Non è un problema di autenticazione né un
+/// guasto di trasporto: l'entry viene ritentata con il timestamp locale
+/// appena ribumpato e abbandonata (con un log) dopo il quarto rifiuto,
+/// invece di girare per sempre.
+class SyncMetaStaleException implements Exception {
+  const SyncMetaStaleException();
+
+  @override
+  String toString() => 'SyncMetaStaleException: update_session_meta ha aggiornato 0 righe';
 }
 
 /// Errore che nessun retry potrà mai risolvere (CHECK violato, RLS, id già

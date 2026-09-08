@@ -28,6 +28,13 @@ class FakeSyncApi implements SyncApi {
   /// primo è ancora in volo.
   Future<void> Function(String sessionId)? onUpdateSessionMeta;
 
+  /// Forza il valore che [updateSessionMeta] restituisce (le righe aggiornate
+  /// lato server: `1` = scrittura accettata, `0` = LWW rifiutato perché il
+  /// server ha già un `client_updated_at` più recente). `null` — il default —
+  /// lascia rispondere la LWW della fake stessa, che è fedele a quella della
+  /// RPC.
+  int? updateMetaResult;
+
   /// La prossima chiamata a [method] lancia [error] invece di riuscire; ogni
   /// chiamata successiva (retry compreso) si comporta normalmente.
   void failNextCall(String method, Object error) => _failNext[method] = error;
@@ -187,7 +194,7 @@ class FakeSyncApi implements SyncApi {
   }
 
   @override
-  Future<void> updateSessionMeta({
+  Future<int> updateSessionMeta({
     required String sessionId,
     String? notes,
     int? feeling,
@@ -211,7 +218,9 @@ class FakeSyncApi implements SyncApi {
     // aggiornata solo se esiste — un `update_session_meta` drenato per una
     // sessione mai pubblicata è un no-op, non un errore.
     final RemoteSession? existing = sessions[sessionId];
-    if (existing != null && !existing.clientUpdatedAt.isAfter(clientUpdatedAt)) {
+    final bool refused =
+        existing != null && existing.clientUpdatedAt.isAfter(clientUpdatedAt);
+    if (existing != null && !refused) {
       sessions[sessionId] = RemoteSession(
         id: existing.id,
         userId: existing.userId,
@@ -228,6 +237,13 @@ class FakeSyncApi implements SyncApi {
       );
     }
     callLog.add('updateSessionMeta:$sessionId');
+    // Righe aggiornate, come `get diagnostics row_count` nella RPC (E8.1).
+    // `0` **solo** quando la LWW rifiuta davvero: una sessione assente da
+    // [sessions] è una che questa fake non ha visto pubblicare (tipicamente
+    // arrivata dal pull, che vive in [ownSessions]), e sul server vero quella
+    // riga c'è — rispondere 0 lì significherebbe "il server ha un timestamp
+    // più recente", che non è il caso.
+    return updateMetaResult ?? (refused ? 0 : 1);
   }
 }
 

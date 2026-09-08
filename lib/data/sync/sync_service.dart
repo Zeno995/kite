@@ -1157,8 +1157,14 @@ class SyncService {
   /// `update_session_meta`: pushes the row's *current* notes/feeling/
   /// visibility/clientUpdatedAt — always the latest local state at drain
   /// time, so several queued entries for the same session collapse into
-  /// resending the same final state (harmless: the RPC's LWW makes a
-  /// same-or-older `clientUpdatedAt` resend a no-op).
+  /// resending the same final state (harmless: the server's LWW compares
+  /// with `<=`, so a resend carrying the *same* `client_updated_at` is
+  /// accepted, not refused).
+  ///
+  /// La RPC restituisce le righe che ha aggiornato (E8.1/N148): `0` vuol
+  /// dire che il server ha un `client_updated_at` più recente e che questa
+  /// modifica **non** è passata. Trattarlo come un successo — quello che
+  /// faceva finora — cancellava l'entry e con lei la modifica dell'utente.
   Future<void> _pushMeta(SyncOutboxData entry) async {
     final SessionMeta? row = await db.sessionDao.metaById(entry.refId);
     if (row == null) return;
@@ -1179,7 +1185,7 @@ class SyncService {
       throw SyncOwnerMismatchException(owner);
     }
 
-    await api.updateSessionMeta(
+    final int updated = await api.updateSessionMeta(
       sessionId: row.id,
       notes: row.notes,
       feeling: row.feeling,
@@ -1192,7 +1198,24 @@ class SyncService {
       conditions: _decodeConditions(row),
       clientUpdatedAt: row.clientUpdatedAt ?? _now(),
     );
+    if (updated > 0) return;
 
+    // LWW rifiutato (N148): il server ha un `client_updated_at` più recente
+    // del nostro, e finora questa RPC lo taceva — la modifica spariva dalla
+    // coda come se fosse passata. Ribumpiamo il timestamp locale al clock
+    // corrente (il server clampa a now()+5 min, quindi il prossimo tentativo
+    // vince) e lasciamo che il backoff standard riprovi.
+    await (db.update(db.sessions)..where((t) => t.id.equals(row.id)))
+        .write(SessionsCompanion(clientUpdatedAt: Value(_now())));
+    if (entry.attempts >= 3) {
+      KiteLog.e(
+        'sync',
+        'update_session_meta ha rifiutato 4 volte la sessione ${row.id}: '
+            'metadati locali non allineati al server, entry abbandonata',
+      );
+      return; // `_processEntry` rimuove l'entry: niente retry infinito.
+    }
+    throw const SyncMetaStaleException();
   }
 
   /// `update_session_gear`: i link gear fanno parte dei metadati modificabili

@@ -1113,4 +1113,98 @@ void main() {
     expect(fake.updateSessionMetaCalls.single.notes, 'raffiche a 25 nodi');
     expect(await OutboxDao(db).dueEntries(DateTime.now().add(const Duration(days: 1))), isEmpty);
   });
+
+  group('update_session_meta: esito del LWW (E8.1/N148)', () {
+    test('0 righe aggiornate → clientUpdatedAt locale ribumpato, entry ritentata', () async {
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      DateTime clock = DateTime.utc(2026, 3, 1, 8);
+      final SyncService service = SyncService(
+        db: db,
+        api: fake,
+        now: () => clock,
+        currentUserId: () => 'user-1',
+        autoDrain: false,
+      );
+
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+
+      // Il server rifiuta la scrittura: ha un client_updated_at più recente.
+      fake.updateMetaResult = 0;
+      clock = clock.add(const Duration(hours: 1));
+      await service.updateMeta(id, notes: 'nuova nota', visibility: 'followers');
+      clock = clock.add(const Duration(minutes: 10));
+      await service.drainOnce();
+
+      // Il timestamp locale è stato riportato al clock corrente, così il
+      // prossimo tentativo vince contro il valore (clampato) del server.
+      // `.toUtc()`: drift restituisce le colonne datetime local-flagged pur
+      // essendo l'istante giusto, e `DateTime.==` confronta anche il flag.
+      final SessionRow? row = await db.sessionDao.sessionById(id);
+      expect(row!.clientUpdatedAt!.toUtc(), clock);
+
+      // L'entry è ancora in coda con l'errore registrato: nessuna rimozione
+      // silenziosa di una modifica mai arrivata al server.
+      final OutboxDao outboxDao = OutboxDao(db);
+      final List<SyncOutboxData> all = await db.select(db.syncOutbox).get();
+      expect(all, hasLength(1));
+      expect(all.single.kind, 'update_session_meta');
+      expect(all.single.attempts, 1);
+      expect(all.single.lastError, contains('SyncMetaStaleException'));
+      expect(await outboxDao.dueEntries(clock), isEmpty); // in backoff
+    });
+
+    test('dopo il quarto rifiuto l\'entry viene abbandonata, niente retry infinito', () async {
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi()..updateMetaResult = 0;
+      DateTime clock = DateTime.utc(2026, 3, 1, 8);
+      final SyncService service = SyncService(
+        db: db,
+        api: fake,
+        now: () => clock,
+        currentUserId: () => 'user-1',
+        autoDrain: false,
+      );
+
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+
+      clock = clock.add(const Duration(hours: 1));
+      await service.updateMeta(id, notes: 'mai accettata');
+      // 4 passate: le prime 3 falliscono e riprogrammano, la quarta molla.
+      for (int i = 0; i < 4; i++) {
+        clock = clock.add(const Duration(hours: 1));
+        await service.drainOnce();
+      }
+
+      expect(fake.updateSessionMetaCalls, hasLength(4));
+      expect(await db.select(db.syncOutbox).get(), isEmpty);
+    });
+
+    test('esito positivo: entry rimossa, nessun ribump del timestamp', () async {
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi(); // LWW della fake: accetta
+      DateTime clock = DateTime.utc(2026, 3, 1, 8);
+      final SyncService service = SyncService(
+        db: db,
+        api: fake,
+        now: () => clock,
+        currentUserId: () => 'user-1',
+        autoDrain: false,
+      );
+
+      await service.publishSession(id, 'public');
+      await service.drainOnce();
+
+      clock = clock.add(const Duration(hours: 1));
+      final DateTime editedAt = clock;
+      await service.updateMeta(id, notes: 'accettata', visibility: 'private');
+      clock = clock.add(const Duration(minutes: 5));
+      await service.drainOnce();
+
+      expect((await db.sessionDao.sessionById(id))!.clientUpdatedAt!.toUtc(), editedAt);
+      expect(await db.select(db.syncOutbox).get(), isEmpty);
+    });
+  });
 }

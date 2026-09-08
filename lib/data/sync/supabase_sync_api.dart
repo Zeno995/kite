@@ -116,7 +116,7 @@ class SupabaseSyncApi implements SyncApi {
   }
 
   @override
-  Future<void> updateSessionMeta({
+  Future<int> updateSessionMeta({
     required String sessionId,
     String? notes,
     int? feeling,
@@ -125,7 +125,7 @@ class SupabaseSyncApi implements SyncApi {
     Map<String, dynamic>? conditions,
     required DateTime clientUpdatedAt,
   }) => _guarded(() async {
-    await _client.rpc<dynamic>(
+    final dynamic result = await _client.rpc<dynamic>(
       'update_session_meta',
       params: {
         'p_session_id': sessionId,
@@ -137,6 +137,11 @@ class SupabaseSyncApi implements SyncApi {
         'p_client_updated_at': clientUpdatedAt.toUtc().toIso8601String(),
       },
     );
+    // La RPC restituisce `integer` (E8.1): PostgREST lo serializza come
+    // numero JSON. Un `null` inatteso (versione vecchia della funzione, non
+    // ancora pushata, che restituisce `void`) vale 0 — meglio un retry di
+    // una falsa conferma.
+    return result is num ? result.toInt() : 0;
   });
 
   @override

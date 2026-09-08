@@ -85,6 +85,11 @@ http.Response jsonRows(List<Map<String, dynamic>> rows) =>
 http.Response jsonObject(Map<String, dynamic> row) =>
     http.Response(jsonEncode(row), 200, headers: const {'content-type': 'application/json'});
 
+/// Risposta di una RPC che restituisce uno scalare (`returns integer`):
+/// PostgREST manda il numero nudo, non un oggetto.
+http.Response jsonScalar(num value) =>
+    http.Response(jsonEncode(value), 200, headers: const {'content-type': 'application/json'});
+
 /// Risposta di un `.count(CountOption.exact)` — HEAD, corpo vuoto, il numero
 /// sta nell'header `content-range` (chiave minuscola: è così che `postgrest`
 /// la cerca).

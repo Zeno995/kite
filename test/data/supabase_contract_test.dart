@@ -316,6 +316,50 @@ void main() {
       },
     );
 
+    test(
+      'update_session_meta: la RPC risponde con le righe aggiornate e il client le legge (E8.1/N148)',
+      () async {
+        // La funzione restituisce `integer` (migration
+        // `20260906150000_sessions_integrity.sql`): PostgREST lo serializza
+        // come numero JSON nudo. `0` significa "il server ha un
+        // client_updated_at più recente, questa modifica non è passata".
+        final MockSupabase accepted = MockSupabase((_) => jsonScalar(1));
+        addTearDown(accepted.dispose);
+        expect(
+          await SupabaseSyncApi(accepted.client).updateSessionMeta(
+            sessionId: 's1',
+            visibility: 'public',
+            clientUpdatedAt: DateTime.utc(2026, 8, 20, 15, 30),
+          ),
+          1,
+        );
+
+        final MockSupabase refused = MockSupabase((_) => jsonScalar(0));
+        addTearDown(refused.dispose);
+        expect(
+          await SupabaseSyncApi(refused.client).updateSessionMeta(
+            sessionId: 's1',
+            visibility: 'public',
+            clientUpdatedAt: DateTime.utc(2026, 8, 20, 15, 30),
+          ),
+          0,
+        );
+
+        // Versione vecchia della funzione (`returns void` → corpo vuoto):
+        // vale 0, cioè "riprova", mai una falsa conferma.
+        final MockSupabase legacy = MockSupabase((_) => jsonObject(const {}));
+        addTearDown(legacy.dispose);
+        expect(
+          await SupabaseSyncApi(legacy.client).updateSessionMeta(
+            sessionId: 's1',
+            visibility: 'public',
+            clientUpdatedAt: DateTime.utc(2026, 8, 20, 15, 30),
+          ),
+          0,
+        );
+      },
+    );
+
     test('deleteGear: DELETE su /rest/v1/gear filtrato per id (review E4.4)', () async {
       // La proprietà la mette la RLS `gear_own`, non il client: qui si
       // verifica solo che il filtro sia `id=eq.<gearId>` e che il verbo sia
