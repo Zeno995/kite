@@ -9,6 +9,7 @@ import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/community/weather_providers.dart';
 import 'package:kite/data/sync/supabase_sync_api.dart';
 import 'package:kite/data/sync/sync_api.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import '../fixtures/mock_supabase.dart';
 
@@ -172,6 +173,58 @@ void main() {
       // round 1, rilievo 2).
       expect(req.url.path, '/rest/v1/rpc/follow_counts_visible');
       expect(req.json, {'p_user': 'u1'});
+    });
+
+    test('insertReport: il duplicato (23505) è un no-op, non un errore (A113)', () async {
+      // `reports_uniq (reporter_id, target_kind, target_id)` (E8.7): il
+      // secondo tocco su "Segnala" non deve diventare un messaggio d'errore
+      // — la segnalazione c'è già, per chi l'ha inviata è un successo.
+      final MockSupabase mock = MockSupabase(
+        (_) => http.Response(
+          jsonEncode({
+            'code': '23505',
+            'message': 'duplicate key value violates unique constraint "reports_uniq"',
+          }),
+          409,
+          headers: const {'content-type': 'application/json'},
+        ),
+      );
+      addTearDown(mock.dispose);
+
+      await SupabaseProfileApi(mock.client).insertReport(
+        reporterId: 'me',
+        targetKind: 'profile',
+        targetId: 'u1',
+        reason: 'abuse',
+      );
+
+      final CapturedRequest req = mock.single;
+      expect(req.method, 'POST');
+      expect(req.url.path, '/rest/v1/reports');
+    });
+
+    test('insertReport: un errore diverso da 23505 arriva al chiamante (A113)', () async {
+      final MockSupabase mock = MockSupabase(
+        (_) => http.Response(
+          jsonEncode({
+            'code': '42501',
+            'message': 'new row violates row-level security policy for table "reports"',
+          }),
+          403,
+          headers: const {'content-type': 'application/json'},
+        ),
+      );
+      addTearDown(mock.dispose);
+
+      await expectLater(
+        SupabaseProfileApi(mock.client).insertReport(
+          reporterId: 'me',
+          targetKind: 'profile',
+          targetId: 'u1',
+          reason: 'abuse',
+        ),
+        throwsA(isA<PostgrestException>()),
+      );
     });
 
     test('follow: 42501 (blocco) diventa ProfileBlockedException (A26)', () async {

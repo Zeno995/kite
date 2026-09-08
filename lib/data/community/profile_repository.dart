@@ -106,7 +106,9 @@ class ProfileUsernameConflictException implements Exception {
 /// Thrown by [ProfileApi.claimUsername] on a CHECK violation (23514) —
 /// either the format CHECK (`^[a-z0-9_]{3,20}$`, pre-validated client-side
 /// so in practice this is always the other one) or `username_clean`'s
-/// banned-word list (T4's `contains_banned_word`), same reasoning
+/// impersonation list (E8.7's `username_impersonates`: the banned word
+/// opens the username or one of its underscore-separated segments), same
+/// reasoning
 /// `feed_repository.dart`'s `addComment` doc comment gives for its own
 /// single catch-all mapping.
 class ProfileUsernameRejectedException implements Exception {
@@ -178,6 +180,9 @@ abstract interface class ProfileApi {
 
   Future<void> unfollow({required String followerId, required String followeeId});
 
+  /// Idempotent on a report this same user already filed against this same
+  /// target (`reports_uniq`, E8.7/A113): the 23505 is absorbed by the
+  /// implementation, same as [follow] and [block].
   Future<void> insertReport({
     required String reporterId,
     required String targetKind,
@@ -409,12 +414,20 @@ class SupabaseProfileApi implements ProfileApi {
     required String targetId,
     required String reason,
   }) async {
-    await _client.from('reports').insert({
-      'reporter_id': reporterId,
-      'target_kind': targetKind,
-      'target_id': targetId,
-      'reason': reason,
-    });
+    try {
+      await _client.from('reports').insert({
+        'reporter_id': reporterId,
+        'target_kind': targetKind,
+        'target_id': targetId,
+        'reason': reason,
+      });
+    } on PostgrestException catch (e) {
+      // Già segnalato da questo utente (`reports_uniq`, E8.7/A113): la
+      // segnalazione c'è già, per chi l'ha inviata è un successo — stesso
+      // guard 23505 di `follow` e `block`.
+      if (e.code != '23505') rethrow;
+      KiteLog.i('profile', 'report duplicato ignorato: $targetKind/$targetId');
+    }
   }
 
   @override

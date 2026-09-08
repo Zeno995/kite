@@ -141,7 +141,7 @@ select set_config('request.jwt.claims', '{"sub":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbb
 do $$
 begin
   insert into public.comments (session_id, user_id, body) values
-    ('sess-public-blocktst', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'scrivi all''admin per aiuto');
+    ('sess-public-blocktst', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'sei un coglione');
   raise exception 'comments_clean: parola bannata avrebbe dovuto fallire per CHECK ma e'' passato';
 exception
   when check_violation then

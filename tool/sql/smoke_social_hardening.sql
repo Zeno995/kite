@@ -151,7 +151,7 @@ insert into public.comments (session_id, user_id, body) values
 do $$
 begin
   insert into public.comments (session_id, user_id, body) values
-    ('sess-c-public-hard01', 'cccccccc-cccc-cccc-cccc-cccccccccccc', 'scrivi all''admin per aiuto');
+    ('sess-c-public-hard01', 'cccccccc-cccc-cccc-cccc-cccccccccccc', 'sei un coglione');
   raise exception 'comments_clean: parola bannata avrebbe dovuto fallire per CHECK ma e'' passato (regressione hardening)';
 exception
   when check_violation then
