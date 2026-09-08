@@ -1351,6 +1351,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get spotGroupLoadError => 'Group didn\'t load.';
+
+  @override
   String get spotJoinFailed => 'Couldn\'t join the group. Try again.';
 
   @override

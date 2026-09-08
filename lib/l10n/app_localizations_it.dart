@@ -1368,6 +1368,9 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
+  String get spotGroupLoadError => 'Gruppo non caricato.';
+
+  @override
   String get spotJoinFailed => 'Impossibile unirsi al gruppo. Riprova.';
 
   @override

@@ -108,8 +108,8 @@ class _FakeSpotGroupApi implements SpotGroupApi {
   bool throwOnMutate = false;
 
   /// A27: forza il fallimento della *lettura* del gruppo, per provare che
-  /// la card sparisce invece di mostrare "0 MEMBRI / JOIN" come se il
-  /// gruppo non esistesse.
+  /// la card mostra un errore con RIPROVA invece di "0 MEMBRI / JOIN" come
+  /// se il gruppo non esistesse.
   bool throwOnFetch = false;
 
   @override
@@ -771,7 +771,7 @@ void main() {
       },
     );
 
-    testWidgets('lettura del gruppo fallita: card nascosta, mai "0 MEMBRI" finto (A27)', (
+    testWidgets('lettura del gruppo fallita: errore + RIPROVA, mai "0 MEMBRI" finto (A27)', (
       tester,
     ) async {
       final KitePreferences prefs = await _freshPrefs();
@@ -791,8 +791,42 @@ void main() {
       expect(find.text(_en.spotMembersUnknown), findsNothing);
       expect(find.text(_en.spotJoinCaption), findsNothing);
       expect(find.text(_en.spotLeaveCaption), findsNothing);
-      // Il resto della schermata resta: solo la card gruppo sparisce.
+      // Fix round 1: non un buco muto — l'utente vede l'errore e ha RIPROVA.
+      expect(find.text(_en.spotGroupLoadError), findsOneWidget);
+      expect(find.text(_en.commonRetryCaption), findsOneWidget);
+      // Il resto della schermata resta: solo la card gruppo cambia stato.
       expect(find.text('Lo Stagnone'), findsOneWidget);
+    });
+
+    testWidgets('fix round 1: RIPROVA dopo un errore di lettura rilegge il gruppo (A27)', (
+      tester,
+    ) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _FakeSpotGroupApi groupApi = _FakeSpotGroupApi();
+      final String groupId = await groupApi.joinGroup(_kSpotUuid); // 'me' è membro
+      groupApi.members[groupId]!.add('other-rider');
+      groupApi.throwOnFetch = true;
+
+      await tester.pumpWidget(
+        _wrap(
+          _kSpotUuid,
+          prefs,
+          overrides: groupOverrides(groupApi, spotRow: spotRow(), extra: _signedInOverrides('me')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(_en.spotGroupLoadError), findsOneWidget);
+
+      // La rete torna: il RIPROVA rifà davvero la query.
+      groupApi.throwOnFetch = false;
+      await tester.tap(find.text(_en.commonRetryCaption));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(_en.spotGroupLoadError), findsNothing);
+      expect(find.text(_en.spotLeaveCaption), findsOneWidget);
+      expect(find.text(_en.spotMembers(2)), findsOneWidget);
     });
   });
 }

@@ -1045,6 +1045,10 @@
       }
     }
   },
+  "spotGroupLoadError": "Group didn't load.",
+  "@spotGroupLoadError": {
+    "description": "Replaces the spot group card when the group read fails: the member count is unknown, so the card shows this line plus a RETRY button instead of a fake \"0 MEMBERS / JOIN\" (A27)."
+  },
   "spotJoinFailed": "Couldn't join the group. Try again.",
   "spotLeaveFailed": "Couldn't leave the group. Try again.",
   "spotJoinCaption": "JOIN",

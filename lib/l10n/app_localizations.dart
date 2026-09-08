@@ -2280,6 +2280,12 @@ abstract class AppLocalizations {
   /// **'{day} · KT'**
   String spotDayKtCaption(String day);
 
+  /// Replaces the spot group card when the group read fails: the member count is unknown, so the card shows this line plus a RETRY button instead of a fake "0 MEMBERS / JOIN" (A27).
+  ///
+  /// In en, this message translates to:
+  /// **'Group didn\'t load.'**
+  String get spotGroupLoadError;
+
   /// No description provided for @spotJoinFailed.
   ///
   /// In en, this message translates to:

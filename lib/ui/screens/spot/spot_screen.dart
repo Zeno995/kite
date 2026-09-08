@@ -617,9 +617,10 @@ class _ForecastCard extends StatelessWidget {
 // title is the spot's honest display name either way). Hidden entirely
 // (`SizedBox.shrink`) when [spotGroupRepositoryProvider] is `null`
 // (offline/not configured) — same "offline hides the mutation-only
-// section" convention every other real provider in this codebase follows —
-// and hidden the same way when the group read itself fails (A27): without
-// the real member count there is no honest card to show.
+// section" convention every other real provider in this codebase follows.
+// When the group *read* fails (A27) the card is replaced by an error line
+// with a RETRY button: the member count is unknown, so nothing is invented,
+// but the join/leave action stays reachable after a transient failure.
 
 class _GroupRow extends ConsumerStatefulWidget {
   const _GroupRow({required this.colors, required this.spotId, required this.spotName});
@@ -682,13 +683,49 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
     }
   }
 
+  /// Stato di errore della card gruppo: nessun conteggio inventato, ma
+  /// nemmeno un buco muto — il RIPROVA rilegge `spotGroupProvider` (la
+  /// family è `autoDispose` e il repository non ha cache, quindi
+  /// `invalidate` basta a rifare la query).
+  Widget _errorCard(KiteColors colors, AppLocalizations l10n) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              l10n.spotGroupLoadError,
+              style: KiteText.note(color: colors.textTertiary),
+            ),
+          ),
+          const SizedBox(width: 10),
+          TextButton(
+            onPressed: () => ref.invalidate(spotGroupProvider(widget.spotId)),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              foregroundColor: colors.textPrimary,
+            ),
+            child: Text(l10n.commonRetryCaption),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (ref.watch(spotGroupRepositoryProvider) == null) return const SizedBox.shrink();
     final KiteColors colors = widget.colors;
     final AsyncValue<SpotGroupInfo?> groupAsync = ref.watch(spotGroupProvider(widget.spotId));
-    // A27: se la lettura è fallita non sappiamo quanti membri ci siano —
-    // la card sparisce invece di raccontare "0 MEMBRI".
+    // A27: se la lettura è fallita non sappiamo quanti membri ci siano — al
+    // posto di "0 MEMBRI / JOIN" (numero inventato) va una riga di errore
+    // con RIPROVA. Fix round 1: prima la card spariva del tutto e con essa
+    // l'unica via per unirsi al gruppo, finché l'utente non usciva e
+    // rientrava nella schermata.
     if (groupAsync.hasError) {
       KiteLog.w(
         'spot_group',
@@ -696,7 +733,7 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
         error: groupAsync.error,
         stackTrace: groupAsync.stackTrace,
       );
-      return const SizedBox.shrink();
+      return _errorCard(colors, AppLocalizations.of(context));
     }
     final SpotGroupInfo? group = groupAsync.valueOrNull;
     // `0 MEMBRI` era la stessa cosa per "gruppo vuoto" e "sto ancora

@@ -362,6 +362,7 @@
   "spotTideCaption": "MAREA {value} M",
   "spotForecastProvenance": "Modello Open-Meteo · non una stazione reale",
   "spotDayKtCaption": "{day} · KT",
+  "spotGroupLoadError": "Gruppo non caricato.",
   "spotJoinFailed": "Impossibile unirsi al gruppo. Riprova.",
   "spotLeaveFailed": "Impossibile lasciare il gruppo. Riprova.",
   "spotJoinCaption": "ENTRA",
