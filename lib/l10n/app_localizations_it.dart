@@ -335,6 +335,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get a11ySendComment => 'Invia commento';
 
   @override
+  String get a11ySendingComment => 'Invio in corso';
+
+  @override
   String get a11yStepBack => 'Indietro di un passo';
 
   @override

@@ -246,6 +246,10 @@
   "a11yMore": "More",
   "a11yProfile": "Profile",
   "a11ySendComment": "Send comment",
+  "a11ySendingComment": "Sending comment",
+  "@a11ySendingComment": {
+    "description": "Screen-reader label of the comment send button while the comment is in flight."
+  },
   "a11yStepBack": "Step back",
   "a11yStepForward": "Step forward",
   "a11yScrubReplay": "Scrub jump replay",

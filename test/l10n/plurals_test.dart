@@ -60,6 +60,8 @@ void main() {
       expect(it.a11yBack, 'Indietro');
       expect(en.a11yBack, 'Back');
       expect(it.a11ySendComment, 'Invia commento');
+      expect(it.a11ySendingComment, 'Invio in corso');
+      expect(en.a11ySendingComment, 'Sending comment');
       expect(it.a11yJumpRow(2, '6.10'), 'Salto 2, 6.10 metri');
     });
   });

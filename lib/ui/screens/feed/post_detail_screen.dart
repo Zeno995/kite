@@ -1157,7 +1157,7 @@ class _Composer extends StatelessWidget {
             Semantics(
               button: true,
               enabled: !sending,
-              label: sending ? 'Invio in corso' : l10n.a11ySendComment,
+              label: sending ? l10n.a11ySendingComment : l10n.a11ySendComment,
               excludeSemantics: true,
               child: GestureDetector(
                 key: const Key('postDetailSendButton'),

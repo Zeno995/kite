@@ -319,6 +319,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get a11ySendComment => 'Send comment';
 
   @override
+  String get a11ySendingComment => 'Sending comment';
+
+  @override
   String get a11yStepBack => 'Step back';
 
   @override

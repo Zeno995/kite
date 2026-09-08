@@ -524,6 +524,12 @@ abstract class AppLocalizations {
   /// **'Send comment'**
   String get a11ySendComment;
 
+  /// Screen-reader label of the comment send button while the comment is in flight.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending comment'**
+  String get a11ySendingComment;
+
   /// No description provided for @a11yStepBack.
   ///
   /// In en, this message translates to:
