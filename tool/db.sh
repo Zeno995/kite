@@ -5,6 +5,7 @@
 # `pg_dump` / `pg_restore`. Uso:
 #   tool/db.sh push                     # applica supabase/migrations/*.sql
 #   tool/db.sh psql -c 'select 1'       # passthrough argomenti extra a psql
+#   tool/db.sh test                     # supabase/tests/database/*.sql (pgTAP, in rollback)
 #   tool/db.sh dump                     # backups/kite_<UTC>.dump (pg_dump -Fc, public+auth)
 #   KITE_CONFIRM_RESTORE=yes tool/db.sh restore backups/kite_<UTC>.dump
 #
@@ -63,6 +64,33 @@ case "$cmd" in
   psql)
     psql "$DB_URL" "$@"
     ;;
+  test)
+    shopt -s nullglob
+    tests=("$repo_root"/supabase/tests/database/*.sql)
+    if [[ ${#tests[@]} -eq 0 ]]; then
+      echo "tool/db.sh test: nessun file in supabase/tests/database" >&2
+      exit 1
+    fi
+    failed=0
+    for t in "${tests[@]}"; do
+      echo "── $(basename "$t")"
+      if out="$(psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$t" 2>&1)"; then
+        printf '%s\n' "$out"
+        # `not ok` è il fallimento di una singola asserzione; la riga
+        # "# Looks like you planned N tests but ran M" di finish() è un
+        # plan sbagliato — pg_prove la considera rossa, e anche noi.
+        grep -qE '^not ok|# Looks like' <<<"$out" && failed=1
+      else
+        printf '%s\n' "$out" >&2
+        failed=1
+      fi
+    done
+    if [[ "$failed" -ne 0 ]]; then
+      echo "tool/db.sh test: FALLITO (nessuna modifica applicata: ogni file finisce con rollback)" >&2
+      exit 1
+    fi
+    echo "tool/db.sh test: suite pgTAP verde"
+    ;;
   dump)
     mkdir -p "$backup_dir"
     out="$backup_dir/kite_$(date -u +%Y%m%dT%H%M%SZ).dump"
@@ -82,7 +110,7 @@ case "$cmd" in
     pg_restore --no-owner --no-privileges -n public --clean --if-exists -d "$DB_URL" "$file"
     ;;
   *)
-    echo "tool/db.sh: comando sconosciuto '$cmd' (usare: push | psql | dump | restore <file>)" >&2
+    echo "tool/db.sh: comando sconosciuto '$cmd' (usare: push | psql | test | dump | restore <file>)" >&2
     exit 1
     ;;
 esac

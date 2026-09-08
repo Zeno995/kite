@@ -46,7 +46,15 @@ tool/db.sh push               # applica supabase/migrations/*.sql
 tool/db.sh psql -c 'select 1' # passthrough di argomenti extra a psql
 tool/db.sh psql -f file.sql
 tool/db.sh dump               # backups/kite_<UTC>.dump — prima di ogni push
+tool/db.sh test               # suite pgTAP (supabase/tests/database/*.sql)
 ```
+
+`tool/db.sh test` esegue ogni file in una transazione chiusa da `rollback`:
+gira sul progetto reale senza lasciare righe. La stessa suite gira in CI
+(job `db`) su un database vergine in Docker, dopo aver riapplicato tutte le
+migration con `supabase db reset` — è quella la verifica che le migration si
+applichino da zero, impossibile in locale finché Docker non è avviato.
+**Regola: `tool/db.sh push` solo dopo `tool/db.sh test` verde.**
 
 Restore e backup settimanale: `DEPLOY.md` § Backup e restore.
 

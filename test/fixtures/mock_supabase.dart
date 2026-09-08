@@ -89,9 +89,3 @@ http.Response jsonObject(Map<String, dynamic> row) =>
 /// PostgREST manda il numero nudo, non un oggetto.
 http.Response jsonScalar(num value) =>
     http.Response(jsonEncode(value), 200, headers: const {'content-type': 'application/json'});
-
-/// Risposta di un `.count(CountOption.exact)` — HEAD, corpo vuoto, il numero
-/// sta nell'header `content-range` (chiave minuscola: è così che `postgrest`
-/// la cerca).
-http.Response headCount(int count) =>
-    http.Response('', 200, headers: {'content-range': '0-0/$count'});

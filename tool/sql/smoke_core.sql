@@ -48,7 +48,7 @@ begin
   end if;
 end $$;
 
--- nearby_spots: security definer, grant a anon; sanity check funzionale.
+-- nearby_spots: security definer, grant a anon; il raggio deve contare (A110).
 do $$
 declare
   n int;
@@ -57,6 +57,13 @@ begin
   where id = '33333333-3333-3333-3333-333333333333';
   if n <> 1 then
     raise exception 'anon nearby_spots: spot di test non trovato nel raggio atteso';
+  end if;
+
+  -- Lo stesso spot, cercato da ~180 km di distanza con raggio 5 km: fuori.
+  select count(*) into n from public.nearby_spots(47.0, 9.2, 5000, 25)
+  where id = '33333333-3333-3333-3333-333333333333';
+  if n <> 0 then
+    raise exception 'anon nearby_spots: p_radius_m ignorato, spot lontano restituito';
   end if;
 end $$;
 

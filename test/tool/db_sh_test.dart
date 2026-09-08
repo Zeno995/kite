@@ -87,6 +87,6 @@ void main() {
   test('comando sconosciuto elenca i comandi disponibili', () async {
     final ProcessResult r = await runDbSh(['nope']);
     expect(r.exitCode, 1);
-    expect(r.stderr.toString(), contains('push | psql | dump | restore'));
+    expect(r.stderr.toString(), contains('push | psql | test | dump | restore'));
   });
 }
