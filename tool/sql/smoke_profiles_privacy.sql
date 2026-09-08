@@ -124,6 +124,19 @@ exception when check_violation then
   null;
 end $$;
 
+-- Un ALTRO progetto Supabase (bucket pubblico `avatars`, cartella col
+-- proprio uuid): forma identica, host di un terzo. Regressione del round di
+-- fix 1 (migration 20260906105001).
+do $$
+begin
+  update public.profiles
+     set avatar_url = 'https://aaaaaaaaaaaaaaaaaaaa.supabase.co/storage/v1/object/public/avatars/44444444-4444-4444-8444-444444444444/avatar.jpg'
+   where id = '44444444-4444-4444-8444-444444444444';
+  raise exception 'profiles_avatar_url_own_bucket: avatar su un ALTRO progetto Supabase accettato';
+exception when check_violation then
+  null;
+end $$;
+
 -- Il proprio, con il cache-busting che il client aggiunge, passa.
 update public.profiles
    set avatar_url = 'https://xwjmljzunlhhexthtsuf.supabase.co/storage/v1/object/public/avatars/44444444-4444-4444-8444-444444444444/avatar.jpg?v=1757000000000'
