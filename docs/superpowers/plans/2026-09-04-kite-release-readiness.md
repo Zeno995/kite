@@ -244,7 +244,7 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 
 ### E7 — Localizzazione IT + EN  ·  [`E7-l10n.md`](2026-09-04-kite-release-readiness/E7-l10n.md)
 
-- [ ] E7.1 — Fondazione l10n — flutter_localizations, ARB it/en, `localeProvider`, selettore Lingua, harness di test (chiude: N19)
+- [x] E7.1 — Fondazione l10n — flutter_localizations, ARB it/en, `localeProvider`, selettore Lingua, harness di test (chiude: N19) · 6d243ce
 - [ ] E7.2 — Formati data/ora/numero via intl (`KiteFormat`) (chiude: N20, N26, N27)
 - [ ] E7.3 — Data layer senza copy — codici errore tipizzati e timestamp nei modelli community (chiude: N23, N21)
 - [ ] E7.4 — Plurali ICU, label enum e Semantics localizzate (chiude: N22, N28, N29)
