@@ -251,3 +251,55 @@ Deno.test('campo Open-Meteo rinominato: 502 reason "mapping", mai un payload inv
   assertEquals((await res.json()).reason, 'mapping');
   assertEquals(h.store.writes.length, 0);
 });
+
+// --- coordinate inoltrate upstream (N251) ---
+
+Deno.test('upstream riceve le coordinate arrotondate a 0.05°, non quelle grezze', async () => {
+  const h = harness(okUpstream);
+
+  await handleWeather(get('lat=37.66123&lon=12.47987'), h.deps);
+
+  assertEquals(h.fetched.length, 1);
+  assertEquals(h.fetched[0].searchParams.get('latitude'), '37.65');
+  assertEquals(h.fetched[0].searchParams.get('longitude'), '12.50');
+  assertEquals(h.store.readCalls, ['37.65:12.50']);
+});
+
+Deno.test('due punti nella stessa cella producono la stessa URL upstream', async () => {
+  const a = harness(okUpstream);
+  const b = harness(okUpstream);
+
+  await handleWeather(get('lat=37.66&lon=12.47'), a.deps);
+  await handleWeather(get('lat=37.6499&lon=12.4501'), b.deps);
+
+  assertEquals(a.fetched[0].toString(), b.fetched[0].toString());
+});
+
+// --- payload upstream malformato non finisce in cache (A81) ---
+
+Deno.test('serie disallineate: 502 reason "mapping" e cache non scritta', async () => {
+  const h = harness(() =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({
+          utc_offset_seconds: 7200,
+          timezone: 'Europe/Rome',
+          hourly: {
+            time: ['2026-08-04T14:00', '2026-08-04T15:00'],
+            wind_speed_10m: [14.2],
+            wind_gusts_10m: [19.8, 20.1],
+            wind_direction_10m: [305, 310],
+          },
+        }),
+        { status: 200 },
+      ),
+    ),
+  );
+
+  const res = await handleWeather(get(), h.deps);
+
+  assertEquals(res.status, 502);
+  assertEquals((await res.json()).reason, 'mapping');
+  assertEquals(h.store.writes.length, 0);
+  assertStringIncludes(String(h.logs[0].detail.message), 'wind_speed_10m');
+});

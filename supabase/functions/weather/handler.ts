@@ -6,6 +6,7 @@ import {
   cacheKey,
   isFresh,
   mapOpenMeteoResponse,
+  roundCoord,
   validateCoords,
   type NormalizedPayload,
   type OpenMeteoResponse,
@@ -65,8 +66,13 @@ export function jsonResponse(body: unknown, status: number): Response {
 
 export function buildForecastUrl(lat: number, lon: number): URL {
   const url = new URL(OPEN_METEO_URL);
-  url.searchParams.set('latitude', String(lat));
-  url.searchParams.set('longitude', String(lon));
+  // Stessa griglia della cache key (0.05° ≈ 5 km). Inoltrare le coordinate
+  // grezze contraddiceva l'anonimizzazione dichiarata in cima al file e, di
+  // fatto, imponeva a tutta la cella il punto esatto del primo chiamante
+  // (N251). Oggi il client manda coordinate di spot pubblici, ma la fase 3
+  // ("spot vicini", alert vento) manderà la posizione dell'utente.
+  url.searchParams.set('latitude', roundCoord(lat).toFixed(2));
+  url.searchParams.set('longitude', roundCoord(lon).toFixed(2));
   url.searchParams.set(
     'hourly',
     'wind_speed_10m,wind_gusts_10m,wind_direction_10m,temperature_2m',

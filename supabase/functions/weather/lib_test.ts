@@ -1,4 +1,4 @@
-import { assertEquals } from 'jsr:@std/assert@1';
+import { assertEquals, assertThrows } from 'jsr:@std/assert@1';
 import {
   CACHE_TTL_MS,
   cacheKey,
@@ -186,4 +186,74 @@ Deno.test('mapOpenMeteoResponse gestisce hourly vuoto', () => {
   };
   const result = mapOpenMeteoResponse(raw, '2026-08-04T10:00:00.000Z');
   assertEquals(result.hourly, []);
+});
+
+Deno.test('mapOpenMeteoResponse: una serie non-array fa fallire tutto invece di produrre NaN (A81)', () => {
+  const raw = {
+    utc_offset_seconds: 7200,
+    timezone: 'Europe/Rome',
+    hourly: {
+      time: ['2026-08-04T14:00'],
+      wind_speed_10m: 14.2, // upstream cambia forma: scalare invece di array
+      wind_gusts_10m: [19.8],
+      wind_direction_10m: [305],
+    },
+  } as unknown as OpenMeteoResponse;
+
+  assertThrows(
+    () => mapOpenMeteoResponse(raw, '2026-08-04T10:00:00.000Z'),
+    Error,
+    'wind_speed_10m',
+  );
+});
+
+Deno.test('mapOpenMeteoResponse: serie più corta di time => throw, mai indici disallineati (A81)', () => {
+  const raw = {
+    utc_offset_seconds: 7200,
+    timezone: 'Europe/Rome',
+    hourly: {
+      time: ['2026-08-04T14:00', '2026-08-04T15:00', '2026-08-04T16:00'],
+      wind_speed_10m: [14.2, 15.0, 15.4],
+      wind_gusts_10m: [19.8, 20.1],
+      wind_direction_10m: [305, 310, 312],
+    },
+  } as unknown as OpenMeteoResponse;
+
+  assertThrows(
+    () => mapOpenMeteoResponse(raw, '2026-08-04T10:00:00.000Z'),
+    Error,
+    'wind_gusts_10m',
+  );
+});
+
+Deno.test('mapOpenMeteoResponse: se NESSUNA ora è utilizzabile lancia invece di restituire un payload vuoto (A81)', () => {
+  const raw = {
+    utc_offset_seconds: 7200,
+    timezone: 'Europe/Rome',
+    hourly: {
+      time: ['2026-08-04T14:00', '2026-08-04T15:00'],
+      wind_speed_10m: [null, null],
+      wind_gusts_10m: [19.8, 20.1],
+      wind_direction_10m: [305, 310],
+    },
+  } as unknown as OpenMeteoResponse;
+
+  assertThrows(
+    () => mapOpenMeteoResponse(raw, '2026-08-04T10:00:00.000Z'),
+    Error,
+    'nessuna ora utilizzabile',
+  );
+});
+
+Deno.test('mapOpenMeteoResponse: timezone/offset assenti => throw (il client conta su di essi)', () => {
+  const raw = {
+    hourly: {
+      time: ['2026-08-04T14:00'],
+      wind_speed_10m: [14.2],
+      wind_gusts_10m: [19.8],
+      wind_direction_10m: [305],
+    },
+  } as unknown as OpenMeteoResponse;
+
+  assertThrows(() => mapOpenMeteoResponse(raw, '2026-08-04T10:00:00.000Z'), Error, 'timezone');
 });

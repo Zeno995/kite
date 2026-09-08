@@ -122,23 +122,63 @@ function finiteOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** Serie oraria valida = array della stessa lunghezza di `time`. */
+function requireAlignedSeries(value: unknown, name: string, length: number): void {
+  if (!Array.isArray(value)) {
+    throw new Error(`malformed hourly: ${name} non è un array`);
+  }
+  if (value.length !== length) {
+    throw new Error(`malformed hourly: ${name} ha ${value.length} valori, time ne ha ${length}`);
+  }
+}
+
 /**
- * Mappa la risposta Open-Meteo nel formato normalizzato del contratto. Le ore
- * con un campo vento mancante/non numerico vengono **scartate**, non riempite
- * con uno zero: una singola lacuna upstream non deve né inventare un dato né
- * far cadere l'intero forecast (audit 38, lato client e lato server).
+ * Mappa la risposta Open-Meteo nel formato normalizzato del contratto.
+ *
+ * Due livelli di difesa, entrambi necessari:
+ * 1. **strutturale** — se una serie manca, non è un array o ha lunghezza
+ *    diversa da `time`, si lancia. Indicizzare serie disallineate produrrebbe
+ *    `undefined` assegnati a campi `number`: TypeScript non se ne accorge a
+ *    runtime, il payload finirebbe in cache e per 30 minuti ogni client di
+ *    quello spot vedrebbe «Meteo non disponibile» (A81).
+ * 2. **per riga** — una singola ora con un valore non finito viene scartata,
+ *    non riempita con uno zero (E1.8). Ma se dopo lo scarto non resta NULLA
+ *    mentre `time` aveva righe, la risposta upstream è da buttare: meglio un
+ *    502 (che il client ritenta) di un payload vuoto messo in cache.
+ *
+ * Il throw è il contratto su cui conta `handleWeather`: risponde 502 con
+ * `reason: 'mapping'` e **non** scrive in cache.
  */
 export function mapOpenMeteoResponse(
   data: OpenMeteoResponse,
   fetchedAt: string = new Date().toISOString(),
 ): NormalizedPayload {
-  const { time, wind_speed_10m, wind_gusts_10m, wind_direction_10m, temperature_2m } = data.hourly;
+  const block = (data as { hourly?: OpenMeteoHourly }).hourly;
+  if (!block || typeof block !== 'object') {
+    throw new Error('malformed hourly: blocco `hourly` assente');
+  }
+  const { time, wind_speed_10m, wind_gusts_10m, wind_direction_10m, temperature_2m } = block;
+  if (!Array.isArray(time)) {
+    throw new Error('malformed hourly: time non è un array');
+  }
+  requireAlignedSeries(wind_speed_10m, 'wind_speed_10m', time.length);
+  requireAlignedSeries(wind_gusts_10m, 'wind_gusts_10m', time.length);
+  requireAlignedSeries(wind_direction_10m, 'wind_direction_10m', time.length);
+  // La temperatura è opzionale (l'abbiamo aggiunta noi alla query): se c'è
+  // dev'essere allineata, se manca del tutto ogni `tempC` resta null.
+  if (temperature_2m !== undefined) {
+    requireAlignedSeries(temperature_2m, 'temperature_2m', time.length);
+  }
+  if (typeof data.timezone !== 'string' || !Number.isFinite(data.utc_offset_seconds)) {
+    throw new Error('malformed hourly: timezone/utc_offset_seconds assenti o non validi');
+  }
+
   const hourly: NormalizedHourly[] = [];
   for (let i = 0; i < time.length; i++) {
     const localTime = time[i];
-    const windKn = finiteOrNull(wind_speed_10m?.[i]);
-    const gustKn = finiteOrNull(wind_gusts_10m?.[i]);
-    const dirDeg = finiteOrNull(wind_direction_10m?.[i]);
+    const windKn = finiteOrNull(wind_speed_10m[i]);
+    const gustKn = finiteOrNull(wind_gusts_10m[i]);
+    const dirDeg = finiteOrNull(wind_direction_10m[i]);
     if (typeof localTime !== 'string' || windKn === null || gustKn === null || dirDeg === null) {
       continue;
     }
@@ -150,6 +190,9 @@ export function mapOpenMeteoResponse(
       dirDeg,
       tempC: finiteOrNull(temperature_2m?.[i]),
     });
+  }
+  if (hourly.length === 0 && time.length > 0) {
+    throw new Error('malformed hourly: nessuna ora utilizzabile su ' + time.length);
   }
   return {
     fetchedAt,
