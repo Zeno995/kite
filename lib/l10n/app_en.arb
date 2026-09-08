@@ -2,20 +2,52 @@
   "@@locale": "en",
   "appTitle": "Kite",
   "tabHome": "Home",
+  "@tabHome": {
+    "description": "Natural-case name of the Home tab, read by the screen reader. The glyphs on screen come from tabHomeCaption."
+  },
+  "tabHomeCaption": "HOME",
+  "@tabHomeCaption": {
+    "description": "Caption form of the Home tab label, already uppercase (ui-spec §1.4): the tab bar renders it verbatim, no toUpperCase() in code."
+  },
   "tabStats": "Stats",
+  "tabStatsCaption": "STATS",
   "tabFeed": "Feed",
+  "tabFeedCaption": "FEED",
   "tabCoach": "Coach",
+  "tabCoachCaption": "COACH",
   "tabYou": "You",
+  "tabYouCaption": "YOU",
   "loginTitle": "Sign in",
   "loginExplainer": "You need an account to publish and follow other riders — tracking stays free",
   "loginOfflineExplainer": "Sign-in unavailable: this build was compiled without a backend. Tracking stays free.",
-  "loginRetryMessage": "Sign-in failed.",
+  "loginRetryMessage": "Sign-in failed. Try again.",
+  "@loginRetryMessage": {
+    "description": "Whole SnackBar sentence after a failed sign-in — the invitation to retry is part of the message, never concatenated in code."
+  },
+  "errorSaveFailedRetry": "Couldn’t save. Try again.",
+  "@errorSaveFailedRetry": {
+    "description": "Whole SnackBar sentence after a failed write of a preference — the invitation to retry is part of the message, never concatenated in code."
+  },
   "profileSettingsLanguage": "Language",
-  "languageSheetTitle": "Language",
+  "languageSheetTitle": "LANGUAGE",
+  "@languageSheetTitle": {
+    "description": "Title of the language picker sheet, caption style: already uppercase, rendered verbatim."
+  },
   "languageSystem": "System",
+  "languageSystemCaption": "SYSTEM",
+  "@languageSystemCaption": {
+    "description": "Trailing value of the Language settings row when no override is set, caption style: already uppercase, rendered verbatim."
+  },
   "languageItalian": "Italiano",
+  "languageItalianCaption": "ITALIANO",
   "languageEnglish": "English",
-  "errorSaveFailed": "Couldn’t save.",
+  "languageEnglishCaption": "ENGLISH",
   "commonCancel": "Cancel",
-  "commonRetry": "Retry"
+  "@commonCancel": {
+    "description": "Button label, not a sentence: never concatenated into a longer message."
+  },
+  "commonRetry": "Retry",
+  "@commonRetry": {
+    "description": "Button label, not a sentence: never concatenated into a longer message (see loginRetryMessage / errorSaveFailedRetry)."
+  }
 }

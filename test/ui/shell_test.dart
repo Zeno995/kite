@@ -63,7 +63,7 @@ void main() {
       tester
           .getRect(
             find.text(
-              lookupAppLocalizations(const Locale('en')).tabHome.toUpperCase(),
+              lookupAppLocalizations(const Locale('en')).tabHomeCaption,
             ),
           )
           .top,

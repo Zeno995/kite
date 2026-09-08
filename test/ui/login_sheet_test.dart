@@ -280,7 +280,7 @@ void main() {
 
       final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
       expect(
-        find.text('${l10n.loginRetryMessage} ${l10n.commonRetry}.'),
+        find.text(l10n.loginRetryMessage),
         findsOneWidget,
       );
       // A95/A96: nessuna SnackBarAction — la SnackBar vive nello Scaffold
@@ -398,7 +398,7 @@ void main() {
 
         final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
         expect(
-          find.text('${l10n.loginRetryMessage} ${l10n.commonRetry}.'),
+          find.text(l10n.loginRetryMessage),
           findsOneWidget,
         );
         expect(find.byType(SnackBarAction), findsNothing);

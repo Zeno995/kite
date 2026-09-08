@@ -64,10 +64,31 @@ Widget localizedRouterApp({
   );
 }
 
-/// Variante che segue [localeProvider] esattamente come fa `KiteApp` — per i
-/// test che cambiano lingua a runtime (riga Lingua del profilo). Richiede che
-/// [overrides] contenga `preferencesProvider`, da cui il notifier legge
-/// l'override persistito.
+/// Variante che segue [localeProvider] esattamente come fa `KiteApp`, per i
+/// test che cambiano lingua a runtime montando una `home` invece di un
+/// router. Richiede che [overrides] contenga `preferencesProvider`, da cui il
+/// notifier legge l'override persistito.
+Widget localizedAppFollowingProvider({
+  required Widget home,
+  List<Override> overrides = const [],
+  ThemeData? theme,
+}) {
+  return ProviderScope(
+    overrides: overrides,
+    child: Consumer(
+      builder: (BuildContext context, WidgetRef ref, _) => MaterialApp(
+        theme: theme ?? kiteDarkTheme,
+        locale: ref.watch(localeProvider),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: home,
+      ),
+    ),
+  );
+}
+
+/// Come [localizedAppFollowingProvider] ma per i test che montano un
+/// `GoRouter` invece di una `home` (shell a tab, profilo dentro la shell).
 Widget localizedRouterAppFollowingProvider({
   required RouterConfig<Object> routerConfig,
   List<Override> overrides = const [],

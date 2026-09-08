@@ -97,7 +97,7 @@ void main() {
     expect(find.text('Hi, Rider'), findsOneWidget);
     // Tab bar (ui-spec §2): 5 items, mono labels uppercased.
     expect(
-      find.text(lookupAppLocalizations(const Locale('en')).tabHome.toUpperCase()),
+      find.text(lookupAppLocalizations(const Locale('en')).tabHomeCaption),
       findsOneWidget,
     );
     expect(find.text('STATS'), findsOneWidget);

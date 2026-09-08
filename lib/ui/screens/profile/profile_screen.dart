@@ -211,13 +211,15 @@ String _unitsLabel(String units) =>
     units == 'imperial' ? 'FEET · MPH' : 'METRES · KNOTS';
 
 /// `KitePreferences.locale` is `null` (follow the system) or an explicit
-/// `'it'`/`'en'` override — resolved to its localized name; the trailing
-/// value is mono uppercase like every other settings row.
+/// `'it'`/`'en'` override — resolved to its localized name. Il trailing è mono
+/// maiuscolo come ogni altra riga di impostazioni, ma la maiuscola sta
+/// nell'ARB (chiavi `*Caption`, convenzione E7): niente `toUpperCase()` su
+/// testo localizzato.
 String _localeLabel(AppLocalizations l10n, String? locale) => switch (locale) {
-  'it' => l10n.languageItalian,
-  'en' => l10n.languageEnglish,
-  _ => l10n.languageSystem,
-}.toUpperCase();
+  'it' => l10n.languageItalianCaption,
+  'en' => l10n.languageEnglishCaption,
+  _ => l10n.languageSystemCaption,
+};
 
 /// Selettore lingua della riga "Lingua" (E7.1): scrive l'override in
 /// [KitePreferences] via [localeProvider], che `KiteApp` osserva — la
@@ -266,7 +268,7 @@ Future<void> _showLanguageSheet(BuildContext context, WidgetRef ref) async {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '${l10n.errorSaveFailed} ${l10n.commonRetry}.',
+          l10n.errorSaveFailedRetry,
           style: KiteText.note(color: colors.textPrimary),
         ),
         backgroundColor: colors.bgRaised,
@@ -1312,7 +1314,7 @@ class _SettingsCard extends ConsumerWidget {
         trailingText: _sportLabel(prefs.sport),
         onTap: () => unawaited(
           pick(
-            title: 'Sport',
+            title: 'SPORT',
             options: kSportOptions,
             selected: prefs.sport ?? 'wing',
             save: prefs.setSport,
@@ -1326,7 +1328,7 @@ class _SettingsCard extends ConsumerWidget {
         trailingText: (prefs.level ?? 'intermediate').toUpperCase(),
         onTap: () => unawaited(
           pick(
-            title: 'Level',
+            title: 'LEVEL',
             options: kLevelOptions,
             selected: prefs.level ?? 'intermediate',
             save: prefs.setLevel,
@@ -1361,7 +1363,7 @@ class _SettingsCard extends ConsumerWidget {
         trailingText: prefs.defaultVisibility.toUpperCase(),
         onTap: () => unawaited(
           pick(
-            title: 'Session privacy',
+            title: 'SESSION PRIVACY',
             options: kVisibilityOptions,
             selected: prefs.defaultVisibility,
             save: prefs.setDefaultVisibility,
@@ -1374,7 +1376,7 @@ class _SettingsCard extends ConsumerWidget {
         trailingText: _unitsLabel(prefs.units),
         onTap: () => unawaited(
           pick(
-            title: 'Units',
+            title: 'UNITS',
             options: kUnitsOptions,
             selected: prefs.units,
             save: prefs.setUnits,

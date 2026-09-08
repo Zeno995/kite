@@ -18,12 +18,14 @@ class MonoLabel extends StatelessWidget {
     this.maxLines,
     this.overflow,
     this.isHeader = false,
+    this.uppercase = true,
   });
 
   /// Raw text — this widget applies the uppercase transform itself (Dart's
   /// [TextStyle] has no CSS `text-transform` equivalent), so callers pass
   /// natural-case copy (`'Foil time · 71%'` or `'foil time · 71%'`, both
-  /// render as `FOIL TIME · 71%`).
+  /// render as `FOIL TIME · 71%`). Con [uppercase] a `false` il testo passa
+  /// verbatim.
   final String text;
   final Color color;
   final TextAlign? textAlign;
@@ -35,10 +37,17 @@ class MonoLabel extends StatelessWidget {
   /// Le caption di metrica restano `false`, non sono titoli di sezione.
   final bool isHeader;
 
+  /// Convenzione E7: la forma finale del testo localizzato sta nell'ARB, mai
+  /// in un `toUpperCase()` applicato dal codice (la mappa maiuscole dipende
+  /// dalla lingua). Chi passa una stringa che arriva da `AppLocalizations` —
+  /// e quindi è già nella sua forma caption, chiave `*Caption` — mette
+  /// `uppercase: false` e questo widget si limita allo stile.
+  final bool uppercase;
+
   @override
   Widget build(BuildContext context) {
     final Widget label = Text(
-      KiteText.uppercase(text),
+      uppercase ? KiteText.uppercase(text) : text,
       style: KiteText.label(color: color),
       textAlign: textAlign,
       maxLines: maxLines,

@@ -15,16 +15,31 @@ class AppLocalizationsIt extends AppLocalizations {
   String get tabHome => 'Home';
 
   @override
+  String get tabHomeCaption => 'HOME';
+
+  @override
   String get tabStats => 'Stat';
+
+  @override
+  String get tabStatsCaption => 'STAT';
 
   @override
   String get tabFeed => 'Feed';
 
   @override
+  String get tabFeedCaption => 'FEED';
+
+  @override
   String get tabCoach => 'Coach';
 
   @override
+  String get tabCoachCaption => 'COACH';
+
+  @override
   String get tabYou => 'Tu';
+
+  @override
+  String get tabYouCaption => 'TU';
 
   @override
   String get loginTitle => 'Accedi';
@@ -38,25 +53,34 @@ class AppLocalizationsIt extends AppLocalizations {
       'Accesso non disponibile: questa build è stata compilata senza backend. Il tracking resta libero.';
 
   @override
-  String get loginRetryMessage => 'Accesso non riuscito.';
+  String get loginRetryMessage => 'Accesso non riuscito. Riprova.';
+
+  @override
+  String get errorSaveFailedRetry => 'Salvataggio non riuscito. Riprova.';
 
   @override
   String get profileSettingsLanguage => 'Lingua';
 
   @override
-  String get languageSheetTitle => 'Lingua';
+  String get languageSheetTitle => 'LINGUA';
 
   @override
   String get languageSystem => 'Sistema';
 
   @override
+  String get languageSystemCaption => 'SISTEMA';
+
+  @override
   String get languageItalian => 'Italiano';
+
+  @override
+  String get languageItalianCaption => 'ITALIANO';
 
   @override
   String get languageEnglish => 'English';
 
   @override
-  String get errorSaveFailed => 'Salvataggio non riuscito.';
+  String get languageEnglishCaption => 'ENGLISH';
 
   @override
   String get commonCancel => 'Annulla';

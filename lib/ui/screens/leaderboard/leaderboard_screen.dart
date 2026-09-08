@@ -132,7 +132,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
     final String? homeSpotId = ref.read(homeSpotIdProvider);
     final String? choice = await showChoiceSheet(
       context,
-      title: 'Classifica di',
+      title: 'CLASSIFICA DI',
       options: [
         const ChoiceOption('all', 'Tutti gli spot'),
         if (homeSpotId != null) const ChoiceOption('home', 'Il mio home spot'),

@@ -94,7 +94,7 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
       ..showSnackBar(
         SnackBar(
           content: Text(
-            '${l10n.loginRetryMessage} ${l10n.commonRetry}.',
+            l10n.loginRetryMessage,
             style: KiteText.note(color: colors.textPrimary),
           ),
           backgroundColor: colors.bgRaised,

@@ -42,20 +42,26 @@ class AppShell extends StatelessWidget {
 }
 
 class _KiteTabItem {
-  const _KiteTabItem(this.label, this.icon);
+  const _KiteTabItem(this.label, this.caption, this.icon);
 
+  /// Forma naturale, letta dallo screen reader (N281).
   final String label;
+
+  /// Forma mostrata a schermo, già maiuscola nell'ARB (chiavi `*Caption`,
+  /// convenzione E7): nessun `toUpperCase()` su testo localizzato.
+  final String caption;
+
   final Widget Function({Key? key, Color? color, double size}) icon;
 }
 
 /// Funzione e non lista const (E7.1): le cinque label vengono dall'ARB, e
 /// una const non può leggerle dal `BuildContext`.
 List<_KiteTabItem> _tabItems(AppLocalizations l10n) => [
-  _KiteTabItem(l10n.tabHome, KiteIcon.kiteMark),
-  _KiteTabItem(l10n.tabStats, KiteIcon.trends),
-  _KiteTabItem(l10n.tabFeed, KiteIcon.community),
-  _KiteTabItem(l10n.tabCoach, KiteIcon.coach),
-  _KiteTabItem(l10n.tabYou, KiteIcon.profile),
+  _KiteTabItem(l10n.tabHome, l10n.tabHomeCaption, KiteIcon.kiteMark),
+  _KiteTabItem(l10n.tabStats, l10n.tabStatsCaption, KiteIcon.trends),
+  _KiteTabItem(l10n.tabFeed, l10n.tabFeedCaption, KiteIcon.community),
+  _KiteTabItem(l10n.tabCoach, l10n.tabCoachCaption, KiteIcon.coach),
+  _KiteTabItem(l10n.tabYou, l10n.tabYouCaption, KiteIcon.profile),
 ];
 
 /// ui-spec §1.6: "5 equal-width columns, icon 21×21, label Plex Mono 500
@@ -127,7 +133,7 @@ class _KiteTabBar extends StatelessWidget {
               item.icon(color: color, size: 21),
               const SizedBox(height: KiteSpacing.s1),
               Text(
-                KiteText.uppercase(item.label),
+                item.caption,
                 style: KiteText.label(
                   color: color,
                 ).copyWith(fontSize: 8, letterSpacing: 0.08 * 8),

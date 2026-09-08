@@ -629,7 +629,7 @@ void main() {
       // greeting header router_test.dart asserts on.
       expect(find.text('Hi, Rider'), findsOneWidget);
       expect(
-        find.text(lookupAppLocalizations(const Locale('en')).tabHome.toUpperCase()),
+        find.text(lookupAppLocalizations(const Locale('en')).tabHomeCaption),
         findsOneWidget,
       );
       expect(find.text('What do you ride?'), findsNothing);

@@ -21,6 +21,8 @@ class ChoiceOption {
   final Key? key;
 }
 
+/// [title] arriva già nella forma in cui va mostrato (mono maiuscolo,
+/// ui-spec §1.4): la sheet non trasforma il testo.
 Future<String?> showChoiceSheet(
   BuildContext context, {
   required String title,
@@ -41,7 +43,10 @@ Future<String?> showChoiceSheet(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            MonoLabel(title, color: colors.textMuted),
+            // Il titolo arriva già nella sua forma finale (maiuscola): quando
+            // viene dall'ARB la maiuscola è nella chiave `*Caption`, non in un
+            // `toUpperCase()` applicato qui a testo localizzato (convenzione E7).
+            MonoLabel(title, color: colors.textMuted, uppercase: false),
             const SizedBox(height: KiteSpacing.s3),
             for (final ChoiceOption option in options)
               Semantics(

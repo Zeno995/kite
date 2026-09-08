@@ -447,7 +447,7 @@ void main() {
         expect(find.text(l10n.profileSettingsLanguage), findsOneWidget);
         // E7.1: la riga è tappabile (apre il selettore) ⇒ chevron; senza
         // override la lingua segue il sistema, mai "ITALIANO" per default.
-        expect(find.text('${l10n.languageSystem.toUpperCase()} ›'), findsOneWidget);
+        expect(find.text('${l10n.languageSystemCaption} ›'), findsOneWidget);
         expect(find.textContaining('ITALIANO'), findsNothing);
         expect(find.text('Appearance'), findsNothing);
         expect(find.text('GPX · JSON ›'), findsOneWidget);
@@ -1376,7 +1376,7 @@ void main() {
         await tester.pumpWidget(_profileApp(prefs, db));
         await tester.pumpAndSettle();
 
-        expect(find.textContaining(l10n.languageSystem.toUpperCase()), findsOneWidget);
+        expect(find.textContaining(l10n.languageSystemCaption), findsOneWidget);
         expect(find.textContaining('ITALIANO'), findsNothing);
         await _settle(tester);
       });
@@ -1393,9 +1393,10 @@ void main() {
 
         await tester.tap(find.byKey(const ValueKey('profile-language-row')));
         await tester.pumpAndSettle();
-        // Il titolo del foglio passa da `MonoLabel`, che maiuscola: non si
-        // confonde con la riga "Language" sotto, che resta natural case.
-        expect(find.text(en.languageSheetTitle.toUpperCase()), findsOneWidget);
+        // Il titolo del foglio è già maiuscolo nell'ARB (chiave caption), e
+        // non si confonde con la riga "Language" sotto, che resta natural case.
+        expect(find.text(en.languageSheetTitle), findsOneWidget);
+        expect(en.languageSheetTitle, en.languageSheetTitle.toUpperCase());
         // La scelta corrente è annunciata come tale, non solo disegnata
         // (stesso contratto degli altri picker delle impostazioni).
         expect(
@@ -1416,7 +1417,7 @@ void main() {
         expect(prefs.locale, 'it');
         // The whole MaterialApp re-resolved its locale: the row label is now Italian.
         expect(find.text(it.profileSettingsLanguage), findsOneWidget);
-        expect(find.textContaining(it.languageItalian.toUpperCase()), findsOneWidget);
+        expect(find.textContaining(it.languageItalianCaption), findsOneWidget);
         await _settle(tester);
       });
 

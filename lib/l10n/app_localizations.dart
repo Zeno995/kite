@@ -104,11 +104,17 @@ abstract class AppLocalizations {
   /// **'Kite'**
   String get appTitle;
 
-  /// No description provided for @tabHome.
+  /// Natural-case name of the Home tab, read by the screen reader. The glyphs on screen come from tabHomeCaption.
   ///
   /// In en, this message translates to:
   /// **'Home'**
   String get tabHome;
+
+  /// Caption form of the Home tab label, already uppercase (ui-spec §1.4): the tab bar renders it verbatim, no toUpperCase() in code.
+  ///
+  /// In en, this message translates to:
+  /// **'HOME'**
+  String get tabHomeCaption;
 
   /// No description provided for @tabStats.
   ///
@@ -116,11 +122,23 @@ abstract class AppLocalizations {
   /// **'Stats'**
   String get tabStats;
 
+  /// No description provided for @tabStatsCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'STATS'**
+  String get tabStatsCaption;
+
   /// No description provided for @tabFeed.
   ///
   /// In en, this message translates to:
   /// **'Feed'**
   String get tabFeed;
+
+  /// No description provided for @tabFeedCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FEED'**
+  String get tabFeedCaption;
 
   /// No description provided for @tabCoach.
   ///
@@ -128,11 +146,23 @@ abstract class AppLocalizations {
   /// **'Coach'**
   String get tabCoach;
 
+  /// No description provided for @tabCoachCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'COACH'**
+  String get tabCoachCaption;
+
   /// No description provided for @tabYou.
   ///
   /// In en, this message translates to:
   /// **'You'**
   String get tabYou;
+
+  /// No description provided for @tabYouCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'YOU'**
+  String get tabYouCaption;
 
   /// No description provided for @loginTitle.
   ///
@@ -152,11 +182,17 @@ abstract class AppLocalizations {
   /// **'Sign-in unavailable: this build was compiled without a backend. Tracking stays free.'**
   String get loginOfflineExplainer;
 
-  /// No description provided for @loginRetryMessage.
+  /// Whole SnackBar sentence after a failed sign-in — the invitation to retry is part of the message, never concatenated in code.
   ///
   /// In en, this message translates to:
-  /// **'Sign-in failed.'**
+  /// **'Sign-in failed. Try again.'**
   String get loginRetryMessage;
+
+  /// Whole SnackBar sentence after a failed write of a preference — the invitation to retry is part of the message, never concatenated in code.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save. Try again.'**
+  String get errorSaveFailedRetry;
 
   /// No description provided for @profileSettingsLanguage.
   ///
@@ -164,10 +200,10 @@ abstract class AppLocalizations {
   /// **'Language'**
   String get profileSettingsLanguage;
 
-  /// No description provided for @languageSheetTitle.
+  /// Title of the language picker sheet, caption style: already uppercase, rendered verbatim.
   ///
   /// In en, this message translates to:
-  /// **'Language'**
+  /// **'LANGUAGE'**
   String get languageSheetTitle;
 
   /// No description provided for @languageSystem.
@@ -176,11 +212,23 @@ abstract class AppLocalizations {
   /// **'System'**
   String get languageSystem;
 
+  /// Trailing value of the Language settings row when no override is set, caption style: already uppercase, rendered verbatim.
+  ///
+  /// In en, this message translates to:
+  /// **'SYSTEM'**
+  String get languageSystemCaption;
+
   /// No description provided for @languageItalian.
   ///
   /// In en, this message translates to:
   /// **'Italiano'**
   String get languageItalian;
+
+  /// No description provided for @languageItalianCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'ITALIANO'**
+  String get languageItalianCaption;
 
   /// No description provided for @languageEnglish.
   ///
@@ -188,19 +236,19 @@ abstract class AppLocalizations {
   /// **'English'**
   String get languageEnglish;
 
-  /// No description provided for @errorSaveFailed.
+  /// No description provided for @languageEnglishCaption.
   ///
   /// In en, this message translates to:
-  /// **'Couldn’t save.'**
-  String get errorSaveFailed;
+  /// **'ENGLISH'**
+  String get languageEnglishCaption;
 
-  /// No description provided for @commonCancel.
+  /// Button label, not a sentence: never concatenated into a longer message.
   ///
   /// In en, this message translates to:
   /// **'Cancel'**
   String get commonCancel;
 
-  /// No description provided for @commonRetry.
+  /// Button label, not a sentence: never concatenated into a longer message (see loginRetryMessage / errorSaveFailedRetry).
   ///
   /// In en, this message translates to:
   /// **'Retry'**
