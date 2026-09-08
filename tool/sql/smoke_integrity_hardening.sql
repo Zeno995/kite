@@ -3,6 +3,19 @@
 -- Stessa tecnica di smoke_core_hardening.sql: transazione + rollback, utenti finti in
 -- auth.users dentro la transazione, `set local role` + set_config per impersonare
 -- authenticated, blocchi do/exception per i casi che DEVONO fallire.
+--
+-- REGOLA, per chi estende questo file (e ogni altro smoke sotto tool/sql/):
+-- un `update` o un `delete` eseguito come `authenticated` su una tabella che
+-- NON ha una policy per quel comando non solleva alcun errore: RLS filtra le
+-- righe candidate, l'istruzione ne tocca 0 e ritorna `UPDATE 0`. Un blocco
+-- `do $$ … exception when check_violation then null; end $$;` costruito su un
+-- update del genere e' verde a vuoto: il vincolo non viene mai valutato.
+-- Quindi ogni caso negativo che passa da un update/delete deve, a scelta:
+--   (a) girare come postgres dopo `reset role;` — e allora prova il VINCOLO,
+--       non il percorso RLS, e va detto nel commento della sezione; oppure
+--   (b) restare sotto RLS e asserire esplicitamente `get diagnostics n = row_count`
+--       (0 righe = negato dalla policy, non dal vincolo).
+-- La sezione 4b usa entrambe: (b) per il percorso RLS, (a) per i CHECK.
 
 \set ON_ERROR_STOP on
 
@@ -132,11 +145,37 @@ values
 --     toccava mai. Ogni update deve essere rifiutato con check_violation.
 --     Sono `update` e non `insert` perché la riga della sezione 4 ora
 --     esiste: un secondo insert fallirebbe sulla PK e non proverebbe
---     nulla sul CHECK. E girano come postgres, non come authenticated:
---     session_metrics ha solo le policy di insert e select (le sessioni
---     sono immutabili dopo la pubblicazione), quindi un update sotto RLS
---     toccherebbe 0 righe e passerebbe senza sfiorare il vincolo.
+--     nulla sul CHECK.
+--
+--     SCOSTAMENTO CONSAPEVOLE dal contratto delle sezioni 1-4, che girano
+--     come `authenticated`: i cinque update qui sotto girano come postgres,
+--     con RLS bypassata. Quello che provano e' quindi il CHECK, NON il
+--     percorso RLS — e non e' una scelta di comodo, e' l'unico modo perche'
+--     l'istruzione arrivi al vincolo. `session_metrics` ha solo le policy
+--     `metrics_own_write` (INSERT) e `metrics_visible` (SELECT); nessuna
+--     policy UPDATE, perche' le sessioni sono immutabili dopo la
+--     pubblicazione. Sotto RLS quegli update toccherebbero 0 righe e
+--     tornerebbero senza errore: i cinque blocchi sarebbero verdi a vuoto.
+--     Il percorso RLS non resta pero' scoperto — lo copre 4b.0 qui sotto,
+--     che lo asserisce a mano invece di lasciarlo implicito.
 -- ============================================================
+
+-- 4b.0 — sotto RLS, come A (proprietario della sessione), un update su
+--        session_metrics deve toccare 0 righe: nessuna policy UPDATE.
+--        Questo e' l'assert che rende esplicito il motivo del `reset role;`
+--        subito sotto. Il valore scritto e' identico a quello gia' in
+--        tabella: se un giorno una policy UPDATE comparisse, questo blocco
+--        fallirebbe senza aver corrotto la riga della sezione 4.
+do $$
+declare n integer;
+begin
+  update public.session_metrics set distance_m = 12000 where session_id = 'sess-int-a-0001';
+  get diagnostics n = row_count;
+  if n <> 0 then
+    raise exception 'session_metrics: update come authenticated ha toccato % righe; esiste una policy UPDATE inattesa e le sezioni 4b vanno ripensate', n;
+  end if;
+end $$;
+
 reset role;
 
 do $$

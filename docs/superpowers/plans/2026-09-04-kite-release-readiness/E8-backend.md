@@ -4,6 +4,18 @@ Chiudere i buchi dello schema Postgres e delle policy RLS: vincoli e unicità ma
 
 **Ordine e dipendenze:** E8.1 → E8.2 → E8.3 → E8.4 → E8.5 → E8.6 → E8.7 → E8.8 → E8.9, in quest'ordine (ogni task è una migration nuova, e i timestamp dei file crescono con il numero di task: applicarli fuori ordine cambierebbe l'ordine di `supabase db push`). I task **E8.10 e successivi — Edge Function `weather`** sono scritti da un altro redattore e non sono toccati qui: questa sezione copre solo la parte SQL/RLS.
 
+> **Rettifica registrata in E8.3 (round di fix 1).** L'invariante «i timestamp crescono con
+> il numero di task» vale *fra i task E8* (`20260906102000` E8.3 → `20260906103000` E8.4 → …
+> → `20260906108000` E8.9), non rispetto al DB live, che al 2026-09-08 ha già applicato
+> `20260906140000`, `20260906150000` e i `20260908*` prodotti da altri epic. Quindi
+> `supabase db push` rifiuta ogni file di E8.3-E8.9 («Found local migration files to be
+> inserted before the last migration on remote database») e lo Step di push di quei task va
+> eseguito come `tool/db.sh push --include-all`. La deviazione è **accettata**, non sanata
+> con un rinomino: rinominare un solo task (p.es. E8.3 → `20260908130000`) lo sposterebbe
+> dopo E8.4-E8.9 e invertirebbe l'ordine dichiarato qui sopra, che è il vincolo vero.
+> Su un'applicazione da zero (`supabase db reset`, job CI `db` di E8.9) l'ordine per nome
+> è già quello corretto: `20260905090000_integrity_validate` prima, `20260906102000` dopo.
+
 Dipendenze da altri epic:
 - **E0.2** (obbligatoria, prima di E8.1): committa e pusha `supabase/migrations/20260828090000_integrity_hardening.sql` + `20260905090000_integrity_validate.sql`, quindi il DB live parte da 10 migration applicate (l'ultima è `20260905090000`), gli 8 CHECK di `session_metrics` sono `VALID`, il trigger `blocked_users_sever_follows` e le policy `follows_own`/`sessions_followers_select` esistono davvero. Tutti i task E8 danno per scontato quello stato: **verificato il 2026-09-05 che sul DB live la migration di agosto non è ancora applicata** (`select version from supabase_migrations.schema_migrations order by 1 desc limit 1` → `20260804172633`). E0.2 introduce anche la convenzione degli smoke (`do $$ … exception when check_violation|insufficient_privilege then null; end $$;`) e il file `tool/sql/smoke_integrity_hardening.sql`, che E8.9 promuove a test pgTAP.
 - **E0.3**: `tool/db.sh` riscritto (password fuori da argv). I comandi qui sotto restano `tool/db.sh push` / `tool/db.sh psql …`, invariati nella forma.
