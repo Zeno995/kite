@@ -1900,6 +1900,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get followListEmpty => 'Nobody, for now.';
 
   @override
+  String get followListLoadMore => 'Load more';
+
+  @override
+  String get followListLoadingMore => 'Loading…';
+
+  @override
+  String get followListLoadMoreError =>
+      'Could not load more riders. Try again.';
+
+  @override
   String get blockedUsersTitle => 'Blocked users';
 
   @override

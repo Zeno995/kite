@@ -1,6 +1,12 @@
 /// Lista follower / following di un rider (N53) — i due contatori del
 /// profilo e della mini-sheet erano numeri senza destinazione: questa è la
 /// schermata che aprono. Ogni riga apre la [showMiniProfileSheet].
+///
+/// La lista è paginata (E8.5b, fix round 1): il server consegna una pagina
+/// alla volta e la schermata mostra "Carica altri" finché ne restano. Senza,
+/// un rider con più follower della pagina vedeva la lista tagliata in
+/// silenzio accanto a un contatore che li annunciava tutti — di nuovo un
+/// numero che mente.
 library;
 
 import 'package:flutter/material.dart';
@@ -18,7 +24,7 @@ import '../../foundation/widgets/mini_profile_sheet.dart';
 import '../../shell/router.dart';
 import '../feed/rider_search_screen.dart' show RiderRow;
 
-final class FollowListScreen extends ConsumerWidget {
+final class FollowListScreen extends ConsumerStatefulWidget {
   const FollowListScreen({super.key, required this.userId, required this.followers});
 
   final String userId;
@@ -27,12 +33,45 @@ final class FollowListScreen extends ConsumerWidget {
   final bool followers;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<FollowListScreen> createState() => _FollowListScreenState();
+}
+
+class _FollowListScreenState extends ConsumerState<FollowListScreen> {
+  /// Vero mentre il tap su "Carica altri" è in volo: il bottone si disabilita
+  /// e cambia etichetta, invece di restare cliccabile a vuoto.
+  bool _loadingMore = false;
+
+  FollowListArg get _arg =>
+      FollowListArg(userId: widget.userId, followers: widget.followers);
+
+  Future<void> _handleLoadMore() async {
+    if (_loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final Object? error = await ref.read(followListProvider(_arg).notifier).loadMore();
+      if (error != null && mounted) {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                AppLocalizations.of(context).followListLoadMoreError,
+                style: KiteText.note(color: context.kiteColors.textPrimary),
+              ),
+              backgroundColor: context.kiteColors.bgRaised,
+            ),
+          );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
-    final FutureProviderFamily<List<Profile>, String> family =
-        followers ? followersProvider : followingProvider;
-    final AsyncValue<List<Profile>> list = ref.watch(family(userId));
+    final AsyncValue<FollowListState> list = ref.watch(followListProvider(_arg));
     return Scaffold(
       backgroundColor: colors.bgInk,
       body: SafeArea(
@@ -48,7 +87,7 @@ final class FollowListScreen extends ConsumerWidget {
                 ),
                 const SizedBox(width: 4),
                 Text(
-                  followers
+                  widget.followers
                       ? l10n.followListFollowersTitle
                       : l10n.followListFollowingTitle,
                   style: KiteText.titleLg(color: colors.textPrimary),
@@ -64,19 +103,40 @@ final class FollowListScreen extends ConsumerWidget {
                     KiteOutlineButton(
                       colors: colors,
                       label: l10n.commonRetry,
-                      onPressed: () => ref.invalidate(family(userId)),
+                      onPressed: () => ref.invalidate(followListProvider(_arg)),
                     ),
                   ]),
-                  data: (List<Profile> riders) => riders.isEmpty
+                  data: (FollowListState state) => state.riders.isEmpty && !state.hasMore
                       ? Text(l10n.followListEmpty, style: KiteText.note(color: colors.textTertiary))
                       : ListView.separated(
-                          itemCount: riders.length,
+                          // +1 per il bottone "Carica altri", che vive dentro
+                          // la lista: fuori resterebbe visibile anche quando
+                          // non c'è altro da caricare.
+                          itemCount: state.riders.length + (state.hasMore ? 1 : 0),
                           separatorBuilder: (_, _) => const SizedBox(height: KiteSpacing.s2),
-                          itemBuilder: (BuildContext context, int i) => RiderRow(
-                            colors: colors,
-                            profile: riders[i],
-                            onTap: () => showMiniProfileSheet(context, ref, userId: riders[i].id),
-                          ),
+                          itemBuilder: (BuildContext context, int i) {
+                            if (i == state.riders.length) {
+                              return Padding(
+                                padding: const EdgeInsets.only(top: 12),
+                                child: KiteOutlineButton(
+                                  colors: colors,
+                                  label: _loadingMore
+                                      ? l10n.followListLoadingMore
+                                      : l10n.followListLoadMore,
+                                  onPressed: _loadingMore ? null : _handleLoadMore,
+                                ),
+                              );
+                            }
+                            return RiderRow(
+                              colors: colors,
+                              profile: state.riders[i],
+                              onTap: () => showMiniProfileSheet(
+                                context,
+                                ref,
+                                userId: state.riders[i].id,
+                              ),
+                            );
+                          },
                         ),
                 ),
               ),

@@ -178,10 +178,18 @@ class _FakeProfileApi implements ProfileApi {
   Future<List<Map<String, dynamic>>> searchProfiles(String query, {int limit = 20}) async => const [];
 
   @override
-  Future<List<Map<String, dynamic>>> fetchFollowers(String userId) async => const [];
+  Future<List<Map<String, dynamic>>> fetchFollowers(
+    String userId, {
+    required int limit,
+    FollowCursor? cursor,
+  }) async => const [];
 
   @override
-  Future<List<Map<String, dynamic>>> fetchFollowing(String userId) async => const [];
+  Future<List<Map<String, dynamic>>> fetchFollowing(
+    String userId, {
+    required int limit,
+    FollowCursor? cursor,
+  }) async => const [];
 }
 
 User _fakeUser(String id) => User(

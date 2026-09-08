@@ -118,7 +118,7 @@ void main() {
       expect(req.params('id').single, 'eq.u1');
     });
 
-    test('fetchFollowCounts: una sola RPC follow_counts con p_user (N249)', () async {
+    test('fetchFollowCounts: una sola RPC follow_counts_visible con p_user (N249)', () async {
       final MockSupabase mock = MockSupabase(
         (_) => jsonRows([
           {'followers': 7, 'following': 3},
@@ -134,7 +134,10 @@ void main() {
       expect(mock.requests, hasLength(1));
       final CapturedRequest req = mock.single;
       expect(req.method, 'POST');
-      expect(req.url.path, '/rest/v1/rpc/follow_counts');
+      // `follow_counts_visible`, non `follow_counts`: il contatore deve
+      // contare le stesse righe che la lista mostra, bloccati esclusi (fix
+      // round 1, rilievo 2).
+      expect(req.url.path, '/rest/v1/rpc/follow_counts_visible');
       expect(req.json, {'p_user': 'u1'});
     });
 

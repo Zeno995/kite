@@ -139,18 +139,66 @@ class FakeProfileApi implements ProfileApi {
     ].take(limit).toList();
   }
 
-  /// Righe piatte, come le restituisce la RPC `follow_followers` (E8.5b).
-  @override
-  Future<List<Map<String, dynamic>>> fetchFollowers(String userId) async => [
-    for (final (String follower, String followee) in follows)
-      if (followee == userId) {...?profiles[follower], 'id': follower},
-  ];
+  /// `followed_at` di una coppia, quando un test vuole timestamp precisi
+  /// (per esempio due follow a pari merito). Senza, se ne sintetizza uno
+  /// dall'ordine di inserimento in [follows].
+  final Map<(String, String), String> followedAt = {};
+
+  String _followedAt((String, String) pair, int index) =>
+      followedAt[pair] ?? DateTime.utc(2026).add(Duration(seconds: index)).toIso8601String();
+
+  /// Righe piatte, come le restituisce la RPC `follow_followers` (E8.5b):
+  /// ordinate per `(followed_at, id)` decrescente, tagliate a [limit], e
+  /// riprese dal cursore composito quando c'è — il fake pagina come il
+  /// server, o un test sulla paginazione proverebbe solo sé stesso.
+  List<Map<String, dynamic>> _followRows(
+    String userId, {
+    required bool asFollowers,
+    required int limit,
+    FollowCursor? cursor,
+  }) {
+    final List<Map<String, dynamic>> rows = [];
+    int index = 0;
+    for (final (String, String) pair in follows) {
+      final (String follower, String followee) = pair;
+      final String at = _followedAt(pair, index++);
+      final bool match = asFollowers ? followee == userId : follower == userId;
+      if (!match) continue;
+      final String other = asFollowers ? follower : followee;
+      rows.add({...?profiles[other], 'id': other, 'followed_at': at});
+    }
+    rows.sort((Map<String, dynamic> a, Map<String, dynamic> b) {
+      final int byTime = (b['followed_at'] as String).compareTo(a['followed_at'] as String);
+      return byTime != 0 ? byTime : (b['id'] as String).compareTo(a['id'] as String);
+    });
+    final Iterable<Map<String, dynamic>> after = cursor == null
+        ? rows
+        : rows.where((Map<String, dynamic> r) {
+            final int byTime = (r['followed_at'] as String).compareTo(cursor.followedAt);
+            return byTime != 0 ? byTime < 0 : (r['id'] as String).compareTo(cursor.id) < 0;
+          });
+    return after.take(limit).toList();
+  }
 
   @override
-  Future<List<Map<String, dynamic>>> fetchFollowing(String userId) async => [
-    for (final (String follower, String followee) in follows)
-      if (follower == userId) {...?profiles[followee], 'id': followee},
-  ];
+  Future<List<Map<String, dynamic>>> fetchFollowers(
+    String userId, {
+    required int limit,
+    FollowCursor? cursor,
+  }) async {
+    callLog.add('fetchFollowers:$userId:$limit:${cursor?.id ?? "-"}');
+    return _followRows(userId, asFollowers: true, limit: limit, cursor: cursor);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFollowing(
+    String userId, {
+    required int limit,
+    FollowCursor? cursor,
+  }) async {
+    callLog.add('fetchFollowing:$userId:$limit:${cursor?.id ?? "-"}');
+    return _followRows(userId, asFollowers: false, limit: limit, cursor: cursor);
+  }
 }
 
 /// Fake che riproduce la sola cosa che conta di una RLS che rifiuta il
@@ -455,8 +503,8 @@ void main() {
       expect(await repo.searchProfiles(' m '), isEmpty);
       expect(api.callLog.where((c) => c.startsWith('searchProfiles')), isEmpty);
       expect((await repo.searchProfiles('mar')).map((p) => p.id), ['u1', 'u2']); // "Marino" matcha
-      expect((await repo.followers('u2')).map((p) => p.id).toSet(), {'u1', 'me'});
-      expect((await repo.following('u1')).single.id, 'u2');
+      expect((await repo.followers('u2')).riders.map((Profile p) => p.id).toSet(), {'u1', 'me'});
+      expect((await repo.following('u1')).riders.single.id, 'u2');
     });
   });
 
@@ -482,8 +530,9 @@ void main() {
       );
       addTearDown(mock.dispose);
 
-      final List<Profile> riders =
+      final FollowPage page =
           await ProfileRepository(SupabaseProfileApi(mock.client)).followers('target');
+      final List<Profile> riders = page.riders;
 
       // La lista non è più vuota accanto a un contatore vero (E8.5 aveva
       // reso `follows` illeggibile a un terzo).
@@ -494,7 +543,16 @@ void main() {
       final CapturedRequest req = mock.single;
       expect(req.method, 'POST');
       expect(req.url.path, '/rest/v1/rpc/follow_followers');
-      expect(req.json, {'p_user_id': 'target', 'p_limit': kFollowListPageSize, 'p_cursor': null});
+      expect(req.json, {
+        'p_user_id': 'target',
+        'p_limit': kFollowListPageSize,
+        'p_cursor': null,
+        'p_cursor_id': null,
+      });
+      // Due righe su una pagina da 50: il server non l'ha riempita, non c'è
+      // altro da chiedere.
+      expect(page.hasMore, isFalse);
+      expect(page.nextCursor, const FollowCursor(followedAt: '2026-08-30T09:00:00+00:00', id: 'u2'));
     });
 
     test('following: RPC follow_following con lo stesso contratto', () async {
@@ -512,13 +570,87 @@ void main() {
       addTearDown(mock.dispose);
 
       final List<Profile> riders =
-          await ProfileRepository(SupabaseProfileApi(mock.client)).following('target');
+          (await ProfileRepository(SupabaseProfileApi(mock.client)).following('target')).riders;
 
       expect(riders.single.id, 'u3');
       expect(riders.single.username, 'luca');
       final CapturedRequest req = mock.single;
       expect(req.url.path, '/rest/v1/rpc/follow_following');
-      expect(req.json, {'p_user_id': 'target', 'p_limit': kFollowListPageSize, 'p_cursor': null});
+      expect(req.json, {
+        'p_user_id': 'target',
+        'p_limit': kFollowListPageSize,
+        'p_cursor': null,
+        'p_cursor_id': null,
+      });
+    });
+
+    test(
+      'pagina piena ⇒ hasMore, e la successiva porta il cursore composito '
+      '(fix round 1, rilievo 1)',
+      () async {
+        // Prima pagina piena, seconda con una riga sola: la lista non si
+        // ferma in silenzio al tetto di pagina accanto a un contatore più
+        // grande.
+        final MockSupabase mock = MockSupabase((CapturedRequest req) {
+          final int page = req.json['p_cursor'] == null ? 1 : 2;
+          return jsonRows(
+            page == 1
+                ? [
+                    for (int i = 0; i < kFollowListPageSize; i++)
+                      {
+                        'id': 'u$i',
+                        'username': 'rider$i',
+                        'display_name': null,
+                        'avatar_url': null,
+                        'followed_at': '2026-09-01T10:00:00+00:00',
+                      },
+                  ]
+                : [
+                    {
+                      'id': 'last',
+                      'username': 'ultimo',
+                      'display_name': null,
+                      'avatar_url': null,
+                      'followed_at': '2026-08-01T10:00:00+00:00',
+                    },
+                  ],
+          );
+        });
+        addTearDown(mock.dispose);
+        final ProfileRepository repo = ProfileRepository(SupabaseProfileApi(mock.client));
+
+        final FollowPage first = await repo.followers('target');
+        expect(first.riders, hasLength(kFollowListPageSize));
+        expect(first.hasMore, isTrue, reason: 'la pagina è piena: il server ne ha altre');
+        // Tutte le righe hanno lo stesso `followed_at`: senza l'id nel
+        // cursore la pagina successiva salterebbe il resto del gruppo.
+        expect(
+          first.nextCursor,
+          FollowCursor(followedAt: '2026-09-01T10:00:00+00:00', id: 'u${kFollowListPageSize - 1}'),
+        );
+
+        final FollowPage second = await repo.followers('target', cursor: first.nextCursor);
+        expect(second.riders.single.id, 'last');
+        expect(second.hasMore, isFalse);
+        expect(mock.requests, hasLength(2));
+        expect(mock.requests.last.json, {
+          'p_user_id': 'target',
+          'p_limit': kFollowListPageSize,
+          'p_cursor': '2026-09-01T10:00:00+00:00',
+          'p_cursor_id': 'u${kFollowListPageSize - 1}',
+        });
+      },
+    );
+
+    test('il client non chiede mai più del tetto server (fix round 1, rilievo 1)', () async {
+      final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+      addTearDown(mock.dispose);
+
+      await ProfileRepository(SupabaseProfileApi(mock.client)).followers('target', limit: 5000);
+
+      // Chiedere 5000 con un tetto server a 200 significherebbe "pagina mai
+      // piena" ⇒ `hasMore` sempre falso ⇒ lista tagliata in silenzio.
+      expect(mock.single.json['p_limit'], kFollowListServerMaxPageSize);
     });
 
     test('una RPC in errore esce come eccezione, non come lista vuota', () async {
@@ -724,7 +856,7 @@ void main() {
       );
     });
 
-    test('counts passa da un solo round trip (RPC follow_counts, N249)', () async {
+    test('counts passa da un solo round trip (RPC follow_counts_visible, N249)', () async {
       final FakeProfileApi api = FakeProfileApi()
         ..follows.addAll(<(String, String)>{('a', 'u1'), ('b', 'u1'), ('u1', 'c')});
       final ProfileRepository repo = ProfileRepository(api);

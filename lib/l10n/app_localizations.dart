@@ -3258,6 +3258,24 @@ abstract class AppLocalizations {
   /// **'Nobody, for now.'**
   String get followListEmpty;
 
+  /// No description provided for @followListLoadMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Load more'**
+  String get followListLoadMore;
+
+  /// No description provided for @followListLoadingMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading…'**
+  String get followListLoadingMore;
+
+  /// No description provided for @followListLoadMoreError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load more riders. Try again.'**
+  String get followListLoadMoreError;
+
   /// No description provided for @blockedUsersTitle.
   ///
   /// In en, this message translates to:

@@ -142,8 +142,14 @@ abstract interface class ProfileApi {
   /// Contatori pubblici di [userId] in un solo round trip. Da E8.5
   /// `follows` non è più leggibile in blocco (`follows_select` mostra solo
   /// le righe in cui l'utente è coinvolto), quindi i due `count` REST sono
-  /// sostituiti dalla RPC security definer `follow_counts`, eseguibile
-  /// anche da anon.
+  /// sostituiti da una RPC security definer, eseguibile anche da anon.
+  ///
+  /// La RPC è `follow_counts_visible` e non `follow_counts`: quest'ultima
+  /// conta *tutte* le righe, mentre le liste dietro i due numeri escludono
+  /// i bloccati nelle due direzioni. Chi aveva un blocco leggeva "3
+  /// follower" e contava 2 righe — un numero che mente, la stessa classe di
+  /// difetto che E8.5b chiude (fix round 1, rilievo 2). I due predicati
+  /// sono identici a quelli delle liste, join su `profiles` compresa.
   Future<ProfileCounts> fetchFollowCounts(String userId);
   Future<bool> isFollowing({required String followerId, required String followeeId});
 
@@ -184,12 +190,26 @@ abstract interface class ProfileApi {
   /// embed restituiva zero righe a un terzo osservatore: la lista passa
   /// dalla RPC security definer `follow_followers`, che esclude i bloccati
   /// e impone il tetto di pagina server-side (E8.5b). Righe piatte
-  /// `{id, username, display_name, avatar_url, followed_at}`.
-  Future<List<Map<String, dynamic>>> fetchFollowers(String userId);
+  /// `{id, username, display_name, avatar_url, followed_at}`, dalla più
+  /// recente alla più vecchia.
+  ///
+  /// [cursor] è l'ultima riga della pagina precedente — timestamp **e** id:
+  /// il keyset è composito, o un confine di pagina dentro un gruppo di
+  /// follow con lo stesso `created_at` perderebbe le righe restanti del
+  /// gruppo (fix round 1, rilievo 3).
+  Future<List<Map<String, dynamic>>> fetchFollowers(
+    String userId, {
+    required int limit,
+    FollowCursor? cursor,
+  });
 
   /// Chi [userId] segue — RPC `follow_following`, stesso contratto di
   /// [fetchFollowers].
-  Future<List<Map<String, dynamic>>> fetchFollowing(String userId);
+  Future<List<Map<String, dynamic>>> fetchFollowing(
+    String userId, {
+    required int limit,
+    FollowCursor? cursor,
+  });
 }
 
 /// La RLS rifiuta il follow con 42501 quando fra i due utenti esiste un
@@ -207,10 +227,56 @@ class ProfileBlockedException implements Exception {
 
 const String _kProfileSelect = 'id,username,display_name,avatar_url,home_spot_id,level,sports';
 
-/// Quante righe chiede una pagina di follower/seguiti. Il tetto vero è
-/// server-side (le RPC `follow_followers`/`follow_following` clampano a 200,
-/// E8.5b): questo è il valore che il client domanda, mai di più.
-const int kFollowListPageSize = 200;
+/// Quante righe chiede una pagina di follower/seguiti.
+const int kFollowListPageSize = 50;
+
+/// Il tetto imposto lato server dalle RPC `follow_followers`/
+/// `follow_following` (E8.5b): qualunque `p_limit` più grande viene clampato
+/// lì. Il client non chiede mai più di così, altrimenti "la pagina è piena"
+/// — il segnale con cui [ProfileRepository] decide se esiste una pagina
+/// successiva — non tornerebbe mai vero e la lista si fermerebbe in
+/// silenzio a 200 righe accanto a un contatore che ne annuncia di più
+/// (fix round 1, rilievo 1).
+const int kFollowListServerMaxPageSize = 200;
+
+/// Cursore keyset di una pagina di follower/seguiti: `followed_at` e id
+/// dell'ultima riga consegnata. L'id serve: senza, un confine di pagina che
+/// cade dentro un gruppo di follow con lo stesso `created_at` (un import,
+/// due follow nella stessa transazione) farebbe sparire le righe restanti
+/// del gruppo.
+///
+/// [followedAt] resta la stringa esatta restituita dal server e ci torna
+/// identica: un round trip per `DateTime` normalizzerebbe il fuso e la
+/// precisione, e un cursore approssimato salta o ripete righe.
+class FollowCursor {
+  const FollowCursor({required this.followedAt, required this.id});
+
+  final String followedAt;
+  final String id;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FollowCursor && other.followedAt == followedAt && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(followedAt, id);
+
+  @override
+  String toString() => 'FollowCursor($followedAt, $id)';
+}
+
+/// Una pagina di [FollowCursor]-paginated riders. [hasMore] è `true` solo
+/// quando il server ha riempito la pagina richiesta: `false` significa
+/// "questa è la fine della lista", mai "il client ha smesso di chiedere".
+class FollowPage {
+  const FollowPage({required this.riders, required this.hasMore, this.nextCursor});
+
+  final List<Profile> riders;
+  final bool hasMore;
+  final FollowCursor? nextCursor;
+
+  static const FollowPage empty = FollowPage(riders: [], hasMore: false);
+}
 
 class SupabaseProfileApi implements ProfileApi {
   SupabaseProfileApi(this._client);
@@ -257,7 +323,10 @@ class SupabaseProfileApi implements ProfileApi {
 
   @override
   Future<ProfileCounts> fetchFollowCounts(String userId) async {
-    final dynamic result = await _client.rpc<dynamic>('follow_counts', params: {'p_user': userId});
+    final dynamic result = await _client.rpc<dynamic>(
+      'follow_counts_visible',
+      params: {'p_user': userId},
+    );
     final List<Map<String, dynamic>> rows = (result as List).cast<Map<String, dynamic>>();
     if (rows.isEmpty) return const ProfileCounts(followers: 0, following: 0);
     final Map<String, dynamic> row = rows.first;
@@ -353,23 +422,38 @@ class SupabaseProfileApi implements ProfileApi {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> fetchFollowers(String userId) =>
-      _followList('follow_followers', userId);
+  Future<List<Map<String, dynamic>>> fetchFollowers(
+    String userId, {
+    required int limit,
+    FollowCursor? cursor,
+  }) => _followList('follow_followers', userId, limit: limit, cursor: cursor);
 
   @override
-  Future<List<Map<String, dynamic>>> fetchFollowing(String userId) =>
-      _followList('follow_following', userId);
+  Future<List<Map<String, dynamic>>> fetchFollowing(
+    String userId, {
+    required int limit,
+    FollowCursor? cursor,
+  }) => _followList('follow_following', userId, limit: limit, cursor: cursor);
 
-  /// Una pagina di una delle due liste. `p_cursor` resta `null` finché la
-  /// schermata non ha un "carica altri": la prima pagina è già clampata a
-  /// `kFollowListPageSize` righe lato server. Un errore della RPC risale
-  /// come `PostgrestException` — mai una lista vuota, che accanto al
-  /// contatore vero sarebbe un numero che mente (la schermata ha il suo
-  /// stato di errore con retry).
-  Future<List<Map<String, dynamic>>> _followList(String functionName, String userId) async {
+  /// Una pagina di una delle due liste. `p_cursor`/`p_cursor_id` sono null
+  /// sulla prima pagina e valorizzati dalle successive ("Carica altri").
+  /// Un errore della RPC risale come `PostgrestException` — mai una lista
+  /// vuota, che accanto al contatore sarebbe un numero che mente (la
+  /// schermata ha il suo stato di errore con retry).
+  Future<List<Map<String, dynamic>>> _followList(
+    String functionName,
+    String userId, {
+    required int limit,
+    FollowCursor? cursor,
+  }) async {
     final dynamic result = await _client.rpc<dynamic>(
       functionName,
-      params: {'p_user_id': userId, 'p_limit': kFollowListPageSize, 'p_cursor': null},
+      params: {
+        'p_user_id': userId,
+        'p_limit': limit,
+        'p_cursor': cursor?.followedAt,
+        'p_cursor_id': cursor?.id,
+      },
     );
     return (result as List).cast<Map<String, dynamic>>();
   }
@@ -601,18 +685,49 @@ class ProfileRepository {
     return [for (final Map<String, dynamic> row in rows) _parseProfile(row)];
   }
 
-  Future<List<Profile>> followers(String userId) async => _riders(await _api.fetchFollowers(userId));
+  /// Una pagina di chi segue [userId]. [cursor] null ⇒ la prima.
+  Future<FollowPage> followers(String userId, {FollowCursor? cursor, int limit = kFollowListPageSize}) async {
+    final int size = _pageSize(limit);
+    return _page(await _api.fetchFollowers(userId, limit: size, cursor: cursor), size);
+  }
 
-  Future<List<Profile>> following(String userId) async => _riders(await _api.fetchFollowing(userId));
+  /// Una pagina di chi [userId] segue. Stesso contratto di [followers].
+  Future<FollowPage> following(String userId, {FollowCursor? cursor, int limit = kFollowListPageSize}) async {
+    final int size = _pageSize(limit);
+    return _page(await _api.fetchFollowing(userId, limit: size, cursor: cursor), size);
+  }
+
+  /// Il server clampa comunque a [kFollowListServerMaxPageSize]; chiedere di
+  /// più renderebbe `hasMore` sempre falso (la pagina non risulterebbe mai
+  /// piena) e la lista si fermerebbe in silenzio.
+  int _pageSize(int limit) => limit.clamp(1, kFollowListServerMaxPageSize);
 
   /// Righe piatte delle due RPC (`id, username, display_name, avatar_url,
   /// followed_at`): una riga senza `id` verrebbe da un profilo cancellato
   /// fra la insert e la lettura e viene saltata, invece di diventare un
-  /// rider senza identità.
-  List<Profile> _riders(List<Map<String, dynamic>> rows) => [
-    for (final Map<String, dynamic> row in rows)
-      if (row['id'] is String) _parseProfile(row),
-  ];
+  /// rider senza identità — ma resta contata per il cursore e per
+  /// [FollowPage.hasMore], che parlano di righe *server*, non di rider
+  /// disegnati.
+  FollowPage _page(List<Map<String, dynamic>> rows, int limit) {
+    final List<Profile> riders = [
+      for (final Map<String, dynamic> row in rows)
+        if (row['id'] is String) _parseProfile(row),
+    ];
+    final Map<String, dynamic>? last = rows.isEmpty ? null : rows.last;
+    final Object? followedAt = last?['followed_at'];
+    final Object? id = last?['id'];
+    final FollowCursor? cursor = (followedAt is String && id is String)
+        ? FollowCursor(followedAt: followedAt, id: id)
+        : null;
+    // Pagina piena ⇒ potrebbe essercene un'altra. Senza cursore utilizzabile
+    // non si può chiederla: meglio dire "finita" che offrire un "carica
+    // altri" che rileggerebbe la stessa pagina all'infinito.
+    return FollowPage(
+      riders: riders,
+      hasMore: rows.length >= limit && cursor != null,
+      nextCursor: cursor,
+    );
+  }
 
   /// Idempotent "push onboarding profile on first login" (contract: "update
   /// profiles con i campi da prefs SOLO se i campi remoti sono null — non
@@ -848,19 +963,116 @@ final profileSearchProvider = FutureProvider.family<List<Profile>, String>((ref,
   return repo.searchProfiles(query);
 });
 
-/// Chi segue [userId] — la lista dietro il contatore "follower" (N53).
-final followersProvider = FutureProvider.family<List<Profile>, String>((ref, userId) async {
-  final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
-  if (repo == null) return const [];
-  return repo.followers(userId);
-});
+/// Chiave di [followListProvider]: quale rider e quale delle due liste.
+class FollowListArg {
+  const FollowListArg({required this.userId, required this.followers});
 
-/// Chi [userId] segue — la lista dietro il contatore "following" (N53).
-final followingProvider = FutureProvider.family<List<Profile>, String>((ref, userId) async {
-  final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
-  if (repo == null) return const [];
-  return repo.following(userId);
-});
+  final String userId;
+
+  /// `true` → chi segue [userId]; `false` → chi [userId] segue.
+  final bool followers;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FollowListArg && other.userId == userId && other.followers == followers;
+
+  @override
+  int get hashCode => Object.hash(userId, followers);
+
+  @override
+  String toString() => 'FollowListArg($userId, followers: $followers)';
+}
+
+/// Valore di [followListProvider]: le pagine caricate finora, più il segnale
+/// "il server ne ha altre". [hasMore] esiste perché la schermata possa dirlo
+/// — una lista tagliata in silenzio accanto a un contatore vero è di nuovo
+/// un numero che mente (fix round 1, rilievo 1).
+class FollowListState {
+  const FollowListState({required this.riders, required this.hasMore});
+
+  final List<Profile> riders;
+  final bool hasMore;
+
+  static const FollowListState empty = FollowListState(riders: [], hasMore: false);
+}
+
+/// Le liste dietro i contatori "follower"/"seguiti" (N53), paginate col
+/// cursore keyset delle RPC (E8.5b). `autoDispose` come
+/// [profileCountsProvider]: uscendo dalla schermata le pagine si buttano,
+/// riaprendola si rilegge invece di mostrare una lista ferma.
+class FollowListNotifier extends AutoDisposeFamilyAsyncNotifier<FollowListState, FollowListArg> {
+  FollowCursor? _cursor;
+
+  /// `state` resta `AsyncData` per tutta la durata di un [loadMore] (la
+  /// lista già caricata non deve sparire sotto le dita), quindi
+  /// `state.isLoading` non distingue "sta caricando" da "fermo": ci pensa
+  /// questo flag, che impedisce anche il doppio tap.
+  bool _loadingMore = false;
+
+  /// Un [loadMore] partito prima di un rebuild e atterrato dopo confronta la
+  /// generazione e si arrende, invece di appendere una pagina vecchia sopra
+  /// la lista appena riletta.
+  int _generation = 0;
+
+  Future<FollowPage> _fetch(ProfileRepository repo, FollowCursor? cursor) => arg.followers
+      ? repo.followers(arg.userId, cursor: cursor)
+      : repo.following(arg.userId, cursor: cursor);
+
+  @override
+  Future<FollowListState> build(FollowListArg arg) async {
+    _generation++;
+    _cursor = null;
+    final ProfileRepository? repo = ref.watch(profileRepositoryProvider);
+    if (repo == null) return FollowListState.empty;
+    final FollowPage page = await _fetch(repo, null);
+    _cursor = page.nextCursor;
+    return FollowListState(riders: page.riders, hasMore: page.hasMore);
+  }
+
+  /// Appende la pagina successiva. Ritorna `null` quando è andata bene (o
+  /// quando non c'era nulla da fare), l'errore altrimenti: la schermata ne
+  /// fa un toast senza buttare via le pagine già in mano all'utente.
+  Future<Object?> loadMore() async {
+    final FollowListState? current = state.valueOrNull;
+    final FollowCursor? cursor = _cursor;
+    if (_loadingMore || current == null || !current.hasMore || cursor == null) return null;
+    final ProfileRepository? repo = ref.read(profileRepositoryProvider);
+    if (repo == null) return null;
+    final int generation = _generation;
+    _loadingMore = true;
+    try {
+      final FollowPage page = await _fetch(repo, cursor);
+      if (generation != _generation) return null;
+      _cursor = page.nextCursor ?? _cursor;
+      final FollowListState now = state.valueOrNull ?? current;
+      // Dedup per id: un follow aggiunto fra una pagina e l'altra sposta il
+      // confine e può ripresentare una riga già vista. Meglio saltarla che
+      // disegnare due volte lo stesso rider.
+      final Set<String> seen = {for (final Profile p in now.riders) p.id};
+      state = AsyncData<FollowListState>(
+        FollowListState(
+          riders: [
+            ...now.riders,
+            for (final Profile p in page.riders)
+              if (seen.add(p.id)) p,
+          ],
+          hasMore: page.hasMore,
+        ),
+      );
+      return null;
+    } catch (e, st) {
+      KiteLog.w('profile', 'pagina successiva della lista follow fallita', error: e, stackTrace: st);
+      return e;
+    } finally {
+      _loadingMore = false;
+    }
+  }
+}
+
+final followListProvider =
+    AsyncNotifierProvider.autoDispose.family<FollowListNotifier, FollowListState, FollowListArg>(
+      FollowListNotifier.new,
+    );
 
 Future<void> unblockAction(WidgetRef ref, String targetUserId) async {
   final ProfileRepository? repo = ref.read(profileRepositoryProvider);
