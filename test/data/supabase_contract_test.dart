@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:kite/data/community/feed_repository.dart';
 import 'package:kite/data/community/leaderboard_providers.dart';
 import 'package:kite/data/community/profile_repository.dart';
@@ -115,20 +118,43 @@ void main() {
       expect(req.params('id').single, 'eq.u1');
     });
 
-    test('countFollowers/countFollowing: HEAD con Prefer count=exact sulle colonne giuste', () async {
-      final MockSupabase mock = MockSupabase((_) => headCount(7));
+    test('fetchFollowCounts: una sola RPC follow_counts con p_user (N249)', () async {
+      final MockSupabase mock = MockSupabase(
+        (_) => jsonRows([
+          {'followers': 7, 'following': 3},
+        ]),
+      );
       addTearDown(mock.dispose);
 
-      final int followers = await SupabaseProfileApi(mock.client).countFollowers('u1');
-      final int following = await SupabaseProfileApi(mock.client).countFollowing('u1');
+      final ProfileCounts counts = await SupabaseProfileApi(mock.client).fetchFollowCounts('u1');
 
-      expect(followers, 7);
-      expect(following, 7);
-      expect(mock.requests, hasLength(2));
-      expect(mock.requests.first.method, 'HEAD');
-      expect(mock.requests.first.headers['Prefer'], 'count=exact');
-      expect(mock.requests.first.params('followee_id').single, 'eq.u1');
-      expect(mock.requests.last.params('follower_id').single, 'eq.u1');
+      expect(counts.followers, 7);
+      expect(counts.following, 3);
+      // `follows` non è più leggibile in blocco: un `count` REST tornerebbe 0.
+      expect(mock.requests, hasLength(1));
+      final CapturedRequest req = mock.single;
+      expect(req.method, 'POST');
+      expect(req.url.path, '/rest/v1/rpc/follow_counts');
+      expect(req.json, {'p_user': 'u1'});
+    });
+
+    test('follow: 42501 (blocco) diventa ProfileBlockedException (A26)', () async {
+      final MockSupabase mock = MockSupabase(
+        (_) => http.Response(
+          jsonEncode({
+            'code': '42501',
+            'message': 'new row violates row-level security policy for table "follows"',
+          }),
+          403,
+          headers: const {'content-type': 'application/json'},
+        ),
+      );
+      addTearDown(mock.dispose);
+
+      await expectLater(
+        SupabaseProfileApi(mock.client).follow(followerId: 'me', followeeId: 'blocker'),
+        throwsA(isA<ProfileBlockedException>()),
+      );
     });
   });
 

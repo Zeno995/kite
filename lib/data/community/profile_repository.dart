@@ -139,14 +139,19 @@ abstract interface class ProfileApi {
   /// repository appends that).
   Future<String> uploadAvatarBytes({required String userId, required Uint8List bytes});
 
-  Future<int> countFollowers(String userId);
-  Future<int> countFollowing(String userId);
+  /// Contatori pubblici di [userId] in un solo round trip. Da E8.5
+  /// `follows` non è più leggibile in blocco (`follows_select` mostra solo
+  /// le righe in cui l'utente è coinvolto), quindi i due `count` REST sono
+  /// sostituiti dalla RPC security definer `follow_counts`, eseguibile
+  /// anche da anon.
+  Future<ProfileCounts> fetchFollowCounts(String userId);
   Future<bool> isFollowing({required String followerId, required String followeeId});
 
   /// Idempotente su un follow già esistente (23505 assorbito
-  /// dall'implementazione). Una RLS che rifiuta la insert — seguire un utente
-  /// che ho bloccato, policy `follows_own` di `integrity_hardening.sql` —
-  /// esce come [ProfileBlockedException]: la traduzione avviene
+  /// dall'implementazione). Una RLS che rifiuta la insert — un blocco fra i
+  /// due utenti, in una direzione o nell'altra, policy `follows_own` di
+  /// `integrity_hardening.sql` — esce come [ProfileBlockedException]:
+  /// la traduzione avviene
   /// nell'implementazione, *prima* di attraversare questa interfaccia,
   /// esattamente come per [claimUsername] (nessun tipo di
   /// `supabase_flutter` sulla superficie pubblica).
@@ -181,9 +186,12 @@ abstract interface class ProfileApi {
   Future<List<Map<String, dynamic>>> fetchFollowing(String userId);
 }
 
-/// La RLS rifiuta un follow verso un utente bloccato (policy `follows_own`
-/// di `integrity_hardening.sql`): è un no permanente, non un errore da
-/// "riprova" (N121).
+/// La RLS rifiuta il follow con 42501 quando fra i due utenti esiste un
+/// blocco, in una direzione o nell'altra (policy `follows_own` di
+/// `integrity_hardening.sql`: `not is_blocked_by(followee)` **e** «non l'ho
+/// bloccato io»): è un no permanente, non un errore da "riprova" (N121).
+/// La copy che ne deriva resta neutra — dire *chi* ha bloccato chi
+/// rivelerebbe al bloccato di esserlo (A26).
 class ProfileBlockedException implements Exception {
   const ProfileBlockedException();
 
@@ -237,13 +245,15 @@ class SupabaseProfileApi implements ProfileApi {
   }
 
   @override
-  Future<int> countFollowers(String userId) {
-    return _client.from('follows').count(CountOption.exact).eq('followee_id', userId);
-  }
-
-  @override
-  Future<int> countFollowing(String userId) {
-    return _client.from('follows').count(CountOption.exact).eq('follower_id', userId);
+  Future<ProfileCounts> fetchFollowCounts(String userId) async {
+    final dynamic result = await _client.rpc<dynamic>('follow_counts', params: {'p_user': userId});
+    final List<Map<String, dynamic>> rows = (result as List).cast<Map<String, dynamic>>();
+    if (rows.isEmpty) return const ProfileCounts(followers: 0, following: 0);
+    final Map<String, dynamic> row = rows.first;
+    return ProfileCounts(
+      followers: (row['followers'] as num?)?.toInt() ?? 0,
+      following: (row['following'] as num?)?.toInt() ?? 0,
+    );
   }
 
   @override
@@ -265,9 +275,10 @@ class SupabaseProfileApi implements ProfileApi {
       // Already following (racing double tap) — idempotent no-op, same
       // spirit as `SupabaseFeedApi.addReaction`'s identical 23505 guard.
       if (e.code == '23505') return;
-      // RLS rejection: following someone I've blocked (policy `follows_own`,
-      // `integrity_hardening.sql`). Translated here, before crossing the
-      // interface, same as `claimUsername`'s 23505/23514 (N121).
+      // RLS rejection: a block between the two users, either direction
+      // (policy `follows_own`, `integrity_hardening.sql`). Translated here,
+      // before crossing the interface, same as `claimUsername`'s
+      // 23505/23514 (N121, A26).
       if (e.code == '42501') throw const ProfileBlockedException();
       rethrow;
     }
@@ -520,7 +531,7 @@ class ProfileRepository {
   }
 
   /// Nessuna regola di business qui: l'idempotenza sul doppio follow (23505)
-  /// e il rifiuto della RLS verso un utente bloccato — [ProfileBlockedException]
+  /// e il rifiuto della RLS su un blocco fra i due — [ProfileBlockedException]
   /// (N121), di cui il mini profilo fa un messaggio dedicato invece del
   /// generico "riprova" — sono già tradotti da [SupabaseProfileApi.follow],
   /// prima di attraversare l'interfaccia.
@@ -533,16 +544,11 @@ class ProfileRepository {
   Future<bool> isFollowing({required String followerId, required String followeeId}) =>
       _api.isFollowing(followerId: followerId, followeeId: followeeId);
 
-  /// I due `count` sono indipendenti: `Future.wait` li paga una volta sola
-  /// invece di due RTT in serie (N264 — su rete mobile a 300 ms il mini
-  /// profilo passava da ~1,2 s a ~0,6 s).
-  Future<ProfileCounts> counts(String userId) async {
-    final List<int> both = await Future.wait<int>([
-      _api.countFollowers(userId),
-      _api.countFollowing(userId),
-    ]);
-    return ProfileCounts(followers: both[0], following: both[1]);
-  }
+  /// Un solo round trip: la RPC `follow_counts` restituisce entrambi i
+  /// numeri (N249 — prima erano due `count` REST su `follows`, tabella che
+  /// da E8.5 non è più leggibile in blocco; N264, il parallelismo che
+  /// serviva quando i round trip erano due, non ha più oggetto).
+  Future<ProfileCounts> counts(String userId) => _api.fetchFollowCounts(userId);
 
   static const Set<String> _kValidTargetKinds = {'session', 'comment', 'profile'};
   static const Set<String> _kValidReasons = {'spam', 'abuse', 'fake_data', 'other'};

@@ -65,13 +65,12 @@ class FakeProfileApi implements ProfileApi {
   }
 
   @override
-  Future<int> countFollowers(String userId) async {
-    return follows.where((pair) => pair.$2 == userId).length;
-  }
-
-  @override
-  Future<int> countFollowing(String userId) async {
-    return follows.where((pair) => pair.$1 == userId).length;
+  Future<ProfileCounts> fetchFollowCounts(String userId) async {
+    callLog.add('fetchFollowCounts:$userId');
+    return ProfileCounts(
+      followers: follows.where((pair) => pair.$2 == userId).length,
+      following: follows.where((pair) => pair.$1 == userId).length,
+    );
   }
 
   @override
@@ -643,16 +642,16 @@ void main() {
       );
     });
 
-    test('ProfileRepository.counts lancia followers e following in parallelo (N264)', () async {
-      final _SlowProfileApi api = _SlowProfileApi();
+    test('counts passa da un solo round trip (RPC follow_counts, N249)', () async {
+      final FakeProfileApi api = FakeProfileApi()
+        ..follows.addAll(<(String, String)>{('a', 'u1'), ('b', 'u1'), ('u1', 'c')});
       final ProfileRepository repo = ProfileRepository(api);
 
       final ProfileCounts counts = await repo.counts('u1');
 
-      expect(counts.followers, 3);
-      expect(counts.following, 5);
-      // Entrambe le chiamate sono partite prima che la prima si completasse.
-      expect(api.maxConcurrent, 2);
+      expect(counts.followers, 2);
+      expect(counts.following, 1);
+      expect(api.callLog.where((String c) => c.startsWith('fetchFollowCounts')), hasLength(1));
     });
   });
 
@@ -712,10 +711,8 @@ class _ThrowingProfileApi extends FakeProfileApi {
   }
 
   @override
-  Future<int> countFollowers(String userId) async => throw const SocketExceptionStub();
-
-  @override
-  Future<int> countFollowing(String userId) async => throw const SocketExceptionStub();
+  Future<ProfileCounts> fetchFollowCounts(String userId) async =>
+      throw const SocketExceptionStub();
 }
 
 /// `FakeProfileApi` (riga 8) implementa `ProfileApi` con metodi concreti:
@@ -725,25 +722,4 @@ class SocketExceptionStub implements Exception {
   const SocketExceptionStub();
   @override
   String toString() => 'rete non disponibile';
-}
-
-/// Conta quante chiamate sono contemporaneamente in volo: `maxConcurrent == 2`
-/// prova che `counts` non le esegue in serie.
-class _SlowProfileApi extends FakeProfileApi {
-  int inFlight = 0;
-  int maxConcurrent = 0;
-
-  Future<int> _delayed(int value) async {
-    inFlight++;
-    if (inFlight > maxConcurrent) maxConcurrent = inFlight;
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    inFlight--;
-    return value;
-  }
-
-  @override
-  Future<int> countFollowers(String userId) => _delayed(3);
-
-  @override
-  Future<int> countFollowing(String userId) => _delayed(5);
 }

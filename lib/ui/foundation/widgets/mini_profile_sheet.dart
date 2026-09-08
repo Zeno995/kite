@@ -112,9 +112,11 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
     setState(() => _toggling = true);
     try {
       await toggleFollowAction(ref, widget.userId, currentlyFollowing: widget.data.isFollowing);
-    } on ProfileBlockedException {
-      // La RLS rifiuta il follow verso chi ho bloccato: è un no permanente,
-      // non un "riprova" (N121).
+    } on ProfileBlockedException catch (e, st) {
+      // A26: fra i due utenti c'è un blocco (in una direzione o nell'altra).
+      // Riprovare non serve a nulla e il messaggio non deve rivelare chi ha
+      // bloccato chi (N121).
+      KiteLog.w('follow', 'follow rifiutata: blocco fra i due utenti', error: e, stackTrace: st);
       _toast(l10n.miniProfileBlockedNote);
     } catch (e, st) {
       // Fix round 1, Important 3 — was silently swallowed before: the

@@ -3291,7 +3291,7 @@ abstract class AppLocalizations {
   /// No description provided for @miniProfileBlockedNote.
   ///
   /// In en, this message translates to:
-  /// **'You blocked this rider: unblock them to follow again.'**
+  /// **'Not available'**
   String get miniProfileBlockedNote;
 
   /// No description provided for @miniProfileUpdateFailed.

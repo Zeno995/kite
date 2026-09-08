@@ -1939,8 +1939,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get miniProfileUnavailable => 'Profilo non disponibile.';
 
   @override
-  String get miniProfileBlockedNote =>
-      'Hai bloccato questo rider: sbloccalo per seguirlo di nuovo.';
+  String get miniProfileBlockedNote => 'Non disponibile';
 
   @override
   String get miniProfileUpdateFailed => 'Aggiornamento non riuscito. Riprova.';

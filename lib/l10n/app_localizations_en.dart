@@ -1915,8 +1915,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get miniProfileUnavailable => 'Profile unavailable.';
 
   @override
-  String get miniProfileBlockedNote =>
-      'You blocked this rider: unblock them to follow again.';
+  String get miniProfileBlockedNote => 'Not available';
 
   @override
   String get miniProfileUpdateFailed => 'Update failed. Try again.';

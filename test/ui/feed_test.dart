@@ -67,10 +67,8 @@ class _FakeProfileApi implements ProfileApi {
   Future<String> uploadAvatarBytes({required String userId, required Uint8List bytes}) async => '';
 
   @override
-  Future<int> countFollowers(String userId) async => 3;
-
-  @override
-  Future<int> countFollowing(String userId) async => 5;
+  Future<ProfileCounts> fetchFollowCounts(String userId) async =>
+      const ProfileCounts(followers: 3, following: 5);
 
   @override
   Future<bool> isFollowing({required String followerId, required String followeeId}) async => false;
@@ -80,8 +78,14 @@ class _FakeProfileApi implements ProfileApi {
   /// catches it (SnackBar) instead of silently swallowing it as before.
   bool throwOnFollow = false;
 
+  /// Il server rifiuta la follow con 42501 quando fra i due utenti esiste un
+  /// blocco: `SupabaseProfileApi.follow` lo traduce in
+  /// [ProfileBlockedException] prima di attraversare l'interfaccia.
+  bool throwBlockedOnFollow = false;
+
   @override
   Future<void> follow({required String followerId, required String followeeId}) async {
+    if (throwBlockedOnFollow) throw const ProfileBlockedException();
     if (throwOnFollow) throw Exception('network down');
   }
 
@@ -1731,6 +1735,44 @@ void main() {
         expect(find.text(_en.miniProfileUpdateFailed), findsOneWidget);
         // Never actually flipped to Following — the mutation genuinely
         // failed.
+        expect(find.text(_en.miniProfileFollowCaption), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'A26: Follow rifiutata perché esiste un blocco mostra la copy dedicata, '
+      "non l'invito a riprovare",
+      (tester) async {
+        final FakeFeedApi feedApi = FakeFeedApi()
+          ..sessions.add(
+            fakeFeedRow(id: 'feed-marco-1', userId: 'marco-id', authorName: 'Marco Fadda', startedAt: fixedNow),
+          );
+        final _FakeProfileApi profileApi = _FakeProfileApi()
+          ..profiles['marco-id'] = {'id': 'marco-id', 'username': 'marcof'}
+          ..throwBlockedOnFollow = true;
+
+        await tester.pumpWidget(
+          _wrap(
+            const FeedScreen(),
+            overrides: [
+              ...repoOverride(feedApi),
+              ...profileOverride(profileApi),
+              ..._signedInOverrides('me'),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.bySemanticsLabel(_en.a11yOpenProfileOf('Marco Fadda')).first);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text(_en.miniProfileFollowCaption));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text(_en.miniProfileBlockedNote), findsOneWidget);
+        // Un blocco non è un guasto: nessun invito al retry.
+        expect(find.text(_en.miniProfileUpdateFailed), findsNothing);
         expect(find.text(_en.miniProfileFollowCaption), findsOneWidget);
       },
     );

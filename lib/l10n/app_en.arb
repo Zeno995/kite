@@ -1408,7 +1408,7 @@
   "blockedUnblock": "Unblock",
   "blockedUnblockFailed": "Unblock failed. Try again.",
   "miniProfileUnavailable": "Profile unavailable.",
-  "miniProfileBlockedNote": "You blocked this rider: unblock them to follow again.",
+  "miniProfileBlockedNote": "Not available",
   "miniProfileUpdateFailed": "Update failed. Try again.",
   "miniProfileFollowersCaption": "FOLLOWERS",
   "miniProfileFollowingCaption": "FOLLOWING",

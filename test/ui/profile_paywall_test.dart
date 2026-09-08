@@ -135,15 +135,12 @@ class _FakeProfileApi implements ProfileApi {
       'https://storage.test/$userId/avatar.jpg';
 
   @override
-  Future<int> countFollowers(String userId) async {
+  Future<ProfileCounts> fetchFollowCounts(String userId) async {
     await _awaitGate();
-    return follows.where((pair) => pair.$2 == userId).length;
-  }
-
-  @override
-  Future<int> countFollowing(String userId) async {
-    await _awaitGate();
-    return follows.where((pair) => pair.$1 == userId).length;
+    return ProfileCounts(
+      followers: follows.where((pair) => pair.$2 == userId).length,
+      following: follows.where((pair) => pair.$1 == userId).length,
+    );
   }
 
   @override
@@ -1552,14 +1549,8 @@ class _FailingProfileApi extends _FakeProfileApi {
   }
 
   @override
-  Future<int> countFollowers(String userId) async {
+  Future<ProfileCounts> fetchFollowCounts(String userId) async {
     if (failing) throw Exception('rete non disponibile');
-    return 0;
-  }
-
-  @override
-  Future<int> countFollowing(String userId) async {
-    if (failing) throw Exception('rete non disponibile');
-    return 0;
+    return const ProfileCounts(followers: 0, following: 0);
   }
 }
