@@ -1,9 +1,9 @@
 -- Smoke test per 20260908120000_weather_cache_gc_rate_limit.sql.
 -- Gira come "postgres" via `tool/db.sh psql -f tool/sql/smoke_weather_rate_limit.sql`.
 -- Verifica: 1) il contatore conta e sfonda al limite, 2) finestre diverse
--- sono indipendenti, 3) anon/authenticated non vedono nulla e non possono
--- chiamare la funzione, 4) l'indice su fetched_at esiste e i job cron sono
--- registrati.
+-- sono indipendenti, 3) authenticated non vede righe della tabella (RLS) e
+-- ne anon ne authenticated possono chiamare la funzione (EXECUTE revocata),
+-- 4) l'indice su fetched_at esiste e i job cron sono registrati.
 
 \set ON_ERROR_STOP on
 
@@ -62,17 +62,27 @@ begin
   reset role;
 end $$;
 
+-- L'EXECUTE va provata su ENTRAMBI i ruoli client: la migration revoca
+-- esplicitamente anche da `authenticated` (le default privileges di Supabase
+-- lo concedono a ogni create function in public) e un futuro
+-- `create or replace` ripristinerebbe quei default. Senza questa guardia la
+-- RPC tornerebbe chiamabile da chiunque abbia una sessione, senza che nessuno
+-- smoke se ne accorga.
 do $$
+declare
+  r text;
 begin
-  set local role anon;
-  begin
-    perform public.weather_rate_hit('smoke:key-c', 3, 3600);
-    reset role;
-    raise exception 'GRANT: anon non deve poter chiamare weather_rate_hit';
-  exception
-    when insufficient_privilege then
-      reset role; -- atteso
-  end;
+  foreach r in array array['anon', 'authenticated'] loop
+    execute format('set local role %I', r);
+    begin
+      perform public.weather_rate_hit('smoke:key-c', 3, 3600);
+      reset role;
+      raise exception 'GRANT: % non deve poter chiamare weather_rate_hit', r;
+    exception
+      when insufficient_privilege then
+        reset role; -- atteso
+    end;
+  end loop;
 end $$;
 
 -- ============================================================

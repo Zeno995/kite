@@ -392,15 +392,52 @@ Deno.test('la chiave del rate limit è l uid quando il JWT ha un sub', async () 
   assertEquals(h.rateLimiter.keys, ['uid:rider-1']);
 });
 
-Deno.test('senza sub si ricade sul primo IP di x-forwarded-for', async () => {
+Deno.test('senza sub si usa l ultimo IP di x-forwarded-for, non quello scritto dal client', async () => {
   const h = harness(okUpstream);
+  // Il client ha mandato `x-forwarded-for: 1.2.3.4`; il proxy ha accodato
+  // l'IP che ha davvero osservato.
   const req = new Request('https://edge.test/weather?lat=37.66&lon=12.47', {
-    headers: { 'x-forwarded-for': '203.0.113.7, 10.0.0.1' },
+    headers: { 'x-forwarded-for': '1.2.3.4, 203.0.113.7' },
   });
 
   await handleWeather(req, h.deps);
 
   assertEquals(h.rateLimiter.keys, ['ip:203.0.113.7']);
+});
+
+Deno.test('falsificare x-forwarded-for non cambia bucket a ogni richiesta (A78)', async () => {
+  const h = harness(okUpstream);
+
+  for (const spoof of ['1.2.3.4', '5.6.7.8', '9.9.9.9']) {
+    const req = new Request('https://edge.test/weather?lat=37.66&lon=12.47', {
+      headers: { 'x-forwarded-for': `${spoof}, 203.0.113.7` },
+    });
+    await handleWeather(req, h.deps);
+  }
+
+  assertEquals(h.rateLimiter.keys, ['ip:203.0.113.7', 'ip:203.0.113.7', 'ip:203.0.113.7']);
+});
+
+Deno.test('cf-connecting-ip batte x-forwarded-for: è il proxy a scriverlo', async () => {
+  const h = harness(okUpstream);
+  const req = new Request('https://edge.test/weather?lat=37.66&lon=12.47', {
+    headers: { 'x-forwarded-for': '1.2.3.4, 5.6.7.8', 'cf-connecting-ip': '203.0.113.9' },
+  });
+
+  await handleWeather(req, h.deps);
+
+  assertEquals(h.rateLimiter.keys, ['ip:203.0.113.9']);
+});
+
+Deno.test('senza alcun header di IP il bucket è ip:unknown', async () => {
+  const h = harness(okUpstream);
+  const req = new Request('https://edge.test/weather?lat=37.66&lon=12.47', {
+    headers: { 'x-forwarded-for': ' , ' },
+  });
+
+  await handleWeather(req, h.deps);
+
+  assertEquals(h.rateLimiter.keys, ['ip:unknown']);
 });
 
 Deno.test('oltre il limite: 429 con Retry-After, nessuna fetch e nessuna lettura di cache', async () => {

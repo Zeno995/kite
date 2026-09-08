@@ -70,17 +70,39 @@ export interface WeatherDeps {
 }
 
 /**
+ * IP osservato dal proxy davanti alla function, non quello dichiarato dal
+ * chiamante.
+ *
+ * `x-forwarded-for` è una lista che i proxy **accodano**: un client che manda
+ * già `x-forwarded-for: 1.2.3.4` fa arrivare `1.2.3.4, <ip reale>`. Il PRIMO
+ * elemento è quindi testo scritto dall'attaccante — leggerlo gli lascerebbe
+ * scegliere il proprio bucket e ruotarlo a ogni richiesta, cioè proprio il
+ * buco che il rate limit deve chiudere (A78). Si legge l'ULTIMO elemento,
+ * l'unico che ha aggiunto il nostro proxy, e prima ancora `cf-connecting-ip`:
+ * Cloudflare sta davanti alle Edge Function Supabase e riscrive sempre
+ * quell'header con l'IP che osserva, quindi il client non può falsificarlo.
+ */
+function clientIp(req: Request): string {
+  const platform = (req.headers.get('cf-connecting-ip') ?? '').trim();
+  if (platform) return platform;
+  const chain = (req.headers.get('x-forwarded-for') ?? '')
+    .split(',')
+    .map((hop) => hop.trim())
+    .filter((hop) => hop.length > 0);
+  return chain.length > 0 ? chain[chain.length - 1] : '';
+}
+
+/**
  * Chiave del rate limit: l'utente quando c'è una sessione, altrimenti l'IP
- * del client. `x-forwarded-for` è una lista, il primo elemento è il client
- * originale.
+ * del client visto dal proxy (vedi `clientIp`).
  */
 export function requestIdentity(req: Request): string {
   const auth = req.headers.get('Authorization') ?? '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   const sub = jwtSubject(token);
   if (sub) return `uid:${sub}`;
-  const forwarded = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
-  return forwarded ? `ip:${forwarded}` : 'ip:unknown';
+  const ip = clientIp(req);
+  return ip ? `ip:${ip}` : 'ip:unknown';
 }
 
 export function jsonResponse(
