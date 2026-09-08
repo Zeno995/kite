@@ -58,6 +58,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../data/providers.dart';
 import '../../../data/session_providers.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
@@ -301,6 +302,7 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -315,8 +317,8 @@ class _Header extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 itemCount == null || hoursTracked == null
-                    ? '— ITEMS · — H TRACKED'
-                    : '$itemCount ITEMS · ${formatHours(hoursTracked!)} TRACKED',
+                    ? l10n.gearCaptionUnknown
+                    : l10n.gearCaption(itemCount!, formatHours(hoursTracked!)),
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,
@@ -1012,7 +1014,8 @@ class _RecommendationFootnote extends StatelessWidget {
     final String copy = underused == null
         ? pbSentence
         : '$pbSentence The ${underused.gear.name} is under-used — '
-              '${underused.sessionCount} ${underused.sessionCount == 1 ? 'session' : 'sessions'} of $totalSessions.';
+              '${AppLocalizations.of(context).gearUnderusedSessions(underused.sessionCount)} '
+              'of $totalSessions.';
 
     return Container(
       key: const ValueKey('gear-recommendation-footnote'),

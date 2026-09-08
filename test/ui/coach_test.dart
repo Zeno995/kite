@@ -3,10 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kite/data/mock/mock_data.dart';
-import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/coach/coach_chat_screen.dart';
 import 'package:kite/ui/screens/coach/coach_screen.dart';
 import 'package:kite/ui/shell/router.dart';
+
+import '../support/pump_localized.dart';
 
 /// Pure MOCK (ui-spec §3 8.1/8.2) — every value comes from
 /// `data/mock/mock_providers.dart`'s `Provider`s, none of which touch the
@@ -17,7 +18,7 @@ import 'package:kite/ui/shell/router.dart';
 /// that taps it uses a real (minimal) `GoRouter` instead of a bare
 /// `MaterialApp`.
 Widget _wrap(Widget child) {
-  return ProviderScope(child: MaterialApp(theme: kiteDarkTheme, home: child));
+  return ProviderScope(child: localizedHome(home: child));
 }
 
 Widget _wrapWithRouter() {
@@ -32,7 +33,7 @@ Widget _wrapWithRouter() {
     ],
   );
   return ProviderScope(
-    child: MaterialApp.router(theme: kiteDarkTheme, routerConfig: router),
+    child: localizedRouterHome(routerConfig: router),
   );
 }
 

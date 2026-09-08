@@ -685,7 +685,7 @@ class _SportBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(KiteRadii.r1),
       ),
       child: Text(
-        sport.name.toUpperCase(),
+        sport.label(AppLocalizations.of(context)),
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontWeight: FontWeight.w600,

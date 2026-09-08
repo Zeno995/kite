@@ -14,6 +14,7 @@ import '../../../core/kite_log.dart';
 import '../../../data/community/feed_providers.dart' show blockUserAndRefreshFeed, blockedUserIdsProvider;
 import '../../../data/community/profile_repository.dart';
 import '../../../data/remote/supabase_providers.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../shell/router.dart';
 import '../icons.dart';
 import '../tokens.dart';
@@ -151,6 +152,7 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = widget.colors;
     final Profile profile = widget.data.profile;
     final String? me = ref.watch(authUserProvider).valueOrNull?.id;
@@ -197,7 +199,7 @@ class _MiniProfileBodyState extends ConsumerState<_MiniProfileBody> {
             if (!isSelf)
               Semantics(
                 button: true,
-                label: 'More',
+                label: l10n.a11yMore,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: _handleMore,

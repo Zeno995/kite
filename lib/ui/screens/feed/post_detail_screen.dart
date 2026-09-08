@@ -227,6 +227,8 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
       data: (PostDetail? detail) {
         if (detail == null) return _statusScaffold(colors, _kNotFoundText);
 
+        final AppLocalizations l10n = AppLocalizations.of(context);
+
         // A63: loading ed errore restano distinti da "nessun commento" — la
         // lista ha i suoi stati sotto, e il contatore qui sopra è sempre
         // quello del server (embed `comments(count)`), mai la lunghezza di
@@ -331,7 +333,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                         ),
                         const SizedBox(height: 22),
                         MonoLabel(
-                          '${post.commentCount} comments',
+                          l10n.postComments(post.commentCount),
                           key: _commentsKey,
                           color: colors.textTertiary,
                         ),
@@ -467,6 +469,7 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Row(
       children: [
         BackChevron(colors: colors, onTap: onBack),
@@ -531,7 +534,7 @@ class _Header extends StatelessWidget {
         if (onMore != null)
           Semantics(
             button: true,
-            label: 'More',
+            label: l10n.a11yMore,
             excludeSemantics: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -939,6 +942,7 @@ class _CommentRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1021,7 +1025,7 @@ class _CommentRow extends StatelessWidget {
         if (onMore != null)
           Semantics(
             button: true,
-            label: 'More',
+            label: l10n.a11yMore,
             excludeSemantics: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -1090,6 +1094,7 @@ class _Composer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.bgInk,
@@ -1152,7 +1157,7 @@ class _Composer extends StatelessWidget {
             Semantics(
               button: true,
               enabled: !sending,
-              label: sending ? 'Invio in corso' : 'Send comment',
+              label: sending ? 'Invio in corso' : l10n.a11ySendComment,
               excludeSemantics: true,
               child: GestureDetector(
                 key: const Key('postDetailSendButton'),

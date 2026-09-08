@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:kite/domain/time_format.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/ui/foundation/format.dart';
 
 void main() {
@@ -59,13 +60,16 @@ void main() {
     });
   });
 
-  test('dayTabLabels: TODAY, TOMORROW, then the real weekday of +2 (A24)', () {
+  test('dayTabLabels: oggi/domani e il vero giorno di +2, localizzati (A24, N20)', () {
+    final AppLocalizations enL10n = lookupAppLocalizations(en);
+    final AppLocalizations itL10n = lookupAppLocalizations(it);
     // 2026-08-07 è venerdì → +2 = domenica.
-    expect(dayTabLabels(DateTime(2026, 8, 7)), ['TODAY', 'TOMORROW', 'SUN']);
+    expect(dayTabLabels(enL10n, en, DateTime(2026, 8, 7)), ['TODAY', 'TOMORROW', 'SUN']);
+    expect(dayTabLabels(itL10n, it, DateTime(2026, 8, 7)), ['OGGI', 'DOMANI', 'DOM']);
     // Martedì → giovedì: mai 'TUE'/'WED' fissi.
-    expect(dayTabLabels(DateTime(2026, 8, 4)), ['TODAY', 'TOMORROW', 'THU']);
+    expect(dayTabLabels(enL10n, en, DateTime(2026, 8, 4)), ['TODAY', 'TOMORROW', 'THU']);
     // Attraversa il cambio mese.
-    expect(dayTabLabels(DateTime(2026, 8, 31)), ['TODAY', 'TOMORROW', 'WED']);
+    expect(dayTabLabels(itL10n, it, DateTime(2026, 8, 31)), ['OGGI', 'DOMANI', 'MER']);
   });
 
   group('monthsAgo (A99)', () {

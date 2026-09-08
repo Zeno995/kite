@@ -10,13 +10,13 @@ import 'package:kite/data/session_dao.dart';
 import 'package:kite/data/sync/sync_api.dart';
 import 'package:kite/data/sync/sync_service.dart';
 import 'package:kite/metrics/metrics_engine.dart';
-import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/session/session_detail_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../fixtures/fake_sync_api.dart';
 import '../fixtures/synth.dart';
+import '../support/pump_localized.dart';
 
 class _FakeAuthClient implements AuthClient {
   _FakeAuthClient(this._user);
@@ -47,7 +47,7 @@ Widget _app(KiteDb db, SyncService sync, String sessionId, KitePreferences prefs
     syncServiceProvider.overrideWithValue(sync),
     authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient(_user('me')))),
   ],
-  child: MaterialApp(theme: kiteDarkTheme, home: SessionDetailScreen(sessionId: sessionId)),
+  child: localizedHome(home: SessionDetailScreen(sessionId: sessionId)),
 );
 
 Future<void> _settle(WidgetTester tester) async {

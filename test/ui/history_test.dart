@@ -12,6 +12,7 @@ import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/foil_metrics.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/ui/foundation/format.dart';
 import 'package:kite/ui/foundation/theme.dart';
@@ -22,6 +23,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/pump_localized.dart';
 import 'harness/phone.dart';
+
+/// Le asserzioni leggono la stessa tabella della UI: i test montano `en`.
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 /// Same rationale as `test/ui/home_test.dart`/`session_detail_test.dart` —
 /// `kiteDbProvider` and `preferencesProvider` need overriding (`_SessionRow`
@@ -456,7 +460,7 @@ void main() {
       find.text('No sessions yet — your first ride will land here'),
       findsOneWidget,
     );
-    expect(find.text('0 SESSIONS · 0 H ON WATER'), findsOneWidget);
+    expect(find.text(_en.historyCaption(0, '0 H')), findsOneWidget);
 
     await _settle(tester);
   });
@@ -549,13 +553,13 @@ void main() {
 
     expect(find.text('No sessions yet — your first ride will land here'), findsNothing);
     expect(find.textContaining('0 SESSIONS'), findsNothing);
-    expect(find.text('— SESSIONS · — H ON WATER'), findsOneWidget);
+    expect(find.text(_en.historyCaptionUnknown), findsOneWidget);
 
     controller.add(const []);
     await tester.pump();
     await tester.pump();
     expect(find.text('No sessions yet — your first ride will land here'), findsOneWidget);
-    expect(find.text('0 SESSIONS · 0 H ON WATER'), findsOneWidget);
+    expect(find.text(_en.historyCaption(0, '0 H')), findsOneWidget);
 
     await _settle(tester);
   });

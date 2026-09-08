@@ -41,9 +41,11 @@ import '../../../data/session_providers.dart';
 import '../../../domain/jump.dart';
 import '../../../domain/sport.dart';
 import '../../../domain/units.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../metrics/foil_metrics.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/delta_chip.dart';
@@ -573,6 +575,7 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     // N278: titolo e sottotitolo dentro un `Expanded` e su max 2 righe — a
     // Dynamic Type alto la colonna a larghezza intrinseca sfondava la riga.
     return Row(
@@ -592,8 +595,8 @@ class _Header extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 totalSessions == null
-                    ? '— SESSIONS · — H ON WATER'
-                    : '$totalSessions SESSIONS · ${formatHours(totalHours)} ON WATER',
+                    ? l10n.historyCaptionUnknown
+                    : l10n.historyCaption(totalSessions!, formatHours(totalHours)),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -946,8 +949,9 @@ class _SessionRow extends ConsumerWidget {
     final String monthAbbrev =
         KiteFormat.monthAbbrev(Localizations.localeOf(context), session.startedAt);
     final String spotLabel = session.spotName ?? 'Unnamed spot';
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final String metaCaption =
-        '${session.sport.name.toUpperCase()} · ${_durationLabel(session.durationS)}';
+        '${session.sport.label(l10n)} · ${_durationLabel(session.durationS)}';
 
     // N281/N282 — la riga si leggeva due volte (la label del nodo, poi ogni
     // testo disegnato), e la seconda passava per il '—' di una sessione
@@ -956,7 +960,7 @@ class _SessionRow extends ConsumerWidget {
     final String semanticsLabel = [
       '$dayStr $monthAbbrev',
       spotLabel,
-      session.sport.name.toUpperCase(),
+      session.sport.label(l10n),
       _durationLabel(session.durationS),
       if (hasJumps) '$valueStr ${units.heightUnit}' else 'nessun salto',
       if (hasJumps && isPB) 'record personale',

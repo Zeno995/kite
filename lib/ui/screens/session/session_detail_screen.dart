@@ -38,12 +38,14 @@ import '../../../domain/session_wind.dart';
 import '../../../domain/sport.dart';
 import '../../../domain/track_point.dart';
 import '../../../domain/units.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../metrics/foil_metrics.dart';
 import '../../../metrics/geo.dart';
 import '../../../metrics/thresholds.dart';
 import '../../../metrics/upwind.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/track_geometry.dart';
 import '../../foundation/typography.dart';
@@ -599,6 +601,7 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final String? name = spotName;
     final String title = (name != null && name.trim().isNotEmpty)
         ? name
@@ -650,7 +653,7 @@ class _Header extends StatelessWidget {
           children: [
             Semantics(
               button: true,
-              label: 'More',
+              label: l10n.a11yMore,
               child: InkWell(
                 key: const ValueKey('session-more-button'),
                 onTap: onMore,
@@ -684,6 +687,7 @@ class _SportBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final bool isWing = sport == Sport.wing;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -695,7 +699,7 @@ class _SportBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(KiteRadii.r1),
       ),
       child: Text(
-        sport.name.toUpperCase(),
+        sport.label(l10n),
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontWeight: FontWeight.w600,
@@ -775,6 +779,7 @@ class _MapPlateState extends State<_MapPlate> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = widget.colors;
     final bool hasTrack = widget.track.length >= 2;
     final int jumpCount = widget.jumps.length;
@@ -841,8 +846,7 @@ class _MapPlateState extends State<_MapPlate> {
                 colors: colors,
                 // Trailing `▲` glyph — ui-spec §3 3.1's mockup literal for
                 // this pill.
-                text:
-                    '$distanceLabel · $jumpCount JUMP${jumpCount == 1 ? '' : 'S'} ▲',
+                text: '$distanceLabel · ${l10n.sessionJumps(jumpCount)} ▲',
               ),
             ),
             Positioned(
@@ -1232,6 +1236,7 @@ class _HeroJumpCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final JumpGrade grade = gradeForLandingG(jump.landingPeakG);
     final Color gradeColor = gradeTextColor(grade, colors);
 
@@ -1385,7 +1390,7 @@ class _HeroJumpCard extends StatelessWidget {
                         onTap: onShowAllJumps,
                         child: Center(
                           child: Text(
-                            'ALL $totalJumps JUMP${totalJumps == 1 ? '' : 'S'}',
+                            l10n.sessionAllJumps(totalJumps),
                             style: TextStyle(
                               fontFamily: 'IBMPlexMono',
                               fontWeight: FontWeight.w600,
@@ -1534,7 +1539,7 @@ class _JumpRow extends StatelessWidget {
     final JumpGrade grade = gradeForLandingG(jump.landingPeakG);
     return Semantics(
       button: true,
-      label: 'Jump $rank, ${jump.heightM.toStringAsFixed(2)} metres',
+      label: AppLocalizations.of(context).a11yJumpRow(rank, jump.heightM.toStringAsFixed(2)),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(KiteRadii.r2),

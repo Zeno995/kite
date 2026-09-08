@@ -164,4 +164,176 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorUnauthorized => 'Session expired — sign in again.';
+
+  @override
+  String spotMembers(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n MEMBERS',
+      one: '1 MEMBER',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get spotMembersUnknown => '— MEMBERS';
+
+  @override
+  String get spotDayToday => 'TODAY';
+
+  @override
+  String get spotDayTomorrow => 'TOMORROW';
+
+  @override
+  String historyCaption(int n, String hours) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n SESSIONS',
+      one: '1 SESSION',
+    );
+    return '$_temp0 · $hours ON WATER';
+  }
+
+  @override
+  String get historyCaptionUnknown => '— SESSIONS · — H ON WATER';
+
+  @override
+  String postComments(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n comments',
+      one: '1 comment',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gearCaption(int n, String hours) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n ITEMS',
+      one: '1 ITEM',
+    );
+    return '$_temp0 · $hours TRACKED';
+  }
+
+  @override
+  String get gearCaptionUnknown => '— ITEMS · — H TRACKED';
+
+  @override
+  String gearUnderusedSessions(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n sessions',
+      one: '1 session',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String leaderboardJumps(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n JUMPS',
+      one: '1 JUMP',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String coachCaption(int insights, int sessions) {
+    String _temp0 = intl.Intl.pluralLogic(
+      insights,
+      locale: localeName,
+      other: '$insights NEW INSIGHTS',
+      one: '1 NEW INSIGHT',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      sessions,
+      locale: localeName,
+      other: '$sessions SESSIONS',
+      one: '1 SESSION',
+    );
+    return '$_temp0 FROM $_temp1';
+  }
+
+  @override
+  String sessionJumps(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n JUMPS',
+      one: '1 JUMP',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String sessionAllJumps(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'ALL $n JUMPS',
+      one: 'ALL 1 JUMP',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sportKite => 'KITE';
+
+  @override
+  String get sportWing => 'WING';
+
+  @override
+  String get metricHeight => 'HEIGHT';
+
+  @override
+  String get metricAirtime => 'AIRTIME';
+
+  @override
+  String get metricSpeed => 'SPEED';
+
+  @override
+  String get metricDistance => 'DISTANCE';
+
+  @override
+  String get metricFoilTime => 'FOIL TIME';
+
+  @override
+  String get a11yBack => 'Back';
+
+  @override
+  String get a11yMore => 'More';
+
+  @override
+  String get a11yProfile => 'Profile';
+
+  @override
+  String get a11ySendComment => 'Send comment';
+
+  @override
+  String get a11yStepBack => 'Step back';
+
+  @override
+  String get a11yStepForward => 'Step forward';
+
+  @override
+  String get a11yScrubReplay => 'Scrub jump replay';
+
+  @override
+  String a11yLastSession(String spot) {
+    return 'Last session — $spot';
+  }
+
+  @override
+  String a11yJumpRow(int rank, String metres) {
+    return 'Jump $rank, $metres metres';
+  }
 }

@@ -4,11 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/community/profile_repository.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
-import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/profile/blocked_users_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/profile_repository_test.dart' show FakeProfileApi;
+import '../support/pump_localized.dart';
 
 class _FakeAuthClient implements AuthClient {
   _FakeAuthClient(this._user);
@@ -39,7 +39,7 @@ void main() {
         profileRepositoryProvider.overrideWithValue(ProfileRepository(api)),
         authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient(_user('me')))),
       ],
-      child: MaterialApp(theme: kiteDarkTheme, home: const BlockedUsersScreen()),
+      child: localizedHome(home: const BlockedUsersScreen()),
     ));
     await tester.pumpAndSettle();
 
@@ -60,7 +60,7 @@ void main() {
         profileRepositoryProvider.overrideWithValue(ProfileRepository(FakeProfileApi())),
         authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient(_user('me')))),
       ],
-      child: MaterialApp(theme: kiteDarkTheme, home: const BlockedUsersScreen()),
+      child: localizedHome(home: const BlockedUsersScreen()),
     ));
     await tester.pumpAndSettle();
     expect(find.text('Nessun utente bloccato.'), findsOneWidget);

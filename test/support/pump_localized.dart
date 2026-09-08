@@ -43,6 +43,38 @@ Future<void> pumpLocalized(
   await tester.pumpAndSettle();
 }
 
+/// Solo la `MaterialApp` localizzata: per i test che costruiscono da sé il
+/// `ProviderScope` (overrides calcolati nel corpo del test, `MediaQuery`
+/// interposta, …). Stessi delegate e stesso tema di [localizedApp].
+Widget localizedHome({
+  required Widget home,
+  Locale locale = const Locale('en'),
+  ThemeData? theme,
+}) {
+  return MaterialApp(
+    theme: theme ?? kiteDarkTheme,
+    locale: locale,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: home,
+  );
+}
+
+/// Come [localizedHome] ma per un `GoRouter`.
+Widget localizedRouterHome({
+  required RouterConfig<Object> routerConfig,
+  Locale locale = const Locale('en'),
+  ThemeData? theme,
+}) {
+  return MaterialApp.router(
+    theme: theme ?? kiteDarkTheme,
+    locale: locale,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    routerConfig: routerConfig,
+  );
+}
+
 /// Variante per i test che montano un `GoRouter` invece di una `home`
 /// (shell a tab, dettaglio sessione, profilo): stessi delegate, locale
 /// fissa.

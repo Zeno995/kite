@@ -37,7 +37,9 @@ import '../../../data/community/spot_repository.dart';
 import '../../../data/community/weather_providers.dart';
 import '../../../domain/community_models.dart';
 import '../../../domain/weather_utils.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/format.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
@@ -201,7 +203,11 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
             ? const [<HourlyForecast>[], <HourlyForecast>[], <HourlyForecast>[]]
             : [weather.hourly, weather.hourlyDay1, weather.hourlyDay2];
         final List<HourlyForecast> activeForecast = dayForecasts[_dayIndex];
-        final List<String> dayLabels = dayTabLabels(weather?.today ?? DateTime.now());
+        final List<String> dayLabels = dayTabLabels(
+          AppLocalizations.of(context),
+          Localizations.localeOf(context),
+          weather?.today ?? DateTime.now(),
+        );
 
         return Scaffold(
           backgroundColor: colors.bgInk,
@@ -677,7 +683,10 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
     // caricando" e "la richiesta è fallita" (audit 9). Finché il conteggio
     // non è noto si mostra `—` e non si offre l'azione.
     final bool countKnown = groupAsync.hasValue;
-    final String memberLabel = countKnown ? '${group?.memberCount ?? 0} MEMBRI' : '— MEMBRI';
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String memberLabel = countKnown
+        ? l10n.spotMembers(group?.memberCount ?? 0)
+        : l10n.spotMembersUnknown;
     final bool isMember = group?.isMember ?? false;
 
     return Container(
@@ -844,7 +853,9 @@ class _SpotSessionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String metaCaption = '${session.sport.name.toUpperCase()} · ${session.foilTimeLabel ?? '—'} FOIL';
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String metaCaption =
+        '${session.sport.label(l10n)} · ${session.foilTimeLabel ?? '—'} FOIL';
     final String valueStr = session.heightM?.toStringAsFixed(2) ?? '—';
 
     return Container(

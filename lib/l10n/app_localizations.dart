@@ -373,6 +373,186 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Session expired — sign in again.'**
   String get errorUnauthorized;
+
+  /// Spot group card, member count. Caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 MEMBER} other{{n} MEMBERS}}'**
+  String spotMembers(int n);
+
+  /// Spot group card while the count is unknown (loading or failed) — never a fabricated 0.
+  ///
+  /// In en, this message translates to:
+  /// **'— MEMBERS'**
+  String get spotMembersUnknown;
+
+  /// Forecast day tab, bucket 0. Caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'TODAY'**
+  String get spotDayToday;
+
+  /// Forecast day tab, bucket 1. Caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'TOMORROW'**
+  String get spotDayTomorrow;
+
+  /// History header caption. {hours} arrives already formatted with its own unit (formatHours: '486 H', '45 MIN').
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 SESSION} other{{n} SESSIONS}} · {hours} ON WATER'**
+  String historyCaption(int n, String hours);
+
+  /// History header while the totals are unknown — never a fabricated 0.
+  ///
+  /// In en, this message translates to:
+  /// **'— SESSIONS · — H ON WATER'**
+  String get historyCaptionUnknown;
+
+  /// Post detail, comments header (the server count, not the loaded page length).
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 comment} other{{n} comments}}'**
+  String postComments(int n);
+
+  /// Quiver header caption. {hours} arrives already formatted with its own unit (formatHours).
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 ITEM} other{{n} ITEMS}} · {hours} TRACKED'**
+  String gearCaption(int n, String hours);
+
+  /// Quiver header while the totals are unknown — never a fabricated 0.
+  ///
+  /// In en, this message translates to:
+  /// **'— ITEMS · — H TRACKED'**
+  String get gearCaptionUnknown;
+
+  /// Session count inside the Quiver insight footnote, natural case.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 session} other{{n} sessions}}'**
+  String gearUnderusedSessions(int n);
+
+  /// Leaderboard row caption, jump count. Caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 JUMP} other{{n} JUMPS}}'**
+  String leaderboardJumps(int n);
+
+  /// Coach header caption. Caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'{insights, plural, =1{1 NEW INSIGHT} other{{insights} NEW INSIGHTS}} FROM {sessions, plural, =1{1 SESSION} other{{sessions} SESSIONS}}'**
+  String coachCaption(int insights, int sessions);
+
+  /// Session/Home meta caption, jump count. Caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 JUMP} other{{n} JUMPS}}'**
+  String sessionJumps(int n);
+
+  /// Session detail, the button that opens the full jump list. Caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{ALL 1 JUMP} other{ALL {n} JUMPS}}'**
+  String sessionAllJumps(int n);
+
+  /// Sport badge. The enum name is a wire value (Sport.fromName), never copy.
+  ///
+  /// In en, this message translates to:
+  /// **'KITE'**
+  String get sportKite;
+
+  /// No description provided for @sportWing.
+  ///
+  /// In en, this message translates to:
+  /// **'WING'**
+  String get sportWing;
+
+  /// Leaderboard metric chip. Caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'HEIGHT'**
+  String get metricHeight;
+
+  /// No description provided for @metricAirtime.
+  ///
+  /// In en, this message translates to:
+  /// **'AIRTIME'**
+  String get metricAirtime;
+
+  /// No description provided for @metricSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'SPEED'**
+  String get metricSpeed;
+
+  /// No description provided for @metricDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'DISTANCE'**
+  String get metricDistance;
+
+  /// No description provided for @metricFoilTime.
+  ///
+  /// In en, this message translates to:
+  /// **'FOIL TIME'**
+  String get metricFoilTime;
+
+  /// Screen-reader label of the back chevron. Natural case: it is spoken, not drawn.
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get a11yBack;
+
+  /// No description provided for @a11yMore.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get a11yMore;
+
+  /// No description provided for @a11yProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile'**
+  String get a11yProfile;
+
+  /// No description provided for @a11ySendComment.
+  ///
+  /// In en, this message translates to:
+  /// **'Send comment'**
+  String get a11ySendComment;
+
+  /// No description provided for @a11yStepBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Step back'**
+  String get a11yStepBack;
+
+  /// No description provided for @a11yStepForward.
+  ///
+  /// In en, this message translates to:
+  /// **'Step forward'**
+  String get a11yStepForward;
+
+  /// No description provided for @a11yScrubReplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Scrub jump replay'**
+  String get a11yScrubReplay;
+
+  /// Screen-reader label of the Home last-session card.
+  ///
+  /// In en, this message translates to:
+  /// **'Last session — {spot}'**
+  String a11yLastSession(String spot);
+
+  /// Screen-reader label of a jump row in Session Detail.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump {rank}, {metres} metres'**
+  String a11yJumpRow(int rank, String metres);
 }
 
 class _AppLocalizationsDelegate

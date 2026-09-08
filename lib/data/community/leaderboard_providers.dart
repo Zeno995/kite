@@ -41,17 +41,17 @@ enum LeaderboardPeriod {
 /// pump-rate column exists server-side (same reasoning
 /// `feed_repository.dart`'s `pumpPerMin` staying always-null documents).
 enum LeaderboardMetric {
-  height('max_jump_m', 'HEIGHT'),
-  airtime('total_airtime_s', 'AIRTIME'),
-  speed('max_speed_kn', 'SPEED'),
-  distance('distance_m', 'DISTANCE'),
-  foilTime('foil_time_s', 'FOIL TIME');
+  height('max_jump_m'),
+  airtime('total_airtime_s'),
+  speed('max_speed_kn'),
+  distance('distance_m'),
+  foilTime('foil_time_s');
 
-  const LeaderboardMetric(this.wire, this.label);
+  const LeaderboardMetric(this.wire);
 
-  /// `p_metric` wire value.
+  /// `p_metric` wire value. La copy del chip non vive qui: la legge
+  /// `LeaderboardMetricL10n.label(l10n)` dall'ARB (N29).
   final String wire;
-  final String label;
 }
 
 /// Valore grezzo della RPC (metri per `max_jump_m`/`distance_m`, secondi per

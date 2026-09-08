@@ -1,5 +1,5 @@
 /// Boxed back-chevron button — promoted from 6 duplicated private
-/// `_BackChevron` widgets of the same anatomy (Semantics "Back" + a 48×48
+/// `_BackChevron` widgets of the same anatomy (Semantics `a11yBack` + a 48×48
 /// tap target centering a bordered square around `KiteIcon.chevronBack`),
 /// one per pushed-route screen that carries its own back control instead of
 /// relying on a system back gesture: `screens/gear/gear_screen.dart`,
@@ -16,6 +16,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../icons.dart';
 import '../tokens.dart';
 
@@ -40,7 +41,7 @@ class BackChevron extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: 'Back',
+      label: AppLocalizations.of(context).a11yBack,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,

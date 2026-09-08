@@ -18,6 +18,10 @@ import '../support/pump_localized.dart';
 
 const String _kSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
 
+/// Le asserzioni leggono la stessa tabella della UI: i test montano `en`
+/// (default di `localizedApp`), quindi mai copy letterale.
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
+
 /// Fake [SpotApi]/[WeatherApi] — no network, same technique
 /// `test/data/spot_repository_test.dart`/`test/data/weather_providers_test.
 /// dart`'s own fakes use.
@@ -633,7 +637,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('JOIN'), findsOneWidget);
-      expect(find.text('0 MEMBRI'), findsOneWidget);
+      expect(find.text(_en.spotMembers(0)), findsOneWidget);
       // "Lo Stagnone" is both the header title and the group card title —
       // exactly 2 (contract: "nome = nome spot").
       expect(find.text('Lo Stagnone'), findsNWidgets(2));
@@ -652,13 +656,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text(lookupAppLocalizations(const Locale('en')).loginTitle),
+        find.text(_en.loginTitle),
         findsOneWidget,
       );
       expect(groupApi.groupsBySpot, isEmpty);
     });
 
-    testWidgets('signed in: tapping JOIN creates the group and flips to LEAVE + 1 MEMBRI', (tester) async {
+    testWidgets('signed in: tapping JOIN creates the group and flips to LEAVE + 1 MEMBER', (tester) async {
       final KitePreferences prefs = await _freshPrefs();
       final _FakeSpotGroupApi groupApi = _FakeSpotGroupApi();
 
@@ -675,7 +679,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('LEAVE'), findsOneWidget);
-      expect(find.text('1 MEMBRI'), findsOneWidget);
+      expect(find.text(_en.spotMembers(1)), findsOneWidget);
       expect(groupApi.groupsBySpot[_kSpotUuid], isNotNull);
     });
 
@@ -723,13 +727,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('LEAVE'), findsOneWidget);
-      expect(find.text('2 MEMBRI'), findsOneWidget);
+      expect(find.text(_en.spotMembers(2)), findsOneWidget);
 
       await tester.tap(find.text('LEAVE'));
       await tester.pumpAndSettle();
 
       expect(find.text('JOIN'), findsOneWidget);
-      expect(find.text('1 MEMBRI'), findsOneWidget);
+      expect(find.text(_en.spotMembers(1)), findsOneWidget);
     });
 
     testWidgets(
@@ -757,7 +761,7 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('Impossibile lasciare il gruppo. Riprova.'), findsOneWidget);
         expect(find.text('LEAVE'), findsOneWidget);
-        expect(find.text('1 MEMBRI'), findsOneWidget);
+        expect(find.text(_en.spotMembers(1)), findsOneWidget);
       },
     );
   });

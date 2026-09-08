@@ -6,7 +6,6 @@ import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
-import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/widgets/kite_avatar.dart';
 import 'package:kite/ui/foundation/widgets/kite_chips.dart';
 import 'package:kite/ui/foundation/widgets/mini_profile_sheet.dart';
@@ -15,6 +14,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'harness/phone.dart';
+
+import '../support/pump_localized.dart';
 
 /// Fake [LeaderboardApi] — no network, same technique
 /// `test/data/leaderboard_providers_test.dart`'s own fake uses.
@@ -120,7 +121,7 @@ Future<KitePreferences> _freshPrefs({String? sport}) async {
 Widget _wrap(KitePreferences prefs, {List<Override> overrides = const []}) {
   return ProviderScope(
     overrides: [preferencesProvider.overrideWithValue(prefs), ...overrides],
-    child: MaterialApp(theme: kiteDarkTheme, home: const LeaderboardScreen()),
+    child: localizedHome(home: const LeaderboardScreen()),
   );
 }
 
@@ -143,7 +144,7 @@ void main() {
     Widget wrapOnline(KitePreferences prefs, _FakeLeaderboardApi api, {List<Override> extra = const []}) {
       return ProviderScope(
         overrides: [preferencesProvider.overrideWithValue(prefs), ...repoOverride(api), ...extra],
-        child: MaterialApp(theme: kiteDarkTheme, home: const LeaderboardScreen()),
+        child: localizedHome(home: const LeaderboardScreen()),
       );
     }
 

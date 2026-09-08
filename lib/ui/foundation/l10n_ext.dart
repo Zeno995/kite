@@ -1,7 +1,9 @@
 import '../../data/community/feed_repository.dart';
+import '../../data/community/leaderboard_providers.dart';
 import '../../data/community/profile_repository.dart';
 import '../../data/remote/auth_repository.dart';
 import '../../data/sync/sync_api.dart';
+import '../../domain/sport.dart';
 import '../../l10n/app_localizations.dart';
 
 /// Formatting/mapping helpers that need localized copy but no widget
@@ -59,5 +61,27 @@ extension KiteL10n on AppLocalizations {
   String syncError(SyncErrorCode code) => switch (code) {
     SyncErrorCode.notAuthenticated => errorNotAuthenticated,
     SyncErrorCode.unauthorized => errorUnauthorized,
+  };
+}
+
+extension SportL10n on Sport {
+  /// `KITE`/`WING` from the ARB — never `name.toUpperCase()`: enum names
+  /// are wire values (`Sport.fromName`), not copy.
+  String label(AppLocalizations l10n) => switch (this) {
+    Sport.kite => l10n.sportKite,
+    Sport.wing => l10n.sportWing,
+  };
+}
+
+extension LeaderboardMetricL10n on LeaderboardMetric {
+  /// Chip label of the leaderboard metric row. Lives here and not on the
+  /// enum for the same reason as [SportL10n.label]: `wire` is the server
+  /// contract, the label is copy.
+  String label(AppLocalizations l10n) => switch (this) {
+    LeaderboardMetric.height => l10n.metricHeight,
+    LeaderboardMetric.airtime => l10n.metricAirtime,
+    LeaderboardMetric.speed => l10n.metricSpeed,
+    LeaderboardMetric.distance => l10n.metricDistance,
+    LeaderboardMetric.foilTime => l10n.metricFoilTime,
   };
 }

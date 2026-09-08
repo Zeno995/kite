@@ -22,7 +22,6 @@ import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/metrics_engine.dart';
 import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/metrics/upwind.dart';
-import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/widgets/kite_buttons.dart';
 import 'package:kite/ui/foundation/widgets/kite_chips.dart';
 import 'package:kite/ui/screens/session/session_detail_screen.dart';
@@ -32,6 +31,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../fixtures/fake_sync_api.dart';
 import '../fixtures/synth.dart';
+import '../support/pump_localized.dart';
 import 'harness/phone.dart';
 
 /// Same rationale as `test/ui/home_test.dart` — `SessionDetailScreen` reads
@@ -46,8 +46,7 @@ Widget _appWith(KiteDb db, String sessionId, {KitePreferences? prefs}) {
       kiteDbProvider.overrideWithValue(db),
       if (prefs != null) preferencesProvider.overrideWithValue(prefs),
     ],
-    child: MaterialApp(
-      theme: kiteDarkTheme,
+    child: localizedHome(
       home: SessionDetailScreen(sessionId: sessionId),
     ),
   );
@@ -813,7 +812,7 @@ void main() {
           preferencesProvider.overrideWithValue(await _prefs()),
           syncServiceProvider.overrideWithValue(service),
         ],
-        child: MaterialApp(theme: kiteDarkTheme, home: const SessionDetailScreen(sessionId: 'dev-seed-wing-pb')),
+        child: localizedHome(home: const SessionDetailScreen(sessionId: 'dev-seed-wing-pb')),
       ),
     );
     await tester.pumpAndSettle();
@@ -849,7 +848,7 @@ void main() {
           preferencesProvider.overrideWithValue(await _prefs()),
           syncServiceProvider.overrideWithValue(service),
         ],
-        child: MaterialApp(theme: kiteDarkTheme, home: const SessionDetailScreen(sessionId: 'dev-seed-wing-pb')),
+        child: localizedHome(home: const SessionDetailScreen(sessionId: 'dev-seed-wing-pb')),
       ),
     );
     await tester.pumpAndSettle();
@@ -877,7 +876,7 @@ void main() {
     );
     await tester.pumpWidget(ProviderScope(
       overrides: [kiteDbProvider.overrideWithValue(db), preferencesProvider.overrideWithValue(await _prefs())],
-      child: MaterialApp.router(theme: kiteDarkTheme, routerConfig: router),
+      child: localizedRouterHome(routerConfig: router),
     ));
     await tester.pumpAndSettle();
 
@@ -1095,8 +1094,7 @@ void main() {
             SyncService(db: brokenDb, api: _UnusedSyncApi(), autoDrain: false),
           ),
         ],
-        child: MaterialApp(
-          theme: kiteDarkTheme,
+        child: localizedHome(
           home: const SessionDetailScreen(sessionId: 'dev-seed-wing-pb'),
         ),
       ),

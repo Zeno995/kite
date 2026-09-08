@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/ui/foundation/icons.dart';
 import 'package:kite/ui/foundation/tokens.dart';
+import 'package:kite/ui/foundation/widgets/back_chevron.dart';
 import 'package:kite/ui/foundation/widgets/delta_chip.dart';
 import 'package:kite/ui/foundation/widgets/grade_badge.dart';
 import 'package:kite/ui/foundation/widgets/kite_buttons.dart';
@@ -11,6 +12,8 @@ import 'package:kite/ui/foundation/widgets/metric_tile.dart';
 import 'package:kite/ui/foundation/widgets/spark_arc.dart';
 import 'package:kite/ui/foundation/widgets/step_indicator.dart';
 import 'package:kite/ui/foundation/widgets/tolerance_note.dart';
+
+import '../support/pump_localized.dart';
 
 const KiteColors _colors = KiteColors.dark;
 
@@ -444,6 +447,17 @@ void main() {
         ),
       );
       expect(find.bySemanticsLabel('Step 2 of 4'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('N28: BackChevron semantics label follows the locale', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await pumpLocalized(
+        tester,
+        locale: const Locale('it'),
+        home: Scaffold(body: BackChevron(colors: _colors, onTap: () {})),
+      );
+      expect(find.bySemanticsLabel('Indietro'), findsOneWidget);
       handle.dispose();
     });
   });

@@ -36,6 +36,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/kite_log.dart';
 import '../../../data/session_providers.dart';
 import '../../../domain/jump.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
@@ -1261,6 +1262,7 @@ class _ScrubAndTransport extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final double p = progress.clamp(0.0, 1.0);
     final double elapsedS = airtimeS * p;
     final double apexS = airtimeS / 2;
@@ -1309,7 +1311,7 @@ class _ScrubAndTransport extends StatelessWidget {
             _TransportButton(
               colors: colors,
               label: '◂◂',
-              semanticLabel: 'Step back',
+              semanticLabel: l10n.a11yStepBack,
               onTap: onStepBack,
             ),
             const SizedBox(width: 10),
@@ -1350,7 +1352,7 @@ class _ScrubAndTransport extends StatelessWidget {
             _TransportButton(
               colors: colors,
               label: '▸▸',
-              semanticLabel: 'Step forward',
+              semanticLabel: l10n.a11yStepForward,
               onTap: onStepForward,
             ),
           ],
@@ -1452,7 +1454,7 @@ class _ScrubTrack extends StatelessWidget {
         // N283: senza `value`/`increase`/`decrease` VoiceOver annunciava uno
         // slider muto e non regolabile.
         return Semantics(
-          label: 'Scrub jump replay',
+          label: AppLocalizations.of(context).a11yScrubReplay,
           slider: true,
           value: _valueLabel(progress),
           increasedValue: _valueLabel(up),

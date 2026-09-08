@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/community/profile_repository.dart';
-import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/widgets/mini_profile_sheet.dart';
 import 'package:kite/ui/screens/feed/rider_search_screen.dart';
 
 import '../data/profile_repository_test.dart' show FakeProfileApi;
+import '../support/pump_localized.dart';
 
 void main() {
   testWidgets('typing searches (debounced) and rows open the mini profile', (tester) async {
@@ -14,7 +14,7 @@ void main() {
     api.profiles['u1'] = {'id': 'u1', 'username': 'marco', 'display_name': 'Marco Fadda'};
     await tester.pumpWidget(ProviderScope(
       overrides: [profileRepositoryProvider.overrideWithValue(ProfileRepository(api))],
-      child: MaterialApp(theme: kiteDarkTheme, home: const RiderSearchScreen()),
+      child: localizedHome(home: const RiderSearchScreen()),
     ));
     await tester.pumpAndSettle();
     expect(find.text('Cerca un rider per nome o username.'), findsOneWidget);

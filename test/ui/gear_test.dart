@@ -16,10 +16,10 @@ import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/speed_stats.dart';
-import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/gear/gear_screen.dart';
 
 import '../fixtures/fake_sync_api.dart';
+import '../support/pump_localized.dart';
 
 /// Same rationale as `test/ui/history_test.dart` — `GearScreen` reads
 /// `gearRollupProvider`/`profileStatsProvider`, both layered on Drift's
@@ -30,7 +30,7 @@ import '../fixtures/fake_sync_api.dart';
 Widget _appWith(KiteDb db) {
   return ProviderScope(
     overrides: [kiteDbProvider.overrideWithValue(db)],
-    child: MaterialApp(theme: kiteDarkTheme, home: const GearScreen()),
+    child: localizedHome(home: const GearScreen()),
   );
 }
 
@@ -46,7 +46,7 @@ Widget _appWithSync(KiteDb db, SyncService sync) {
       kiteDbProvider.overrideWithValue(db),
       syncServiceProvider.overrideWithValue(sync),
     ],
-    child: MaterialApp(theme: kiteDarkTheme, home: const GearScreen()),
+    child: localizedHome(home: const GearScreen()),
   );
 }
 
@@ -505,7 +505,7 @@ void main() {
             kiteDbProvider.overrideWithValue(db),
             sessionsStreamProvider.overrideWith((ref) => controller.stream),
           ],
-          child: MaterialApp(theme: kiteDarkTheme, home: const GearScreen()),
+          child: localizedHome(home: const GearScreen()),
         ),
       );
       await tester.pump();
@@ -544,7 +544,7 @@ void main() {
               return Stream<List<SessionListItem>>.value(const []);
             }),
           ],
-          child: MaterialApp(theme: kiteDarkTheme, home: const GearScreen()),
+          child: localizedHome(home: const GearScreen()),
         ),
       );
       await tester.pumpAndSettle();

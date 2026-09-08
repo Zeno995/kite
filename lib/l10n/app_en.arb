@@ -115,5 +115,159 @@
   "errorInvalidReport": "Invalid report.",
   "errorNoIdentityToken": "Apple didn’t return an identity token.",
   "errorNotAuthenticated": "Not signed in.",
-  "errorUnauthorized": "Session expired — sign in again."
+  "errorUnauthorized": "Session expired — sign in again.",
+  "spotMembers": "{n, plural, =1{1 MEMBER} other{{n} MEMBERS}}",
+  "@spotMembers": {
+    "description": "Spot group card, member count. Caption style: already uppercase.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "spotMembersUnknown": "— MEMBERS",
+  "@spotMembersUnknown": {
+    "description": "Spot group card while the count is unknown (loading or failed) — never a fabricated 0."
+  },
+  "spotDayToday": "TODAY",
+  "@spotDayToday": {
+    "description": "Forecast day tab, bucket 0. Caption style: already uppercase."
+  },
+  "spotDayTomorrow": "TOMORROW",
+  "@spotDayTomorrow": {
+    "description": "Forecast day tab, bucket 1. Caption style: already uppercase."
+  },
+  "historyCaption": "{n, plural, =1{1 SESSION} other{{n} SESSIONS}} · {hours} ON WATER",
+  "@historyCaption": {
+    "description": "History header caption. {hours} arrives already formatted with its own unit (formatHours: '486 H', '45 MIN').",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "historyCaptionUnknown": "— SESSIONS · — H ON WATER",
+  "@historyCaptionUnknown": {
+    "description": "History header while the totals are unknown — never a fabricated 0."
+  },
+  "postComments": "{n, plural, =1{1 comment} other{{n} comments}}",
+  "@postComments": {
+    "description": "Post detail, comments header (the server count, not the loaded page length).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "gearCaption": "{n, plural, =1{1 ITEM} other{{n} ITEMS}} · {hours} TRACKED",
+  "@gearCaption": {
+    "description": "Quiver header caption. {hours} arrives already formatted with its own unit (formatHours).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "gearCaptionUnknown": "— ITEMS · — H TRACKED",
+  "@gearCaptionUnknown": {
+    "description": "Quiver header while the totals are unknown — never a fabricated 0."
+  },
+  "gearUnderusedSessions": "{n, plural, =1{1 session} other{{n} sessions}}",
+  "@gearUnderusedSessions": {
+    "description": "Session count inside the Quiver insight footnote, natural case.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "leaderboardJumps": "{n, plural, =1{1 JUMP} other{{n} JUMPS}}",
+  "@leaderboardJumps": {
+    "description": "Leaderboard row caption, jump count. Caption style: already uppercase.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "coachCaption": "{insights, plural, =1{1 NEW INSIGHT} other{{insights} NEW INSIGHTS}} FROM {sessions, plural, =1{1 SESSION} other{{sessions} SESSIONS}}",
+  "@coachCaption": {
+    "description": "Coach header caption. Caption style: already uppercase.",
+    "placeholders": {
+      "insights": {
+        "type": "int"
+      },
+      "sessions": {
+        "type": "int"
+      }
+    }
+  },
+  "sessionJumps": "{n, plural, =1{1 JUMP} other{{n} JUMPS}}",
+  "@sessionJumps": {
+    "description": "Session/Home meta caption, jump count. Caption style: already uppercase.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "sessionAllJumps": "{n, plural, =1{ALL 1 JUMP} other{ALL {n} JUMPS}}",
+  "@sessionAllJumps": {
+    "description": "Session detail, the button that opens the full jump list. Caption style: already uppercase.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "sportKite": "KITE",
+  "@sportKite": {
+    "description": "Sport badge. The enum name is a wire value (Sport.fromName), never copy."
+  },
+  "sportWing": "WING",
+  "metricHeight": "HEIGHT",
+  "@metricHeight": {
+    "description": "Leaderboard metric chip. Caption style: already uppercase."
+  },
+  "metricAirtime": "AIRTIME",
+  "metricSpeed": "SPEED",
+  "metricDistance": "DISTANCE",
+  "metricFoilTime": "FOIL TIME",
+  "a11yBack": "Back",
+  "@a11yBack": {
+    "description": "Screen-reader label of the back chevron. Natural case: it is spoken, not drawn."
+  },
+  "a11yMore": "More",
+  "a11yProfile": "Profile",
+  "a11ySendComment": "Send comment",
+  "a11yStepBack": "Step back",
+  "a11yStepForward": "Step forward",
+  "a11yScrubReplay": "Scrub jump replay",
+  "a11yLastSession": "Last session — {spot}",
+  "@a11yLastSession": {
+    "description": "Screen-reader label of the Home last-session card.",
+    "placeholders": {
+      "spot": {
+        "type": "String"
+      }
+    }
+  },
+  "a11yJumpRow": "Jump {rank}, {metres} metres",
+  "@a11yJumpRow": {
+    "description": "Screen-reader label of a jump row in Session Detail.",
+    "placeholders": {
+      "rank": {
+        "type": "int"
+      },
+      "metres": {
+        "type": "String"
+      }
+    }
+  }
 }

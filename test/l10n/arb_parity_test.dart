@@ -4,8 +4,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 /// `{name}` placeholders inside a message value (ICU `{n, plural, ...}`
-/// counts as the placeholder `n`).
-final RegExp _placeholderRe = RegExp(r'\{([A-Za-z_][A-Za-z0-9_]*)');
+/// counts as the placeholder `n`). L'identificatore deve essere seguito
+/// subito da `}` o `,`: senza questo vincolo il testo di un ramo ICU che
+/// inizia con una lettera (`other{ALL {n} JUMPS}`) veniva letto come un
+/// placeholder inesistente di nome `ALL`.
+final RegExp _placeholderRe = RegExp(r'\{([A-Za-z_][A-Za-z0-9_]*)\s*[},]');
 
 Map<String, dynamic> _readArb(String path) =>
     jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;

@@ -23,6 +23,8 @@ import 'package:kite/ui/screens/session/jump_replay_screen.dart';
 
 import 'harness/phone.dart';
 
+import '../support/pump_localized.dart';
+
 /// Same rationale as `session_detail_test.dart` — `JumpReplayScreen` reads
 /// `sessionDetailProvider`/`sessionsStreamProvider`, both layered on Drift's
 /// `.watch()`, so only `kiteDbProvider` needs overriding. No go_router
@@ -36,8 +38,8 @@ Widget _appWith(
 }) {
   return ProviderScope(
     overrides: [kiteDbProvider.overrideWithValue(db)],
-    child: MaterialApp(
-      theme: theme ?? kiteDarkTheme,
+    child: localizedHome(
+      theme: theme,
       home: JumpReplayScreen(sessionId: sessionId, jumpIndex: jumpIndex),
     ),
   );
@@ -620,8 +622,7 @@ void main() {
         overrides: [kiteDbProvider.overrideWithValue(db)],
         child: MediaQuery(
           data: const MediaQueryData(disableAnimations: true),
-          child: MaterialApp(
-            theme: kiteDarkTheme,
+          child: localizedHome(
             home: const JumpReplayScreen(
               sessionId: 'dev-seed-wing-pb',
               jumpIndex: 0,
@@ -726,8 +727,7 @@ void main() {
             (Ref ref) => Stream<List<SessionListItem>>.value(counting),
           ),
         ],
-        child: MaterialApp(
-          theme: kiteDarkTheme,
+        child: localizedHome(
           home: const JumpReplayScreen(
             sessionId: 'dev-seed-wing-pb',
             jumpIndex: 0,

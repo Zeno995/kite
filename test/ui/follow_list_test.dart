@@ -1,11 +1,10 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/community/profile_repository.dart';
-import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/profile/follow_list_screen.dart';
 
 import '../data/profile_repository_test.dart' show FakeProfileApi;
+import '../support/pump_localized.dart';
 
 void main() {
   testWidgets('followers list renders the embedded profiles', (tester) async {
@@ -14,7 +13,7 @@ void main() {
     api.follows.add(('u1', 'me'));
     await tester.pumpWidget(ProviderScope(
       overrides: [profileRepositoryProvider.overrideWithValue(ProfileRepository(api))],
-      child: MaterialApp(theme: kiteDarkTheme, home: const FollowListScreen(userId: 'me', followers: true)),
+      child: localizedHome(home: const FollowListScreen(userId: 'me', followers: true)),
     ));
     await tester.pumpAndSettle();
     expect(find.text('Follower'), findsOneWidget);

@@ -302,6 +302,7 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final String initial = riderName.isEmpty ? '?' : riderName[0].toUpperCase();
     final String dateLabel = KiteFormat.dateHeader(Localizations.localeOf(context), now);
     return Row(
@@ -337,7 +338,7 @@ class _Header extends StatelessWidget {
         ),
         Semantics(
           button: true,
-          label: 'Profile',
+          label: l10n.a11yProfile,
           excludeSemantics: true,
           // `excludeSemantics` merges the GestureDetector's own tap
           // semantics away (N294 regression check: without this, the node
@@ -803,6 +804,7 @@ class _LastSessionCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final UnitFormat units = ref.watch(unitsProvider);
     final List<Jump> jumps = session.metrics.jumps;
     final bool hasJumps = jumps.isNotEmpty;
@@ -816,7 +818,7 @@ class _LastSessionCard extends ConsumerWidget {
     final String spotLabel = (session.spotName ?? '—').toUpperCase();
     final String metaCaption =
         '$spotLabel · ${_durationLabel(session.durationS)} · '
-        '${jumps.length} JUMP${jumps.length == 1 ? '' : 'S'}';
+        '${l10n.sessionJumps(jumps.length)}';
     final FoilMetrics? foil = session.metrics.foil;
     // Foil time esiste solo per il wing (metrics_engine.dart:21-23): per il
     // kite la mini-stat mostra il miglior airtime, mai "0:00 FOIL" (A66).
@@ -838,7 +840,7 @@ class _LastSessionCard extends ConsumerWidget {
 
     return Semantics(
       button: true,
-      label: 'Last session — $spotLabel',
+      label: l10n.a11yLastSession(spotLabel),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         // push, not go — keeps Home on the stack so back from Session
@@ -1022,6 +1024,7 @@ class _SportBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
       decoration: BoxDecoration(
@@ -1030,7 +1033,7 @@ class _SportBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(KiteRadii.r1),
       ),
       child: Text(
-        '${sport.name.toUpperCase()} · $dayLabel',
+        '${sport.label(l10n)} · $dayLabel',
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontWeight: FontWeight.w500,

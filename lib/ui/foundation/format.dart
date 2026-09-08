@@ -1,9 +1,10 @@
-/// Small pure-Dart formatting/comparison helpers duplicated (by convention)
+/// Small formatting/comparison helpers duplicated (by convention)
 /// across several screen files before this promotion — see each symbol's
-/// doc comment for exactly which call sites it replaces. No Flutter
-/// dependency: these are plain value transforms, not widgets (see
-/// `widgets/back_chevron.dart`/`widgets/preview_banner.dart` for the
-/// promoted small widgets).
+/// doc comment for exactly which call sites it replaces. Value transforms,
+/// not widgets (see `widgets/back_chevron.dart`/`widgets/preview_banner.
+/// dart` for the promoted small widgets): l'unica dipendenza è
+/// [AppLocalizations], la tabella di copy, che [dayTabLabels] legge per non
+/// tenere i giorni della settimana in una `const` inglese (N20).
 library;
 
 import 'dart:ui' show Locale;
@@ -11,6 +12,7 @@ import 'dart:ui' show Locale;
 import 'package:intl/intl.dart';
 
 import '../../domain/time_format.dart';
+import '../../l10n/app_localizations.dart';
 
 /// m/s → nodi (1 m/s = 1.9438444924 kt). Promoted from 4 duplicated private
 /// `_msToKt` constants of the same value (`data/session_providers.dart`,
@@ -42,6 +44,11 @@ abstract final class KiteFormat {
   /// trailing `.`, which the 3-letter mono column has no room for).
   static String monthAbbrev(Locale locale, DateTime d) =>
       _stripDots(DateFormat.MMM(_tag(locale)).format(d)).toUpperCase();
+
+  /// `SUN` / `DOM` — abbreviazione del giorno, 3 lettere maiuscole, senza il
+  /// punto che intl aggiunge in italiano (la colonna mono non ha spazio).
+  static String weekdayAbbrev(Locale locale, DateTime d) =>
+      _stripDots(DateFormat.E(_tag(locale)).format(d)).toUpperCase();
 
   /// `15:07` — see [formatHm24].
   static String hm(DateTime t) => formatHm24(t);
@@ -131,15 +138,13 @@ bool isPbHeight(double? candidateHeightM, double? allTimeBestHeightM) {
   return (candidateHeightM - allTimeBestHeightM).abs() < 1e-9;
 }
 
-/// MON..SUN, indice = `DateTime.weekday - 1`.
-const List<String> kWeekdayAbbrevs = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
-
 /// Etichette delle tab giorno del forecast: i bucket di `WeatherSnapshot`
 /// sono relativi (oggi/+1/+2), quindi le etichette lo sono anch'esse — mai
-/// "TUE/WED" fissi (A24). [today] è la mezzanotte locale del bucket 0.
-List<String> dayTabLabels(DateTime today) {
+/// "TUE/WED" fissi (A24) e mai in inglese con app in italiano (N20).
+/// [today] è la mezzanotte locale del bucket 0.
+List<String> dayTabLabels(AppLocalizations l10n, Locale locale, DateTime today) {
   final DateTime dayAfter = DateTime(today.year, today.month, today.day + 2);
-  return ['TODAY', 'TOMORROW', kWeekdayAbbrevs[dayAfter.weekday - 1]];
+  return [l10n.spotDayToday, l10n.spotDayTomorrow, KiteFormat.weekdayAbbrev(locale, dayAfter)];
 }
 
 /// Fallback quando l'utente non ha inserito un nome (onboarding step 4 è

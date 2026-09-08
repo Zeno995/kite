@@ -37,6 +37,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../data/mock/mock_data.dart';
 import '../../../data/mock/mock_providers.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/kite_buttons.dart';
@@ -151,7 +152,7 @@ class _Header extends StatelessWidget {
               ),
               const SizedBox(height: 9),
               Text(
-                '$insightCount NEW INSIGHTS FROM $sessionCount SESSIONS',
+                AppLocalizations.of(context).coachCaption(insightCount, sessionCount),
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,

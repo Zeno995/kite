@@ -38,7 +38,9 @@ import '../../../data/community/spot_repository.dart' show homeSpotIdProvider;
 import '../../../data/remote/supabase_providers.dart';
 import '../../../domain/community_models.dart';
 import '../../../domain/sport.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
@@ -166,6 +168,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
     );
     _lastQuery = query;
 
+    final AppLocalizations l10n = AppLocalizations.of(context);
     // `leaderboardRepositoryProvider` (not `supabaseClientProvider` directly)
     // — same reasoning `feed_providers.dart`/`post_detail_screen.dart`
     // document: widget tests force the "online" state via a single
@@ -234,7 +237,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
                 const SizedBox(height: 12),
                 KiteFilterRow(
                   colors: colors,
-                  labels: [for (final m in LeaderboardMetric.values) m.label],
+                  labels: [for (final m in LeaderboardMetric.values) m.label(l10n)],
                   selectedIndex: _metricIndex,
                   onChanged: (int i) => setState(() => _metricIndex = i),
                 ),
@@ -716,9 +719,10 @@ class _RankedRow extends StatelessWidget {
     // `jumpsCount` is `null` for every real entry (no such column
     // server-side) — the caption drops the "N JUMPS" segment entirely
     // rather than showing a fabricated or confusing dash there.
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final String metaCaption = entry.jumpsCount != null
-        ? '${entry.sport.name.toUpperCase()} · ${entry.jumpsCount} JUMPS'
-        : entry.sport.name.toUpperCase();
+        ? '${entry.sport.label(l10n)} · ${l10n.leaderboardJumps(entry.jumpsCount!)}'
+        : entry.sport.label(l10n);
     final ({String value, String unit}) v = formatLeaderboardValue(metric, entry.valueM);
 
     return Semantics(
