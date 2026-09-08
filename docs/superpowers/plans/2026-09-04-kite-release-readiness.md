@@ -245,12 +245,12 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 ### E7 — Localizzazione IT + EN  ·  [`E7-l10n.md`](2026-09-04-kite-release-readiness/E7-l10n.md)
 
 - [x] E7.1 — Fondazione l10n — flutter_localizations, ARB it/en, `localeProvider`, selettore Lingua, harness di test (chiude: N19) · 6d243ce
-- [x] E7.2 — Formati data/ora/numero via intl (`KiteFormat`) (chiude: N26, N27; N20 solo per mesi e date — il residuo "giorni della settimana" (`kWeekdayAbbrevs`/`dayTabLabels`) è in E7.4, N20 si spunta lì) · f9b2d2e
-- [ ] E7.3 — Data layer senza copy — codici errore tipizzati e timestamp nei modelli community (chiude: N23, N21)
-- [ ] E7.4 — Plurali ICU, label enum, Semantics e tab giorno localizzate (chiude: N22, N28, N29, N20 residuo)
-- [ ] E7.5 — Estrazione delle stringhe restanti in ARB e guardia anti-hardcoded (chiude: A47)
-- [ ] E7.6 — iOS — `InfoPlist.strings` IT/EN, `knownRegions`, `CFBundleLocalizations` **[UTENTE]** (chiude: N24)
-- [ ] E7.7 — Watch app — `Localizable.xcstrings` IT/EN nelle tre view SwiftUI (chiude: N25)
+- [x] E7.2 — Formati data/ora/numero via intl (`KiteFormat`) (chiude: N26, N27; N20 solo per mesi e date — il residuo "giorni della settimana" (`kWeekdayAbbrevs`/`dayTabLabels`) è in E7.4, N20 si spunta lì) · 17259bc
+- [x] E7.3 — Data layer senza copy — codici errore tipizzati e timestamp nei modelli community (chiude: N23, N21) · 40671ce
+- [x] E7.4 — Plurali ICU, label enum, Semantics e tab giorno localizzate (chiude: N22, N28, N29, N20 residuo) · 5a148d7
+- [x] E7.5 — Estrazione delle stringhe restanti in ARB e guardia anti-hardcoded (chiude: A47) · f19da33
+- [x] E7.6 — iOS — `InfoPlist.strings` IT/EN, `knownRegions`, `CFBundleLocalizations` **[UTENTE]** (chiude: N24) · 084c0fd
+- [x] E7.7 — Watch app — `Localizable.xcstrings` IT/EN nelle tre view SwiftUI (chiude: N25) · 0281dcf
 
 ### E8 — Backend Postgres, RLS ed edge function meteo  ·  [`E8-backend.md`](2026-09-04-kite-release-readiness/E8-backend.md)
 
