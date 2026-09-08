@@ -254,15 +254,15 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 
 ### E8 — Backend Postgres, RLS ed edge function meteo  ·  [`E8-backend.md`](2026-09-04-kite-release-readiness/E8-backend.md)
 
-- [ ] E8.1 — `sessions` — plausibilità temporale, limiti jsonb, condizioni reali e LWW con esito (chiude: N96, A112, N108, N148)
-- [ ] E8.2 — `spot_groups` — un solo gruppo per spot e creatore cancellabile (chiude: A27, A82)
-- [ ] E8.10 — Edge Function `weather` — handler estratto, CORS/metodo, log strutturato **[UTENTE]** (chiude: N6, N105, N207)
-- [ ] E8.11 — `mapOpenMeteoResponse` — validazione strutturale del payload upstream e coordinate arrotondate (chiude: A81, N251)
-- [ ] E8.12 — Fuso dello spot DST-aware — offset ricalcolato per ogni riga, non uno scalare per 72 ore (chiude: A109)
-- [ ] E8.13 — Timeout upstream/client e fallback sulla cache stantia invece del 502 **[UTENTE]** (chiude: A79, A80)
-- [ ] E8.14 — Rate limit per utente/IP e pulizia fisica di `weather_cache` **[UTENTE]** (chiude: A78, N104)
-- [ ] E8.3 — `integrity_hardening` ri-applicabile e smoke che copre davvero i suoi vincoli (chiude: N122, N102)
-- [ ] E8.4 — Classifica — valori non finiti scartati, enum validati, blocchi rispettati (chiude: A25, N330)
+- [x] E8.1 — `sessions` — plausibilità temporale, limiti jsonb, condizioni reali e LWW con esito (chiude: N96, A112, N108, N148) · 913bf8b
+- [x] E8.2 — `spot_groups` — un solo gruppo per spot e creatore cancellabile (chiude: A27, A82) · 3a5d7d5
+- [x] E8.10 — Edge Function `weather` — handler estratto, CORS/metodo, log strutturato **[UTENTE]** (chiude: N6, N105, N207) · 5671d57
+- [x] E8.11 — `mapOpenMeteoResponse` — validazione strutturale del payload upstream e coordinate arrotondate (chiude: A81, N251) · 9f7b77a
+- [x] E8.12 — Fuso dello spot DST-aware — offset ricalcolato per ogni riga, non uno scalare per 72 ore (chiude: A109) · 099461d
+- [x] E8.13 — Timeout upstream/client e fallback sulla cache stantia invece del 502 **[UTENTE]** (chiude: A79, A80) · b9508de
+- [x] E8.14 — Rate limit per utente/IP e pulizia fisica di `weather_cache` **[UTENTE]** (chiude: A78, N104) · 07643f0
+- [x] E8.3 — `integrity_hardening` ri-applicabile e smoke che copre davvero i suoi vincoli (chiude: N122, N102) · 1709772
+- [x] E8.4 — Classifica — valori non finiti scartati, enum validati, blocchi rispettati (chiude: A25, N330) · 2ca5b73
 - [ ] E8.5 — Follow e commenti — grafo non più esportabile, follower rimovibile, DELETE consegnate in realtime (chiude: N249, A26, N109)
 - [ ] E8.6 — `profiles` — home spot fuori dalla portata di anon, domini validati, avatar rimovibile (chiude: N239, N97, N252)
 - [ ] E8.7 — Follower visibili al guest, moderazione a parola intera (IT+EN), report deduplicati e leaderboard che rispetta la visibilità corrente (chiude: A83, A84, N30, A113, N329)
