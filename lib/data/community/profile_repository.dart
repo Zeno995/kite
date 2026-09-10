@@ -526,6 +526,15 @@ class SupabaseProfileApi implements ProfileApi {
 /// than returning `null`), so every decode failure is caught here and
 /// re-thrown as the one honest, typed exception this function ever
 /// produces ([ProfileErrorCode.invalidImage]).
+///
+/// **Metadati (N238)**: l'avatar finisce in un bucket pubblico
+/// (`avatars`, policy `avatars_read` per chiunque), quindi l'immagine
+/// caricata non deve portarsi dietro l'EXIF dell'originale — che su una
+/// foto scattata dall'iPhone contiene l'IFD GPS con le coordinate del
+/// posto in cui è stata scattata. `decodeImage` conserva l'exif,
+/// `copyResize` lo clona (`Image.fromResized`) e `encodeJpg` lo riscrive:
+/// l'unico punto in cui si può interrompere la catena è qui, prima della
+/// codifica.
 Uint8List compressAvatarBytes(
   Uint8List sourceBytes, {
   int maxDimension = 512,
@@ -548,6 +557,11 @@ Uint8List compressAvatarBytes(
           height: decoded.height > decoded.width ? maxDimension : null,
         )
       : decoded;
+
+  // Nessun metadato sopravvive: né GPS, né marca/modello, né data di
+  // scatto. Assegnazione (non `clear()`) perché sostituisce l'intero
+  // contenitore, sub-IFD compresi.
+  resized.exif = img.ExifData();
 
   // 90 down to 20 in steps of 10 — the last iteration (20) is the floor:
   // whatever it produces is returned even if still over budget (best

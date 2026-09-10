@@ -1013,6 +1013,10 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
         maxWidth: 1024,
         maxHeight: 1024,
         imageQuality: 85,
+        // Su iOS 14+ (PHPicker) non basta da solo — la sanificazione vera è
+        // in `compressAvatarBytes` — ma evita comunque che il plugin chieda
+        // il permesso Foto e copi i metadati sui percorsi legacy.
+        requestFullMetadata: false,
       );
       if (file == null) return;
       final Uint8List bytes = await file.readAsBytes();

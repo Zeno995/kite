@@ -253,6 +253,17 @@ Uint8List _noisyJpeg({int size = 800}) {
   return img.encodeJpg(image, quality: 100);
 }
 
+/// Come [_noisyJpeg], ma con un blocco EXIF che contiene le coordinate di
+/// casa (il caso reale: un selfie geotaggato scelto come avatar).
+Uint8List _geotaggedJpeg({int size = 640}) {
+  final img.Image image = img.Image(width: size, height: size);
+  img.fill(image, color: img.ColorRgb8(120, 160, 200));
+  image.exif.gpsIfd.setGpsLocation(latitude: 37.8712, longitude: 12.4392);
+  image.exif.imageIfd.make = 'Apple';
+  image.exif.imageIfd.model = 'iPhone 16 Pro';
+  return img.encodeJpg(image, quality: 95);
+}
+
 /// Stessa seam minimale di `auth_repository_test.dart` /
 /// `sync_resume_provider_test.dart` — uno `Stream<AuthState>` pilotabile,
 /// nessun `GoTrueClient` reale.
@@ -319,6 +330,27 @@ void main() {
         () => compressAvatarBytes(Uint8List.fromList([1, 2, 3, 4])),
         throwsA(isA<ProfileValidationException>()),
       );
+    });
+
+    test('la fixture geotaggata contiene davvero le coordinate (controllo del controllo)', () {
+      final img.Image decoded = img.decodeImage(_geotaggedJpeg())!;
+      expect(decoded.exif.gpsIfd.gpsLatitude, isNotNull);
+      expect(decoded.exif.gpsIfd.gpsLongitude, isNotNull);
+    });
+
+    test('l output non contiene EXIF: niente GPS nel bucket pubblico (N238)', () {
+      final img.Image decoded = img.decodeImage(compressAvatarBytes(_geotaggedJpeg()))!;
+      expect(decoded.exif.gpsIfd.gpsLatitude, isNull);
+      expect(decoded.exif.gpsIfd.gpsLongitude, isNull);
+      expect(decoded.exif.imageIfd.make, isNull);
+      expect(decoded.exif.imageIfd.model, isNull);
+      expect(decoded.exif.isEmpty, isTrue);
+    });
+
+    test('anche una foto grande (che passa da copyResize) esce senza metadati', () {
+      final img.Image decoded = img.decodeImage(compressAvatarBytes(_geotaggedJpeg(size: 1200)))!;
+      expect(decoded.exif.isEmpty, isTrue);
+      expect(decoded.width, lessThanOrEqualTo(512));
     });
   });
 
