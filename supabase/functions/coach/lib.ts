@@ -14,6 +14,29 @@ export const DEEPSEEK_MODEL = 'deepseek-chat';
 export const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 export const UPSTREAM_TIMEOUT_MS = 25_000;
 
+/**
+ * Durata del claim che serializza due richieste identiche concorrenti
+ * (`public.coach_cache_claim`, 20260910100000_coach_cache_claim.sql).
+ *
+ * Vincolo: deve coprire l'intera finestra upstream, altrimenti un secondo
+ * isolate potrebbe riprendere il claim mentre il primo sta ancora aspettando
+ * DeepSeek — cioè proprio il doppio pagamento da evitare. 30 s > 25 s di
+ * `UPSTREAM_TIMEOUT_MS`, con un margine per il giro di I/O attorno al fetch.
+ */
+export const CACHE_CLAIM_TTL_S = 30;
+
+/**
+ * Attese progressive di chi **perde** il claim: invece di chiamare DeepSeek
+ * una seconda volta, rilegge la cache dopo ciascuna di queste pause e serve
+ * la riga appena il vincitore la scrive.
+ *
+ * Il totale (8 s) copre la latenza tipica di `deepseek-chat` restando ben
+ * sotto `UPSTREAM_TIMEOUT_MS`: se dopo 8 s la riga non c'è, il vincitore è
+ * probabilmente morto e chi aspetta procede da solo — una chiamata in più nel
+ * caso raro, mai una risposta negata.
+ */
+export const CACHE_WAIT_DELAYS_MS: readonly number[] = [400, 800, 1200, 1600, 2000, 2000];
+
 export class CoachInputError extends Error {
   constructor(message: string) {
     super(message);

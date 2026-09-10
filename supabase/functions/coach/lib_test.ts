@@ -2,6 +2,8 @@ import { assertEquals, assertRejects, assertThrows } from 'jsr:@std/assert@1';
 import {
   assertNoPii,
   buildMessages,
+  CACHE_CLAIM_TTL_S,
+  CACHE_WAIT_DELAYS_MS,
   CoachInputError,
   DEEPSEEK_MODEL,
   MAX_DAILY_CALLS,
@@ -9,6 +11,7 @@ import {
   pseudoId,
   sanitizeRequest,
   sha256Hex,
+  UPSTREAM_TIMEOUT_MS,
 } from './lib.ts';
 
 function validBody(extra: Record<string, unknown> = {}) {
@@ -260,6 +263,31 @@ Deno.test('parseCompletion taglia gli insight troppo lunghi invece di passarli i
 Deno.test('costanti di contratto', () => {
   assertEquals(MAX_DAILY_CALLS, 20);
   assertEquals(DEEPSEEK_MODEL, 'deepseek-chat');
+});
+
+// --- serializzazione della cache (claim) ---
+//
+// Queste non sono costanti arbitrarie: se le disuguaglianze qui sotto saltano,
+// il claim smette di chiudere la race che deve chiudere. Il test le fissa
+// perche' un domani cambiare UPSTREAM_TIMEOUT_MS senza guardare il TTL e'
+// esattamente il modo in cui una protezione muore in silenzio.
+
+Deno.test('il claim di cache copre tutta la finestra upstream', () => {
+  // Se il TTL scadesse prima del timeout upstream, un secondo isolate
+  // riprenderebbe il claim mentre il primo sta ancora aspettando DeepSeek:
+  // due chiamate pagate, cioe' la race che il claim serve a evitare.
+  assertEquals(CACHE_CLAIM_TTL_S * 1000 >= UPSTREAM_TIMEOUT_MS, true);
+});
+
+Deno.test('chi perde il claim aspetta meno del timeout upstream', () => {
+  const total = CACHE_WAIT_DELAYS_MS.reduce((a, b) => a + b, 0);
+  assertEquals(CACHE_WAIT_DELAYS_MS.length > 0, true);
+  assertEquals(CACHE_WAIT_DELAYS_MS.every((d) => Number.isFinite(d) && d > 0), true);
+  // Attesa limitata: chi perde non puo' restare appeso quanto (o piu' di)
+  // chi sta davvero chiamando il modello.
+  assertEquals(total < UPSTREAM_TIMEOUT_MS, true);
+  assertEquals(total < CACHE_CLAIM_TTL_S * 1000, true);
+  assertEquals(total, 8000);
 });
 
 Deno.test('sha256Hex rifiuta input non stringa', async () => {

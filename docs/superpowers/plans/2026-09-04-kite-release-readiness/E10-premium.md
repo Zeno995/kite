@@ -337,9 +337,10 @@ EOF
 - Create: `supabase/functions/coach/lib.ts`
 - Create: `supabase/functions/coach/index.ts`
 - Create: `supabase/functions/coach/lib_test.ts`
-- Test: `supabase/functions/coach/lib_test.ts`
+- Create (round di fix 3): `supabase/migrations/20260910100000_coach_cache_claim.sql`, `tool/sql/smoke_coach_cache_claim.sql`, `tool/coach_preflight.sh`
+- Test: `supabase/functions/coach/lib_test.ts`, `tool/sql/smoke_coach_cache_claim.sql`
 **Interfaces:**
-- Consumes: da E10.1 `public.coach_insights` (+ indice `coach_insights_cache_uidx`), `public.coach_quota_consume(uuid, integer)`, `public.coach_consent_active(uuid)`; da **E10.11** `public.has_premium_for(p_user uuid) returns boolean` (security definer, `stable`, execute a `service_role`) — il piano prevedeva `has_active_premium` e segnalava questo come «l'unico punto d'attrito da allineare» se il redattore del paywall l'avesse nominata diversamente: è quello che è successo (E10.11 crea `has_premium_for`), e il codice a HEAD usa il nome vero; pattern di orchestrazione di `supabase/functions/weather/index.ts:1-108` (client `service_role` da env, `jsonResponse`, logica pura in `lib.ts`); secret `DEEPSEEK_API_KEY` già presente nei secret del progetto.
+- Consumes: da E10.1 `public.coach_insights` (+ indice `coach_insights_cache_uidx`), `public.coach_quota_consume(uuid, integer)`, `public.coach_consent_active(uuid)`; dalla migration del round di fix 3 `public.coach_cache_claim(uuid, text, text, integer)` e `public.coach_cache_release(uuid, text, text)`; da **E10.11** `public.has_premium_for(p_user uuid) returns boolean` (security definer, `stable`, execute a `service_role`) — il piano prevedeva `has_active_premium` e segnalava questo come «l'unico punto d'attrito da allineare» se il redattore del paywall l'avesse nominata diversamente: è quello che è successo (E10.11 crea `has_premium_for`), e il codice a HEAD usa il nome vero; pattern di orchestrazione di `supabase/functions/weather/index.ts:1-108` (client `service_role` da env, `jsonResponse`, logica pura in `lib.ts`); secret `DEEPSEEK_API_KEY` già presente nei secret del progetto.
 - Produces: contratto HTTP `POST /functions/v1/coach` consumato da E10.3:
   - richiesta `{scope: 'period'|'session'|'chat', scopeKey: string, locale: 'it'|'en', level: 'learning'|'intermediate'|'advanced', sport: 'kite'|'wing', metrics: {...numeri...}, wind?: {avgKn, gustKn}, question?: string}`;
   - **`scopeKey`, forma vincolante** (rettificata dopo la review di E10.2): 1–120 caratteri; per `period` e `chat` una stringa libera che deve superare `assertNoPii` (niente email, uuid, coppie di coordinate); per **`session` esattamente `session:<id>` con `<id>` in `[A-Za-z0-9_-]{8,64}`**, da cui il server estrae l'id per la FK `coach_insights.session_id`. Altra forma su scope `session` → 400 `bad request`;
@@ -347,7 +348,7 @@ EOF
   - errori: 400 `{error:'bad request'}` (input non valido), 401 `{error:'auth required'}`, 402 `{error:'premium required'}`, 403 `{error:'consent required'}`, 429 `{error:'quota exceeded'}`, 502 `{error:'upstream'}`.
   - `lib.ts` esporta: `MAX_DAILY_CALLS = 20`, `CoachInputError`, `sanitizeRequest(raw: unknown): CoachRequest`, `sha256Hex(s: string): Promise<string>`, `pseudoId(userId: string, salt: string): Promise<string>`, `buildMessages(req: CoachRequest, pseudo: string): ChatMessage[]`, `assertNoPii(text: string): void`, `parseCompletion(raw: unknown): CoachInsightOut[]`, `DEEPSEEK_MODEL = 'deepseek-chat'`.
 
-**Prerequisito [UTENTE]:** ⛔️ **il deploy non va eseguito alla fine di questo task**: `coach` chiama `public.has_premium_for(p_user uuid)`, creata dalla migration di **E10.11**, e senza quella funzione risponde `PGRST202` → `500 server misconfigured` a ogni richiesta. Quando E10.11 è su DB: `tool/db.sh push`, verifica che `has_premium_for` esista in `pg_proc`, `supabase secrets set COACH_PSEUDO_SALT=…` (una volta sola, mai ruotare), poi `supabase functions deploy coach --project-ref <SUPABASE_PROJECT_REF>` (`DEEPSEEK_API_KEY` è già nei secret; verificarla con `supabase secrets list`). Procedura completa in `DEPLOY.md`. Nulla in questo task dipende dal deploy per compilare o per passare i test: `deno test` gira solo su `lib.ts`.
+**Prerequisito [UTENTE]:** ⛔️ **il deploy non va eseguito alla fine di questo task**: `coach` chiama `public.has_premium_for(p_user uuid)`, creata dalla migration di **E10.11**, e senza quella funzione risponde `PGRST202` → `500 server misconfigured` a ogni richiesta. Quando E10.11 è su DB: `tool/db.sh push`, `supabase secrets set COACH_PSEUDO_SALT=…` (una volta sola, mai ruotare), `tool/coach_preflight.sh` (verifica tabelle, funzioni e secret e **esce diverso da zero** finché manca qualcosa: oggi fallisce su `has_premium_for`), poi `supabase functions deploy coach --project-ref <SUPABASE_PROJECT_REF>` (`DEEPSEEK_API_KEY` è già nei secret; verificarla con `supabase secrets list`). Procedura completa in `DEPLOY.md`. Nulla in questo task dipende dal deploy per compilare o per passare i test: `deno test` gira solo su `lib.ts`.
 
 - [ ] **Step 1: Scrivi il test che fallisce**
 
@@ -1067,6 +1068,33 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 EOF
 )"
 ```
+
+**Rettifica round di fix 3 — il codice a HEAD diverge dai blocchi qui sopra.**
+La review ha chiesto di chiudere la race sull'indice unico di cache, lasciata
+aperta nei round 1 e 2. La strada suggerita (`pg_advisory_xact_lock` prima
+della chiamata upstream) non è percorribile: un advisory lock *xact* vive
+quanto la transazione della RPC, che via PostgREST committa prima che la Edge
+Function torni dal `rpc()`, quindi il lock sarebbe già rilasciato all'inizio
+del `fetch`. Al suo posto, stato persistente:
+
+- `supabase/migrations/20260910100000_coach_cache_claim.sql` — tabella
+  `public.coach_cache_claims` (PK sulla stessa terna di
+  `coach_insights_cache_uidx`, RLS senza policy) più
+  `coach_cache_claim(p_user, p_scope_key, p_prompt_hash, p_ttl_seconds)` e
+  `coach_cache_release(...)`, entrambe `security definer` con `execute` al solo
+  `service_role`, e un job cron per i claim orfani. Smoke in
+  `tool/sql/smoke_coach_cache_claim.sql`.
+- `index.ts` — sul cache-miss prende il claim: chi lo vince chiama DeepSeek e
+  lo rilascia in `finally` (anche su 429 e 502); chi lo perde aspetta secondo
+  `CACHE_WAIT_DELAYS_MS` rileggendo la cache e serve la riga del vincitore. Se
+  l'attesa scade procede lo stesso — mai una risposta negata. L'insert finale è
+  diventato un upsert `ignoreDuplicates` per la coda di quel caso.
+- `lib.ts` — due costanti nuove, `CACHE_CLAIM_TTL_S = 30` e
+  `CACHE_WAIT_DELAYS_MS`, con i loro invarianti fissati in `lib_test.ts`
+  (il TTL copre l'intera finestra upstream, l'attesa di chi perde no).
+- `tool/coach_preflight.sh` — il blocco di deploy non è più solo prosa: un
+  comando che verifica tabelle, funzioni ed `EXECUTE` a `service_role` più i
+  secret, ed esce diverso da zero elencando ciò che manca.
 
 ---
 
@@ -2727,7 +2755,7 @@ EOF
 
 **Chiude:** N95 (la parte server: tabella, RLS, RPC di gate e di upsert. La Edge Function di verifica è E10.12, le notifiche Apple E10.13, il client IAP E10.10/E10.14: senza questa tabella nessuno dei tre ha dove scrivere)
 **Files:**
-- Create: `supabase/migrations/20260910090000_entitlements.sql`
+- Create: `supabase/migrations/20260910110000_entitlements.sql`
 - Create: `tool/sql/smoke_entitlements.sql`
 **Interfaces:**
 - Consumes: `tool/db.sh psql|push` (E0.6), `public.profiles(id)` (`supabase/migrations/20260804113544_core.sql:3-12`), convenzione smoke `do $$ … exception when … then null; end $$;` (E0.2).
@@ -2738,12 +2766,23 @@ EOF
   - `public.upsert_entitlement(p_original_transaction_id text, p_user_id uuid, p_product_id text, p_environment text, p_purchased_at timestamptz, p_expires_at timestamptz, p_revoked_at timestamptz, p_auto_renew boolean, p_latest_transaction_id text, p_latest_signed_date timestamptz) returns public.entitlements` (solo `service_role`), idempotente e monotona su `latest_signed_date`, che solleva `entitlement_owned_by_other_user` (errcode 42501) se un altro utente prova ad appropriarsi di un abbonamento ancora vivo.
 **Prerequisito [UTENTE]:** nessuno per applicare la migration. Perché la catena serva a qualcosa serve poi (E10.15) l'accordo Paid Apps firmato e i prodotti creati in App Store Connect.
 
+> **Nota sulla versione della migration (rettifica post-review E10.2).** Il
+> piano prevedeva `20260910090000_entitlements.sql`, ma quel prefisso è già
+> occupato da `supabase/migrations/20260910090000_coach_body_bound_and_gc.sql`,
+> pushata sul DB live. La CLI Supabase usa il prefisso come **versione** della
+> migration: due file con la stessa versione fanno fallire `tool/db.sh push`, e
+> con lui il deploy della Edge Function `coach`, che aspetta proprio
+> `has_premium_for`. Il nuovo nome è `20260910110000_entitlements.sql`
+> (`…100000` è di `20260910100000_coach_cache_claim.sql`). `DEPLOY.md` cita già
+> questo nome: non rinominarlo di nuovo.
+
+
 - [ ] **Step 1: Scrivi il test che fallisce**
 
 `tool/sql/smoke_entitlements.sql` (stessa tecnica di `tool/sql/smoke_core_hardening.sql`: transazione + rollback, utenti finti dentro la transazione, `set local role` per impersonare, blocchi `do/exception` per ciò che DEVE fallire):
 
 ```sql
--- Smoke test per 20260910090000_entitlements.sql.
+-- Smoke test per 20260910110000_entitlements.sql.
 -- Gira come ruolo "postgres": tool/db.sh psql -v ON_ERROR_STOP=1 -f tool/sql/smoke_entitlements.sql
 
 \set ON_ERROR_STOP on
@@ -2951,7 +2990,7 @@ Atteso: `ERROR:  relation "public.entitlements" does not exist` (o `function pub
 
 - [ ] **Step 3: Implementazione minima**
 
-`supabase/migrations/20260910090000_entitlements.sql`:
+`supabase/migrations/20260910110000_entitlements.sql`:
 
 ```sql
 -- Fase 3 — fonte di verità server dell'abbonamento Kite Pro (N95).
@@ -3112,19 +3151,19 @@ grant execute on function public.upsert_entitlement(text, uuid, text, text, time
 
 ```bash
 # 1. prova a vuoto: la migration deve applicarsi e tornare indietro pulita
-tool/db.sh psql -v ON_ERROR_STOP=1 -c 'begin' -f supabase/migrations/20260910090000_entitlements.sql -c 'rollback'
+tool/db.sh psql -v ON_ERROR_STOP=1 -c 'begin' -f supabase/migrations/20260910110000_entitlements.sql -c 'rollback'
 # 2. push definitivo (da qui il file non si tocca più: ogni correzione è una nuova migration)
 tool/db.sh push
 # 3. smoke
 tool/db.sh psql -v ON_ERROR_STOP=1 -f tool/sql/smoke_entitlements.sql
 ```
 
-Atteso: (1) `ROLLBACK` senza errori; (2) `Applying migration 20260910090000_entitlements.sql... Finished supabase db push.`; (3) lo smoke arriva a `ROLLBACK` senza sollevare — nessun `raise exception` scatta, quindi: solo service_role scrive, il client legge le proprie righe, `has_premium()` segue scadenza e revoca, l'upsert è monotono e non trasferisce abbonamenti vivi.
+Atteso: (1) `ROLLBACK` senza errori; (2) `Applying migration 20260910110000_entitlements.sql... Finished supabase db push.`; (3) lo smoke arriva a `ROLLBACK` senza sollevare — nessun `raise exception` scatta, quindi: solo service_role scrive, il client legge le proprie righe, `has_premium()` segue scadenza e revoca, l'upsert è monotono e non trasferisce abbonamenti vivi.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add supabase/migrations/20260910090000_entitlements.sql tool/sql/smoke_entitlements.sql
+git add supabase/migrations/20260910110000_entitlements.sql tool/sql/smoke_entitlements.sql
 git commit -m "$(cat <<'EOF'
 feat(db): tabella entitlements, has_premium() e upsert monotono per gli IAP
 

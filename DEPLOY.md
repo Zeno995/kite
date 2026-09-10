@@ -282,29 +282,37 @@ nuova, quella vecchia non deve dipendere da una tabella che non c'è ancora.
 La function `coach` (Coach AI su DeepSeek) è committata ma **non va deployata
 finché non esiste `public.has_premium_for(p_user uuid)`**, la funzione SQL che
 E10.11 (schema `entitlements`) crea insieme alla tabella `public.entitlements`
-in `supabase/migrations/20260910090000_entitlements.sql`. Senza quella funzione
+in `supabase/migrations/20260910110000_entitlements.sql`. Senza quella funzione
 PostgREST risponde `PGRST202` alla prima RPC e `coach` restituisce
 `500 server misconfigured` a **ogni** richiesta. Il gate è fail-closed —
 nessuna richiesta passa il controllo premium per errore — quindi non è un buco
 di sicurezza, è una function che non serve a nulla finché lo schema non c'è.
 
-Verifica prima del deploy (deve stampare una riga, non zero):
+Il blocco non è solo scritto qui: è un comando che si può eseguire.
 
 ```bash
-tool/db.sh psql -v ON_ERROR_STOP=1 -c \
-  "select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace \
-   where n.nspname = 'public' and p.proname = 'has_premium_for';"
+tool/coach_preflight.sh
 ```
 
-Ordine corretto: `tool/db.sh push` della migration di E10.11, il comando qui
-sopra, poi il deploy della function.
+Controlla in un colpo solo le tabelle `coach_*` (esistenza e RLS attiva), le
+cinque funzioni SQL che `coach` chiama — `has_premium_for`,
+`coach_consent_active`, `coach_quota_consume`, `coach_cache_claim`,
+`coach_cache_release` — con `EXECUTE` concessa a `service_role`, e i due
+secret del progetto. Esce diverso da zero elencando ciò che manca. Oggi
+fallisce, e dice perché:
 
-Prima del deploy servono anche due secret:
+```
+  ✗ public.has_premium_for(uuid) (funzione assente)
+  ✗ secret COACH_PSEUDO_SALT mancante
+```
+
+Ordine corretto: `tool/db.sh push` della migration di E10.11, `supabase secrets
+set` qui sotto, `tool/coach_preflight.sh` verde, poi il deploy.
 
 ```bash
 supabase secrets list                       # DEEPSEEK_API_KEY è già presente
 supabase secrets set COACH_PSEUDO_SALT="$(openssl rand -hex 32)"
-supabase functions deploy coach --project-ref "$SUPABASE_PROJECT_REF"
+tool/coach_preflight.sh && supabase functions deploy coach --project-ref "$SUPABASE_PROJECT_REF"
 ```
 
 `COACH_PSEUDO_SALT` si imposta **una volta sola e non si ruota**: entra nello
@@ -312,3 +320,11 @@ pseudonimo del rider, quindi nel prompt e quindi nella chiave di cache
 (`prompt_hash`). Cambiarlo invalida in blocco `coach_insights` e rifà pagare
 ogni insight. Se manca, la function ripiega sulla service role key: funziona,
 ma lega i pseudonimi a una chiave che invece va ruotata.
+
+`coach` consuma anche `public.coach_cache_claims` e le due funzioni
+`coach_cache_claim` / `coach_cache_release`
+(`supabase/migrations/20260910100000_coach_cache_claim.sql`, già pushata): sono
+ciò che impedisce a due richieste identiche simultanee di pagare due volte lo
+stesso insight. Fanno parte dei controlli del preflight, quindi se una
+migration coach venisse dimenticata su un altro ambiente lo script se ne
+accorge prima del deploy, non dopo.
