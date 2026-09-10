@@ -423,3 +423,10 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 [functions.delete-account]
 # JWT obbligatorio: l'uid da cancellare si ricava dal token, mai dal body.
 verify_jwt = true
+
+# `coach` spende soldi veri (una chiamata a DeepSeek) ed è riservata agli
+# utenti premium: l'identità viene ricavata dal JWT, mai dal body. Dichiarato
+# esplicitamente per la stessa ragione di `weather` (N207): il default della
+# CLI non è un contratto.
+[functions.coach]
+verify_jwt = true
