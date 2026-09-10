@@ -11,11 +11,14 @@ import { Buffer } from 'node:buffer';
 import {
   Environment,
   SignedDataVerifier,
+  VerificationStatus,
   type JWSTransactionDecodedPayload,
 } from '@apple/app-store-server-library';
 import { APPLE_ROOT_CERTS_B64 } from './apple_root_certs.ts';
 import {
+  classifyVerificationError,
   entitlementFromTransaction,
+  environmentFromEnv,
   environmentFromJws,
   isActiveAt,
   type AppleTransaction,
@@ -31,6 +34,11 @@ function jsonResponse(body: unknown, status: number): Response {
 
 const rootCerts: Buffer[] = APPLE_ROOT_CERTS_B64.map((b64) => Buffer.from(b64, 'base64'));
 
+// `appAppleId` è obbligatorio in Production: il costruttore di
+// SignedDataVerifier lancia `appAppleId is required when the environment is
+// Production` (app-store-server-library@3.1.0, dist/jws_verification.js). Il
+// chiamante lo verifica PRIMA, così una configurazione incompleta è un 500
+// esplicito e non un 403 su ogni acquisto reale.
 function verifierFor(environment: 'Sandbox' | 'Production', bundleId: string, appAppleId?: number) {
   return new SignedDataVerifier(
     rootCerts,
@@ -53,11 +61,28 @@ Deno.serve(async (req: Request) => {
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
   const bundleId = Deno.env.get('APP_STORE_BUNDLE_ID');
   const appAppleIdRaw = Deno.env.get('APP_STORE_APP_APPLE_ID');
-  if (!supabaseUrl || !serviceRoleKey || !anonKey || !bundleId) {
-    console.error('verify_purchase: env mancanti');
+  // L'ambiente è una scelta del deploy, non del client: vedi lib.ts.
+  const environment = environmentFromEnv(Deno.env.get('APP_STORE_ENVIRONMENT'));
+  if (!supabaseUrl || !serviceRoleKey || !anonKey || !bundleId || environment === null) {
+    console.error('verify_purchase: env mancanti', {
+      hasUrl: Boolean(supabaseUrl),
+      hasServiceRole: Boolean(serviceRoleKey),
+      hasAnon: Boolean(anonKey),
+      hasBundleId: Boolean(bundleId),
+      environment: Deno.env.get('APP_STORE_ENVIRONMENT') ?? null,
+    });
     return jsonResponse({ error: 'server misconfigured' }, 500);
   }
   const appAppleId = appAppleIdRaw ? Number(appAppleIdRaw) : undefined;
+  if (environment === 'Production' && (appAppleId === undefined || !Number.isInteger(appAppleId))) {
+    // Senza questo guard il verificatore Production non si costruisce
+    // nemmeno e ogni acquisto vero tornerebbe 403 invalid_transaction,
+    // indistinguibile da una firma falsa.
+    console.error('verify_purchase: APP_STORE_APP_APPLE_ID mancante o non numerico in Production', {
+      appAppleIdRaw: appAppleIdRaw ?? null,
+    });
+    return jsonResponse({ error: 'server misconfigured' }, 500);
+  }
 
   const authHeader = req.headers.get('Authorization') ?? '';
   if (!authHeader.startsWith('Bearer ')) {
@@ -87,14 +112,40 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'bad_request' }, 400);
   }
 
-  const environment = environmentFromJws(jws);
+  // L'ambiente dichiarato dal client serve solo a scartare presto un JWS
+  // dell'altro ambiente (la libreria lo rifiuterebbe comunque, ma dopo un
+  // giro OCSP): il verificatore usa sempre l'ambiente del deploy.
+  const claimedEnvironment = environmentFromJws(jws);
+  if (claimedEnvironment !== environment) {
+    console.error('verify_purchase: ambiente del JWS diverso da quello del server', {
+      claimed: claimedEnvironment,
+      environment,
+    });
+    return jsonResponse({ error: 'invalid_transaction' }, 403);
+  }
+
   let decoded: JWSTransactionDecodedPayload;
   try {
     decoded = await verifierFor(environment, bundleId, appAppleId).verifyAndDecodeTransaction(jws);
   } catch (e) {
+    const status = (e as { status?: unknown } | null)?.status;
+    if (
+      classifyVerificationError(e, VerificationStatus.RETRYABLE_VERIFICATION_FAILURE) ===
+        'apple_unavailable'
+    ) {
+      // OCSP irraggiungibile o in errore: la firma non è stata smentita, solo
+      // non confermata. Per il client è un errore ritentabile, non un
+      // acquisto invalido.
+      console.error('verify_purchase: verifica non conclusa, Apple non raggiungibile', {
+        environment,
+        status,
+        error: String(e),
+      });
+      return jsonResponse({ error: 'apple_unavailable' }, 502);
+    }
     // Firma non valida, catena non riconducibile alle root Apple, bundle id
     // diverso, ambiente sbagliato: tutto qui dentro. Nessun entitlement.
-    console.error('verify_purchase: JWS rifiutato', { environment, error: String(e) });
+    console.error('verify_purchase: JWS rifiutato', { environment, status, error: String(e) });
     return jsonResponse({ error: 'invalid_transaction' }, 403);
   }
 

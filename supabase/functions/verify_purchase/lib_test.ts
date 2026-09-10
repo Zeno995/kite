@@ -1,10 +1,13 @@
 import { assertEquals } from 'jsr:@std/assert@1';
 import {
+  classifyVerificationError,
   decodeJwsPayloadUnsafe,
   entitlementFromTransaction,
+  environmentFromEnv,
   environmentFromJws,
   isActiveAt,
   KITE_PRODUCT_IDS,
+  RETRYABLE_VERIFICATION_FAILURE,
   type AppleTransaction,
 } from './lib.ts';
 
@@ -112,4 +115,50 @@ Deno.test('entitlementFromTransaction: signedDate assente → si usa purchaseDat
   const result = entitlementFromTransaction(tx({ signedDate: undefined }), 'u-1', NOW);
   assertEquals(result.ok, true);
   if (result.ok) assertEquals(result.value.latestSignedDate, '2026-09-10T11:00:00.000Z');
+});
+
+Deno.test('environmentFromEnv: solo i due valori attesi, tutto il resto è null', () => {
+  assertEquals(environmentFromEnv('Sandbox'), 'Sandbox');
+  assertEquals(environmentFromEnv('Production'), 'Production');
+  assertEquals(environmentFromEnv(' production \n'), 'Production');
+  assertEquals(environmentFromEnv('SANDBOX'), 'Sandbox');
+  assertEquals(environmentFromEnv(''), null);
+  assertEquals(environmentFromEnv('   '), null);
+  assertEquals(environmentFromEnv('Staging'), null);
+  assertEquals(environmentFromEnv(undefined), null);
+  assertEquals(environmentFromEnv(null), null);
+});
+
+Deno.test('environmentFromEnv non si fa scegliere l\'ambiente dal JWS del client', () => {
+  // Deploy di produzione + JWS che dichiara Sandbox: l'ambiente resta quello
+  // del server, quindi il verificatore Production rifiuterà quel JWS.
+  const jws = `${btoa('{"alg":"ES256"}')}.${btoa('{"environment":"Sandbox"}')}.c2ln`;
+  assertEquals(environmentFromJws(jws), 'Sandbox');
+  assertEquals(environmentFromEnv('Production'), 'Production');
+});
+
+Deno.test('classifyVerificationError: OCSP/rete → apple_unavailable (ritentabile)', () => {
+  assertEquals(RETRYABLE_VERIFICATION_FAILURE, 2);
+  // Forma di VerificationException: { status } numerico.
+  assertEquals(
+    classifyVerificationError({ status: RETRYABLE_VERIFICATION_FAILURE }),
+    'apple_unavailable',
+  );
+  // Errore di rete sfuggito alla libreria (nessuno status).
+  assertEquals(
+    classifyVerificationError(new TypeError('error sending request for url (http://ocsp.apple.com)')),
+    'apple_unavailable',
+  );
+  assertEquals(classifyVerificationError(new Error('connect ETIMEDOUT 17.0.0.1:80')), 'apple_unavailable');
+  assertEquals(classifyVerificationError(new Error('socket hang up')), 'apple_unavailable');
+});
+
+Deno.test('classifyVerificationError: firma/catena/bundle/ambiente → invalid_transaction', () => {
+  for (const status of [1, 3, 4, 5, 6, 7]) {
+    assertEquals(classifyVerificationError({ status }), 'invalid_transaction');
+  }
+  assertEquals(classifyVerificationError(new Error('invalid signature')), 'invalid_transaction');
+  assertEquals(classifyVerificationError('boom'), 'invalid_transaction');
+  assertEquals(classifyVerificationError(null), 'invalid_transaction');
+  assertEquals(classifyVerificationError(undefined), 'invalid_transaction');
 });
