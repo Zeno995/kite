@@ -430,3 +430,9 @@ verify_jwt = true
 # CLI non è un contratto.
 [functions.coach]
 verify_jwt = true
+
+# Edge Function di verifica acquisti (E10.12): il client la chiama con la
+# propria sessione, l'utente esce dal JWT. verify_jwt esplicito perché qui
+# non c'è alcun percorso anonimo legittimo.
+[functions.verify_purchase]
+verify_jwt = true

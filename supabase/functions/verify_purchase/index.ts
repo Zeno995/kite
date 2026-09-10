@@ -1,0 +1,156 @@
+// Edge Function `verify_purchase` (verify_jwt ON): riceve dal client il JWS
+// `signedTransaction` prodotto da StoreKit 2, ne verifica la firma con le
+// root CA Apple (nessun intermediario: la decisione del founder esclude
+// RevenueCat & co.) e scrive l'entitlement su `public.entitlements`.
+//
+// Perché la verifica sta qui e non sul device: il device può mentire. Il
+// JWS è firmato da Apple, quindi la sua autenticità è dimostrabile lato
+// server; l'utente a cui assegnarlo arriva dal JWT Supabase, non dal body.
+import { createClient } from '@supabase/supabase-js';
+import { Buffer } from 'node:buffer';
+import {
+  Environment,
+  SignedDataVerifier,
+  type JWSTransactionDecodedPayload,
+} from '@apple/app-store-server-library';
+import { APPLE_ROOT_CERTS_B64 } from './apple_root_certs.ts';
+import {
+  entitlementFromTransaction,
+  environmentFromJws,
+  isActiveAt,
+  type AppleTransaction,
+  type EntitlementUpsert,
+} from './lib.ts';
+
+function jsonResponse(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const rootCerts: Buffer[] = APPLE_ROOT_CERTS_B64.map((b64) => Buffer.from(b64, 'base64'));
+
+function verifierFor(environment: 'Sandbox' | 'Production', bundleId: string, appAppleId?: number) {
+  return new SignedDataVerifier(
+    rootCerts,
+    // Controlli online (revoca certificati + scadenza sulla data corrente):
+    // li vogliamo, è il server, non il device.
+    true,
+    environment === 'Sandbox' ? Environment.SANDBOX : Environment.PRODUCTION,
+    bundleId,
+    environment === 'Sandbox' ? undefined : appAppleId,
+  );
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method !== 'POST') {
+    return jsonResponse({ error: 'bad_request' }, 400);
+  }
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+  const bundleId = Deno.env.get('APP_STORE_BUNDLE_ID');
+  const appAppleIdRaw = Deno.env.get('APP_STORE_APP_APPLE_ID');
+  if (!supabaseUrl || !serviceRoleKey || !anonKey || !bundleId) {
+    console.error('verify_purchase: env mancanti');
+    return jsonResponse({ error: 'server misconfigured' }, 500);
+  }
+  const appAppleId = appAppleIdRaw ? Number(appAppleIdRaw) : undefined;
+
+  const authHeader = req.headers.get('Authorization') ?? '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return jsonResponse({ error: 'auth_required' }, 401);
+  }
+
+  // Utente: dal JWT, mai dal body.
+  const userClient = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: authHeader } },
+  });
+  const { data: userData, error: userError } = await userClient.auth.getUser();
+  const userId = userData?.user?.id;
+  if (userError || !userId) {
+    console.error('verify_purchase: JWT non valido', userError);
+    return jsonResponse({ error: 'auth_required' }, 401);
+  }
+
+  let jws: unknown;
+  try {
+    const body: unknown = await req.json();
+    jws = (body as Record<string, unknown> | null)?.jws;
+  } catch (e) {
+    console.error('verify_purchase: body non JSON', e);
+    return jsonResponse({ error: 'bad_request' }, 400);
+  }
+  if (typeof jws !== 'string' || jws.length < 20 || jws.length > 20000) {
+    return jsonResponse({ error: 'bad_request' }, 400);
+  }
+
+  const environment = environmentFromJws(jws);
+  let decoded: JWSTransactionDecodedPayload;
+  try {
+    decoded = await verifierFor(environment, bundleId, appAppleId).verifyAndDecodeTransaction(jws);
+  } catch (e) {
+    // Firma non valida, catena non riconducibile alle root Apple, bundle id
+    // diverso, ambiente sbagliato: tutto qui dentro. Nessun entitlement.
+    console.error('verify_purchase: JWS rifiutato', { environment, error: String(e) });
+    return jsonResponse({ error: 'invalid_transaction' }, 403);
+  }
+
+  const tx: AppleTransaction = {
+    transactionId: decoded.transactionId ?? '',
+    originalTransactionId: decoded.originalTransactionId ?? '',
+    productId: decoded.productId ?? '',
+    bundleId: decoded.bundleId,
+    environment: typeof decoded.environment === 'string' ? decoded.environment : undefined,
+    purchaseDate: decoded.purchaseDate,
+    expiresDate: decoded.expiresDate,
+    revocationDate: decoded.revocationDate,
+    revocationReason: typeof decoded.revocationReason === 'number' ? decoded.revocationReason : undefined,
+    signedDate: decoded.signedDate,
+    appAccountToken: decoded.appAccountToken,
+  };
+
+  const now = Date.now();
+  const mapped = entitlementFromTransaction(tx, userId, now);
+  if (!mapped.ok) {
+    console.error('verify_purchase: transazione scartata', { reason: mapped.error, productId: tx.productId });
+    return jsonResponse({ error: mapped.error }, 403);
+  }
+  const e: EntitlementUpsert = mapped.value;
+
+  const admin = createClient(supabaseUrl, serviceRoleKey);
+  const { error: rpcError } = await admin.rpc('upsert_entitlement', {
+    p_original_transaction_id: e.originalTransactionId,
+    p_user_id: e.userId,
+    p_product_id: e.productId,
+    p_environment: e.environment,
+    p_purchased_at: e.purchasedAt,
+    p_expires_at: e.expiresAt,
+    p_revoked_at: e.revokedAt,
+    p_auto_renew: e.autoRenew,
+    p_latest_transaction_id: e.latestTransactionId,
+    p_latest_signed_date: e.latestSignedDate,
+  });
+  if (rpcError) {
+    if (rpcError.message.includes('entitlement_owned_by_other_user')) {
+      // Stesso abbonamento Apple, altro account Kite: non è un errore
+      // tecnico, è la regola anti-condivisione di E10.11.
+      console.error('verify_purchase: abbonamento già legato a un altro utente', {
+        originalTransactionId: e.originalTransactionId,
+      });
+      return jsonResponse({ error: 'already_linked' }, 409);
+    }
+    console.error('verify_purchase: upsert fallito', rpcError);
+    return jsonResponse({ error: 'server' }, 500);
+  }
+
+  return jsonResponse({
+    active: isActiveAt(e, now),
+    productId: e.productId,
+    expiresAt: e.expiresAt,
+    environment: e.environment,
+    originalTransactionId: e.originalTransactionId,
+  }, 200);
+});
