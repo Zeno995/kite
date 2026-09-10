@@ -1,11 +1,13 @@
 import Flutter
 import UIKit
+import UserNotifications
 import WatchConnectivity
 import os.log
 
 // `OSLog`/`os_log` (non `Logger`, che richiede iOS 14+) perché
 // `IPHONEOS_DEPLOYMENT_TARGET` del target Runner è 13.0 (project.pbxproj).
 private let watchSyncLog = OSLog(subsystem: "com.enzocorsiero.kite", category: "WatchSync")
+private let pushLog = OSLog(subsystem: "com.enzocorsiero.kite", category: "Push")
 
 /// Bridge iOS → Dart per la sync dal watch. API verificate sugli header SDK
 /// correnti prima di scrivere questo file (stesso approccio dei task
@@ -48,6 +50,15 @@ private let watchSyncLog = OSLog(subsystem: "com.enzocorsiero.kite", category: "
   /// (mai nel solo temp file di sistema, vedi sopra) e verrà drenato non
   /// appena il canale diventa disponibile.
   private var watchChannel: FlutterMethodChannel?
+
+  /// Canale app-level per le notifiche push. Come `watchChannel`, esiste
+  /// solo da quando l'engine implicito e' pronto.
+  private var pushChannel: FlutterMethodChannel?
+
+  /// Completion in attesa del device token APNs: `registerForRemoteNotifications`
+  /// e' asincrona e risponde su uno dei due delegate di registrazione.
+  /// Letto/scritto solo sul main thread, come `inboxDeliveryInFlight`.
+  private var pendingTokenReplies: [FlutterResult] = []
 
   /// C1: canale app-level per lo stato `WCSession`. Creato insieme a
   /// `watchChannel`, sullo stesso binary messenger.
@@ -115,6 +126,59 @@ private let watchSyncLog = OSLog(subsystem: "com.enzocorsiero.kite", category: "
     }
     watchChannel = channel
     installWatchStatusChannel(engineBridge)
+
+    let push = FlutterMethodChannel(
+      name: "kite/push",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    push.setMethodCallHandler { [weak self] call, result in
+      self?.handlePushCall(call, result: result)
+    }
+    pushChannel = push
+    UNUserNotificationCenter.current().delegate = self
+  }
+
+  override func application(
+    _ application: UIApplication,
+    didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+  ) {
+    let token = deviceToken.map { String(format: "%02x", $0) }.joined()
+    flushTokenReplies(token: token)
+  }
+
+  override func application(
+    _ application: UIApplication,
+    didFailToRegisterForRemoteNotificationsWithError error: Error
+  ) {
+    os_log("push: registrazione APNs fallita: %{public}@",
+           log: pushLog, type: .error, error.localizedDescription)
+    flushTokenReplies(token: nil)
+  }
+
+  /// Un alert vento serve anche con l'app aperta (si sta guardando la
+  /// pagina spot proprio mentre il vento sale): banner + suono anche in
+  /// foreground.
+  ///
+  /// `override` e nessun `super`: `FlutterAppDelegate` conforma gia' a
+  /// `UNUserNotificationCenterDelegate` (via `FlutterAppLifeCycleProvider`,
+  /// FlutterPlugin.h) e la sua implementazione gira sui plugin registrati —
+  /// nessuno dei quali, qui, gestisce le notifiche; senza plugin
+  /// interessati risponderebbe `[]`, cioe' nessun banner in foreground.
+  /// Chiamare `super` in aggiunta invocherebbe il completion handler due
+  /// volte. Deve stare nel corpo della classe: un override in extension
+  /// non e' ammesso.
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    // `.banner` esiste da iOS 14, il target Runner e' iOS 13 (vedi il
+    // commento su `OSLog` in cima al file): sotto, l'equivalente e'
+    // `.alert`.
+    if #available(iOS 14.0, *) {
+      completionHandler([.banner, .sound])
+    } else {
+      completionHandler([.alert, .sound])
+    }
   }
 
   // N154: nessun override di `applicationDidBecomeActive` — con
@@ -404,6 +468,64 @@ extension AppDelegate {
     DispatchQueue.main.async { [weak self] in
       guard let self, self.watchStatusDartReady, let channel = self.watchStatusChannel else { return }
       channel.invokeMethod("watchStatusChanged", arguments: snapshot.asDictionary)
+    }
+  }
+}
+
+// MARK: - Push notifications (APNs diretto, nessun SDK)
+
+extension AppDelegate {
+  /// `sandbox` sui build firmati con entitlements di sviluppo,
+  /// `production` altrimenti: e' il valore che decide a quale host APNs il
+  /// server deve parlare, quindi lo dichiara il dispositivo invece di farlo
+  /// indovinare alla Edge Function.
+  fileprivate var apsEnvironment: String {
+    #if DEBUG
+    return "sandbox"
+    #else
+    return "production"
+    #endif
+  }
+
+  fileprivate func handlePushCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "requestAuthorization":
+      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in
+        if let error {
+          os_log("push: requestAuthorization fallita: %{public}@",
+                 log: pushLog, type: .error, error.localizedDescription)
+        }
+        DispatchQueue.main.async {
+          guard granted else {
+            result(["permission": "denied", "token": nil, "environment": self.apsEnvironment])
+            return
+          }
+          self.pendingTokenReplies.append(result)
+          UIApplication.shared.registerForRemoteNotifications()
+        }
+      }
+    case "currentRegistration":
+      UNUserNotificationCenter.current().getNotificationSettings { settings in
+        DispatchQueue.main.async {
+          guard settings.authorizationStatus == .authorized else {
+            result(["permission": "denied", "token": nil, "environment": self.apsEnvironment])
+            return
+          }
+          self.pendingTokenReplies.append(result)
+          UIApplication.shared.registerForRemoteNotifications()
+        }
+      }
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  fileprivate func flushTokenReplies(token: String?) {
+    let replies = pendingTokenReplies
+    pendingTokenReplies.removeAll()
+    let permission = token == nil ? "denied" : "granted"
+    for reply in replies {
+      reply(["permission": permission, "token": token, "environment": apsEnvironment])
     }
   }
 }

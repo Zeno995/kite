@@ -3,6 +3,8 @@
 // `deno test`. index.ts orchestra revoca Apple → Storage → auth.users.
 // Stessa divisione di `weather/lib.ts`.
 
+import { signEs256Jwt } from '../_shared/es256.ts';
+
 export interface StorageTarget {
   bucket: string;
   prefix: string;
@@ -104,55 +106,18 @@ export function appleClientSecretClaims(input: AppleSecretInput): AppleClaims {
   };
 }
 
-export function base64Url(bytes: Uint8Array): string {
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-/// Il .p8 di Apple è un PKCS#8 PEM. `supabase secrets set` conserva gli a
-/// capo, ma copiato da un `.env` può arrivare con `\n` letterali: entrambe
-/// le forme devono funzionare, o la revoca fallisce solo in produzione.
-export function pemToPkcs8(pem: string): Uint8Array {
-  const body = pem
-    .replace(/\\n/g, '\n')
-    .replace(/-----BEGIN [A-Z ]+-----/g, '')
-    .replace(/-----END [A-Z ]+-----/g, '')
-    .replace(/\s+/g, '');
-  if (body.length === 0) throw new Error('APPLE_PRIVATE_KEY vuota o non in formato PEM');
-  // Il padding viene ricalcolato invece che dato per buono: passando per un
-  // `.env`, una shell o un copia-incolla il `=` finale può sparire o
-  // moltiplicarsi, e `atob` rifiuta entrambe le forme.
-  const unpadded = body.replace(/=+$/, '');
-  const binary = atob(unpadded + '='.repeat((4 - (unpadded.length % 4)) % 4));
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
+/// PEM/base64url/firma ES256 vivono in `_shared/es256.ts`: li usa anche la
+/// Edge Function `push` (E10.7, token APNs). Ri-esportati qui perché sono
+/// parte del contratto di questo modulo (index.ts e lib_test.ts li
+/// importano da './lib.ts').
+export { base64Url, pemToPkcs8 } from '../_shared/es256.ts';
 
 export async function signAppleClientSecret(input: AppleSecretInput): Promise<string> {
-  const header = { alg: 'ES256', kid: input.keyId, typ: 'JWT' };
-  const claims = appleClientSecretClaims(input);
-  const encoder = new TextEncoder();
-  const signingInput =
-    `${base64Url(encoder.encode(JSON.stringify(header)))}.` +
-    `${base64Url(encoder.encode(JSON.stringify(claims)))}`;
-  // La copia non è un vezzo: TypeScript 5.7 tipizza `Uint8Array` su
-  // `ArrayBufferLike`, che non soddisfa il `BufferSource` di `importKey`;
-  // ricostruirla dà un `Uint8Array<ArrayBuffer>` senza `as` di comodo.
-  const pkcs8 = new Uint8Array(pemToPkcs8(input.privateKeyPem));
-  const key = await crypto.subtle.importKey(
-    'pkcs8',
-    pkcs8,
-    { name: 'ECDSA', namedCurve: 'P-256' },
-    false,
-    ['sign'],
-  );
-  // WebCrypto produce già r||s (64 byte), il formato che JWS ES256 richiede.
-  const signature = new Uint8Array(
-    await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, encoder.encode(signingInput)),
-  );
-  return `${signingInput}.${base64Url(signature)}`;
+  return await signEs256Jwt({
+    header: { alg: 'ES256', kid: input.keyId, typ: 'JWT' },
+    claims: appleClientSecretClaims(input),
+    privateKeyPem: input.privateKeyPem,
+  });
 }
 
 export const APPLE_TOKEN_URL = 'https://appleid.apple.com/auth/token';

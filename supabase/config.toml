@@ -436,3 +436,9 @@ verify_jwt = true
 # non c'è alcun percorso anonimo legittimo.
 [functions.verify_purchase]
 verify_jwt = true
+
+# La function `push` non è chiamata dai client: l'autorizzazione è il
+# secret PUSH_CRON_SECRET nell'header `x-push-secret` (vedi index.ts), non
+# il JWT dell'utente.
+[functions.push]
+verify_jwt = false
