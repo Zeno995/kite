@@ -230,9 +230,20 @@ class _ConsentCheck extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // N281 (fix round 1): senza `excludeSemantics` la label del nodo e il
+    // `Text(label)` figlio si concatenano — qui sono la STESSA stringa,
+    // quindi VoiceOver leggerebbe due volte di fila l'intera frase di
+    // consenso/età. `excludeSemantics` scarta anche l'azione dell'InkWell
+    // figlio: l'`onTap` va ridichiarata qui (regola valida in tutto il
+    // repo, vedi `SpokenAs` e `KiteToggle`). Nessun `button: true`: con
+    // `checked` il nodo è una casella di spunta (come il `Checkbox` di
+    // Flutter, che non si dichiara bottone), e VoiceOver deve poter dire
+    // "selezionata"/"non selezionata", non "bottone".
     return Semantics(
       checked: value,
       label: label,
+      onTap: () => onChanged(!value),
+      excludeSemantics: true,
       child: InkWell(
         key: const ValueKey('login-consent-check'),
         onTap: () => onChanged(!value),

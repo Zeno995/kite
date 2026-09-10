@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/providers.dart';
@@ -533,5 +534,54 @@ void main() {
 
       expect(prefs.shareOnboardingProfile, isFalse);
     });
+
+    testWidgets(
+      'N281 (fix round 1): la casella di consenso si annuncia una volta sola, come casella spuntabile',
+      (tester) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        final KitePreferences prefs = await _prefsWith({});
+        await tester.pumpWidget(
+          _harness(
+            overrides: [
+              preferencesProvider.overrideWithValue(prefs),
+              authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient())),
+            ],
+            onResult: (_) {},
+          ),
+        );
+        await tester.tap(find.text('trigger'));
+        await tester.pumpAndSettle();
+
+        final Finder check = find.byKey(const ValueKey('login-consent-check'));
+        SemanticsNode node = tester.getSemantics(check);
+
+        // Il difetto: `Semantics(label: X, child: Text(X))` senza
+        // `excludeSemantics` concatena label e contenuto del figlio, quindi
+        // l'intera frase di consenso/età veniva letta due volte di fila.
+        expect(node.label, l10n.loginConsentLabel);
+        // Il separatore che Flutter usa concatenando è '\n', non uno
+        // spazio: si conta la frase, non si cerca una spaziatura.
+        expect(l10n.loginConsentLabel.allMatches(node.label).length, 1);
+        expect(
+          node,
+          isSemantics(
+            hasCheckedState: true,
+            isChecked: false,
+            hasTapAction: true,
+            // Casella, non bottone: VoiceOver deve dire "non selezionata".
+            isButton: false,
+          ),
+        );
+
+        // `excludeSemantics` scarta l'azione dell'InkWell figlio: quella
+        // ridichiarata sul nodo deve funzionare davvero.
+        tester.semantics.tap(find.semantics.byLabel(l10n.loginConsentLabel));
+        await tester.pump();
+        node = tester.getSemantics(check);
+        expect(node.label, l10n.loginConsentLabel);
+        expect(node, isSemantics(hasCheckedState: true, isChecked: true, hasTapAction: true));
+        handle.dispose();
+      },
+    );
   });
 }
