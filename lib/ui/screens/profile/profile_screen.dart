@@ -99,6 +99,7 @@ import '../../foundation/widgets/preview_banner.dart';
 import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
+import '../alerts/wind_alerts_screen.dart' show kWindAlertsSubtitle, kWindAlertsTitle;
 import 'delete_account_sheet.dart';
 
 /// Footer: solo affermazioni vere — le sessioni vivono nel DB locale (nessun
@@ -1483,6 +1484,13 @@ class _SettingsCard extends ConsumerWidget {
         label: l10n.profileSettingsTolerance,
         subtitle: l10n.profileToleranceSubtitle,
         onTap: () => _showToleranceSheet(context, colors),
+      ),
+      _SettingsRow(
+        key: const ValueKey('profile-alerts-row'),
+        colors: colors,
+        label: kWindAlertsTitle,
+        subtitle: kWindAlertsSubtitle,
+        onTap: () => context.push(KiteRoutes.alerts),
       ),
       _SettingsRow(
         key: const ValueKey('profile-export-row'),

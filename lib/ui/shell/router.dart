@@ -16,6 +16,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/kite_log.dart';
 import '../../data/providers.dart';
+import '../screens/alerts/wind_alerts_screen.dart';
 import '../screens/coach/coach_chat_screen.dart';
 import '../screens/coach/coach_screen.dart';
 import '../screens/feed/feed_screen.dart';
@@ -53,6 +54,10 @@ abstract final class KiteRoutes {
   static const String blockedUsers = '/profile/blocked';
   static const String leaderboard = '/leaderboard';
   static const String gear = '/gear';
+
+  /// Elenco degli alert vento (E10.8): si arriva dalle impostazioni del
+  /// profilo, si crea un alert dalla pagina di uno spot.
+  static const String alerts = '/alerts';
   static const String paywall = '/paywall';
 
   /// `id` — session id (`Sessions.id`).
@@ -201,6 +206,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: KiteRoutes.gear,
         builder: (context, state) => const GearScreen(),
+      ),
+      GoRoute(
+        path: KiteRoutes.alerts,
+        builder: (context, state) => const WindAlertsScreen(),
       ),
       // Not one of the tab branches — reached from the Coach screen's
       // "ASK THE COACH" CTA (ui-spec 8.1 → 8.2), so it's a pushed route

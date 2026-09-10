@@ -42,6 +42,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/kite_log.dart';
+import '../../../data/alerts/wind_alert_repository.dart';
 import '../../../data/community/spot_repository.dart';
 import '../../../data/community/spot_stats_repository.dart';
 import '../../../data/community/weather_providers.dart';
@@ -62,6 +63,7 @@ import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/wind_rose.dart';
 import '../../shell/router.dart';
+import 'wind_alert_sheet.dart';
 
 /// Verbatim ODbL attribution (T11 contract) — replaces the mock's
 /// "ICON-EU + local station" forecast-provenance footnote, which described a
@@ -241,6 +243,24 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
                       weatherFailed: weatherFailed,
                       loading: weatherLoading,
                       onDayChanged: (int i) => setState(() => _dayIndex = i),
+                    ),
+                    const SizedBox(height: KiteSpacing.s3),
+                    Consumer(
+                      builder: (BuildContext context, WidgetRef ref, Widget? child) {
+                        final WindAlert? alert =
+                            ref.watch(windAlertForSpotProvider(widget.spotId)).valueOrNull;
+                        return _WindAlertRow(
+                          colors: colors,
+                          active: alert != null,
+                          minKn: alert?.minKn,
+                          onTap: () => showWindAlertSheet(
+                            context,
+                            ref,
+                            spotId: widget.spotId,
+                            spotName: spot.name,
+                          ),
+                        );
+                      },
                     ),
                     const SizedBox(height: KiteSpacing.s4),
                     _GroupRow(colors: colors, spotId: widget.spotId, spotName: spot.name),
@@ -1162,6 +1182,59 @@ class _IntelligenceUpsell extends StatelessWidget {
                   color: colors.textSecondary,
                 ),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Riga d'accesso all'alert vento: dice lo stato reale (attivo a N kt o
+/// spento), mai un interruttore che non comanda nulla.
+class _WindAlertRow extends StatelessWidget {
+  const _WindAlertRow({
+    required this.colors,
+    required this.active,
+    required this.minKn,
+    required this.onTap,
+  });
+
+  final KiteColors colors;
+  final bool active;
+  final int? minKn;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final String trailing = active ? 'DA $minKn KT' : 'ATTIVA';
+    return Semantics(
+      button: true,
+      label: kWindAlertRowLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.hairline),
+            borderRadius: BorderRadius.circular(KiteRadii.r2),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  kWindAlertRowLabel,
+                  style: TextStyle(
+                    fontFamily: 'Archivo',
+                    fontWeight: FontWeight.w500,
+                    fontSize: 13,
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+              MonoLabel(trailing, color: active ? colors.signal : colors.textTertiary),
             ],
           ),
         ),

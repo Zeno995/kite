@@ -442,3 +442,8 @@ verify_jwt = true
 # il JWT dell'utente.
 [functions.push]
 verify_jwt = false
+
+# Come `push`: chiamata solo dal cron, autorizzata dall'header
+# `x-push-secret`, mai dai client.
+[functions.wind_alerts]
+verify_jwt = false
