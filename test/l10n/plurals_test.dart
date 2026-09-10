@@ -42,6 +42,12 @@ void main() {
       expect(it.sessionAllJumps(31), 'TUTTI I 31 SALTI');
       expect(it.sessionAllJumps(1), 'TUTTO 1 SALTO');
     });
+    test('history trend chart caption (E10.5)', () {
+      expect(en.trendChartCaption('Max height', 1), 'Max height · last session');
+      expect(en.trendChartCaption('Max height', 8), 'Max height · last 8');
+      expect(it.trendChartCaption('Max altezza', 1), 'Max altezza · ultima sessione');
+      expect(it.trendChartCaption('Max altezza', 8), 'Max altezza · ultime 8');
+    });
   });
 
   group('enum labels come from the ARB, not enum.name (N29)', () {

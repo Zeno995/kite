@@ -1022,12 +1022,6 @@ abstract class AppLocalizations {
   /// **'DELETE'**
   String get historyDeleteSwipeCaption;
 
-  /// Header of the max-height chart, caption style: already uppercase. {n} is how many sessions are charted.
-  ///
-  /// In en, this message translates to:
-  /// **'MAX HEIGHT · LAST {n}'**
-  String historyMaxHeightCaption(int n);
-
   /// All-time personal best badge on the chart card. {value} is already formatted with the rider's units.
   ///
   /// In en, this message translates to:
@@ -1039,12 +1033,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{delta} · PB {value}'**
   String historyPbBadgeWithDelta(String delta, String value);
-
-  /// No description provided for @historyNoJumpData.
-  ///
-  /// In en, this message translates to:
-  /// **'No jump data in this period'**
-  String get historyNoJumpData;
 
   /// No description provided for @sessionUnnamedSpot.
   ///
@@ -3785,6 +3773,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Publish them on my profile'**
   String get loginShareToggleLabel;
+
+  /// Metric chip above the History trend chart, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'HEIGHT'**
+  String get trendMetricHeightChip;
+
+  /// Metric chip above the History trend chart, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'AIRTIME'**
+  String get trendMetricAirtimeChip;
+
+  /// Metric chip above the History trend chart, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'SPEED'**
+  String get trendMetricSpeedChip;
+
+  /// Metric chip above the History trend chart, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'FOIL %'**
+  String get trendMetricFoilChip;
+
+  /// Metric chip above the History trend chart, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'PUMP'**
+  String get trendMetricPumpChip;
+
+  /// Metric chip above the History trend chart, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'GYBE'**
+  String get trendMetricGybeChip;
+
+  /// Natural-case title of the max jump height trend.
+  ///
+  /// In en, this message translates to:
+  /// **'Max height'**
+  String get trendMetricHeightTitle;
+
+  /// Natural-case title of the longest airtime trend.
+  ///
+  /// In en, this message translates to:
+  /// **'Max airtime'**
+  String get trendMetricAirtimeTitle;
+
+  /// Natural-case title of the top speed trend.
+  ///
+  /// In en, this message translates to:
+  /// **'Top speed'**
+  String get trendMetricSpeedTitle;
+
+  /// Natural-case title of the share-of-time-on-foil trend.
+  ///
+  /// In en, this message translates to:
+  /// **'Foil time'**
+  String get trendMetricFoilTitle;
+
+  /// Natural-case title of the pumps-per-minute trend.
+  ///
+  /// In en, this message translates to:
+  /// **'Pumps per minute'**
+  String get trendMetricPumpTitle;
+
+  /// Natural-case title of the gybe success-rate trend.
+  ///
+  /// In en, this message translates to:
+  /// **'Gybes landed'**
+  String get trendMetricGybeTitle;
+
+  /// Header of the trend chart card: metric title + how many sessions are plotted.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} · {n, plural, =1{last session} other{last {n}}}'**
+  String trendChartCaption(String title, int n);
+
+  /// Shown instead of the chart when no session in the period has a value for the selected metric.
+  ///
+  /// In en, this message translates to:
+  /// **'No data for this metric in this period'**
+  String get trendNoDataForMetric;
+
+  /// Premium metric chip for a free rider: the chip label plus the Kite Pro marker.
+  ///
+  /// In en, this message translates to:
+  /// **'{label} ✦'**
+  String trendLockedChip(String label);
+
+  /// Accessible name of a locked metric chip: says out loud why it is locked.
+  ///
+  /// In en, this message translates to:
+  /// **'{label} — Kite Pro'**
+  String trendLockedChipA11y(String label);
+
+  /// Mono label on the deep-trends upsell card, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'KITE PRO'**
+  String get trendProLabel;
+
+  /// Title of the upsell card shown to a free rider under the History chart.
+  ///
+  /// In en, this message translates to:
+  /// **'Deep trends with Kite Pro'**
+  String get trendUpsellTitle;
+
+  /// Body of the deep-trends upsell card: what the premium trends actually add.
+  ///
+  /// In en, this message translates to:
+  /// **'Airtime, speed, foil, pump and gybes over time, your best at every spot and the story of your records.'**
+  String get trendUpsellBody;
+
+  /// Title of the premium per-spot breakdown card.
+  ///
+  /// In en, this message translates to:
+  /// **'Best by spot'**
+  String get trendSpotBreakdownTitle;
+
+  /// Title of the premium personal-best timeline card.
+  ///
+  /// In en, this message translates to:
+  /// **'Your PBs over time'**
+  String get trendPbTimelineTitle;
 }
 
 class _AppLocalizationsDelegate

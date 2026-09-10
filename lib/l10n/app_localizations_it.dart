@@ -625,11 +625,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get historyDeleteSwipeCaption => 'ELIMINA';
 
   @override
-  String historyMaxHeightCaption(int n) {
-    return 'ALTEZZA MAX · ULTIME $n';
-  }
-
-  @override
   String historyPbBadge(String value) {
     return 'PB $value';
   }
@@ -638,9 +633,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String historyPbBadgeWithDelta(String delta, String value) {
     return '$delta · PB $value';
   }
-
-  @override
-  String get historyNoJumpData => 'Nessun dato sui salti in questo periodo';
 
   @override
   String get sessionUnnamedSpot => 'Spot senza nome';
@@ -2258,4 +2250,81 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get loginShareToggleLabel => 'Pubblicali sul mio profilo';
+
+  @override
+  String get trendMetricHeightChip => 'ALTEZZA';
+
+  @override
+  String get trendMetricAirtimeChip => 'AIRTIME';
+
+  @override
+  String get trendMetricSpeedChip => 'VELOCITÀ';
+
+  @override
+  String get trendMetricFoilChip => 'FOIL %';
+
+  @override
+  String get trendMetricPumpChip => 'PUMP';
+
+  @override
+  String get trendMetricGybeChip => 'GYBE';
+
+  @override
+  String get trendMetricHeightTitle => 'Max altezza';
+
+  @override
+  String get trendMetricAirtimeTitle => 'Max airtime';
+
+  @override
+  String get trendMetricSpeedTitle => 'Top speed';
+
+  @override
+  String get trendMetricFoilTitle => 'Tempo in foil';
+
+  @override
+  String get trendMetricPumpTitle => 'Pump al minuto';
+
+  @override
+  String get trendMetricGybeTitle => 'Gybe riusciti';
+
+  @override
+  String trendChartCaption(String title, int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'ultime $n',
+      one: 'ultima sessione',
+    );
+    return '$title · $_temp0';
+  }
+
+  @override
+  String get trendNoDataForMetric =>
+      'Nessun dato per questa metrica nel periodo';
+
+  @override
+  String trendLockedChip(String label) {
+    return '$label ✦';
+  }
+
+  @override
+  String trendLockedChipA11y(String label) {
+    return '$label — Kite Pro';
+  }
+
+  @override
+  String get trendProLabel => 'KITE PRO';
+
+  @override
+  String get trendUpsellTitle => 'Trend avanzati con Kite Pro';
+
+  @override
+  String get trendUpsellBody =>
+      'Airtime, velocità, foil, pump e gybe nel tempo, il meglio per ogni spot e la storia dei tuoi record.';
+
+  @override
+  String get trendSpotBreakdownTitle => 'Best per spot';
+
+  @override
+  String get trendPbTimelineTitle => 'I tuoi PB nel tempo';
 }

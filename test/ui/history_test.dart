@@ -4,7 +4,9 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:kite/data/db.dart';
+import 'package:kite/data/iap/iap_providers.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/session_providers.dart';
 import 'package:kite/domain/jump.dart';
@@ -19,6 +21,7 @@ import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/tokens.dart';
 import 'package:kite/ui/foundation/widgets/spark_arc.dart';
 import 'package:kite/ui/screens/history/history_screen.dart';
+import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/pump_localized.dart';
@@ -38,6 +41,7 @@ Future<Widget> _appWith(
   KiteDb db, {
   List<Override> extraOverrides = const [],
   Locale locale = const Locale('en'),
+  bool premium = false,
 }) async {
   SharedPreferences.setMockInitialValues(const {});
   final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
@@ -48,7 +52,43 @@ Future<Widget> _appWith(
     overrides: [
       kiteDbProvider.overrideWithValue(db),
       preferencesProvider.overrideWithValue(prefs),
+      premiumEntitlementProvider.overrideWith((ref) async => premium),
       ...extraOverrides,
+    ],
+  );
+}
+
+/// Variante con router per il solo test della chip bloccata: `context.push`
+/// richiede un `GoRouter` nell'albero (stessa ragione documentata da
+/// `_wrapWithRouter` in `coach_test.dart`). La rotta del paywall monta un
+/// segnaposto: qui conta che il tap navighi, non che cosa disegni il
+/// paywall.
+Future<Widget> _appWithRouter(KiteDb db) async {
+  SharedPreferences.setMockInitialValues(const {});
+  final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
+  final GoRouter router = GoRouter(
+    initialLocation: '/',
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (BuildContext context, GoRouterState state) =>
+            const HistoryScreen(),
+      ),
+      GoRoute(
+        path: KiteRoutes.paywall,
+        builder: (BuildContext context, GoRouterState state) =>
+            const Scaffold(body: Center(child: Text('PAYWALL'))),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  return localizedRouterApp(
+    routerConfig: router,
+    theme: kiteDarkTheme,
+    overrides: [
+      kiteDbProvider.overrideWithValue(db),
+      preferencesProvider.overrideWithValue(prefs),
+      premiumEntitlementProvider.overrideWith((ref) async => false),
     ],
   );
 }
@@ -188,8 +228,12 @@ void main() {
     // Ordine della lista: intestazione del mese corrente, le sue 3 sessioni
     // (dalla più recente), poi l'intestazione del mese di 45 giorni fa e la
     // sua unica sessione. Si scorre riga per riga perché sotto la lista
-    // pigra le righe in fondo non esistono finché non entrano in viewport.
+    // pigra le righe in fondo non esistono finché non entrano in viewport —
+    // e da E10.5 la prima riga sta già sotto il blocco trend (chip metrica,
+    // grafico, delta tile, upsell), quindi anche lei va raggiunta.
+    await _scrollTo(tester, find.text(KiteFormat.monthYear(const Locale('en'), now)));
     expect(find.text(KiteFormat.monthYear(const Locale('en'), now)), findsOneWidget);
+    await _scrollTo(tester, find.byKey(const ValueKey('history-row-pb-session')));
     expect(find.byKey(const ValueKey('history-row-pb-session')), findsOneWidget);
     await _scrollTo(
       tester,
@@ -220,6 +264,7 @@ void main() {
     // Il nome del mese italiano differisce da quello inglese per tutti e 12
     // i mesi, quindi la presenza dell'uno e l'assenza dell'altro provano che
     // l'intestazione segue davvero la lingua e non una lista fissa in EN.
+    await _scrollTo(tester, find.text(KiteFormat.monthYear(const Locale('it'), now)));
     expect(find.text(KiteFormat.monthYear(const Locale('it'), now)), findsOneWidget);
     expect(find.text(KiteFormat.monthYear(const Locale('en'), now)), findsNothing);
 
@@ -231,6 +276,7 @@ void main() {
     await tester.pumpWidget(await _appWith(db));
     await tester.pumpAndSettle();
 
+    await _scrollTo(tester, find.byKey(const ValueKey('history-row-pb-session')));
     expect(find.text('8.42'), findsOneWidget);
     expect(find.text('M · PB'), findsOneWidget);
 
@@ -250,6 +296,7 @@ void main() {
     );
     // Lista pigra: si legge una riga alla volta, scorrendo nell'ordine in cui
     // compaiono (pb → no-jump → second-wing).
+    await _scrollTo(tester, find.byKey(const ValueKey('history-row-pb-session')));
     expect(arcIn('pb-session').apexScale, 1.0);
     await _scrollTo(
       tester,
@@ -273,11 +320,11 @@ void main() {
       await tester.pumpWidget(await _appWith(db));
       await tester.pumpAndSettle();
 
-      expect(find.text('NO JUMPS'), findsOneWidget);
-
       final Finder rowFinder = find.byKey(
         const ValueKey('history-row-no-jump-session'),
       );
+      await _scrollTo(tester, rowFinder);
+      expect(find.text('NO JUMPS'), findsOneWidget);
       expect(rowFinder, findsOneWidget);
 
       // Nessun Opacity avvolge più l'intera riga…
@@ -338,15 +385,22 @@ void main() {
     },
   );
 
-  testWidgets('chart card renders the +% · PB badge', (tester) async {
+  testWidgets('la card trend mostra titolo, variazione e PB reali', (tester) async {
     await seedFixtures();
     await tester.pumpWidget(await _appWith(db));
     await tester.pumpAndSettle();
 
-    // pb-session (8.42 M) and second-wing-session (5.5 M) both land inside
-    // the default MONTH window, so the chart plots both and the badge
-    // reflects the real all-time PB (8.42).
-    expect(find.textContaining('PB 8.42'), findsOneWidget);
+    // pb-session (8.42 M) e second-wing-session (5.5 M) sono entrambe nella
+    // finestra MONTH: la serie va da 5.5 a 8.42 (+53%) e il PB è quello
+    // reale di sempre.
+    expect(
+      find.text(_en.trendChartCaption(_en.trendMetricHeightTitle, 2)),
+      findsOneWidget,
+    );
+    expect(
+      find.text(_en.historyPbBadgeWithDelta('+53%', '8.42')),
+      findsOneWidget,
+    );
 
     await _settle(tester);
   });
@@ -380,6 +434,10 @@ void main() {
       await tester.tap(find.text('SEASON'));
       await tester.pumpAndSettle();
 
+      await _scrollTo(
+        tester,
+        find.byKey(const ValueKey('history-row-season-recent-session')),
+      );
       expect(
         find.byKey(const ValueKey('history-row-season-recent-session')),
         findsOneWidget,
@@ -391,9 +449,17 @@ void main() {
 
       // Same 200-day-old session reappears once the window widens to ALL
       // TIME — proves it's genuinely filtered by SEASON's cutoff, not
-      // missing from the DB/list entirely.
+      // missing from the DB/list entirely. Lo scroll precedente ha portato
+      // il segmentato fuori dal viewport: va riportato a schermo prima del
+      // tap.
+      await tester.ensureVisible(find.text('ALL TIME'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('ALL TIME'));
       await tester.pumpAndSettle();
+      await _scrollTo(
+        tester,
+        find.byKey(const ValueKey('history-row-season-old-session')),
+      );
       expect(
         find.byKey(const ValueKey('history-row-season-old-session')),
         findsOneWidget,
@@ -435,14 +501,16 @@ void main() {
       await tester.tap(find.text('ALL TIME'));
       await tester.pumpAndSettle();
 
-      expect(find.text('DECEMBER 2024'), findsOneWidget);
+      await _scrollTo(tester, find.text('JANUARY 2025'));
       expect(find.text('JANUARY 2025'), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('history-row-december-session')),
+        find.byKey(const ValueKey('history-row-january-session')),
         findsOneWidget,
       );
+      await _scrollTo(tester, find.text('DECEMBER 2024'));
+      expect(find.text('DECEMBER 2024'), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('history-row-january-session')),
+        find.byKey(const ValueKey('history-row-december-session')),
         findsOneWidget,
       );
 
@@ -519,6 +587,7 @@ void main() {
     await tester.pumpWidget(await _appWith(db));
     await tester.pumpAndSettle();
 
+    await _scrollTo(tester, find.byKey(const ValueKey('history-dismiss-a')));
     await tester.drag(find.byKey(const ValueKey('history-dismiss-a')), const Offset(-500, 0));
     await tester.pumpAndSettle();
     await tester.tap(find.text(_en.commonDelete));
@@ -644,10 +713,93 @@ void main() {
       await tester.tap(find.text('SEASON'));
       await tester.pumpAndSettle();
 
+      await _scrollTo(
+        tester,
+        find.byKey(const ValueKey('history-row-edge-session')),
+      );
       expect(
         find.byKey(const ValueKey('history-row-edge-session')),
         findsOneWidget,
       );
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets('utente gratis: chip premium bloccate e card di upsell', (tester) async {
+    await seedFixtures();
+    await tester.pumpWidget(await _appWith(db));
+    await tester.pumpAndSettle();
+
+    // La chip dell'altezza è libera; le altre cinque portano il marcatore.
+    expect(find.text(_en.trendMetricHeightChip), findsOneWidget);
+    expect(
+      find.text(_en.trendLockedChip(_en.trendMetricSpeedChip)),
+      findsOneWidget,
+    );
+    expect(find.text(_en.trendMetricSpeedChip), findsNothing);
+    expect(find.text(_en.trendUpsellTitle), findsOneWidget);
+    expect(find.text(_en.trendSpotBreakdownTitle), findsNothing);
+    expect(find.text(_en.trendPbTimelineTitle), findsNothing);
+    expect(
+      find.text(_en.trendChartCaption(_en.trendMetricHeightTitle, 2)),
+      findsOneWidget,
+    );
+
+    await _settle(tester);
+  });
+
+  testWidgets('utente gratis: la chip bloccata apre il paywall', (tester) async {
+    await seedFixtures();
+    await tester.pumpWidget(await _appWithRouter(db));
+    await tester.pumpAndSettle();
+
+    final Finder lockedChip =
+        find.text(_en.trendLockedChip(_en.trendMetricSpeedChip));
+    await tester.ensureVisible(lockedChip);
+    await tester.tap(lockedChip);
+    await tester.pumpAndSettle();
+
+    // Il router finto monta un segnaposto sulla route del paywall: qui conta
+    // che il tap navighi invece di cambiare metrica.
+    expect(find.text('PAYWALL'), findsOneWidget);
+
+    await _settle(tester);
+  });
+
+  testWidgets(
+    'utente Pro: cambia metrica, vede breakdown per spot e timeline PB',
+    (tester) async {
+      await seedFixtures();
+      await tester.pumpWidget(await _appWith(db, premium: true));
+      await tester.pumpAndSettle();
+
+      expect(find.text(_en.trendUpsellTitle), findsNothing);
+      expect(find.text(_en.trendSpotBreakdownTitle), findsOneWidget);
+      expect(find.text(_en.trendPbTimelineTitle), findsOneWidget);
+
+      await tester.tap(find.text(_en.trendMetricSpeedChip));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(_en.trendChartCaption(_en.trendMetricSpeedTitle, 3)),
+        findsOneWidget,
+      );
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'metrica senza dati: il grafico dice che non ce ne sono, non disegna zeri',
+    (tester) async {
+      await seedFixtures();
+      await tester.pumpWidget(await _appWith(db, premium: true));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(_en.trendMetricGybeChip));
+      await tester.pumpAndSettle();
+
+      expect(find.text(_en.trendNoDataForMetric), findsOneWidget);
 
       await _settle(tester);
     },

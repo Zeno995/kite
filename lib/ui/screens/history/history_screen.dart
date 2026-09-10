@@ -30,14 +30,24 @@
 /// Filter icon button (top-right, `KiteIcon.filter`) is visual only per the
 /// task brief — no filter sheet exists yet; documented here rather than
 /// wired to a no-op just to look interactive.
+///
+/// Trend avanzati (E10.5): sopra il grafico c'è la riga di chip metrica
+/// (`data/trends_providers.dart`'s `TrendMetric`). ALTEZZA è gratis — è il
+/// grafico che questa schermata ha sempre avuto; le altre cinque, il
+/// breakdown per spot e la timeline dei PB richiedono l'entitlement
+/// (`premiumEntitlementProvider`) e per l'utente gratis diventano una chip
+/// bloccata che porta al paywall. Nessuna parte dello *storico* è a
+/// pagamento: log, segmentato di periodo e delta tile restano invariati.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../data/iap/iap_providers.dart';
 import '../../../data/providers.dart';
 import '../../../data/session_providers.dart';
+import '../../../data/trends_providers.dart';
 import '../../../domain/jump.dart';
 import '../../../domain/sport.dart';
 import '../../../domain/units.dart';
@@ -71,6 +81,10 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   /// Default MONTH — matches the mockup's pre-selected segment.
   _Period _period = _Period.month;
 
+  /// Default altezza: l'unica metrica gratis, quindi l'unica che ogni utente
+  /// può davvero vedere al primo frame.
+  TrendMetric _metric = TrendMetric.maxHeight;
+
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = context.kiteColors;
@@ -89,28 +103,18 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       range.currentStart,
     );
 
-    // Chart window — most recent 8 (or fewer) sessions with jumps inside the
-    // selected period, chronological ascending for left-to-right plotting.
-    final List<SessionListItem> jumpedInPeriod = periodSessions
-        .where((s) => s.metrics.jumps.isNotEmpty)
-        .toList();
-    final List<SessionListItem> chartWindow = jumpedInPeriod
-        .take(8)
-        .toList()
-        .reversed
-        .toList();
-    final List<double> chartHeights = [
-      for (final s in chartWindow) _bestHeight(s)!,
-    ];
-    final List<DateTime> chartDates = [
-      for (final s in chartWindow) s.startedAt,
-    ];
-    int? pct;
-    if (chartHeights.length >= 2 && chartHeights.first != 0) {
-      pct = (((chartHeights.last - chartHeights.first) / chartHeights.first) *
-              100)
-          .round();
-    }
+    // Serie della metrica selezionata: le 8 sessioni più recenti del periodo
+    // che hanno un valore per quella metrica (le altre non valgono zero).
+    final bool premium =
+        ref.watch(premiumEntitlementProvider).valueOrNull ?? false;
+    final TrendMetric metric = premium ? _metric : TrendMetric.maxHeight;
+    final TrendSeries series = buildTrendSeries(periodSessions, metric);
+    final List<SpotTrendRow> spotRows = premium
+        ? buildSpotBreakdown(periodSessions, metric)
+        : const [];
+    final List<PbStep> pbSteps = premium
+        ? buildPbTimeline(periodSessions, metric)
+        : const [];
 
     // Delta tiles — current period vs the immediately preceding equal
     // period (ALL TIME has no "previous" window; tiles degrade to no-delta).
@@ -186,12 +190,23 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                     ),
                                   ),
                                   const SizedBox(height: KiteSpacing.s4),
-                                  _MaxHeightChartCard(
+                                  _MetricChips(
                                     colors: colors,
-                                    heights: chartHeights,
-                                    dates: chartDates,
-                                    pb: profile.bestHeightM,
-                                    pct: pct,
+                                    selected: metric,
+                                    premium: premium,
+                                    onSelect: (TrendMetric m) =>
+                                        setState(() => _metric = m),
+                                    onLocked: () =>
+                                        context.push(KiteRoutes.paywall),
+                                  ),
+                                  const SizedBox(height: KiteSpacing.s3),
+                                  _TrendChartCard(
+                                    colors: colors,
+                                    metric: metric,
+                                    series: series,
+                                    pb: metric == TrendMetric.maxHeight
+                                        ? profile.bestHeightM
+                                        : _allTimeBest(allSessions, metric),
                                   ),
                                   const SizedBox(height: KiteSpacing.s3),
                                   Row(
@@ -215,6 +230,31 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                       ),
                                     ],
                                   ),
+                                  if (!premium) ...[
+                                    const SizedBox(height: KiteSpacing.s3),
+                                    _DeepTrendsUpsell(
+                                      colors: colors,
+                                      onTap: () =>
+                                          context.push(KiteRoutes.paywall),
+                                    ),
+                                  ] else ...[
+                                    if (spotRows.isNotEmpty) ...[
+                                      const SizedBox(height: KiteSpacing.s3),
+                                      _SpotBreakdownCard(
+                                        colors: colors,
+                                        metric: metric,
+                                        rows: spotRows,
+                                      ),
+                                    ],
+                                    if (pbSteps.isNotEmpty) ...[
+                                      const SizedBox(height: KiteSpacing.s3),
+                                      _PbTimelineCard(
+                                        colors: colors,
+                                        metric: metric,
+                                        steps: pbSteps,
+                                      ),
+                                    ],
+                                  ],
                                   const SizedBox(height: KiteSpacing.s6),
                                 ],
                               ),
@@ -353,6 +393,21 @@ double? _bestHeight(SessionListItem s) {
   final List<Jump> jumps = s.metrics.jumps;
   if (jumps.isEmpty) return null;
   return jumps.map((j) => j.heightM).reduce((a, b) => a > b ? a : b);
+}
+
+/// Record di sempre su [metric], su TUTTE le sessioni locali e non sulla
+/// finestra disegnata: il badge della card dice "PB", e in questa app PB
+/// significa di sempre (`isAllTimePbProvider`). `null` quando nessuna
+/// sessione ha un valore per la metrica. Per l'altezza il valore arriva già
+/// pronto da `profileStatsProvider.bestHeightM` e questa passata non serve.
+double? _allTimeBest(List<SessionListItem> sessions, TrendMetric metric) {
+  double? best;
+  for (final SessionListItem s in sessions) {
+    final double? v = trendValueFor(s, metric);
+    if (v == null) continue;
+    if (best == null || v > best) best = v;
+  }
+  return best;
 }
 
 /// Altezza dell'apice del glifo relativa al PB (0..1); 0 senza salti o
@@ -689,43 +744,90 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-// ── Max height chart card ───────────────────────────────────────────────
+// ── Chip metrica ────────────────────────────────────────────────────────
 
-class _MaxHeightChartCard extends StatelessWidget {
-  const _MaxHeightChartCard({
+/// Le chip premium restano visibili e leggibili (l'utente deve sapere che
+/// cosa gli manca) ma marcate col simbolo Kite Pro: il tap porta al paywall
+/// invece di cambiare il grafico. È lo stesso `KiteChip` della riga metrica
+/// della classifica (ui-spec §2 "Chips & filters"), in un `Wrap` perché le
+/// sei etichette non stanno su una riga sola a schermo stretto.
+class _MetricChips extends StatelessWidget {
+  const _MetricChips({
     required this.colors,
-    required this.heights,
-    required this.dates,
-    required this.pb,
-    required this.pct,
+    required this.selected,
+    required this.premium,
+    required this.onSelect,
+    required this.onLocked,
   });
 
   final KiteColors colors;
+  final TrendMetric selected;
+  final bool premium;
+  final ValueChanged<TrendMetric> onSelect;
+  final VoidCallback onLocked;
 
-  /// Chronological ascending — same length as [dates].
-  final List<double> heights;
-  final List<DateTime> dates;
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return Wrap(
+      spacing: 6,
+      runSpacing: 0,
+      children: [
+        for (final TrendMetric metric in TrendMetric.values)
+          if (metric.isPremium && !premium)
+            KiteChip(
+              colors: colors,
+              label: l10n.trendLockedChip(metric.chipLabel(l10n)),
+              // Il marcatore è un simbolo, non una parola: lo screen reader
+              // sente perché la metrica è bloccata, non "stella nera".
+              semanticsLabel: l10n.trendLockedChipA11y(metric.chipLabel(l10n)),
+              selected: false,
+              onTap: onLocked,
+            )
+          else
+            KiteChip(
+              colors: colors,
+              label: metric.chipLabel(l10n),
+              selected: metric == selected,
+              onTap: () => onSelect(metric),
+            ),
+      ],
+    );
+  }
+}
 
-  /// All-time PB (`profileStatsProvider.bestHeightM`) — independent of the
-  /// charted window, "PB" always means all-time per the rest of the app's
-  /// convention (`isAllTimePbProvider`).
+// ── Card grafico della metrica selezionata ──────────────────────────────
+
+class _TrendChartCard extends StatelessWidget {
+  const _TrendChartCard({
+    required this.colors,
+    required this.metric,
+    required this.series,
+    required this.pb,
+  });
+
+  final KiteColors colors;
+  final TrendMetric metric;
+  final TrendSeries series;
+
+  /// Record di sempre sulla metrica, calcolato su tutte le sessioni locali
+  /// (`_allTimeBest`, o `profileStatsProvider.bestHeightM` per l'altezza) —
+  /// mai il massimo della sola finestra disegnata: "PB" significa di sempre
+  /// in tutto il resto dell'app (`isAllTimePbProvider`).
   final double? pb;
-  final int? pct;
 
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final Locale locale = Localizations.localeOf(context);
-    final bool hasData = heights.isNotEmpty;
+    final bool hasData = series.points.isNotEmpty;
+    final int? pct = series.changePct;
     String? badge;
     if (pb != null) {
-      final String pbValue = pb!.toStringAsFixed(2);
+      final String pbValue = pb!.toStringAsFixed(metric.decimals);
       badge = pct == null
           ? l10n.historyPbBadge(pbValue)
-          : l10n.historyPbBadgeWithDelta(
-              '${pct! >= 0 ? '+' : ''}$pct%',
-              pbValue,
-            );
+          : l10n.historyPbBadgeWithDelta('${pct >= 0 ? '+' : ''}$pct%', pbValue);
     }
 
     return Container(
@@ -746,7 +848,10 @@ class _MaxHeightChartCard extends StatelessWidget {
               // sulla larghezza della card — entrambi cedono e vanno a capo.
               Flexible(
                 child: MonoLabel(
-                  l10n.historyMaxHeightCaption(heights.length),
+                  l10n.trendChartCaption(
+                    metric.title(l10n),
+                    series.points.length,
+                  ),
                   uppercase: false,
                   color: colors.textTertiary,
                   maxLines: 2,
@@ -776,9 +881,12 @@ class _MaxHeightChartCard extends StatelessWidget {
             height: 96,
             child: hasData
                 ? CustomPaint(
-                    painter: _MaxHeightPainter(
-                      heights: heights,
+                    painter: _TrendPainter(
+                      values: [for (final TrendPoint p in series.points) p.value],
+                      movingAvg: series.movingAvg,
+                      unit: metric.unit,
                       lineColor: colors.signal,
+                      avgColor: colors.measure,
                       gridColor: colors.hairlineSubtle,
                       strongGridColor: colors.hairline,
                       axisLabelColor: colors.textTertiary,
@@ -789,7 +897,8 @@ class _MaxHeightChartCard extends StatelessWidget {
                   )
                 : Center(
                     child: Text(
-                      l10n.historyNoJumpData,
+                      l10n.trendNoDataForMetric,
+                      textAlign: TextAlign.center,
                       style: KiteText.note(color: colors.textTertiary),
                     ),
                   ),
@@ -800,7 +909,7 @@ class _MaxHeightChartCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  KiteFormat.dayMonth(locale, dates.first),
+                  KiteFormat.dayMonth(locale, series.points.first.date),
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
@@ -809,7 +918,7 @@ class _MaxHeightChartCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  KiteFormat.dayMonth(locale, dates.last),
+                  KiteFormat.dayMonth(locale, series.points.last.date),
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
@@ -826,28 +935,34 @@ class _MaxHeightChartCard extends StatelessWidget {
   }
 }
 
-/// Line chart — ui-spec §2 "Charts": `bg.map` plate (handled by the card
-/// above), max 3 gridlines, no legend (the line is labelled directly by the
-/// badge + axis figure). Deliberately static/immediate (no `kx-draw`
-/// animation controller) per the task brief's "keep it simple/test-safe" —
-/// a `CustomPainter` that finishes in one frame is trivial to widget-test.
-class _MaxHeightPainter extends CustomPainter {
-  const _MaxHeightPainter({
-    required this.heights,
+/// Linea del valore + linea della media mobile — ui-spec §2 "Charts":
+/// piatto `bg.map` (dalla card), max 3 gridline, nessuna legenda (la media
+/// mobile è la linea sottile ciano, la sola convenzione già usata altrove
+/// per "misura derivata"). Statico, niente animazione: un `CustomPainter`
+/// che finisce in un frame è banale da testare.
+class _TrendPainter extends CustomPainter {
+  const _TrendPainter({
+    required this.values,
+    required this.movingAvg,
+    required this.unit,
     required this.lineColor,
+    required this.avgColor,
     required this.gridColor,
     required this.strongGridColor,
     required this.axisLabelColor,
     required this.textScale,
   });
 
-  final List<double> heights;
+  final List<double> values;
+  final List<double> movingAvg;
+  final String unit;
   final Color lineColor;
+  final Color avgColor;
   final Color gridColor;
   final Color strongGridColor;
   final Color axisLabelColor;
 
-  /// Dynamic Type del contesto: `TextPainter` non lo legge da solo.
+  /// Dynamic Type del contesto: `TextPainter` non lo legge da solo (N280).
   final double textScale;
 
   static const double _padTop = 6;
@@ -855,17 +970,17 @@ class _MaxHeightPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (heights.isEmpty || size.width <= 0 || size.height <= 0) return;
+    if (values.isEmpty || size.width <= 0 || size.height <= 0) return;
 
-    final double maxV = heights.reduce((a, b) => a > b ? a : b);
+    final double maxV = values.reduce((a, b) => a > b ? a : b);
     double axisMax = maxV.ceilToDouble();
     if (axisMax <= maxV) axisMax += 1;
+    if (axisMax <= 0) axisMax = 1;
 
     final double plotH = size.height - _padTop - _padBottom;
     final double plotW = size.width;
 
-    // Exactly 3 gridlines total (ui-spec §2: "max 3 gridlines") — 2 subtle
-    // + 1 stronger baseline, matching the mockup's own SVG.
+    // Esattamente 3 gridline (ui-spec §2): 2 sottili + la base più marcata.
     final double y1 = _padTop + plotH * 0.2;
     final double y2 = _padTop + plotH * 0.55;
     final double yBase = _padTop + plotH;
@@ -885,26 +1000,39 @@ class _MaxHeightPainter extends CustomPainter {
       Paint()..color = strongGridColor..strokeWidth = 1,
     );
 
-    Offset pointAt(int i) {
-      final double x = heights.length == 1
+    Offset pointAt(List<double> series, int i) {
+      final double x = series.length == 1
           ? plotW / 2
-          : plotW * i / (heights.length - 1);
-      final double v = heights[i].clamp(0, axisMax);
-      final double y = _padTop + plotH * (1 - v / axisMax);
-      return Offset(x, y);
+          : plotW * i / (series.length - 1);
+      final double v = series[i].clamp(0, axisMax);
+      return Offset(x, _padTop + plotH * (1 - v / axisMax));
     }
 
-    final Path path = Path();
-    for (var i = 0; i < heights.length; i++) {
-      final Offset o = pointAt(i);
-      if (i == 0) {
-        path.moveTo(o.dx, o.dy);
-      } else {
-        path.lineTo(o.dx, o.dy);
+    Path pathFor(List<double> series) {
+      final Path path = Path();
+      for (var i = 0; i < series.length; i++) {
+        final Offset o = pointAt(series, i);
+        if (i == 0) {
+          path.moveTo(o.dx, o.dy);
+        } else {
+          path.lineTo(o.dx, o.dy);
+        }
       }
+      return path;
     }
+
+    if (movingAvg.length == values.length && values.length > 1) {
+      canvas.drawPath(
+        pathFor(movingAvg),
+        Paint()
+          ..color = avgColor.withValues(alpha: 0.7)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
+      );
+    }
+
     canvas.drawPath(
-      path,
+      pathFor(values),
       Paint()
         ..color = lineColor
         ..style = PaintingStyle.stroke
@@ -913,14 +1041,13 @@ class _MaxHeightPainter extends CustomPainter {
         ..strokeJoin = StrokeJoin.round,
     );
 
-    canvas.drawCircle(pointAt(heights.length - 1), 4, Paint()..color = lineColor);
+    canvas.drawCircle(pointAt(values, values.length - 1), 4, Paint()..color = lineColor);
 
-    // Unità, non copy: il painter non ha un `BuildContext` e 'M' è il
-    // simbolo del metro (ui-spec §1.3), non una parola da tradurre.
-    final String axisLabel = '${axisMax.toInt()} M';
+    // Unità, non copy: il painter non ha un `BuildContext` e i simboli di
+    // ui-spec §1.3 non si traducono.
     final TextPainter tp = TextPainter(
       text: TextSpan(
-        text: axisLabel,
+        text: '${axisMax.toInt()} $unit',
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontSize: 9 * textScale,
@@ -933,12 +1060,228 @@ class _MaxHeightPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _MaxHeightPainter oldDelegate) =>
-      !identical(heights, oldDelegate.heights) ||
+  bool shouldRepaint(covariant _TrendPainter oldDelegate) =>
+      !identical(values, oldDelegate.values) ||
+      !identical(movingAvg, oldDelegate.movingAvg) ||
+      unit != oldDelegate.unit ||
       lineColor != oldDelegate.lineColor ||
+      avgColor != oldDelegate.avgColor ||
       gridColor != oldDelegate.gridColor ||
       strongGridColor != oldDelegate.strongGridColor ||
       textScale != oldDelegate.textScale;
+}
+
+// ── Upsell (utente gratis) ──────────────────────────────────────────────
+
+class _DeepTrendsUpsell extends StatelessWidget {
+  const _DeepTrendsUpsell({required this.colors, required this.onTap});
+
+  final KiteColors colors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return Semantics(
+      button: true,
+      label: l10n.trendUpsellTitle,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.coach.withValues(alpha: 0.4)),
+            borderRadius: BorderRadius.circular(KiteRadii.r2),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              MonoLabel(l10n.trendProLabel, color: colors.coach),
+              const SizedBox(height: 10),
+              Text(
+                l10n.trendUpsellTitle,
+                style: TextStyle(
+                  fontFamily: 'Archivo',
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.trendUpsellBody,
+                style: TextStyle(
+                  fontFamily: 'Archivo',
+                  fontWeight: FontWeight.w400,
+                  fontSize: 11.5,
+                  height: 1.5,
+                  color: colors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Breakdown per spot (premium) ────────────────────────────────────────
+
+class _SpotBreakdownCard extends StatelessWidget {
+  const _SpotBreakdownCard({
+    required this.colors,
+    required this.metric,
+    required this.rows,
+  });
+
+  final KiteColors colors;
+  final TrendMetric metric;
+  final List<SpotTrendRow> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(KiteRadii.r3),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            l10n.trendSpotBreakdownTitle,
+            style: TextStyle(
+              fontFamily: 'Archivo',
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+              color: colors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          MonoLabel(
+            '${metric.title(l10n).toUpperCase()} · ${metric.unit}',
+            color: colors.textTertiary,
+          ),
+          const SizedBox(height: 12),
+          for (final SpotTrendRow row in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      row.spot,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Archivo',
+                        fontWeight: FontWeight.w500,
+                        fontSize: 12.5,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    '${row.sessions}×',
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w400,
+                      fontSize: 9.5,
+                      color: colors.textTertiary,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    row.best.toStringAsFixed(metric.decimals),
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Timeline dei PB (premium) ───────────────────────────────────────────
+
+class _PbTimelineCard extends StatelessWidget {
+  const _PbTimelineCard({
+    required this.colors,
+    required this.metric,
+    required this.steps,
+  });
+
+  final KiteColors colors;
+  final TrendMetric metric;
+  final List<PbStep> steps;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final Locale locale = Localizations.localeOf(context);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(KiteRadii.r3),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            l10n.trendPbTimelineTitle,
+            style: TextStyle(
+              fontFamily: 'Archivo',
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+              color: colors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          for (final PbStep step in steps)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(
+                children: [
+                  Text(
+                    KiteFormat.dayMonth(locale, step.at),
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w400,
+                      fontSize: 9.5,
+                      color: colors.textTertiary,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${step.value.toStringAsFixed(metric.decimals)} ${metric.unit}',
+                    style: TextStyle(
+                      fontFamily: 'IBMPlexMono',
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: colors.signal,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 // ── Session row ─────────────────────────────────────────────────────────

@@ -468,15 +468,6 @@
   "@historyDeleteSwipeCaption": {
     "description": "Swipe-to-delete background of a history row, caption style: already uppercase."
   },
-  "historyMaxHeightCaption": "MAX HEIGHT · LAST {n}",
-  "@historyMaxHeightCaption": {
-    "description": "Header of the max-height chart, caption style: already uppercase. {n} is how many sessions are charted.",
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
   "historyPbBadge": "PB {value}",
   "@historyPbBadge": {
     "description": "All-time personal best badge on the chart card. {value} is already formatted with the rider's units.",
@@ -498,7 +489,6 @@
       }
     }
   },
-  "historyNoJumpData": "No jump data in this period",
   "sessionUnnamedSpot": "Unnamed spot",
   "metricAvgFoilTimeCaption": "AVG FOIL TIME",
   "metricPumpPerMinAvgCaption": "PUMP / MIN AVG",
@@ -1658,5 +1648,71 @@
   "loginShareNotSet": "not set",
   "@loginShareNotSet": { "description": "Placeholder when a field has no value yet" },
   "loginShareToggleLabel": "Publish them on my profile",
-  "@loginShareToggleLabel": { "description": "Toggle that decides whether onboarding prefs are pushed to profiles" }
+  "@loginShareToggleLabel": { "description": "Toggle that decides whether onboarding prefs are pushed to profiles" },
+  "trendMetricHeightChip": "HEIGHT",
+  "@trendMetricHeightChip": { "description": "Metric chip above the History trend chart, caption style: already uppercase." },
+  "trendMetricAirtimeChip": "AIRTIME",
+  "@trendMetricAirtimeChip": { "description": "Metric chip above the History trend chart, caption style: already uppercase." },
+  "trendMetricSpeedChip": "SPEED",
+  "@trendMetricSpeedChip": { "description": "Metric chip above the History trend chart, caption style: already uppercase." },
+  "trendMetricFoilChip": "FOIL %",
+  "@trendMetricFoilChip": { "description": "Metric chip above the History trend chart, caption style: already uppercase." },
+  "trendMetricPumpChip": "PUMP",
+  "@trendMetricPumpChip": { "description": "Metric chip above the History trend chart, caption style: already uppercase." },
+  "trendMetricGybeChip": "GYBE",
+  "@trendMetricGybeChip": { "description": "Metric chip above the History trend chart, caption style: already uppercase." },
+  "trendMetricHeightTitle": "Max height",
+  "@trendMetricHeightTitle": { "description": "Natural-case title of the max jump height trend." },
+  "trendMetricAirtimeTitle": "Max airtime",
+  "@trendMetricAirtimeTitle": { "description": "Natural-case title of the longest airtime trend." },
+  "trendMetricSpeedTitle": "Top speed",
+  "@trendMetricSpeedTitle": { "description": "Natural-case title of the top speed trend." },
+  "trendMetricFoilTitle": "Foil time",
+  "@trendMetricFoilTitle": { "description": "Natural-case title of the share-of-time-on-foil trend." },
+  "trendMetricPumpTitle": "Pumps per minute",
+  "@trendMetricPumpTitle": { "description": "Natural-case title of the pumps-per-minute trend." },
+  "trendMetricGybeTitle": "Gybes landed",
+  "@trendMetricGybeTitle": { "description": "Natural-case title of the gybe success-rate trend." },
+  "trendChartCaption": "{title} · {n, plural, =1{last session} other{last {n}}}",
+  "@trendChartCaption": {
+    "description": "Header of the trend chart card: metric title + how many sessions are plotted.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "trendNoDataForMetric": "No data for this metric in this period",
+  "@trendNoDataForMetric": { "description": "Shown instead of the chart when no session in the period has a value for the selected metric." },
+  "trendLockedChip": "{label} ✦",
+  "@trendLockedChip": {
+    "description": "Premium metric chip for a free rider: the chip label plus the Kite Pro marker.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "trendLockedChipA11y": "{label} — Kite Pro",
+  "@trendLockedChipA11y": {
+    "description": "Accessible name of a locked metric chip: says out loud why it is locked.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "trendProLabel": "KITE PRO",
+  "@trendProLabel": { "description": "Mono label on the deep-trends upsell card, caption style: already uppercase." },
+  "trendUpsellTitle": "Deep trends with Kite Pro",
+  "@trendUpsellTitle": { "description": "Title of the upsell card shown to a free rider under the History chart." },
+  "trendUpsellBody": "Airtime, speed, foil, pump and gybes over time, your best at every spot and the story of your records.",
+  "@trendUpsellBody": { "description": "Body of the deep-trends upsell card: what the premium trends actually add." },
+  "trendSpotBreakdownTitle": "Best by spot",
+  "@trendSpotBreakdownTitle": { "description": "Title of the premium per-spot breakdown card." },
+  "trendPbTimelineTitle": "Your PBs over time",
+  "@trendPbTimelineTitle": { "description": "Title of the premium personal-best timeline card." }
 }

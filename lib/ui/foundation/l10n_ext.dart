@@ -3,6 +3,7 @@ import '../../data/community/leaderboard_providers.dart';
 import '../../data/community/profile_repository.dart';
 import '../../data/remote/auth_repository.dart';
 import '../../data/sync/sync_api.dart';
+import '../../data/trends_providers.dart';
 import '../../domain/community_models.dart';
 import '../../domain/sport.dart';
 import '../../l10n/app_localizations.dart';
@@ -238,5 +239,30 @@ extension LeaderboardMetricL10n on LeaderboardMetric {
     LeaderboardMetric.speed => l10n.metricSpeed,
     LeaderboardMetric.distance => l10n.metricDistance,
     LeaderboardMetric.foilTime => l10n.metricFoilTime,
+  };
+}
+
+extension TrendMetricL10n on TrendMetric {
+  /// Etichetta della chip metrica in History (E10.5), già maiuscola. Vive
+  /// qui e non su `TrendMetricX` (`data/trends_providers.dart`) per la
+  /// stessa ragione di [SportL10n.label]: l'enum è contratto, la label è
+  /// copy e sta nell'ARB.
+  String chipLabel(AppLocalizations l10n) => switch (this) {
+    TrendMetric.maxHeight => l10n.trendMetricHeightChip,
+    TrendMetric.airtime => l10n.trendMetricAirtimeChip,
+    TrendMetric.topSpeed => l10n.trendMetricSpeedChip,
+    TrendMetric.foilPct => l10n.trendMetricFoilChip,
+    TrendMetric.pumpPerMin => l10n.trendMetricPumpChip,
+    TrendMetric.gybeSuccess => l10n.trendMetricGybeChip,
+  };
+
+  /// Titolo della card grafico, in caso naturale.
+  String title(AppLocalizations l10n) => switch (this) {
+    TrendMetric.maxHeight => l10n.trendMetricHeightTitle,
+    TrendMetric.airtime => l10n.trendMetricAirtimeTitle,
+    TrendMetric.topSpeed => l10n.trendMetricSpeedTitle,
+    TrendMetric.foilPct => l10n.trendMetricFoilTitle,
+    TrendMetric.pumpPerMin => l10n.trendMetricPumpTitle,
+    TrendMetric.gybeSuccess => l10n.trendMetricGybeTitle,
   };
 }

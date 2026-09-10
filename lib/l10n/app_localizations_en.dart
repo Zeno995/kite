@@ -609,11 +609,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get historyDeleteSwipeCaption => 'DELETE';
 
   @override
-  String historyMaxHeightCaption(int n) {
-    return 'MAX HEIGHT · LAST $n';
-  }
-
-  @override
   String historyPbBadge(String value) {
     return 'PB $value';
   }
@@ -622,9 +617,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String historyPbBadgeWithDelta(String delta, String value) {
     return '$delta · PB $value';
   }
-
-  @override
-  String get historyNoJumpData => 'No jump data in this period';
 
   @override
   String get sessionUnnamedSpot => 'Unnamed spot';
@@ -2234,4 +2226,80 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get loginShareToggleLabel => 'Publish them on my profile';
+
+  @override
+  String get trendMetricHeightChip => 'HEIGHT';
+
+  @override
+  String get trendMetricAirtimeChip => 'AIRTIME';
+
+  @override
+  String get trendMetricSpeedChip => 'SPEED';
+
+  @override
+  String get trendMetricFoilChip => 'FOIL %';
+
+  @override
+  String get trendMetricPumpChip => 'PUMP';
+
+  @override
+  String get trendMetricGybeChip => 'GYBE';
+
+  @override
+  String get trendMetricHeightTitle => 'Max height';
+
+  @override
+  String get trendMetricAirtimeTitle => 'Max airtime';
+
+  @override
+  String get trendMetricSpeedTitle => 'Top speed';
+
+  @override
+  String get trendMetricFoilTitle => 'Foil time';
+
+  @override
+  String get trendMetricPumpTitle => 'Pumps per minute';
+
+  @override
+  String get trendMetricGybeTitle => 'Gybes landed';
+
+  @override
+  String trendChartCaption(String title, int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'last $n',
+      one: 'last session',
+    );
+    return '$title · $_temp0';
+  }
+
+  @override
+  String get trendNoDataForMetric => 'No data for this metric in this period';
+
+  @override
+  String trendLockedChip(String label) {
+    return '$label ✦';
+  }
+
+  @override
+  String trendLockedChipA11y(String label) {
+    return '$label — Kite Pro';
+  }
+
+  @override
+  String get trendProLabel => 'KITE PRO';
+
+  @override
+  String get trendUpsellTitle => 'Deep trends with Kite Pro';
+
+  @override
+  String get trendUpsellBody =>
+      'Airtime, speed, foil, pump and gybes over time, your best at every spot and the story of your records.';
+
+  @override
+  String get trendSpotBreakdownTitle => 'Best by spot';
+
+  @override
+  String get trendPbTimelineTitle => 'Your PBs over time';
 }

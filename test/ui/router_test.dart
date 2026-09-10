@@ -200,6 +200,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // La lista dell'archivio è pigra e da E10.5 sta sotto il blocco trend
+      // (chip metrica, grafico, delta tile, upsell): la riga va portata a
+      // schermo prima del tap.
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('history-row-dev-seed-wing-pb')),
+        120,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey('history-row-dev-seed-wing-pb')),
       );

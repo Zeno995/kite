@@ -17,12 +17,19 @@ class KiteChip extends StatelessWidget {
     required this.label,
     required this.selected,
     this.onTap,
+    this.semanticsLabel,
   });
 
   final KiteColors colors;
   final String label;
   final bool selected;
   final VoidCallback? onTap;
+
+  /// Nome accessibile diverso da [label], per i soli chip il cui testo
+  /// disegnato contiene un simbolo che non si pronuncia (il marcatore Kite
+  /// Pro delle metriche premium in History, E10.5). `null` = si legge
+  /// [label], che resta il caso normale.
+  final String? semanticsLabel;
 
   /// ui-spec §1.5: "min tap target 48×48". Il chip resta disegnato ~28px
   /// alto (ui-spec §2); a crescere è solo l'area toccabile attorno.
@@ -37,8 +44,9 @@ class KiteChip extends StatelessWidget {
       selected: selected,
       // Una sola forma, quella dell'ARB (E7.5): il chip disegna [label]
       // verbatim e il lettore di schermo legge la stessa stringa — nessun
-      // `toUpperCase()` su testo localizzato, nessun doppio annuncio.
-      label: label,
+      // `toUpperCase()` su testo localizzato, nessun doppio annuncio. Fa
+      // eccezione [semanticsLabel], per i chip con un simbolo nel testo.
+      label: semanticsLabel ?? label,
       onTap: onTap,
       excludeSemantics: true,
       child: InkWell(
