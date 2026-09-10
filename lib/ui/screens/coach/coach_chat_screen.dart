@@ -5,9 +5,12 @@
 /// MOCK per ui-spec §3 8.2's own classification — no LLM/coach backend, UI
 /// shell only. Seed messages/suggested replies/privacy note all come from
 /// `data/mock/mock_providers.dart` (`coachChatProvider`,
-/// `coachChatSessionCountProvider`, `coachSuggestedRepliesProvider`,
-/// la nota privacy dall'ARB), which wrap `data/mock/mock_data.dart`'s
-/// const sample data — no network calls.
+/// `coachChatSessionCountProvider`, `coachSuggestedRepliesProvider`), which
+/// wrap `data/mock/mock_data.dart`'s const sample data — no network calls.
+/// La sola eccezione è la footnote privacy: dalla E10.3 è
+/// `kCoachDisclosureShort` (`data/coach/coach_repository.dart`), copy di
+/// prodotto reale — dichiara DeepSeek, la Cina e cosa non esce dal telefono
+/// — e non un valore mock.
 ///
 /// Additive mock data (`data/mock/mock_data.dart`, per the task brief):
 /// `CoachMessage.postChartText` was added so the Coach's reply can carry
@@ -35,6 +38,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../data/coach/coach_repository.dart';
 import '../../../data/mock/mock_data.dart';
 import '../../../data/mock/mock_providers.dart';
 import '../../../l10n/app_localizations.dart';
@@ -129,7 +133,9 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     final List<String> suggestedReplies = ref.watch(
       coachSuggestedRepliesProvider,
     );
-    final String privacyNote = AppLocalizations.of(context).coachPrivacyNote;
+    // Footnote privacy: costante di prodotto (E10.3), non più un mock —
+    // dichiara destinatario, paese e cosa non lascia mai il telefono.
+    const String privacyNote = kCoachDisclosureShort;
 
     return Scaffold(
       backgroundColor: colors.bgInk,

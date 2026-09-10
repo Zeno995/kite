@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/l10n/app_localizations.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kite/data/coach/coach_repository.dart';
 import 'package:kite/data/mock/mock_data.dart';
 import 'package:kite/ui/screens/coach/coach_chat_screen.dart';
 import 'package:kite/ui/screens/coach/coach_screen.dart';
@@ -166,13 +167,14 @@ void main() {
       }
     });
 
-    testWidgets('renders the verbatim dashed privacy footnote', (
+    testWidgets('la footnote dichiara DeepSeek e cosa non esce dal telefono', (
       tester,
     ) async {
       await tester.pumpWidget(_wrap(const CoachChatScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text(_en.coachPrivacyNote), findsOneWidget);
+      expect(find.text(kCoachDisclosureShort), findsOneWidget);
+      expect(find.textContaining('DeepSeek'), findsWidgets);
     });
 
     testWidgets('shows the required ANTEPRIMA mock-preview banner', (
