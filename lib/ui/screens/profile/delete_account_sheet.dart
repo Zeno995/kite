@@ -2,6 +2,14 @@
 /// conferma (richiede di digitare una parola esatta), in volo, esito.
 /// Nessuna scorciatoia: il bottone distruttivo resta disabilitato finché la
 /// parola non coincide, e l'esito riporta anche la revoca Apple fallita.
+///
+/// La sheet non si chiude da sola: niente tap sul barrier, niente swipe
+/// (`isDismissible: false`, `enableDrag: false`) e `PopScope` che blocca il
+/// back mentre la richiesta è in volo. Un'operazione irreversibile che dura
+/// secondi non deve poter sparire da sotto le dita: se sparisse, l'account
+/// verrebbe cancellato senza che l'utente veda l'esito — compresa
+/// l'istruzione per revocare Apple a mano quando il server non ci riesce.
+/// Le uscite sono esplicite: "Annulla" prima, "Chiudi" a esito mostrato.
 library;
 
 import 'package:flutter/material.dart';
@@ -22,6 +30,11 @@ Future<bool> showDeleteAccountSheet(BuildContext context, KiteColors colors) asy
     context: context,
     backgroundColor: colors.bgRaised,
     isScrollControlled: true,
+    // Il drag chiama `Navigator.pop` diretto (BottomSheet.onClosing), quindi
+    // `PopScope` da solo non lo ferma: l'unico modo di impedire la chiusura
+    // durante la cancellazione è disattivare barrier e swipe qui.
+    isDismissible: false,
+    enableDrag: false,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(KiteRadii.r3)),
     ),
@@ -92,20 +105,25 @@ class _DeleteAccountSheetState extends ConsumerState<DeleteAccountSheet> {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AccountDeletionResult? result = _result;
 
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          KiteSpacing.s5,
-          KiteSpacing.s5,
-          KiteSpacing.s5,
-          KiteSpacing.s5 + MediaQuery.of(context).viewInsets.bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: result == null
-              ? _confirmView(colors, l10n)
-              : _doneView(colors, l10n, result),
+    return PopScope(
+      // Back di sistema (Android, predictive back): consentito finché non è
+      // partito nulla, bloccato mentre la function sta lavorando.
+      canPop: !_busy,
+      child: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            KiteSpacing.s5,
+            KiteSpacing.s5,
+            KiteSpacing.s5,
+            KiteSpacing.s5 + MediaQuery.of(context).viewInsets.bottom,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: result == null
+                ? _confirmView(colors, l10n)
+                : _doneView(colors, l10n, result),
+          ),
         ),
       ),
     );
@@ -153,6 +171,15 @@ class _DeleteAccountSheetState extends ConsumerState<DeleteAccountSheet> {
         colors: colors,
         label: _busy ? l10n.accountDeleteBusy : l10n.accountDeleteButton,
         onPressed: (_busy || !_confirmed(l10n)) ? null : _delete,
+      ),
+      const SizedBox(height: KiteSpacing.s3),
+      // L'unica uscita prima della conferma, visto che barrier e swipe sono
+      // disattivati; disabilitata mentre la richiesta è in volo.
+      KiteOutlineButton(
+        key: const ValueKey('delete-account-cancel-button'),
+        colors: colors,
+        label: l10n.commonCancel,
+        onPressed: _busy ? null : () => Navigator.of(context).pop(false),
       ),
     ];
   }

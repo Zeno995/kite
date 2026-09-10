@@ -25,6 +25,14 @@ Future<void> signOutAction(WidgetRef ref) async {
   final AuthRepository? repo = ref.read(authRepositoryProvider);
   if (repo == null) return;
   await repo.signOut();
+  invalidateUserScopedCaches(ref);
+}
+
+/// Le cache che dipendono dall'utente corrente, in un solo posto: il logout
+/// le svuota subito dopo il `signOut`, e la cancellazione account (E9.4) le
+/// svuota dopo aver chiuso la sessione con il repository che si è già letto
+/// (là `ref` può essere disposto: la chiamata è best effort e loggata).
+void invalidateUserScopedCaches(WidgetRef ref) {
   ref.invalidate(myProfileProvider);
   ref.invalidate(profileCountsProvider);
   ref.invalidate(miniProfileProvider);

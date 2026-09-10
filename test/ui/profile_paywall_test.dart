@@ -219,10 +219,15 @@ class _FakeProfileApi implements ProfileApi {
 /// Fake della Edge Function `delete-account`: registra il codice Apple
 /// ricevuto e restituisce l'esito che il test vuole verificare.
 class _FakeDeleteAccountApi implements DeleteAccountApi {
-  _FakeDeleteAccountApi({this.result = const AccountDeletionResult(appleRevoked: true, storageRemoved: {'tracks': 2, 'avatars': 1}), this.error});
+  _FakeDeleteAccountApi({this.result = const AccountDeletionResult(appleRevoked: true, storageRemoved: {'tracks': 2, 'avatars': 1}), this.error, this.pending});
 
   final AccountDeletionResult result;
   final AccountDeletionException? error;
+
+  /// Se valorizzata, la richiesta resta in volo finché il test non completa
+  /// questo future: è l'unico modo di osservare lo stato "in volo" della
+  /// sheet (bottoni disabilitati, sheet non chiudibile).
+  final Future<void>? pending;
 
   int calls = 0;
   String? lastAppleAuthorizationCode;
@@ -231,6 +236,8 @@ class _FakeDeleteAccountApi implements DeleteAccountApi {
   Future<AccountDeletionResult> deleteAccount({required String? appleAuthorizationCode}) async {
     calls += 1;
     lastAppleAuthorizationCode = appleAuthorizationCode;
+    final Future<void>? wait = pending;
+    if (wait != null) await wait;
     final AccountDeletionException? failure = error;
     if (failure != null) throw failure;
     return result;
@@ -1836,7 +1843,179 @@ void main() {
 
       await _settle(tester);
     });
+
+    testWidgets('richiesta in volo: la sheet non si chiude né col barrier né con lo swipe, e l esito arriva a schermo', (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      await prefs.setOnboardingOwnerUid('u1');
+      // La function resta appesa finché il test non la sblocca: è la
+      // finestra in cui l'utente potrebbe far sparire la sheet.
+      final Completer<void> inFlight = Completer<void>();
+      final _FakeDeleteAccountApi api = _FakeDeleteAccountApi(
+        result: const AccountDeletionResult(appleRevoked: false, storageRemoved: {'tracks': 1, 'avatars': 0}),
+        pending: inFlight.future,
+      );
+      await tester.pumpWidget(
+        _profileApp(prefs, db, extraOverrides: [
+          ..._signedInWithAppleSeam(_fakeUser('u1')),
+          deleteAccountApiProvider.overrideWithValue(api),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('profile-account-row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('profile-delete-account-row')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('delete-account-confirm-field')), l10n.accountDeleteConfirmWord);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('delete-account-confirm-button')));
+      await tester.pump();
+
+      // In volo: etichetta di attesa, campo e uscite disabilitati.
+      final Finder confirm = find.byKey(const ValueKey('delete-account-confirm-button'));
+      expect(tester.widget<KitePrimaryButton>(confirm).label, l10n.accountDeleteBusy);
+      expect(tester.widget<KitePrimaryButton>(confirm).onPressed, isNull);
+      expect(
+        tester.widget<KiteOutlineButton>(find.byKey(const ValueKey('delete-account-cancel-button'))).onPressed,
+        isNull,
+      );
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('delete-account-confirm-field'))).enabled, isFalse);
+      expect(api.calls, 1);
+
+      // Tap sul barrier sopra la sheet: non chiude nulla.
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      expect(find.byType(DeleteAccountSheet), findsOneWidget);
+
+      // Swipe verso il basso: nemmeno.
+      await tester.drag(find.byType(DeleteAccountSheet), const Offset(0, 600));
+      await tester.pumpAndSettle();
+      expect(find.byType(DeleteAccountSheet), findsOneWidget);
+
+      // Il server risponde: la sheet è ancora lì per dirlo, compresa la
+      // revoca Apple fallita (l'istruzione che l'utente deve leggere).
+      inFlight.complete();
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.accountDeleteDone), findsOneWidget);
+      expect(find.text(l10n.accountDeleteAppleNotRevoked), findsOneWidget);
+      expect(prefs.onboardingOwnerUid, isNull);
+
+      await _settle(tester);
+    });
+
+    testWidgets('prima della conferma si può uscire: Annulla chiude la sheet senza cancellare nulla', (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      await prefs.setOnboardingOwnerUid('u1');
+      final _FakeDeleteAccountApi api = _FakeDeleteAccountApi();
+      await tester.pumpWidget(
+        _profileApp(prefs, db, extraOverrides: [
+          ..._signedInWithAppleSeam(_fakeUser('u1')),
+          deleteAccountApiProvider.overrideWithValue(api),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('profile-account-row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('profile-delete-account-row')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('delete-account-confirm-field')), l10n.accountDeleteConfirmWord);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('delete-account-cancel-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DeleteAccountSheet), findsNothing);
+      expect(api.calls, 0);
+      expect(prefs.onboardingOwnerUid, 'u1');
+
+      await _settle(tester);
+    });
+
+    testWidgets('widget smontato a metà: la pulizia locale avviene lo stesso, senza StateError', (tester) async {
+      // Cintura oltre alle bretelle della sheet non chiudibile: se per
+      // qualsiasi via il chiamante sparisce mentre la function è in volo,
+      // `deleteAccountAction` non deve toccare `ref` per la pulizia (dopo il
+      // dispose lancerebbe `StateError`, lasciando il telefono collegato a
+      // un account che sul server non esiste più).
+      final KitePreferences prefs = await _prefsWith({});
+      await prefs.setOnboardingOwnerUid('u1');
+      await _insertSession(
+        db,
+        id: 'published-1',
+        sport: Sport.wing,
+        startedAt: DateTime.now().subtract(const Duration(days: 2)),
+        durationS: 3600,
+        maxSpeedMs: 10,
+      );
+      await (db.update(db.sessions)..where((t) => t.id.equals('published-1'))).write(
+        SessionsCompanion(
+          syncStatus: const Value('synced'),
+          publishedAt: Value(DateTime.now()),
+          publishedByUserId: const Value('u1'),
+        ),
+      );
+      await OutboxDao(db).enqueue(kind: 'publish_session', refId: 'published-1', now: DateTime.now(), userId: 'u1');
+
+      final Completer<void> inFlight = Completer<void>();
+      final _FakeDeleteAccountApi api = _FakeDeleteAccountApi(pending: inFlight.future);
+      Future<AccountDeletionResult>? call;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            preferencesProvider.overrideWithValue(prefs),
+            kiteDbProvider.overrideWithValue(db),
+            ..._signedInWithAppleSeam(_fakeUser('u1')),
+            deleteAccountApiProvider.overrideWithValue(api),
+          ],
+          child: _DeleteAccountRunner((Future<AccountDeletionResult> future) => call = future),
+        ),
+      );
+      await tester.pump();
+      expect(api.calls, 1);
+
+      // Il chiamante sparisce mentre la richiesta è ancora in volo.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+
+      inFlight.complete();
+      final AccountDeletionResult result = await call!;
+      expect(result.appleRevoked, isTrue);
+
+      final SessionRow row = (await db.sessionDao.sessionById('published-1'))!;
+      expect(row.syncStatus, 'local');
+      expect(row.publishedAt, isNull);
+      expect(row.publishedByUserId, isNull);
+      expect(await OutboxDao(db).dueEntries(DateTime.now().add(const Duration(days: 1))), isEmpty);
+      expect(prefs.onboardingOwnerUid, isNull);
+
+      await _settle(tester);
+    });
   });
+}
+
+/// Chiama [deleteAccountAction] appena montato e consegna il future al test,
+/// che può smontarlo mentre la richiesta è ancora in volo.
+class _DeleteAccountRunner extends ConsumerStatefulWidget {
+  const _DeleteAccountRunner(this.onStarted);
+
+  final void Function(Future<AccountDeletionResult>) onStarted;
+
+  @override
+  ConsumerState<_DeleteAccountRunner> createState() => _DeleteAccountRunnerState();
+}
+
+class _DeleteAccountRunnerState extends ConsumerState<_DeleteAccountRunner> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onStarted(deleteAccountAction(ref));
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 /// Fallisce finché [failing] è `true` — per lo stato d'errore onesto della

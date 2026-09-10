@@ -138,8 +138,15 @@ final deleteAccountApiProvider = Provider<DeleteAccountApi?>((ref) {
 /// ogni fallimento successivo è locale, viene loggato e non può trasformarsi
 /// in un "non è stato cancellato" falso.
 Future<AccountDeletionResult> deleteAccountAction(WidgetRef ref) async {
+  // Ogni dipendenza — anche quelle che servono solo *dopo* la risposta della
+  // function — viene risolta adesso, mentre il widget è ancora vivo:
+  // `ref.read` su uno State disposto lancia `StateError` (non un assert), e
+  // capiterebbe nel momento peggiore, con l'account già cancellato sul
+  // server e il telefono ancora convinto di essere collegato.
   final DeleteAccountApi? api = ref.read(deleteAccountApiProvider);
   final AuthRepository? auth = ref.read(authRepositoryProvider);
+  final KiteDb db = ref.read(kiteDbProvider);
+  final KitePreferences prefs = ref.read(preferencesProvider);
   if (api == null || auth == null || auth.currentUser == null) {
     throw const AccountDeletionException(AccountDeletionFailure.offline);
   }
@@ -158,22 +165,31 @@ Future<AccountDeletionResult> deleteAccountAction(WidgetRef ref) async {
   final AccountDeletionResult result =
       await api.deleteAccount(appleAuthorizationCode: appleAuthorizationCode);
 
-  // Da qui in poi l'account remoto non esiste più.
-  final KiteDb db = ref.read(kiteDbProvider);
+  // Da qui in poi l'account remoto non esiste più: niente `ref`, solo gli
+  // oggetti già in mano, così la pulizia va a termine anche se la sheet è
+  // stata chiusa mentre la richiesta era in volo.
   try {
     await db.sessionDao.forgetRemoteState();
     await OutboxDao(db).clearAll();
-    await ref.read(preferencesProvider).clearOnboardingOwner();
+    await prefs.clearOnboardingOwner();
   } catch (e, st) {
     KiteLog.e('account', 'pulizia locale dopo la cancellazione non riuscita', error: e, stackTrace: st);
   }
   try {
-    await signOutAction(ref);
+    await auth.signOut();
   } catch (e, st) {
     // GoTrue può rispondere 403 al signOut di un utente appena cancellato:
     // la sessione locale è comunque inutilizzabile, non è un errore da
     // mostrare all'utente.
     KiteLog.w('account', 'signOut dopo la cancellazione non riuscito', error: e, stackTrace: st);
+  }
+  try {
+    invalidateUserScopedCaches(ref);
+  } catch (e, st) {
+    // Unico punto che tocca ancora `ref`, ed è l'unico che può permetterselo:
+    // se il widget è già smontato le cache per-utente si svuotano comunque al
+    // prossimo `authUserProvider == null` emesso da `userChanges`.
+    KiteLog.w('account', 'invalidazione cache dopo la cancellazione saltata', error: e, stackTrace: st);
   }
   return result;
 }
