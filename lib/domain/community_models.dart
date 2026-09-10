@@ -233,9 +233,7 @@ class SpotInfo {
     this.forecast = const [],
     this.bestWindowLabel,
     this.bestWindowGrade,
-    this.groupName,
     this.memberCount,
-    this.onWaterCount,
     this.forecastFootnote,
     this.forecastTue = const [],
     this.forecastWed = const [],
@@ -272,10 +270,7 @@ class SpotInfo {
   final String? bestWindowLabel;
   final String? bestWindowGrade;
 
-  /// Spot 7.1 local group (`Stagnone Riders`).
-  final String? groupName;
   final int? memberCount;
-  final int? onWaterCount;
   final String? forecastFootnote;
 
   /// Spot 7.1 TUE/WED day-tabs — additive fields (only [forecast]/TODAY

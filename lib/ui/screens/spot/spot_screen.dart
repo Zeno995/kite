@@ -9,8 +9,13 @@
 /// spot"). Spot groups are real as of T12 (`spotGroupProvider`,
 /// `data/community/spot_repository.dart`'s `SpotGroupRepository`) — the
 /// group card's name is always the spot's own name (contract: "nome = nome
-/// spot"), never [SpotInfo.groupName] (still always `null` for a real spot,
-/// unused by `_GroupRow` since T12).
+/// spot").
+///
+/// La card gruppo mostra il nome dello spot, il numero di membri e
+/// JOIN/LEAVE: è tutto ciò che il backend sa fare oggi. Avatar dei membri,
+/// contatore "on water" e feed di gruppo sono un rinvio deciso, non un
+/// pezzo mancante — le ragioni stanno in
+/// `docs/notes/2026-09-05-gruppi-spot-scope.md`.
 ///
 /// "OGGI A QUESTO SPOT" è reale da E10.6 (`spotTodaySessionsProvider`, RPC
 /// `spot_sessions_today`): sessioni pubbliche di oggi a questo spot, gratis

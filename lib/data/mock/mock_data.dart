@@ -129,9 +129,7 @@ final SpotInfo mockSpotLoStagnone = SpotInfo(
   forecast: mockHourlyForecast,
   bestWindowLabel: mockSpotBestWindowLabel,
   bestWindowGrade: mockSpotBestWindowGrade,
-  groupName: 'Stagnone Riders',
   memberCount: 840,
-  onWaterCount: 11,
   forecastFootnote:
       'Forecast: ICON-EU + local station, refreshed hourly. Reported wind '
       'is the median of live sessions.',

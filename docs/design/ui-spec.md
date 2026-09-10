@@ -257,10 +257,10 @@ Data classification legend: **REAL** = backed by existing local DB/domain code t
 - **Data class**: MOCK — no leaderboard backend exists.
 
 ### 7.1 Spot page ("forecast, best windows, group")
-- **Purpose**: single-spot detail — live + hourly forecast, best-time-to-go rating, local rider group, today's sessions there.
-- **Layout**: back + `HOME SPOT` label → title + `CITY, REGION · FLAT · SSE BEST` caption → `★ SAVED` badge → amber "NOW" hero card (numeral + gust/dir/temp/tide caption + wind rose) → hourly forecast card (TODAY/TUE/WED day tabs, 12-bar hourly wind chart with best-window bars in amber, `BEST TIME TO GO` callout row with an `A+` grade badge) → local group row (stacked avatars incl. `+8` overflow, member/on-water counts, `JOIN` outline button) → `TODAY AT THIS SPOT` list (mini session rows) → forecast provenance footnote.
-- **Sample values**: `22 KT`, `GUST 27 · SSE 152° · 28°C · 1.2 M TIDE`; best window `15:00–18:00 · 20–26 KT · SSE STEADY`, grade `A+`; group "Stagnone Riders · 840 MEMBERS · 11 ON WATER"; footnote "Forecast: ICON-EU + local station, refreshed hourly. Reported wind is the median of live sessions."
-- **Data class**: MOCK — forecast integration (ICON-EU) and community group/live-session-median data are both fase 2/3, unimplemented.
+- **Purpose**: single-spot detail — live + hourly forecast, wind alert threshold, local rider group, today's sessions there, spot intelligence.
+- **Layout**: back + `HOME SPOT` label → title + `COUNTRY · FLAT · SSE BEST` caption → amber "NOW" hero card (numeral + gust/dir caption + wind rose) → hourly forecast card (TODAY/TUE/WED day tabs, hourly wind bars with the best window in amber) → wind-alert row ("Avvisami quando c'è vento", trailing `DA N KT` or `ATTIVA`) → local group row (spot name, member count, `JOIN`/`LEAVE` button) → `OGGI A QUESTO SPOT` list (mini session rows from public sessions) → Intelligence section (premium: busiest hour window and month, spot records; suppressed under 5 public riders) → OpenStreetMap attribution footnote.
+- **Sample values**: `22 KT`, `GUST 27 · SSE 152°`; group "Lo Stagnone · 12 MEMBRI"; Intelligence `15:00–18:00`, `LUGLIO`, record `9.50` m / `31.2` kt.
+- **Data class**: REAL — forecast from the `weather` Edge Function (Open-Meteo), group from `spot_groups`/`group_members`, today's sessions and aggregates from `spot_sessions_today`/`spot_stats`. Deliberately absent, see `docs/notes/2026-09-05-gruppi-spot-scope.md`: member avatars, an "on water" live counter, a per-group feed and admin tools. `★ SAVED` has no backend and isn't drawn.
 
 ### 8.1 Coach — insight cards
 - **Purpose**: AI-generated coaching feed: pattern detection, progression analysis, milestone tracking.

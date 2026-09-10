@@ -152,6 +152,21 @@ class _FakeSpotGroupApi implements SpotGroupApi {
   }
 }
 
+/// [SpotGroupRepository] che sospende la prima `fetch` finché il test non
+/// completa il future: serve a osservare il frame di caricamento della card
+/// gruppo, quello in cui il conteggio non è ancora noto.
+class _SlowSpotGroupRepository extends SpotGroupRepository {
+  _SlowSpotGroupRepository(super.api, this._gate);
+
+  final Future<void> _gate;
+
+  @override
+  Future<SpotGroupInfo?> fetch(String spotId, {String? userId}) async {
+    await _gate;
+    return super.fetch(spotId, userId: userId);
+  }
+}
+
 /// Signed-in [AuthClient] fixture — same technique `test/ui/feed_test.dart`'s
 /// own `_FakeAuthClient`/`_signedInOverrides` use.
 class _FakeAuthClient implements AuthClient {
@@ -847,6 +862,63 @@ void main() {
 
     Map<String, dynamic> spotRow({String id = _kSpotUuid, String name = 'Lo Stagnone'}) =>
         {'id': id, 'name': name, 'lat': 37.86, 'lon': 12.46, 'country': 'IT'};
+
+    testWidgets('card gruppo in caricamento: unknown-count label, mai "0" (N52)', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _FakeSpotGroupApi groupApi = _FakeSpotGroupApi();
+      final Completer<void> hold = Completer<void>();
+      addTearDown(() {
+        if (!hold.isCompleted) hold.complete();
+      });
+      final _FakeSpotApi spotApi = _FakeSpotApi(spotRow());
+
+      // Repository che non risponde finché il test non lo sblocca: è il
+      // frame di caricamento, quello in cui prima si leggeva "0 MEMBRI".
+      await tester.pumpWidget(
+        _wrap(
+          _kSpotUuid,
+          prefs,
+          overrides: [
+            spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi)),
+            weatherRepositoryProvider.overrideWithValue(
+              WeatherRepository(_FakeWeatherApi(const []), SpotRepository(spotApi)),
+            ),
+            spotGroupRepositoryProvider.overrideWithValue(_SlowSpotGroupRepository(groupApi, hold.future)),
+            ..._signedInOverrides('me'),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text(_en.spotMembersUnknown), findsOneWidget);
+      expect(find.text(_en.spotMembers(0)), findsNothing);
+
+      hold.complete();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('un solo membro: singolare, e nessuna fila di avatar (N52)', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final _FakeSpotGroupApi groupApi = _FakeSpotGroupApi();
+      await groupApi.joinGroup(_kSpotUuid); // seeds 'me' as the sole member
+
+      await tester.pumpWidget(
+        _wrap(
+          _kSpotUuid,
+          prefs,
+          overrides: groupOverrides(groupApi, spotRow: spotRow(), extra: _signedInOverrides('me')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(_en.spotMembers(1)), findsOneWidget);
+      expect(find.text(_en.spotMembers(0)), findsNothing);
+      // N52: nessuna promessa di avatar — la card ha solo nome, conteggio e
+      // bottone. Gli avatar dei membri restano un rinvio deciso (vedi
+      // docs/notes/2026-09-05-gruppi-spot-scope.md).
+      expect(find.byType(CircleAvatar), findsNothing);
+    });
 
     testWidgets('no group yet: card shows the spot name as title + JOIN', (tester) async {
       final KitePreferences prefs = await _freshPrefs();
