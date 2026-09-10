@@ -47,6 +47,13 @@ export interface CoachRequest {
   metrics: Record<string, number>;
   wind?: { avgKn: number; gustKn: number };
   question?: string;
+  /**
+   * Solo per scope 'session': l'id di sessione estratto da `scopeKey`.
+   * Non entra mai nel prompt (`buildMessages` non lo tocca): serve a
+   * `index.ts` per valorizzare `coach_insights.session_id`, la colonna che
+   * porta il `on delete cascade` verso `public.sessions`.
+   */
+  sessionId?: string;
 }
 
 /** Le uniche chiavi numeriche che possono lasciare il dispositivo. */
@@ -84,6 +91,18 @@ const UUID_RE = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-
 // Coppia "lat, lon" con decimali: la forma tipica in cui una posizione
 // precisa si intrufola in un testo libero.
 const COORD_RE = /-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}/;
+// Forma chiusa dello `scopeKey` di scope 'session': prefisso fisso più l'id
+// della sessione. Serve perché `assertNoPii` rifiuta qualunque uuid — la
+// regola esiste per intercettare l'user id di auth — mentre un id di sessione
+// *è* un uuid (`SessionRecorder.swift`: `UUID().uuidString`), quindi con il
+// solo `assertNoPii` lo scope 'session' rispondeva 400 a ogni richiesta.
+// Invece di indebolire il guard sulla privacy, lo scopeKey di questo scope
+// passa da una whitelist di forma: `sessions.id` è `text` di 8..64 caratteri
+// e il charset qui ammesso esclude per costruzione sia la '@' di una email
+// sia il punto decimale di una coppia di coordinate. L'id resta comunque
+// lato server (chiave di cache e FK): nel prompt finisce `scope=`, mai
+// `scopeKey`.
+const SESSION_SCOPE_KEY_RE = /^session:([A-Za-z0-9_-]{8,64})$/;
 
 /** Lancia se [text] contiene qualcosa che somiglia a un dato personale. */
 export function assertNoPii(text: string): void {
@@ -134,7 +153,14 @@ export function sanitizeRequest(raw: unknown): CoachRequest {
   const scope = requireEnum(body.scope, SCOPES, 'scope');
   const scopeKey = typeof body.scopeKey === 'string' ? body.scopeKey.trim() : '';
   if (scopeKey.length < 1 || scopeKey.length > 120) throw new CoachInputError('scopeKey non valido');
-  assertNoPii(scopeKey);
+  let sessionId: string | undefined;
+  if (scope === 'session') {
+    const match = SESSION_SCOPE_KEY_RE.exec(scopeKey);
+    if (match === null) throw new CoachInputError('scopeKey non valido');
+    sessionId = match[1];
+  } else {
+    assertNoPii(scopeKey);
+  }
 
   const req: CoachRequest = {
     scope,
@@ -156,6 +182,8 @@ export function sanitizeRequest(raw: unknown): CoachRequest {
     }
     req.wind = { avgKn: Math.round(avgKn * 10) / 10, gustKn: Math.round(gustKn * 10) / 10 };
   }
+
+  if (sessionId !== undefined) req.sessionId = sessionId;
 
   if (scope === 'chat') {
     const question = typeof body.question === 'string' ? body.question.trim() : '';

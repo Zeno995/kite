@@ -276,3 +276,29 @@ tool/db.sh push
 Ordine quando un task cambia sia schema sia function: prima `tool/db.sh push`,
 poi `supabase functions deploy` — la function nuova può contare su una tabella
 nuova, quella vecchia non deve dipendere da una tabella che non c'è ancora.
+
+### `coach` — non pubblicare prima di E10.10
+
+La function `coach` (Coach AI su DeepSeek) è committata ma **non va deployata
+finché non esiste `public.has_active_premium(p_user uuid)`**, la funzione SQL
+che E10.10 (paywall / IAP / entitlement) crea insieme alla tabella
+`public.entitlements`. Senza quella funzione PostgREST risponde `PGRST202` alla
+prima RPC e `coach` restituisce `500 server misconfigured` a **ogni** richiesta.
+Il gate è fail-closed — nessuna richiesta passa il controllo premium per errore
+— quindi non è un buco di sicurezza, è una function che non serve a nulla
+finché lo schema non c'è. Ordine corretto: migration di E10.10 con
+`tool/db.sh push`, poi il deploy.
+
+Prima del deploy servono anche due secret:
+
+```bash
+supabase secrets list                       # DEEPSEEK_API_KEY è già presente
+supabase secrets set COACH_PSEUDO_SALT="$(openssl rand -hex 32)"
+supabase functions deploy coach --project-ref "$SUPABASE_PROJECT_REF"
+```
+
+`COACH_PSEUDO_SALT` si imposta **una volta sola e non si ruota**: entra nello
+pseudonimo del rider, quindi nel prompt e quindi nella chiave di cache
+(`prompt_hash`). Cambiarlo invalida in blocco `coach_insights` e rifà pagare
+ogni insight. Se manca, la function ripiega sulla service role key: funziona,
+ma lega i pseudonimi a una chiave che invece va ruotata.

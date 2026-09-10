@@ -6,6 +6,12 @@
 // Ordine dei controlli — dal più economico al più costoso:
 //   1) input valido  2) utente  3) entitlement  4) consenso
 //   5) cache (nessuna chiamata upstream)  6) quota  7) DeepSeek
+//
+// DIPENDENZA DI DEPLOY: `has_active_premium` è prodotta da E10.10 (paywall /
+// IAP / entitlement). Finché quella migration non è su DB, PostgREST risponde
+// PGRST202 e questa function restituisce 500 a ogni richiesta (fail-closed:
+// nessun bypass del gate premium). Non pubblicare `coach` prima — vedi
+// DEPLOY.md, sezione «Edge Functions».
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import {
   buildMessages,
@@ -156,10 +162,35 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'upstream' }, 502);
   }
 
+  // `coach_insights.session_id` esiste per il `on delete cascade` verso
+  // `public.sessions` (20260909090000_coach.sql): quando l'utente cancella una
+  // sessione, l'insight che l'AI ha generato su quella sessione deve sparire
+  // con lei. Lasciandolo sempre a null il cascade non scattava mai e il corpo
+  // generato sopravviveva alla sessione fino al purge a 30 giorni.
+  // Resta null quando la sessione è solo locale (nessuna riga server: la FK
+  // fallirebbe e spegnerebbe la cache) o quando l'id non appartiene a chi
+  // chiama — il filtro su `user_id` è necessario perché qui si scrive con
+  // service_role, quindi senza RLS a fare da rete.
+  let sessionRef: string | null = null;
+  if (parsed.sessionId !== undefined) {
+    const { data: sessionRow, error: sessionError } = await supabase
+      .from('sessions')
+      .select('id')
+      .eq('id', parsed.sessionId)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (sessionError) {
+      // Best-effort come il resto della cache: senza lookup si scrive null,
+      // che è il comportamento previsto per una sessione solo-locale.
+      console.error('coach: lookup sessione fallito', sessionError);
+    }
+    sessionRef = sessionRow?.id ?? null;
+  }
+
   const createdAt = new Date().toISOString();
   const { error: insertError } = await supabase.from('coach_insights').insert({
     user_id: userId,
-    session_id: null,
+    session_id: sessionRef,
     scope: parsed.scope,
     scope_key: parsed.scopeKey,
     prompt_hash: promptHash,

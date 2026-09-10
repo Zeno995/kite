@@ -111,6 +111,53 @@ Deno.test('sanitizeRequest rifiuta una question che contiene PII', () => {
   );
 });
 
+Deno.test('sanitizeRequest: scope session accetta lo scopeKey con id di sessione', () => {
+  // L'id di sessione nasce sull'orologio come `UUID().uuidString`
+  // (SessionRecorder.swift): senza questa forma dedicata `assertNoPii`
+  // rifiuterebbe ogni richiesta di scope 'session'.
+  const req = sanitizeRequest(
+    validBody({ scope: 'session', scopeKey: 'session:8B2E5C41-9F3A-4D7E-B1C0-6A5D4E3F2B1A' }),
+  );
+  assertEquals(req.scope, 'session');
+  assertEquals(req.sessionId, '8B2E5C41-9F3A-4D7E-B1C0-6A5D4E3F2B1A');
+  // L'id non raggiunge il modello: nel prompt c'è lo scope, non lo scopeKey.
+  const messages = buildMessages(req, 'aaaabbbbccccdddd');
+  assertEquals(messages.map((m) => m.content).join('\n').includes('8B2E5C41'), false);
+});
+
+Deno.test('sanitizeRequest: scope session rifiuta gli scopeKey fuori forma', () => {
+  // Senza prefisso.
+  assertThrows(
+    () => sanitizeRequest(validBody({ scope: 'session', scopeKey: '8b2e5c41-9f3a-4d7e-b1c0-6a5d4e3f2b1a' })),
+    CoachInputError,
+  );
+  // Prefisso senza id.
+  assertThrows(() => sanitizeRequest(validBody({ scope: 'session', scopeKey: 'session:' })), CoachInputError);
+  // Id più corto del minimo di `sessions.id` (8 caratteri).
+  assertThrows(() => sanitizeRequest(validBody({ scope: 'session', scopeKey: 'session:abc' })), CoachInputError);
+  // Charset: la '@' di una email e il punto di una coordinata restano fuori.
+  assertThrows(
+    () => sanitizeRequest(validBody({ scope: 'session', scopeKey: 'session:mario@rossi.it' })),
+    CoachInputError,
+  );
+  assertThrows(
+    () => sanitizeRequest(validBody({ scope: 'session', scopeKey: 'session:37.8721,12.4519' })),
+    CoachInputError,
+  );
+});
+
+Deno.test('sanitizeRequest: gli altri scope non ammettono uuid nello scopeKey e non hanno sessionId', () => {
+  assertThrows(
+    () => sanitizeRequest(validBody({ scopeKey: 'period:8b2e5c41-9f3a-4d7e-b1c0-6a5d4e3f2b1a' })),
+    CoachInputError,
+  );
+  assertEquals(sanitizeRequest(validBody()).sessionId, undefined);
+  assertEquals(
+    sanitizeRequest(validBody({ scope: 'chat', scopeKey: 'chat:abc', question: 'come va?' })).sessionId,
+    undefined,
+  );
+});
+
 // --- pseudonimizzazione ---
 
 Deno.test('pseudoId è stabile, corto e non reversibile a occhio', async () => {
