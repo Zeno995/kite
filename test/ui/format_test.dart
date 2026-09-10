@@ -34,6 +34,15 @@ void main() {
     test('en', () => expect(KiteFormat.dayMonth(en, d), 'SEP 4'));
   });
 
+  group('KiteFormat.monthName (spot intelligence, best_month dal server)', () {
+    test('it', () => expect(KiteFormat.monthName(it, 7), 'LUGLIO'));
+    test('en', () => expect(KiteFormat.monthName(en, 7), 'JULY'));
+    test('fuori range: nessun mese inventato', () {
+      expect(KiteFormat.monthName(it, 0), isNull);
+      expect(KiteFormat.monthName(it, 13), isNull);
+    });
+  });
+
   group('KiteFormat.monthAbbrev (Gear histogram)', () {
     test('it strips the trailing dot intl adds', () {
       expect(KiteFormat.monthAbbrev(it, d), 'SET');

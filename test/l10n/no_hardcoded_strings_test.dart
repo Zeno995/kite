@@ -67,6 +67,50 @@ void main() {
     expect(offenders, isEmpty, reason: 'Move to lib/l10n/app_*.arb:\n${offenders.join('\n')}');
   });
 
+  // Review E10.6 — una tabella di nomi di mese/giorno in una `const` dentro
+  // `lib/data` non ha la forma di una chiamata UI, quindi né `_copyCall` né
+  // `_copyNamedArg` la vedrebbero, e la guardia sopra guarda comunque solo
+  // `lib/ui`: è così che `_kMonthNamesIt` è arrivato in
+  // `spot_stats_repository.dart` (stessa classe di N29 e N272/A47). Questa
+  // guardia è specifica e cerca proprio quello, in tutto `lib` fuori da
+  // `lib/l10n`: i nomi di mese e giorno li scrive `intl` sul locale
+  // (`KiteFormat`), mai una lista scritta a mano.
+  test('no hand-written month/weekday name tables outside lib/l10n', () {
+    const List<String> names = [
+      'gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno',
+      'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre',
+      'january', 'february', 'march', 'april', 'may', 'june',
+      'july', 'august', 'september', 'october', 'november', 'december',
+      'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica',
+      'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+    ];
+    final RegExp literal = RegExp(r'''(['"])([A-Za-zÀ-ÿ]{3,12})\1''');
+    final List<String> offenders = [];
+    final Iterable<File> files = Directory('lib')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart') && !f.path.startsWith('lib/l10n/'));
+    for (final File file in files) {
+      final List<String> lines = file.readAsLinesSync();
+      for (int i = 0; i < lines.length; i++) {
+        final String line = lines[i];
+        if (line.trimLeft().startsWith('//')) continue;
+        for (final RegExpMatch m in literal.allMatches(line)) {
+          if (names.contains(m.group(2)!.toLowerCase())) {
+            offenders.add('${file.path}:${i + 1}: ${m.group(2)}');
+          }
+        }
+      }
+    }
+    expect(
+      offenders,
+      isEmpty,
+      reason:
+          'I nomi di mese/giorno vengono da intl sul locale '
+          '(KiteFormat.monthName / monthAbbrev / weekdayAbbrev):\n${offenders.join('\n')}',
+    );
+  });
+
   // Fix round 1 — la guardia stessa sotto test: la versione precedente
   // pretendeva la quote subito dopo `label:` e lasciava passare il ternario
   // di `delta_chip.dart` (copy italiana pronunciata con l'app in inglese).

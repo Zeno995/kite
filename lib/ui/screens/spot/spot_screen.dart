@@ -16,9 +16,11 @@
 /// `spot_sessions_today`): sessioni pubbliche di oggi a questo spot, gratis
 /// come tutto il resto della community. La sezione "Intelligence" (fascia
 /// oraria e mese in cui si va in acqua qui, record dello spot) viene da
-/// `spot_stats`, richiede l'entitlement premium e, sotto i 5 rider pubblici,
-/// il server non risponde con numeri: la card lo dice invece di mostrare
-/// zeri. ★ SAVED non ha ancora backend e resta nascosto.
+/// `spot_stats` e richiede l'entitlement premium **a DB** (gate in
+/// `20260912090000_spot_stats_premium_gate.sql`): senza abbonamento la RPC
+/// non restituisce righe, e il client non la chiama nemmeno. Sotto i 5 rider
+/// pubblici il server non risponde con numeri per privacy: la card lo dice
+/// invece di mostrare zeri. ★ SAVED non ha ancora backend e resta nascosto.
 ///
 /// The "BEST TIME TO GO" A+-grade callout is mock-only for the same reason
 /// (no grading model exists server-side) —
@@ -966,15 +968,22 @@ class _IntelligenceSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final SpotStats? stats = ref.watch(spotStatsProvider(spotId)).valueOrNull;
-    // Offline o RPC fallita: niente sezione (non c'è nulla di onesto da
-    // dire e non è un errore che riguardi l'utente).
-    if (stats == null) return const SizedBox.shrink();
 
+    // L'entitlement si legge PRIMA di `spotStatsProvider`: senza premium la
+    // RPC non va nemmeno chiamata, altrimenti il payload venduto con
+    // l'abbonamento arriverebbe comunque sul device di ogni utente gratis e
+    // basterebbe un proxy per leggerlo. Il gate vero resta a DB
+    // (`20260912090000_spot_stats_premium_gate.sql`): questo qui evita la
+    // chiamata inutile, non è la difesa.
     final bool premium = ref.watch(premiumEntitlementProvider).valueOrNull ?? false;
     if (!premium) {
       return _IntelligenceUpsell(colors: colors, onTap: () => context.push(KiteRoutes.paywall));
     }
+
+    final SpotStats? stats = ref.watch(spotStatsProvider(spotId)).valueOrNull;
+    // Offline o RPC fallita: niente sezione (non c'è nulla di onesto da
+    // dire e non è un errore che riguardi l'utente).
+    if (stats == null) return const SizedBox.shrink();
     if (stats.suppressed) {
       return _IntelligenceCard(
         colors: colors,
@@ -986,7 +995,12 @@ class _IntelligenceSection extends ConsumerWidget {
     }
 
     final String? window = stats.bestWindowLabel;
-    final String? month = stats.bestMonthLabel;
+    // Il mese arriva dal server come numero: il nome lo scrive il locale
+    // dell'app, non una tabella italiana nel repository (N29/A47).
+    final int? bestMonth = stats.bestMonth;
+    final String? month = bestMonth == null
+        ? null
+        : KiteFormat.monthName(Localizations.localeOf(context), bestMonth);
     final int? riders = stats.ridersCount;
     final int? sessions = stats.sessionsCount;
     final int? last30 = stats.sessions30d;

@@ -17,21 +17,6 @@ import '../../core/kite_log.dart';
 import '../../domain/sport.dart';
 import '../remote/supabase_providers.dart';
 
-const List<String> _kMonthNamesIt = [
-  'GENNAIO',
-  'FEBBRAIO',
-  'MARZO',
-  'APRILE',
-  'MAGGIO',
-  'GIUGNO',
-  'LUGLIO',
-  'AGOSTO',
-  'SETTEMBRE',
-  'OTTOBRE',
-  'NOVEMBRE',
-  'DICEMBRE',
-];
-
 class SpotStats {
   const SpotStats({
     required this.suppressed,
@@ -66,6 +51,10 @@ class SpotStats {
   final int? sessions30d;
   final int? bestHourStart;
   final int? bestHourEnd;
+  /// Numero del mese 1-12, come lo manda il server: la data layer non
+  /// conosce la lingua dell'app, quindi qui NON si formatta nulla. Il nome
+  /// esteso lo costruisce la UI con `KiteFormat.monthName(locale, m)`
+  /// (N29/A47: mai una tabella di mesi italiani dentro un'app localizzata).
   final int? bestMonth;
   final double? recordJumpM;
   final double? recordSpeedKn;
@@ -77,12 +66,6 @@ class SpotStats {
     if (from == null || to == null) return null;
     String hh(int h) => '${h.toString().padLeft(2, '0')}:00';
     return '${hh(from)}–${hh(to)}';
-  }
-
-  String? get bestMonthLabel {
-    final int? m = bestMonth;
-    if (m == null || m < 1 || m > 12) return null;
-    return _kMonthNamesIt[m - 1];
   }
 }
 

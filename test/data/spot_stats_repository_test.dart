@@ -67,7 +67,9 @@ void main() {
     expect(stats.ridersCount, 12);
     expect(stats.sessions30d, 9);
     expect(stats.bestWindowLabel, '15:00–18:00');
-    expect(stats.bestMonthLabel, 'LUGLIO');
+    // Il mese resta un numero: il nome localizzato lo costruisce la UI con
+    // `KiteFormat.monthName` (in italiano LUGLIO, in inglese JULY).
+    expect(stats.bestMonth, 7);
     expect(stats.recordJumpM, 9.5);
     expect(stats.recordSpeedKn, 31.2);
   });

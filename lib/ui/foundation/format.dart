@@ -45,6 +45,14 @@ abstract final class KiteFormat {
   static String monthAbbrev(Locale locale, DateTime d) =>
       _stripDots(DateFormat.MMM(_tag(locale)).format(d)).toUpperCase();
 
+  /// `JULY` / `LUGLIO` — nome esteso di un mese dato il suo numero 1-12
+  /// (E10.6: `spot_stats.best_month` arriva dal server come `smallint`, senza
+  /// lingua). Fuori range restituisce `null`: nessun mese inventato.
+  static String? monthName(Locale locale, int month) {
+    if (month < 1 || month > 12) return null;
+    return DateFormat.MMMM(_tag(locale)).format(DateTime(2000, month)).toUpperCase();
+  }
+
   /// `SUN` / `DOM` — abbreviazione del giorno, 3 lettere maiuscole, senza il
   /// punto che intl aggiunge in italiano (la colonna mono non ha spazio).
   static String weekdayAbbrev(Locale locale, DateTime d) =>

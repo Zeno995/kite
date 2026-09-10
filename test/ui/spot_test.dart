@@ -201,8 +201,15 @@ class _FakeSpotStatsApi implements SpotStatsApi {
   final Map<String, dynamic>? stats;
   final List<Map<String, dynamic>> sessions;
 
+  /// Quante volte la RPC premium è stata chiamata: per un utente gratis
+  /// deve restare 0 (il payload venduto non deve nemmeno partire).
+  int statsCalls = 0;
+
   @override
-  Future<Map<String, dynamic>?> fetchStats(String spotId, {int? utcOffsetSeconds}) async => stats;
+  Future<Map<String, dynamic>?> fetchStats(String spotId, {int? utcOffsetSeconds}) async {
+    statsCalls++;
+    return stats;
+  }
 
   @override
   Future<List<Map<String, dynamic>>> fetchTodaySessions(String spotId, DateTime since) async => sessions;
@@ -720,6 +727,7 @@ void main() {
     testWidgets("Intelligence: utente gratis vede l'upsell, non i numeri", (tester) async {
       final KitePreferences prefs = await _freshPrefs();
       final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
+      final _FakeSpotStatsApi api = _FakeSpotStatsApi(stats: _statsRow());
 
       await tester.pumpWidget(
         _wrap(
@@ -731,9 +739,7 @@ void main() {
               hourly: [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
               now: fixedNow,
             ),
-            spotStatsRepositoryProvider.overrideWithValue(
-              SpotStatsRepository(_FakeSpotStatsApi(stats: _statsRow())),
-            ),
+            spotStatsRepositoryProvider.overrideWithValue(SpotStatsRepository(api)),
           ],
         ),
       );
@@ -742,6 +748,9 @@ void main() {
       expect(find.text(_en.spotIntelligenceUpsellTitle), findsOneWidget);
       expect(find.text('15:00–18:00'), findsNothing);
       expect(find.text('9.50'), findsNothing);
+      // Il gate sta PRIMA della fetch: senza entitlement la RPC premium non
+      // parte, così il payload non arriva sul device (né a un proxy).
+      expect(api.statsCalls, 0);
     });
 
     testWidgets('Intelligence: utente Pro vede fascia, mese e record reali', (tester) async {
@@ -769,7 +778,10 @@ void main() {
 
       expect(find.text(_en.spotIntelligenceWhenCaption), findsOneWidget);
       expect(find.text('15:00–18:00'), findsOneWidget);
-      expect(find.text('LUGLIO'), findsOneWidget);
+      // Il test gira in locale `en`: il mese deve uscire in inglese, non
+      // il `LUGLIO` di una tabella italiana nel repository (N29/A47).
+      expect(find.text('JULY'), findsOneWidget);
+      expect(find.text('LUGLIO'), findsNothing);
       expect(find.text('9.50'), findsOneWidget);
       expect(find.text(_en.spotIntelligenceSummary(12, 88, 9)), findsOneWidget);
     });
