@@ -24,7 +24,9 @@
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		7F663F9C5AE3EAFE96CEB5CD /* WatchTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF535DD7EC4B1040F00FFDCC /* WatchTheme.swift */; };
 		7F9787610842420969531A65 /* TransferManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BB40F4B2371D7CA2E9B2D1C /* TransferManagerTests.swift */; };
+		7FDF5E9C98412EE8A99D51B0 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BC26049707984A229B2133E5 /* PrivacyInfo.xcprivacy */; };
 		83B75EBD60C1B5613872939B /* LocationProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65BC03C95C80D7B913E74C0 /* LocationProvider.swift */; };
+		85F0FB65828F597CA730EA44 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F11E770313E99A0441F58850 /* PrivacyInfo.xcprivacy */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
@@ -134,11 +136,13 @@
 		B1286A56FB50C01B8C4AD161 /* WatchInboxTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchInboxTests.swift; sourceTree = "<group>"; };
 		B73A780B1EB75CA0EE760879 /* WatchInbox.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchInbox.swift; sourceTree = "<group>"; };
 		B9B270BFE9EA1DFA1BC14AC3 /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
+		BC26049707984A229B2133E5 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		C2015C212669B11A74DB02AC /* KiteWatchApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KiteWatchApp.swift; sourceTree = "<group>"; };
 		DA4848B422C27A403E98639B /* WatchStatusSnapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchStatusSnapshot.swift; sourceTree = "<group>"; };
 		DC52F4DEC73AEAF8C6D28C48 /* Pods-RunnerTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.debug.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.debug.xcconfig"; sourceTree = "<group>"; };
 		EA79BED71C0329213D67F2FE /* it */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = it; path = it.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		EEE5CF76DFF78310F7785BF4 /* Localizable.xcstrings */ = {isa = PBXFileReference; includeInIndex = 1; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		F11E770313E99A0441F58850 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		F13992B7EACB614BBB929B46 /* MotionProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MotionProvider.swift; sourceTree = "<group>"; };
 		F73584E1ADD125C47C5B46AB /* it */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = it; path = it.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		FE17E7FEE05B2BAE53D5BD11 /* KiteWatchTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KiteWatchTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -210,6 +214,7 @@
 				AF535DD7EC4B1040F00FFDCC /* WatchTheme.swift */,
 				1F87FBB139CD904EC02A886F /* InfoPlist.strings */,
 				EEE5CF76DFF78310F7785BF4 /* Localizable.xcstrings */,
+				BC26049707984A229B2133E5 /* PrivacyInfo.xcprivacy */,
 			);
 			path = KiteWatch;
 			sourceTree = "<group>";
@@ -304,6 +309,7 @@
 				B73A780B1EB75CA0EE760879 /* WatchInbox.swift */,
 				DA4848B422C27A403E98639B /* WatchStatusSnapshot.swift */,
 				F7822A5E840C4936C5A9F98E /* InfoPlist.strings */,
+				F11E770313E99A0441F58850 /* PrivacyInfo.xcprivacy */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -482,6 +488,7 @@
 				5C84CFD57E339DEA0B7B361D /* Assets.xcassets in Resources */,
 				C5FDDDFE6BBC23D976B504A0 /* InfoPlist.strings in Resources */,
 				07EAE650D13C2804A5CDDD04 /* Localizable.xcstrings in Resources */,
+				7FDF5E9C98412EE8A99D51B0 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -494,6 +501,7 @@
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
 				74A3AEB7B36165934FBD1E5F /* InfoPlist.strings in Resources */,
+				85F0FB65828F597CA730EA44 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -723,8 +731,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KiteWatch/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Kite;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Kite reads your heart rate during sport sessions to show it on the watch and save it with your session.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Kite saves your sport sessions (kite/wing foil) as workouts in Health.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Kite saves the sessions recorded on your Apple Watch as workouts in Health, with the heart rate and calories the watch measures during them.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Kite uses your location while the app is open to track speed, distance and route during a sport session.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "Kite uses the barometer and motion sensors to measure jump height and airtime during a session.";
 				INFOPLIST_KEY_WKApplication = YES;
@@ -883,8 +890,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KiteWatch/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Kite;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Kite reads your heart rate during sport sessions to show it on the watch and save it with your session.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Kite saves your sport sessions (kite/wing foil) as workouts in Health.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Kite saves the sessions recorded on your Apple Watch as workouts in Health, with the heart rate and calories the watch measures during them.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Kite uses your location while the app is open to track speed, distance and route during a sport session.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "Kite uses the barometer and motion sensors to measure jump height and airtime during a session.";
 				INFOPLIST_KEY_WKApplication = YES;
@@ -1126,8 +1132,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KiteWatch/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Kite;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Kite reads your heart rate during sport sessions to show it on the watch and save it with your session.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Kite saves your sport sessions (kite/wing foil) as workouts in Health.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Kite saves the sessions recorded on your Apple Watch as workouts in Health, with the heart rate and calories the watch measures during them.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Kite uses your location while the app is open to track speed, distance and route during a sport session.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "Kite uses the barometer and motion sensors to measure jump height and airtime during a session.";
 				INFOPLIST_KEY_WKApplication = YES;

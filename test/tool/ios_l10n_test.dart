@@ -14,13 +14,11 @@ Map<String, String> _strings(String path) {
 }
 
 const List<String> _runnerKeys = [
-  'NSHealthShareUsageDescription',
   'NSHealthUpdateUsageDescription',
   'NSLocationWhenInUseUsageDescription',
   'NSPhotoLibraryUsageDescription',
 ];
 const List<String> _watchKeys = [
-  'NSHealthShareUsageDescription',
   'NSHealthUpdateUsageDescription',
   'NSLocationWhenInUseUsageDescription',
   'NSMotionUsageDescription',

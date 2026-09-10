@@ -1,4 +1,3 @@
-"NSHealthShareUsageDescription" = "Kite reads your heart rate during sport sessions to show it on the watch and save it with your session.";
-"NSHealthUpdateUsageDescription" = "Kite saves your sport sessions (kite/wing foil) as workouts in Health.";
+"NSHealthUpdateUsageDescription" = "Kite saves the sessions recorded on your Apple Watch as workouts in Health, with the heart rate and calories the watch measures during them.";
 "NSLocationWhenInUseUsageDescription" = "Kite uses your location while the app is open to track speed, distance and route during a sport session.";
 "NSMotionUsageDescription" = "Kite uses the barometer and motion sensors to measure jump height and airtime during a session.";

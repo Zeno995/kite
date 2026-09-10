@@ -1,4 +1,3 @@
-"NSHealthShareUsageDescription" = "Kite legge la frequenza cardiaca durante le sessioni per mostrarla sul watch e salvarla con la sessione.";
-"NSHealthUpdateUsageDescription" = "Kite salva le tue sessioni (kite/wing foil) come allenamenti in Salute.";
+"NSHealthUpdateUsageDescription" = "Kite salva come allenamenti in Salute le sessioni registrate dall'Apple Watch, con la frequenza cardiaca e le calorie che l'orologio misura durante la sessione.";
 "NSLocationWhenInUseUsageDescription" = "Kite usa la tua posizione mentre l'app è aperta per misurare velocità, distanza e percorso durante una sessione.";
 "NSPhotoLibraryUsageDescription" = "Kite ha bisogno delle tue foto per scegliere l'immagine del profilo.";
