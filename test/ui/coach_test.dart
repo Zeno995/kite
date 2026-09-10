@@ -1,249 +1,388 @@
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kite/l10n/app_localizations.dart';
-import 'package:go_router/go_router.dart';
 import 'package:kite/data/coach/coach_repository.dart';
-import 'package:kite/data/mock/mock_data.dart';
+import 'package:kite/data/db.dart';
+import 'package:kite/data/iap/iap_providers.dart';
+import 'package:kite/data/providers.dart';
+import 'package:kite/data/remote/auth_repository.dart';
+import 'package:kite/data/remote/supabase_providers.dart';
+import 'package:kite/domain/session_metrics.dart';
+import 'package:kite/domain/session_summary.dart';
+import 'package:kite/domain/sport.dart';
+import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/ui/screens/coach/coach_chat_screen.dart';
 import 'package:kite/ui/screens/coach/coach_screen.dart';
-import 'package:kite/ui/shell/router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../support/pump_localized.dart';
 
-final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
+/// [CoachApi] finta: nessuna rete, nessun `SupabaseClient`. Registra le
+/// richieste così i test possono asserire *cosa* è stato mandato al server
+/// (livello, sport, scope), non solo il risultato a schermo — stessa tecnica
+/// dei fake `SpotApi`/`WeatherApi` di `spot_test.dart`.
+///
+/// Gli errori si simulano con [CoachHttpStatus], il tipo che il contratto
+/// della Edge Function (E10.3) espone proprio per questo: così il test
+/// esercita anche la traduzione status → eccezione del repository, invece di
+/// scavalcarla lanciando direttamente l'eccezione di dominio.
+class _FakeCoachApi implements CoachApi {
+  _FakeCoachApi({this.consentGranted = true, this.body, this.error});
 
-/// Pure MOCK (ui-spec §3 8.1/8.2) — every value comes from
-/// `data/mock/mock_providers.dart`'s `Provider`s, none of which touch the
-/// DB, so (same reasoning as `leaderboard_test.dart`/`spot_test.dart`) a
-/// bare `ProviderScope` is enough for most tests, no `kiteDbProvider`
-/// override needed. `CoachScreen`'s CTA does call `context.push` though
-/// (unlike those screens' back-chevron-only navigation), so the one test
-/// that taps it uses a real (minimal) `GoRouter` instead of a bare
-/// `MaterialApp`.
-Widget _wrap(Widget child) {
-  return ProviderScope(child: localizedHome(home: child));
+  final bool consentGranted;
+  final Map<String, dynamic>? body;
+  final Object? error;
+  final List<Map<String, dynamic>> requests = [];
+
+  @override
+  Future<Map<String, dynamic>> invokeCoach(Map<String, dynamic> body) async {
+    requests.add(body);
+    final Object? err = error;
+    if (err != null) throw err;
+    return this.body ??
+        {
+          'cached': false,
+          'model': 'deepseek-chat',
+          'createdAt': '2026-09-05T10:00:00.000Z',
+          'insights': [
+            {'kind': 'pattern', 'headline': 'Atterri più duro in toeside', 'body': 'Corpo del pattern.'},
+            {'kind': 'progression', 'headline': 'Foil time in crescita', 'body': 'Corpo della progressione.'},
+          ],
+        };
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fetchConsent(String userId) async =>
+      consentGranted ? {'user_id': userId, 'opted_in_at': '2026-09-01T10:00:00.000Z', 'revoked_at': null} : null;
+
+  @override
+  Future<void> writeConsent({required String userId, required bool granted}) async {}
 }
 
-Widget _wrapWithRouter() {
-  final GoRouter router = GoRouter(
-    initialLocation: '/',
-    routes: [
-      GoRoute(path: '/', builder: (context, state) => const CoachScreen()),
-      GoRoute(
-        path: KiteRoutes.coachChat,
-        builder: (context, state) => const CoachChatScreen(),
+class _FakeAuthClient implements AuthClient {
+  _FakeAuthClient(this._user);
+
+  final User? _user;
+
+  @override
+  User? get currentUser => _user;
+
+  @override
+  Stream<AuthState> get onAuthStateChange {
+    final User? user = _user;
+    if (user == null) return Stream.value(AuthState(AuthChangeEvent.signedOut, null));
+    return Stream.value(
+      AuthState(AuthChangeEvent.signedIn, Session(accessToken: 't', tokenType: 'bearer', user: user)),
+    );
+  }
+
+  @override
+  Future<AuthResponse> signInWithIdToken({
+    required OAuthProvider provider,
+    required String idToken,
+    String? nonce,
+  }) => throw UnimplementedError('non esercitato da questi test');
+
+  @override
+  Future<void> signOut() async {}
+}
+
+User _user(String id) => User(
+  id: id,
+  appMetadata: const {},
+  userMetadata: const {},
+  aud: 'authenticated',
+  createdAt: '2026-09-01T00:00:00.000Z',
+);
+
+Future<KitePreferences> _prefs({String sport = 'wing', String level = 'advanced'}) async {
+  SharedPreferences.setMockInitialValues({'pref_sport': sport, 'pref_level': level});
+  return KitePreferences(await SharedPreferences.getInstance());
+}
+
+Future<void> _seed(KiteDb db, int count) async {
+  final DateTime now = DateTime.now();
+  for (var i = 0; i < count; i++) {
+    await db.sessionDao.insertFullSession(
+      summary: SessionSummary(
+        id: 'coach-s$i',
+        sport: Sport.wing,
+        startedAt: now.subtract(Duration(days: i + 1)),
+        durationS: 3600,
       ),
-    ],
-  );
+      metrics: const SessionMetrics(
+        speed: SpeedStats(maxSpeedMs: 11, avgMovingSpeedMs: 6, distanceM: 9000, movingTimeS: 3000),
+        jumps: [],
+        maneuvers: [],
+        foil: null,
+        issues: [],
+      ),
+      cleanedTrack: const [],
+      spotName: 'Lo Stagnone',
+    );
+  }
+}
+
+Widget _wrap(
+  Widget child, {
+  required KiteDb db,
+  required KitePreferences prefs,
+  CoachApi? api,
+  bool signedIn = true,
+  bool premium = true,
+}) {
   return ProviderScope(
-    child: localizedRouterHome(routerConfig: router),
+    overrides: [
+      kiteDbProvider.overrideWithValue(db),
+      preferencesProvider.overrideWithValue(prefs),
+      authRepositoryProvider.overrideWithValue(
+        AuthRepository.withAuthClient(_FakeAuthClient(signedIn ? _user('u1') : null)),
+      ),
+      premiumEntitlementProvider.overrideWith((ref) async => premium),
+      coachApiProvider.overrideWithValue(api),
+    ],
+    // `localizedHome` e non una `MaterialApp` nuda: la barra di input della
+    // chat legge hint e label di accessibilità dall'ARB.
+    child: localizedHome(home: child),
   );
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
 }
 
 void main() {
-  group('CoachScreen (ui-spec §3 8.1)', () {
-    testWidgets('renders the header caption + PRO badge', (tester) async {
-      await tester.pumpWidget(_wrap(const CoachScreen()));
+  late KiteDb db;
+
+  setUp(() => db = KiteDb(NativeDatabase.memory()));
+  tearDown(() async => db.close());
+
+  group('CoachScreen — stati di gate (nessun dato inventato)', () {
+    testWidgets('offline (nessuna CoachApi): messaggio, nessun insight, nessun badge PRO', (tester) async {
+      final KitePreferences prefs = await _prefs();
+      await _seed(db, 5);
+      await tester.pumpWidget(_wrap(const CoachScreen(), db: db, prefs: prefs, api: null));
       await tester.pumpAndSettle();
 
-      expect(find.text(_en.coachTitle), findsOneWidget);
-      expect(find.text('3 NEW INSIGHTS FROM 14 SESSIONS'), findsOneWidget);
-      expect(find.text(_en.coachProBadge), findsOneWidget);
+      expect(find.text('Il Coach ha bisogno di una connessione.'), findsOneWidget);
+      expect(find.text('PRO'), findsNothing);
+      expect(find.textContaining('ANTEPRIMA'), findsNothing);
+      expect(find.textContaining('14 SESSIONI'), findsNothing);
+      await _settle(tester);
     });
 
-    testWidgets('renders the Detected Pattern card headline + comparison bars', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrap(const CoachScreen()));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.text('You land 40% harder coming out of toeside gybes'),
-        findsOneWidget,
+    testWidgets('senza entitlement: card Kite Pro, nessun badge PRO, nessun insight', (tester) async {
+      final KitePreferences prefs = await _prefs();
+      await _seed(db, 5);
+      await tester.pumpWidget(
+        _wrap(const CoachScreen(), db: db, prefs: prefs, api: _FakeCoachApi(), premium: false),
       );
-      expect(find.text('HEELSIDE'), findsOneWidget);
-      expect(find.text('A · 1.7G'), findsOneWidget);
-      expect(find.text('TOESIDE'), findsOneWidget);
-      expect(find.text('C · 2.9G'), findsOneWidget);
-      expect(find.text('SEE THE 6 CLIPS'), findsOneWidget);
-      expect(find.text(_en.coachDismissCta), findsOneWidget);
-    });
-
-    testWidgets('renders the Progression card headline', (tester) async {
-      await tester.pumpWidget(_wrap(const CoachScreen()));
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('Foil time up 18%, but only in 18–22 kt'),
-        findsOneWidget,
+      expect(find.text('Il Coach è parte di Kite Pro.'), findsOneWidget);
+      expect(find.text('SCOPRI KITE PRO'), findsOneWidget);
+      expect(find.text('PRO'), findsNothing);
+      expect(find.text('Atterri più duro in toeside'), findsNothing);
+      await _settle(tester);
+    });
+
+    testWidgets('senza consenso: invito ad attivare, nessuna chiamata al backend', (tester) async {
+      final KitePreferences prefs = await _prefs();
+      await _seed(db, 5);
+      final _FakeCoachApi api = _FakeCoachApi(consentGranted: false);
+      await tester.pumpWidget(_wrap(const CoachScreen(), db: db, prefs: prefs, api: api));
+      await tester.pumpAndSettle();
+
+      expect(find.text('ATTIVA IL COACH'), findsOneWidget);
+      expect(api.requests, isEmpty);
+      await _settle(tester);
+    });
+
+    testWidgets('sloggato: invito ad accedere, nessuna chiamata al backend', (tester) async {
+      final KitePreferences prefs = await _prefs();
+      await _seed(db, 5);
+      final _FakeCoachApi api = _FakeCoachApi();
+      await tester.pumpWidget(
+        _wrap(const CoachScreen(), db: db, prefs: prefs, api: api, signedIn: false),
       );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Accedi per far leggere al Coach le tue sessioni.'), findsOneWidget);
+      expect(find.text('ACCEDI'), findsOneWidget);
+      expect(api.requests, isEmpty);
+      await _settle(tester);
     });
 
-    testWidgets(
-      'renders the Next Milestone card headline, current/target values and '
-      'the comparison + progress bars at their exact ratios',
-      (tester) async {
-        await tester.pumpWidget(_wrap(const CoachScreen()));
-        await tester.pumpAndSettle();
-
-        expect(find.text('9 m is two sessions away'), findsOneWidget);
-        expect(find.text('8.42 M NOW'), findsOneWidget);
-        expect(find.text('9.00 M TARGET'), findsOneWidget);
-
-        final List<FractionallySizedBox> bars = tester
-            .widgetList<FractionallySizedBox>(
-              find.byType(FractionallySizedBox),
-            )
-            .toList();
-        final List<double?> ratios = [
-          for (final bar in bars) bar.widthFactor,
-        ];
-        // Pattern card: HEELSIDE 88%, TOESIDE 38%. Milestone card: 78%.
-        expect(ratios, containsAll(<double>[0.88, 0.38, 0.78]));
-      },
-    );
-
-    testWidgets('shows the required ANTEPRIMA mock-preview banner', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrap(const CoachScreen()));
+    testWidgets('meno di 3 sessioni: dice quante ne servono e quante ce ne sono', (tester) async {
+      final KitePreferences prefs = await _prefs();
+      await _seed(db, 2);
+      final _FakeCoachApi api = _FakeCoachApi();
+      await tester.pumpWidget(_wrap(const CoachScreen(), db: db, prefs: prefs, api: api));
       await tester.pumpAndSettle();
 
-      expect(find.text(_en.coachPreviewBanner), findsOneWidget);
-    });
-
-    testWidgets('the sticky ASK THE COACH CTA pushes the chat screen', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrapWithRouter());
-      await tester.pumpAndSettle();
-
-      expect(find.text('✦ ASK THE COACH'), findsOneWidget);
-      await tester.tap(find.text('✦ ASK THE COACH'));
-      await tester.pumpAndSettle();
-
-      expect(find.text(_en.coachChatReadingCaption(14)), findsOneWidget);
-      expect(
-        find.text('Perché ieri il foil time è calato nel finale?'),
-        findsOneWidget,
-      );
+      expect(find.text('Servono almeno 3 sessioni negli ultimi 30 giorni. Ne hai 2.'), findsOneWidget);
+      expect(api.requests, isEmpty);
+      await _settle(tester);
     });
   });
 
-  group('CoachChatScreen (ui-spec §3 8.2)', () {
-    testWidgets('renders the header caption + IT user question', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrap(const CoachChatScreen()));
+  group('CoachScreen — insight reali', () {
+    testWidgets('rende gli insight del backend, il badge PRO e il conteggio reale', (tester) async {
+      final KitePreferences prefs = await _prefs();
+      await _seed(db, 4);
+      final _FakeCoachApi api = _FakeCoachApi();
+      await tester.pumpWidget(_wrap(const CoachScreen(), db: db, prefs: prefs, api: api));
       await tester.pumpAndSettle();
 
-      expect(find.text(_en.coachChatReadingCaption(14)), findsOneWidget);
-      expect(
-        find.text('Perché ieri il foil time è calato nel finale?'),
-        findsOneWidget,
+      expect(find.text('2 INSIGHT · 4 SESSIONI (30 GIORNI)'), findsOneWidget);
+      expect(find.text('PRO'), findsOneWidget);
+      expect(find.text('Atterri più duro in toeside'), findsOneWidget);
+      expect(find.text('Corpo del pattern.'), findsOneWidget);
+      expect(find.text('PATTERN RILEVATO'), findsOneWidget);
+      expect(find.text('PROGRESSIONE · 30 GIORNI'), findsOneWidget);
+
+      // Nessuna affordance morta ereditata dal mock.
+      expect(find.textContaining('SEE THE'), findsNothing);
+      expect(find.text('DISMISS'), findsNothing);
+      await _settle(tester);
+    });
+
+    testWidgets('la richiesta porta livello e sport reali dalle preferenze', (tester) async {
+      final KitePreferences prefs = await _prefs(sport: 'kite', level: 'learning');
+      await _seed(db, 4);
+      final _FakeCoachApi api = _FakeCoachApi();
+      await tester.pumpWidget(_wrap(const CoachScreen(), db: db, prefs: prefs, api: api));
+      await tester.pumpAndSettle();
+
+      expect(api.requests, hasLength(1));
+      expect(api.requests.single['level'], 'learning');
+      expect(api.requests.single['sport'], 'kite');
+      expect(api.requests.single['scope'], 'period');
+      await _settle(tester);
+    });
+
+    testWidgets('errore upstream: stato d\'errore con RIPROVA, nessun contenuto finto', (tester) async {
+      final KitePreferences prefs = await _prefs();
+      await _seed(db, 4);
+      final _FakeCoachApi api = _FakeCoachApi(error: const CoachHttpStatus(502));
+      await tester.pumpWidget(_wrap(const CoachScreen(), db: db, prefs: prefs, api: api));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Il Coach non risponde. Riprova tra poco.'), findsOneWidget);
+      expect(find.text('RIPROVA'), findsOneWidget);
+      expect(find.text('Atterri più duro in toeside'), findsNothing);
+      await _settle(tester);
+    });
+
+    testWidgets('quota esaurita: messaggio dedicato', (tester) async {
+      final KitePreferences prefs = await _prefs();
+      await _seed(db, 4);
+      final _FakeCoachApi api = _FakeCoachApi(error: const CoachHttpStatus(429));
+      await tester.pumpWidget(_wrap(const CoachScreen(), db: db, prefs: prefs, api: api));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hai raggiunto il limite di richieste di oggi.'), findsOneWidget);
+      await _settle(tester);
+    });
+  });
+
+  group('CoachChatScreen — risposte reali', () {
+    testWidgets('parte vuota, senza messaggi di esempio e senza banner ANTEPRIMA', (tester) async {
+      final KitePreferences prefs = await _prefs();
+      await _seed(db, 4);
+      await tester.pumpWidget(
+        _wrap(const CoachChatScreen(), db: db, prefs: prefs, api: _FakeCoachApi()),
       );
-    });
-
-    testWidgets('renders the embedded FOIL TIME PER 15 MIN chart + follow-up prose', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrap(const CoachChatScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text(_en.coachChatFoilPer15Caption), findsOneWidget);
-      expect(
-        find.textContaining('un\'ala più grande o un foil con più portanza'),
-        findsOneWidget,
+      expect(find.text('LEGGE LE TUE ULTIME 4 SESSIONI'), findsOneWidget);
+      expect(find.textContaining('ANTEPRIMA'), findsNothing);
+      expect(find.textContaining('Perché ieri il foil time'), findsNothing);
+      expect(find.text('Chiedi qualcosa sulle tue sessioni.'), findsOneWidget);
+      await _settle(tester);
+    });
+
+    testWidgets('inviando una domanda arriva la risposta del backend, mai "arrivo in fase 3"', (tester) async {
+      final KitePreferences prefs = await _prefs();
+      await _seed(db, 4);
+      final _FakeCoachApi api = _FakeCoachApi(
+        body: {
+          'cached': false,
+          'model': 'deepseek-chat',
+          'createdAt': '2026-09-05T10:00:00.000Z',
+          'insights': [
+            {'kind': 'answer', 'headline': 'Il vento è calato', 'body': 'Da 24 a 17 nodi nell\'ultima mezz\'ora.'},
+          ],
+        },
       );
-    });
-
-    testWidgets('renders the 3 suggested-reply chips', (tester) async {
-      await tester.pumpWidget(_wrap(const CoachChatScreen()));
-      await tester.pumpAndSettle();
-
-      for (final label in mockCoachSuggestedReplies) {
-        expect(find.text(label), findsOneWidget);
-      }
-    });
-
-    testWidgets('la footnote dichiara DeepSeek e cosa non esce dal telefono', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrap(const CoachChatScreen()));
-      await tester.pumpAndSettle();
-
-      expect(find.text(kCoachDisclosureShort), findsOneWidget);
-      expect(find.textContaining('DeepSeek'), findsWidgets);
-    });
-
-    testWidgets('shows the required ANTEPRIMA mock-preview banner', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrap(const CoachChatScreen()));
-      await tester.pumpAndSettle();
-
-      expect(find.text(_en.coachPreviewBanner), findsOneWidget);
-    });
-
-    testWidgets('tapping a suggested chip appends an ephemeral exchange', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrap(const CoachChatScreen()));
-      await tester.pumpAndSettle();
-
-      const String chip = 'Which wing should I buy?';
-      expect(find.text(chip), findsOneWidget);
-      expect(find.text(_en.coachChatThinking), findsNothing);
-
-      // The chip row sits below the fold at `flutter_test`'s default 800×600
-      // surface (same reasoning `jump_replay_test.dart` documents for its
-      // own tall-surface helper) — scroll it into view before tapping.
-      await tester.ensureVisible(find.text(chip));
-      await tester.tap(find.text(chip));
-      await tester.pumpAndSettle();
-
-      // The chip itself is still on screen, plus a new user bubble with the
-      // same text — 2 instances total.
-      expect(find.text(chip), findsNWidgets(2));
-      expect(
-        find.text(_en.coachChatThinking),
-        findsOneWidget,
+      await tester.pumpWidget(
+        _wrap(const CoachChatScreen(), db: db, prefs: prefs, api: api),
       );
-    });
-
-    testWidgets('typing + tapping send appends an ephemeral exchange', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_wrap(const CoachChatScreen()));
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField), 'Test question?');
+      await tester.enterText(find.byType(TextField), 'Perché il foil time è calato?');
       await tester.tap(find.byKey(const Key('coachChatSendButton')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Test question?'), findsOneWidget);
-      expect(
-        find.text(_en.coachChatThinking),
-        findsOneWidget,
-      );
+      expect(find.text('Perché il foil time è calato?'), findsOneWidget);
+      expect(find.text('Da 24 a 17 nodi nell\'ultima mezz\'ora.'), findsOneWidget);
+      expect(find.textContaining('arrivo in fase 3'), findsNothing);
+      expect(api.requests.single['scope'], 'chat');
+      expect(api.requests.single['question'], 'Perché il foil time è calato?');
+      await _settle(tester);
     });
 
-    testWidgets('A97: dopo l\'invio la vista scorre in fondo (bolla utente visibile)', (
-      tester,
-    ) async {
-      // Superficie corta apposta (larghezza di default): la conversazione
-      // seminata deborda già in verticale, così `maxScrollExtent` è davvero
-      // > 0 e "in fondo" significa qualcosa. La larghezza resta 800 perché a
-      // 402 l'header di questa schermata va in overflow — difetto suo, fuori
-      // da E6.7, che qui maschererebbe l'asserzione.
+    testWidgets('errore di rete: bolla d\'errore, la domanda resta visibile', (tester) async {
+      final KitePreferences prefs = await _prefs();
+      await _seed(db, 4);
+      final _FakeCoachApi api = _FakeCoachApi(error: const CoachHttpStatus(502));
+      await tester.pumpWidget(
+        _wrap(const CoachChatScreen(), db: db, prefs: prefs, api: api),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'Domanda');
+      await tester.tap(find.byKey(const Key('coachChatSendButton')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Domanda'), findsOneWidget);
+      expect(find.text('Il Coach non risponde. Riprova tra poco.'), findsOneWidget);
+      await _settle(tester);
+    });
+
+    testWidgets('senza entitlement la chat non ha barra di input né chiamate al backend', (tester) async {
+      final KitePreferences prefs = await _prefs();
+      await _seed(db, 4);
+      final _FakeCoachApi api = _FakeCoachApi();
+      await tester.pumpWidget(
+        _wrap(const CoachChatScreen(), db: db, prefs: prefs, api: api, premium: false),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Il Coach è parte di Kite Pro.'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(api.requests, isEmpty);
+      await _settle(tester);
+    });
+
+    testWidgets('A97: dopo l\'invio la vista scorre in fondo (bolla utente visibile)', (tester) async {
+      // Superficie corta apposta: la conversazione dopo l'invio deborda in
+      // verticale, così `maxScrollExtent` è davvero > 0 e "in fondo"
+      // significa qualcosa. Larghezza 800 come prima di questa riscrittura.
       tester.view.physicalSize = const Size(800, 400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
       });
-      await tester.pumpWidget(_wrap(const CoachChatScreen()));
+      final KitePreferences prefs = await _prefs();
+      await _seed(db, 4);
+      await tester.pumpWidget(
+        _wrap(const CoachChatScreen(), db: db, prefs: prefs, api: _FakeCoachApi()),
+      );
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField), 'Perché atterro duro?');
@@ -258,6 +397,7 @@ void main() {
       );
       expect(scrollable.position.maxScrollExtent, greaterThan(0));
       expect(scrollable.position.pixels, scrollable.position.maxScrollExtent);
+      await _settle(tester);
     });
   });
 }

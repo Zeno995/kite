@@ -67,26 +67,6 @@ final leaderboardFootnoteProvider = Provider<String>(
   (ref) => mockLeaderboardFootnote,
 );
 
-// ── 8.1/8.2 Coach ────────────────────────────────────────────────────────────
-
-final coachInsightsProvider = Provider<List<CoachInsight>>(
-  (ref) => mockCoachInsights,
-);
-
-final coachInsightsSessionCountProvider = Provider<int>(
-  (ref) => mockCoachInsightsSessionCount,
-);
-
-final coachChatProvider = Provider<List<CoachMessage>>((ref) => mockCoachChat);
-
-final coachChatSessionCountProvider = Provider<int>(
-  (ref) => mockCoachChatSessionCount,
-);
-
-final coachSuggestedRepliesProvider = Provider<List<String>>(
-  (ref) => mockCoachSuggestedReplies,
-);
-
 // ── 10.1 Profile / 11.1 Paywall ─────────────────────────────────────────────
 
 final subscriptionStatusProvider = Provider<SubscriptionStatus>(

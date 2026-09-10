@@ -1,35 +1,23 @@
-/// S9 Coach — conversation (ui-spec §3 8.2). Rewritten in place by the S9
-/// screen-agent; class name below is frozen (referenced by `router.dart`,
-/// route `/coach/chat`).
+/// S9 Coach — conversazione reale (ui-spec §3 8.2), fase 3.
 ///
-/// MOCK per ui-spec §3 8.2's own classification — no LLM/coach backend, UI
-/// shell only. Seed messages/suggested replies/privacy note all come from
-/// `data/mock/mock_providers.dart` (`coachChatProvider`,
-/// `coachChatSessionCountProvider`, `coachSuggestedRepliesProvider`), which
-/// wrap `data/mock/mock_data.dart`'s const sample data — no network calls.
-/// La sola eccezione è la footnote privacy: dalla E10.3 è
-/// `kCoachDisclosureShort` (`data/coach/coach_repository.dart`), copy di
-/// prodotto reale — dichiara DeepSeek, la Cina e cosa non esce dal telefono
-/// — e non un valore mock.
+/// REAL: ogni risposta viene dalla Edge Function `coach` via
+/// [coachAnswerAction] (E10.4/E10.3), sulle sole sessioni locali degli
+/// ultimi 30 giorni. Sparita la risposta finta "Il coach sta pensando…
+/// (arriva in fase 3)", spariti i messaggi di esempio e il banner ANTEPRIMA.
 ///
-/// Additive mock data (`data/mock/mock_data.dart`, per the task brief):
-/// `CoachMessage.postChartText` was added so the Coach's reply can carry
-/// prose *after* the embedded chart too, matching the mockup's exact
-/// anatomy (prose → chart → more prose) — the field didn't exist before this
-/// screen needed it. The Coach message's `text`/`postChartText` were also
-/// corrected to the mockup's verbatim IT copy (the previous single-string
-/// value was a paraphrase, not the exact sample text the task requires) —
-/// see that field's doc comment.
+/// La conversazione resta effimera (stato di widget, non persistita): il
+/// server salva solo l'insight in cache, non la cronologia della chat.
+/// Uscendo dalla schermata la conversazione sparisce — comportamento
+/// invariato e dichiarato in UI dall'empty state.
 ///
-/// Ephemeral chat: tapping a suggested-reply chip, or sending whatever's
-/// typed in the input field, appends a local user bubble + a canned
-/// "Coach is thinking… (arrivo in fase 3)" Coach bubble to plain widget
-/// state ([_CoachChatScreenState._messages]) — same "ephemeral, local-only,
-/// never persisted" convention `post_detail_screen.dart`'s comment composer
-/// documents. Gone the moment this screen is popped.
+/// La nota privacy è [kCoachDisclosureShort] (E10.3), l'unica formulazione
+/// che nomina il trasferimento delle metriche pseudonimizzate al fornitore
+/// del modello.
 ///
-/// Required self-identification banner (`PreviewBanner`,
-/// `foundation/widgets/preview_banner.dart` — this screen's own text below).
+/// Invarianti ereditate da E6.7 e mantenute qui: la barra di input vive nel
+/// body, ultimo figlio della `Column` (N320 — il resize per `viewInsets` la
+/// porta sopra la tastiera), e dopo ogni turno la vista scorre in fondo
+/// (A97).
 library;
 
 import 'dart:async';
@@ -38,18 +26,47 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/kite_log.dart';
+import '../../../data/coach/coach_providers.dart';
 import '../../../data/coach/coach_repository.dart';
-import '../../../data/mock/mock_data.dart';
-import '../../../data/mock/mock_providers.dart';
+import '../../../domain/coach_models.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/back_chevron.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/mono_label.dart';
-import '../../foundation/widgets/preview_banner.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
+import 'coach_screen.dart';
+
+/// Domande suggerite: sono *prompt*, non contenuti — restano costanti e
+/// oneste (nessuna promette una feature che non c'è: niente "mostra le mie
+/// clip", che richiederebbe un video che non registriamo).
+const List<String> kCoachSuggestedPrompts = [
+  'Come sto progredendo nell\'ultimo mese?',
+  'Qual è il mio punto debole più evidente?',
+  'Che cosa provo nella prossima sessione?',
+];
+
+const String kCoachChatEmptyText = 'Chiedi qualcosa sulle tue sessioni.';
+const String kCoachChatThinkingText = 'IL COACH STA LEGGENDO…';
+
+String kCoachChatReadingCaption(int sessionCount) =>
+    'LEGGE LE TUE ULTIME $sessionCount SESSIONI';
+
+enum _BubbleRole { user, coach, error }
+
+class _ChatBubble {
+  const _ChatBubble({required this.role, required this.text, this.headline});
+
+  final _BubbleRole role;
+  final String text;
+
+  /// Solo per le risposte del Coach: `CoachInsight.headline`, reso in
+  /// grassetto sopra il corpo. `null` per le bolle utente/errore.
+  final String? headline;
+}
 
 void _goBack(BuildContext context) {
   if (context.canPop()) {
@@ -66,19 +83,11 @@ final class CoachChatScreen extends ConsumerStatefulWidget {
   ConsumerState<CoachChatScreen> createState() => _CoachChatScreenState();
 }
 
-/// [_messages] is plain widget state, not Riverpod state — nothing here is
-/// meant to survive navigating away (see this file's library doc comment on
-/// "Ephemeral chat"). Seeded once from `coachChatProvider` in [initState].
 class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
-  late List<CoachMessage> _messages;
+  final List<_ChatBubble> _messages = [];
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scroll = ScrollController();
-
-  @override
-  void initState() {
-    super.initState();
-    _messages = List.of(ref.read(coachChatProvider));
-  }
+  bool _sending = false;
 
   @override
   void dispose() {
@@ -87,25 +96,9 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     super.dispose();
   }
 
-  /// Appends a local-only ("ephemeral" — see class doc comment) user bubble
-  /// with [text] plus a canned Coach reply. No-ops on empty/whitespace
-  /// input.
-  void _appendExchange(String text) {
-    final String trimmed = text.trim();
-    if (trimmed.isEmpty) return;
-    // Risposta di servizio finché il backend Coach non esiste (fase 3):
-    // copy dall'ARB come ogni altro testo visibile.
-    final String thinking = AppLocalizations.of(context).coachChatThinking;
-    setState(() {
-      _messages = [
-        ..._messages,
-        CoachMessage(role: CoachMessageRole.user, text: trimmed),
-        CoachMessage(role: CoachMessageRole.coach, text: thinking),
-      ];
-    });
-    // A97: a layout del nuovo contenuto avvenuto, scorri in fondo — la bolla
-    // appena inviata (e la risposta) devono essere visibili senza che sia
-    // l'utente a scorrere a mano.
+  /// A97: a layout avvenuto, scorri in fondo — la bolla appena inviata (e la
+  /// risposta) devono essere visibili senza che sia l'utente a scorrere.
+  void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
       unawaited(
@@ -118,24 +111,59 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     });
   }
 
-  void _handleChipTap(String label) => _appendExchange(label);
+  /// Traduce le eccezioni del repository in copy leggibile. Mai un
+  /// `catch (_)` muto: ogni ramo inatteso finisce in `KiteLog.w` con
+  /// stacktrace prima di diventare una bolla d'errore.
+  String _errorTextFor(Object error, StackTrace stack) {
+    if (error is CoachQuotaExceededException) return kCoachQuotaText;
+    if (error is CoachConsentRequiredException) return kCoachConsentText;
+    if (error is CoachPremiumRequiredException) return kCoachPremiumText;
+    if (error is CoachUnavailableException) return kCoachErrorText;
+    KiteLog.w('coach.chat', 'errore inatteso dalla richiesta Coach', error: error, stackTrace: stack);
+    return kCoachErrorText;
+  }
+
+  Future<void> _send(String raw) async {
+    final String question = raw.trim();
+    if (question.isEmpty || _sending) return;
+    setState(() {
+      _messages.add(_ChatBubble(role: _BubbleRole.user, text: question));
+      _sending = true;
+    });
+    _scrollToBottom();
+    try {
+      final CoachInsight answer = await coachAnswerAction(ref, question);
+      if (!mounted) return;
+      setState(() {
+        _messages.add(
+          _ChatBubble(role: _BubbleRole.coach, text: answer.body, headline: answer.headline),
+        );
+      });
+    } catch (e, st) {
+      if (!mounted) return;
+      setState(() {
+        _messages.add(_ChatBubble(role: _BubbleRole.error, text: _errorTextFor(e, st)));
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _sending = false);
+        _scrollToBottom();
+      }
+    }
+  }
 
   void _handleSend() {
-    _appendExchange(_inputController.text);
+    final String text = _inputController.text;
     _inputController.clear();
     FocusScope.of(context).unfocus();
+    unawaited(_send(text));
   }
 
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = context.kiteColors;
-    final int sessionCount = ref.watch(coachChatSessionCountProvider);
-    final List<String> suggestedReplies = ref.watch(
-      coachSuggestedRepliesProvider,
-    );
-    // Footnote privacy: costante di prodotto (E10.3), non più un mock —
-    // dichiara destinatario, paese e cosa non lascia mai il telefono.
-    const String privacyNote = kCoachDisclosureShort;
+    final int sessionCount = ref.watch(coachSessionCountProvider);
+    final CoachGate gate = ref.watch(coachGateProvider);
 
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -159,42 +187,60 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // `Align` preserved verbatim from the old local
-                    // `_PreviewBanner` (redundant under `Column`'s own
-                    // `crossAxisAlignment: start`, but kept to avoid any
-                    // layout change from this promotion).
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: PreviewBanner(
+                    if (gate != CoachGate.ready)
+                      CoachStateCard(
                         colors: colors,
-                        text: AppLocalizations.of(context).coachPreviewBanner,
+                        message: switch (gate) {
+                          CoachGate.offline => kCoachOfflineText,
+                          CoachGate.signedOut => kCoachSignedOutText,
+                          CoachGate.notPremium => kCoachPremiumText,
+                          CoachGate.noConsent => kCoachConsentText,
+                          CoachGate.notEnoughSessions => kCoachNotEnoughText(sessionCount),
+                          CoachGate.ready => kCoachChatEmptyText,
+                        },
+                      )
+                    else ...[
+                      if (_messages.isEmpty)
+                        Text(
+                          kCoachChatEmptyText,
+                          style: TextStyle(
+                            fontFamily: 'Archivo',
+                            fontWeight: FontWeight.w400,
+                            fontSize: 13,
+                            color: colors.textTertiary,
+                          ),
+                        ),
+                      for (int i = 0; i < _messages.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 14),
+                        _MessageBubble(colors: colors, message: _messages[i]),
+                      ],
+                      if (_sending) ...[
+                        const SizedBox(height: 14),
+                        MonoLabel(kCoachChatThinkingText, color: colors.textTertiary),
+                      ],
+                      const SizedBox(height: 14),
+                      _SuggestedChips(
+                        colors: colors,
+                        labels: kCoachSuggestedPrompts,
+                        onTap: (String label) => unawaited(_send(label)),
                       ),
-                    ),
-                    const SizedBox(height: KiteSpacing.s4),
-                    for (int i = 0; i < _messages.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 14),
-                      _MessageBubble(colors: colors, message: _messages[i]),
                     ],
-                    const SizedBox(height: 14),
-                    _SuggestedChips(
-                      colors: colors,
-                      labels: suggestedReplies,
-                      onTap: _handleChipTap,
-                    ),
                     const SizedBox(height: KiteSpacing.s5),
-                    ToleranceNote(colors: colors, headline: null, body: privacyNote),
+                    ToleranceNote(colors: colors, headline: null, body: kCoachDisclosureShort),
                   ],
                 ),
               ),
             ),
             // Come in `post_detail_screen.dart` (N320): la barra di input sta
             // nel body, non nel `bottomNavigationBar`, così il resize per
-            // `viewInsets` la porta sopra la tastiera.
-            _InputBar(
-              colors: colors,
-              controller: _inputController,
-              onSend: _handleSend,
-            ),
+            // `viewInsets` la porta sopra la tastiera. Senza gate aperto non
+            // c'è niente da chiedere, quindi non compare affatto.
+            if (gate == CoachGate.ready)
+              _InputBar(
+                colors: colors,
+                controller: _inputController,
+                onSend: _handleSend,
+              ),
           ],
         ),
       ),
@@ -238,7 +284,7 @@ class _Header extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                AppLocalizations.of(context).coachTitle,
+                kCoachTitleText,
                 style: TextStyle(
                   fontFamily: 'Archivo',
                   fontWeight: FontWeight.w600,
@@ -248,9 +294,7 @@ class _Header extends StatelessWidget {
               ),
               const SizedBox(height: 5),
               MonoLabel(
-                AppLocalizations.of(
-                  context,
-                ).coachChatReadingCaption(sessionCount),
+                kCoachChatReadingCaption(sessionCount),
                 color: colors.textTertiary,
                 uppercase: false,
               ),
@@ -268,11 +312,17 @@ class _MessageBubble extends StatelessWidget {
   const _MessageBubble({required this.colors, required this.message});
 
   final KiteColors colors;
-  final CoachMessage message;
+  final _ChatBubble message;
 
   @override
   Widget build(BuildContext context) {
-    final bool isUser = message.role == CoachMessageRole.user;
+    final bool isUser = message.role == _BubbleRole.user;
+    final bool isError = message.role == _BubbleRole.error;
+    final Color borderColor = isError
+        ? colors.alert.withValues(alpha: 0.45)
+        : colors.coach.withValues(alpha: 0.35);
+    final String? headline = message.headline;
+
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
@@ -281,9 +331,7 @@ class _MessageBubble extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
           decoration: BoxDecoration(
             color: isUser ? colors.bgRaised : colors.bgSurface,
-            border: isUser
-                ? null
-                : Border.all(color: colors.coach.withValues(alpha: 0.35)),
+            border: isUser ? null : Border.all(color: borderColor),
             borderRadius: BorderRadius.only(
               topLeft: const Radius.circular(8),
               topRight: const Radius.circular(8),
@@ -295,6 +343,19 @@ class _MessageBubble extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (headline != null) ...[
+                Text(
+                  headline,
+                  style: TextStyle(
+                    fontFamily: 'Archivo',
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                    height: 1.4,
+                    color: colors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               Text(
                 message.text,
                 style: TextStyle(
@@ -302,115 +363,15 @@ class _MessageBubble extends StatelessWidget {
                   fontWeight: FontWeight.w400,
                   fontSize: 13,
                   height: 1.5,
-                  color: colors.textPrimary,
+                  color: isError ? colors.alert : colors.textPrimary,
                 ),
               ),
-              if (message.embeddedChartValues != null) ...[
-                const SizedBox(height: 13),
-                _FoilTimeChart(colors: colors, values: message.embeddedChartValues!),
-              ],
-              if (message.postChartText != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  message.postChartText!,
-                  style: TextStyle(
-                    fontFamily: 'Archivo',
-                    fontWeight: FontWeight.w400,
-                    fontSize: 13,
-                    height: 1.6,
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ],
             ],
           ),
         ),
       ),
     );
   }
-}
-
-/// "FOIL TIME PER 15 MIN" embedded bar chart — ui-spec §3 8.2: declining
-/// bars, the last ones turning `alert` red. `bg.map` plate, per §2 "Charts".
-class _FoilTimeChart extends StatelessWidget {
-  const _FoilTimeChart({required this.colors, required this.values});
-
-  final KiteColors colors;
-  final List<double> values;
-
-  /// Bars from this index onward render `alert` red — matches the mockup's
-  /// "declining bars turning red toward the end" (last two of its 8 bars are
-  /// red); this app's sample data has 5 bars, so the last two stay the same
-  /// proportion of the series.
-  static const int _redFromEnd = 2;
-
-  @override
-  Widget build(BuildContext context) {
-    final double maxV = values.isEmpty
-        ? 1
-        : values.reduce((a, b) => a > b ? a : b);
-    final int redFromIndex = (values.length - _redFromEnd).clamp(
-      0,
-      values.length,
-    );
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors.bgMap,
-        borderRadius: BorderRadius.circular(KiteRadii.r2),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          MonoLabel(
-            AppLocalizations.of(context).coachChatFoilPer15Caption,
-            color: colors.textTertiary,
-            uppercase: false,
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 44,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (int i = 0; i < values.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 4),
-                  Expanded(
-                    child: FractionallySizedBox(
-                      heightFactor: maxV == 0 ? 0 : (values[i] / maxV).clamp(0, 1),
-                      alignment: Alignment.bottomCenter,
-                      child: Container(
-                        color: i >= redFromIndex ? colors.alert : colors.measure,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          // Session start/end (matches the same Lo Stagnone session's
-          // `15:10–17:31` window shown on Session Detail 3.1's sample data)
-          // — decorative axis labels, not modelled in `CoachMessage`.
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('15:10', style: _axisLabelStyle(colors)),
-              Text('17:31', style: _axisLabelStyle(colors)),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  TextStyle _axisLabelStyle(KiteColors colors) => TextStyle(
-    fontFamily: 'IBMPlexMono',
-    fontWeight: FontWeight.w400,
-    fontSize: 9,
-    color: colors.textTertiary,
-  );
 }
 
 // ── Suggested-reply chips ────────────────────────────────────────────────
