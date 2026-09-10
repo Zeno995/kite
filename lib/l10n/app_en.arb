@@ -1582,5 +1582,35 @@
         "type": "int"
       }
     }
-  }
+  },
+  "accountDeleteRow": "Delete account",
+  "@accountDeleteRow": { "description": "Destructive row in the account sheet" },
+  "accountDeleteTitle": "Delete account",
+  "@accountDeleteTitle": { "description": "Title of the delete-account confirmation sheet" },
+  "accountDeleteBody": "This removes your profile, published sessions, tracks, profile picture, comments and reactions from our servers, and revokes Sign in with Apple. It cannot be undone.",
+  "@accountDeleteBody": { "description": "What deleting the account removes" },
+  "accountDeleteKeepsLocal": "The sessions recorded on this iPhone stay on this iPhone.",
+  "@accountDeleteKeepsLocal": { "description": "Reassurance: local sessions are not wiped" },
+  "accountDeleteConfirmWord": "DELETE",
+  "@accountDeleteConfirmWord": { "description": "Word the user must type to confirm; uppercase, no spaces" },
+  "accountDeleteConfirmPrompt": "Type {word} to confirm",
+  "@accountDeleteConfirmPrompt": { "description": "Label above the confirmation field", "placeholders": { "word": { "type": "String" } } },
+  "accountDeleteButton": "Delete my account",
+  "@accountDeleteButton": { "description": "Destructive confirmation button" },
+  "accountDeleteBusy": "Deleting…",
+  "@accountDeleteBusy": { "description": "Label of the confirmation button while the request is in flight" },
+  "accountDeleteDone": "Account deleted.",
+  "@accountDeleteDone": { "description": "Title of the success state" },
+  "accountDeleteDoneBody": "Your account and everything published with it are gone from our servers. You can keep recording sessions without an account.",
+  "@accountDeleteDoneBody": { "description": "Body of the success state" },
+  "accountDeleteAppleNotRevoked": "We could not revoke Sign in with Apple. Remove Kite yourself in Settings › your name › Sign in with Apple.",
+  "@accountDeleteAppleNotRevoked": { "description": "Shown when the server reports appleRevoked: false" },
+  "accountDeleteErrorOffline": "You need a connection to delete your account. Nothing was deleted.",
+  "@accountDeleteErrorOffline": { "description": "Error: offline or transport failure" },
+  "accountDeleteErrorSession": "Your session has expired. Sign in again, then retry.",
+  "@accountDeleteErrorSession": { "description": "Error: 401/403 from the Edge Function" },
+  "accountDeleteErrorRetry": "Deletion failed. Nothing was deleted — please try again.",
+  "@accountDeleteErrorRetry": { "description": "Error: the server did not delete the account" },
+  "accountDeleteClose": "Close",
+  "@accountDeleteClose": { "description": "Button that dismisses the success state" }
 }

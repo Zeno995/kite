@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+// `show Value`: `package:drift/drift.dart` esporta anche `Column`, che in un
+// widget test collide con quella di Flutter.
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -11,8 +14,10 @@ import 'package:kite/data/community/profile_repository.dart';
 import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
+import 'package:kite/data/remote/account_deletion.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
+import 'package:kite/data/sync/outbox_dao.dart';
 import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/session_metrics.dart';
@@ -24,12 +29,15 @@ import 'package:kite/ui/foundation/icons.dart';
 import 'package:kite/ui/foundation/l10n_ext.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/tokens.dart';
+import 'package:kite/ui/foundation/widgets/kite_buttons.dart';
 import 'package:kite/ui/screens/gear/gear_screen.dart';
 import 'package:kite/ui/screens/paywall/paywall_screen.dart';
+import 'package:kite/ui/screens/profile/delete_account_sheet.dart';
 import 'package:kite/ui/screens/profile/profile_screen.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../support/pump_localized.dart';
@@ -207,6 +215,49 @@ class _FakeProfileApi implements ProfileApi {
     FollowCursor? cursor,
   }) async => const [];
 }
+
+/// Fake della Edge Function `delete-account`: registra il codice Apple
+/// ricevuto e restituisce l'esito che il test vuole verificare.
+class _FakeDeleteAccountApi implements DeleteAccountApi {
+  _FakeDeleteAccountApi({this.result = const AccountDeletionResult(appleRevoked: true, storageRemoved: {'tracks': 2, 'avatars': 1}), this.error});
+
+  final AccountDeletionResult result;
+  final AccountDeletionException? error;
+
+  int calls = 0;
+  String? lastAppleAuthorizationCode;
+
+  @override
+  Future<AccountDeletionResult> deleteAccount({required String? appleAuthorizationCode}) async {
+    calls += 1;
+    lastAppleAuthorizationCode = appleAuthorizationCode;
+    final AccountDeletionException? failure = error;
+    if (failure != null) throw failure;
+    return result;
+  }
+}
+
+const AuthorizationCredentialAppleID _fakeAppleCredential = AuthorizationCredentialAppleID(
+  userIdentifier: 'apple-uid',
+  givenName: null,
+  familyName: null,
+  authorizationCode: 'fresh-code',
+  email: null,
+  identityToken: 'id-token',
+  state: null,
+);
+
+/// Override "utente collegato con seam Apple iniettato": la sheet di
+/// cancellazione chiede un authorization code fresco prima di chiamare la
+/// function, e in un widget test il plugin nativo non esiste.
+List<Override> _signedInWithAppleSeam(User user) => [
+  authRepositoryProvider.overrideWithValue(
+    AuthRepository.withAuthClient(
+      _FakeAuthClient(user),
+      getAppleCredential: ({required String nonce}) async => _fakeAppleCredential,
+    ),
+  ),
+];
 
 User _fakeUser(String id) => User(
   id: id,
@@ -1615,6 +1666,175 @@ void main() {
 
       expect(find.text(_en.paywallBillingComingSoon), findsOneWidget);
       await tester.pumpAndSettle();
+    });
+  });
+
+  group('Elimina account (N140/N237)', () {
+    late KiteDb db;
+    final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+
+    setUp(() {
+      db = KiteDb(NativeDatabase.memory());
+    });
+
+    tearDown(() async {
+      await db.close();
+    });
+
+    testWidgets('la sheet account offre la cancellazione e la conferma digitata la abilita', (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      final _FakeDeleteAccountApi api = _FakeDeleteAccountApi();
+      await tester.pumpWidget(
+        _profileApp(prefs, db, extraOverrides: [
+          ..._signedInWithAppleSeam(_fakeUser('u1')),
+          deleteAccountApiProvider.overrideWithValue(api),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('profile-account-row')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('profile-delete-account-row')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('profile-delete-account-row')));
+      await tester.pumpAndSettle();
+
+      // Nessun tap distratto: finché la parola non è esatta il bottone è
+      // disabilitato (App Store 5.1.1(v) chiede una conferma esplicita).
+      final Finder confirm = find.byKey(const ValueKey('delete-account-confirm-button'));
+      expect(tester.widget<KitePrimaryButton>(confirm).onPressed, isNull);
+
+      await tester.enterText(find.byKey(const ValueKey('delete-account-confirm-field')), 'elimin');
+      await tester.pump();
+      expect(tester.widget<KitePrimaryButton>(confirm).onPressed, isNull);
+      expect(api.calls, 0);
+
+      await tester.enterText(find.byKey(const ValueKey('delete-account-confirm-field')), l10n.accountDeleteConfirmWord);
+      await tester.pump();
+      expect(tester.widget<KitePrimaryButton>(confirm).onPressed, isNotNull);
+
+      await _settle(tester);
+    });
+
+    testWidgets('conferma: chiama la function col codice Apple fresco, ripulisce lo stato locale e resta onesta sull esito', (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      await prefs.setOnboardingOwnerUid('u1');
+      await _insertSession(
+        db,
+        id: 'published-1',
+        sport: Sport.wing,
+        startedAt: DateTime.now().subtract(const Duration(days: 2)),
+        durationS: 3600,
+        maxSpeedMs: 10,
+      );
+      await (db.update(db.sessions)..where((t) => t.id.equals('published-1'))).write(
+        SessionsCompanion(
+          syncStatus: const Value('synced'),
+          publishedAt: Value(DateTime.now()),
+          publishedByUserId: const Value('u1'),
+        ),
+      );
+      await OutboxDao(db).enqueue(kind: 'publish_session', refId: 'published-1', now: DateTime.now(), userId: 'u1');
+
+      final _FakeDeleteAccountApi api = _FakeDeleteAccountApi(
+        result: const AccountDeletionResult(appleRevoked: false, storageRemoved: {'tracks': 1, 'avatars': 0}),
+      );
+      await tester.pumpWidget(
+        _profileApp(prefs, db, extraOverrides: [
+          ..._signedInWithAppleSeam(_fakeUser('u1')),
+          deleteAccountApiProvider.overrideWithValue(api),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('profile-account-row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('profile-delete-account-row')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('delete-account-confirm-field')), l10n.accountDeleteConfirmWord);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('delete-account-confirm-button')));
+      await tester.pumpAndSettle();
+
+      expect(api.calls, 1);
+      expect(api.lastAppleAuthorizationCode, 'fresh-code');
+
+      // Le sessioni NON spariscono dal telefono: sparisce solo lo stato
+      // remoto, che non ha più un account a cui riferirsi.
+      final SessionRow row = (await db.sessionDao.sessionById('published-1'))!;
+      expect(row.syncStatus, 'local');
+      expect(row.publishedAt, isNull);
+      expect(row.publishedByUserId, isNull);
+      expect(await OutboxDao(db).dueEntries(DateTime.now().add(const Duration(days: 1))), isEmpty);
+      expect(prefs.onboardingOwnerUid, isNull);
+
+      // Revoca Apple fallita lato server → lo diciamo, non lo nascondiamo.
+      expect(find.text(l10n.accountDeleteDone), findsOneWidget);
+      expect(find.text(l10n.accountDeleteAppleNotRevoked), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('delete-account-close-button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DeleteAccountSheet), findsNothing);
+
+      await _settle(tester);
+    });
+
+    testWidgets('errore del server: messaggio esplicito e nessuna pulizia locale', (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      await prefs.setOnboardingOwnerUid('u1');
+      final _FakeDeleteAccountApi api = _FakeDeleteAccountApi(
+        error: const AccountDeletionException(AccountDeletionFailure.server, status: 500),
+      );
+      await tester.pumpWidget(
+        _profileApp(prefs, db, extraOverrides: [
+          ..._signedInWithAppleSeam(_fakeUser('u1')),
+          deleteAccountApiProvider.overrideWithValue(api),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('profile-account-row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('profile-delete-account-row')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('delete-account-confirm-field')), l10n.accountDeleteConfirmWord);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('delete-account-confirm-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.accountDeleteErrorRetry), findsOneWidget);
+      expect(find.text(l10n.accountDeleteDone), findsNothing);
+      // L'account esiste ancora: guai a ripulire il telefono.
+      expect(prefs.onboardingOwnerUid, 'u1');
+
+      await _settle(tester);
+    });
+
+    testWidgets('offline: la cancellazione non parte e lo dice', (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      // Nessun override di deleteAccountApiProvider: senza backend è `null`
+      // (stesso contratto offline-first di ogni superficie remota).
+      await tester.pumpWidget(
+        _profileApp(prefs, db, extraOverrides: _signedInWithAppleSeam(_fakeUser('u1'))),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('profile-account-row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('profile-delete-account-row')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('delete-account-confirm-field')), l10n.accountDeleteConfirmWord);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('delete-account-confirm-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.accountDeleteErrorOffline), findsOneWidget);
+
+      await _settle(tester);
     });
   });
 }

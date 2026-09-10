@@ -191,5 +191,19 @@ class AuthRepository {
     );
   }
 
+  /// Authorization code Apple **fresco**, usato solo dalla cancellazione
+  /// account: `POST /auth/revoke` di Apple lo esige, e quello ottenuto al
+  /// login è già stato consumato da Supabase. Passa dallo stesso seam
+  /// [AppleCredentialGetter] di [signInWithApple], quindi i test lo
+  /// iniettano senza toccare il plugin nativo. Lancia
+  /// [SignInWithAppleAuthorizationException] se l'utente annulla: il
+  /// chiamante lo tratta come "revoca non possibile", mai come "non
+  /// cancellare".
+  Future<String> requestAppleAuthorizationCode() async {
+    final AuthorizationCredentialAppleID credential =
+        await _getAppleCredential(nonce: hashNonce(generateRawNonce()));
+    return credential.authorizationCode;
+  }
+
   Future<void> signOut() => _auth.signOut();
 }

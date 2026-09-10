@@ -3557,6 +3557,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Wind from {dir}, {deg} degrees.'**
   String a11yWindFromDegrees(String dir, int deg);
+
+  /// Destructive row in the account sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Delete account'**
+  String get accountDeleteRow;
+
+  /// Title of the delete-account confirmation sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Delete account'**
+  String get accountDeleteTitle;
+
+  /// What deleting the account removes
+  ///
+  /// In en, this message translates to:
+  /// **'This removes your profile, published sessions, tracks, profile picture, comments and reactions from our servers, and revokes Sign in with Apple. It cannot be undone.'**
+  String get accountDeleteBody;
+
+  /// Reassurance: local sessions are not wiped
+  ///
+  /// In en, this message translates to:
+  /// **'The sessions recorded on this iPhone stay on this iPhone.'**
+  String get accountDeleteKeepsLocal;
+
+  /// Word the user must type to confirm; uppercase, no spaces
+  ///
+  /// In en, this message translates to:
+  /// **'DELETE'**
+  String get accountDeleteConfirmWord;
+
+  /// Label above the confirmation field
+  ///
+  /// In en, this message translates to:
+  /// **'Type {word} to confirm'**
+  String accountDeleteConfirmPrompt(String word);
+
+  /// Destructive confirmation button
+  ///
+  /// In en, this message translates to:
+  /// **'Delete my account'**
+  String get accountDeleteButton;
+
+  /// Label of the confirmation button while the request is in flight
+  ///
+  /// In en, this message translates to:
+  /// **'Deleting…'**
+  String get accountDeleteBusy;
+
+  /// Title of the success state
+  ///
+  /// In en, this message translates to:
+  /// **'Account deleted.'**
+  String get accountDeleteDone;
+
+  /// Body of the success state
+  ///
+  /// In en, this message translates to:
+  /// **'Your account and everything published with it are gone from our servers. You can keep recording sessions without an account.'**
+  String get accountDeleteDoneBody;
+
+  /// Shown when the server reports appleRevoked: false
+  ///
+  /// In en, this message translates to:
+  /// **'We could not revoke Sign in with Apple. Remove Kite yourself in Settings › your name › Sign in with Apple.'**
+  String get accountDeleteAppleNotRevoked;
+
+  /// Error: offline or transport failure
+  ///
+  /// In en, this message translates to:
+  /// **'You need a connection to delete your account. Nothing was deleted.'**
+  String get accountDeleteErrorOffline;
+
+  /// Error: 401/403 from the Edge Function
+  ///
+  /// In en, this message translates to:
+  /// **'Your session has expired. Sign in again, then retry.'**
+  String get accountDeleteErrorSession;
+
+  /// Error: the server did not delete the account
+  ///
+  /// In en, this message translates to:
+  /// **'Deletion failed. Nothing was deleted — please try again.'**
+  String get accountDeleteErrorRetry;
+
+  /// Button that dismisses the success state
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get accountDeleteClose;
 }
 
 class _AppLocalizationsDelegate

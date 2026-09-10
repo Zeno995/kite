@@ -98,6 +98,7 @@ import '../../foundation/widgets/preview_banner.dart';
 import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
+import 'delete_account_sheet.dart';
 
 /// Footer: solo affermazioni vere — le sessioni vivono nel DB locale (nessun
 /// backup iCloud esiste: `Runner.entitlements` non ha ubiquity). La versione
@@ -671,6 +672,38 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> {
                   alignment: Alignment.centerLeft,
                   child: Text(
                     _busy ? l10n.profileSigningOut : l10n.profileSignOut,
+                    style: TextStyle(
+                      fontFamily: 'Archivo',
+                      fontWeight: FontWeight.w500,
+                      fontSize: 13.5,
+                      color: colors.alert,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Container(height: 1, color: colors.hairlineSubtle),
+            Semantics(
+              button: true,
+              label: l10n.accountDeleteRow,
+              child: InkWell(
+                key: const ValueKey('profile-delete-account-row'),
+                onTap: _busy
+                    ? null
+                    : () async {
+                        // Navigator risolto *prima* dell'await: dopo la
+                        // sheet il `context` locale del builder non è più
+                        // usabile (use_build_context_synchronously), mentre
+                        // `mounted` resta il guard giusto su questo State.
+                        final NavigatorState navigator = Navigator.of(context);
+                        final bool deleted = await showDeleteAccountSheet(context, colors);
+                        if (deleted && mounted) navigator.pop();
+                      },
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    l10n.accountDeleteRow,
                     style: TextStyle(
                       fontFamily: 'Archivo',
                       fontWeight: FontWeight.w500,

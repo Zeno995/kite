@@ -106,6 +106,10 @@ class OutboxDao extends DatabaseAccessor<KiteDb> with _$OutboxDaoMixin {
   /// has completed (mirrors fase 1b's watch-ingest ack contract).
   Future<void> remove(int id) => (delete(syncOutbox)..where((t) => t.id.equals(id))).go();
 
+  /// Svuota la coda. Unico chiamante: la cancellazione account — ogni entry
+  /// punta a un utente che non esiste più, ritentarla produrrebbe solo 401.
+  Future<int> clearAll() => delete(syncOutbox).go();
+
   /// Elimina ogni entry di questa coppia `(kind, refId)` — la dead-letter e
   /// il riaccodamento manuale (`SyncService.retryFailed`/`discardFailed`)
   /// non devono mai lasciare indietro un duplicato.

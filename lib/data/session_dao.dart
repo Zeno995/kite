@@ -572,4 +572,16 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
       cropToMs: r.read(sessions.cropToMs),
     );
   }
+
+  /// Dopo la cancellazione dell'account: le sessioni registrate restano sul
+  /// telefono (sono dati dell'utente, e il tracking funziona senza login,
+  /// spec §8), ma perdono ogni riferimento a una pubblicazione che sul
+  /// server non esiste più. Ritorna il numero di righe aggiornate.
+  Future<int> forgetRemoteState() => update(sessions).write(
+        const SessionsCompanion(
+          syncStatus: Value('local'),
+          publishedAt: Value(null),
+          publishedByUserId: Value(null),
+        ),
+      );
 }

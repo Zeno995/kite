@@ -2097,4 +2097,58 @@ class AppLocalizationsEn extends AppLocalizations {
   String a11yWindFromDegrees(String dir, int deg) {
     return 'Wind from $dir, $deg degrees.';
   }
+
+  @override
+  String get accountDeleteRow => 'Delete account';
+
+  @override
+  String get accountDeleteTitle => 'Delete account';
+
+  @override
+  String get accountDeleteBody =>
+      'This removes your profile, published sessions, tracks, profile picture, comments and reactions from our servers, and revokes Sign in with Apple. It cannot be undone.';
+
+  @override
+  String get accountDeleteKeepsLocal =>
+      'The sessions recorded on this iPhone stay on this iPhone.';
+
+  @override
+  String get accountDeleteConfirmWord => 'DELETE';
+
+  @override
+  String accountDeleteConfirmPrompt(String word) {
+    return 'Type $word to confirm';
+  }
+
+  @override
+  String get accountDeleteButton => 'Delete my account';
+
+  @override
+  String get accountDeleteBusy => 'Deleting…';
+
+  @override
+  String get accountDeleteDone => 'Account deleted.';
+
+  @override
+  String get accountDeleteDoneBody =>
+      'Your account and everything published with it are gone from our servers. You can keep recording sessions without an account.';
+
+  @override
+  String get accountDeleteAppleNotRevoked =>
+      'We could not revoke Sign in with Apple. Remove Kite yourself in Settings › your name › Sign in with Apple.';
+
+  @override
+  String get accountDeleteErrorOffline =>
+      'You need a connection to delete your account. Nothing was deleted.';
+
+  @override
+  String get accountDeleteErrorSession =>
+      'Your session has expired. Sign in again, then retry.';
+
+  @override
+  String get accountDeleteErrorRetry =>
+      'Deletion failed. Nothing was deleted — please try again.';
+
+  @override
+  String get accountDeleteClose => 'Close';
 }

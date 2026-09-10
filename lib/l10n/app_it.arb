@@ -574,5 +574,20 @@
   "a11yHourlyWind": "Vento orario: {hours}.",
   "a11yHourlyWindWithBest": "Vento orario: {hours}. Finestra migliore {from}–{to}.",
   "a11yWindFrom": "Vento da {dir}.",
-  "a11yWindFromDegrees": "Vento da {dir}, {deg} gradi."
+  "a11yWindFromDegrees": "Vento da {dir}, {deg} gradi.",
+  "accountDeleteRow": "Elimina account",
+  "accountDeleteTitle": "Elimina account",
+  "accountDeleteBody": "Rimuove dai nostri server profilo, sessioni pubblicate, tracce, immagine del profilo, commenti e reazioni, e revoca l'accesso Sign in with Apple. Non si può annullare.",
+  "accountDeleteKeepsLocal": "Le sessioni registrate su questo iPhone restano su questo iPhone.",
+  "accountDeleteConfirmWord": "ELIMINA",
+  "accountDeleteConfirmPrompt": "Scrivi {word} per confermare",
+  "accountDeleteButton": "Elimina il mio account",
+  "accountDeleteBusy": "Eliminazione…",
+  "accountDeleteDone": "Account eliminato.",
+  "accountDeleteDoneBody": "Il tuo account e tutto ciò che avevi pubblicato non sono più sui nostri server. Puoi continuare a registrare sessioni senza account.",
+  "accountDeleteAppleNotRevoked": "Non siamo riusciti a revocare Sign in with Apple. Rimuovi Kite da Impostazioni › il tuo nome › Accedi con Apple.",
+  "accountDeleteErrorOffline": "Serve una connessione per eliminare l'account. Non è stato cancellato nulla.",
+  "accountDeleteErrorSession": "La sessione è scaduta. Accedi di nuovo e riprova.",
+  "accountDeleteErrorRetry": "Eliminazione non riuscita. Non è stato cancellato nulla: riprova.",
+  "accountDeleteClose": "Chiudi"
 }

@@ -2121,4 +2121,58 @@ class AppLocalizationsIt extends AppLocalizations {
   String a11yWindFromDegrees(String dir, int deg) {
     return 'Vento da $dir, $deg gradi.';
   }
+
+  @override
+  String get accountDeleteRow => 'Elimina account';
+
+  @override
+  String get accountDeleteTitle => 'Elimina account';
+
+  @override
+  String get accountDeleteBody =>
+      'Rimuove dai nostri server profilo, sessioni pubblicate, tracce, immagine del profilo, commenti e reazioni, e revoca l\'accesso Sign in with Apple. Non si può annullare.';
+
+  @override
+  String get accountDeleteKeepsLocal =>
+      'Le sessioni registrate su questo iPhone restano su questo iPhone.';
+
+  @override
+  String get accountDeleteConfirmWord => 'ELIMINA';
+
+  @override
+  String accountDeleteConfirmPrompt(String word) {
+    return 'Scrivi $word per confermare';
+  }
+
+  @override
+  String get accountDeleteButton => 'Elimina il mio account';
+
+  @override
+  String get accountDeleteBusy => 'Eliminazione…';
+
+  @override
+  String get accountDeleteDone => 'Account eliminato.';
+
+  @override
+  String get accountDeleteDoneBody =>
+      'Il tuo account e tutto ciò che avevi pubblicato non sono più sui nostri server. Puoi continuare a registrare sessioni senza account.';
+
+  @override
+  String get accountDeleteAppleNotRevoked =>
+      'Non siamo riusciti a revocare Sign in with Apple. Rimuovi Kite da Impostazioni › il tuo nome › Accedi con Apple.';
+
+  @override
+  String get accountDeleteErrorOffline =>
+      'Serve una connessione per eliminare l\'account. Non è stato cancellato nulla.';
+
+  @override
+  String get accountDeleteErrorSession =>
+      'La sessione è scaduta. Accedi di nuovo e riprova.';
+
+  @override
+  String get accountDeleteErrorRetry =>
+      'Eliminazione non riuscita. Non è stato cancellato nulla: riprova.';
+
+  @override
+  String get accountDeleteClose => 'Chiudi';
 }
