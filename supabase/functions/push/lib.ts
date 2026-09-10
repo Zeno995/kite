@@ -20,12 +20,23 @@ export const APNS_HOST_SANDBOX = 'https://api.sandbox.push.apple.com';
 /// valore del predicato `attempts < 5` della migration).
 export const MAX_ATTEMPTS = 5;
 
+export type ApnsEnvironment = 'sandbox' | 'production';
+
 export interface ApnsConfig {
   keyId: string;
   teamId: string;
   bundleId: string;
   privateKeyPem: string;
-  environment: 'sandbox' | 'production';
+  /// Ambiente di ripiego, usato solo quando un device token non dichiara il
+  /// proprio: l'host giusto lo decide la riga di `device_tokens`, non questa
+  /// variabile d'ambiente globale. Vedi [apnsHostFor].
+  environment: ApnsEnvironment;
+}
+
+/// Una riga di `device_tokens` per quel che serve alla consegna.
+export interface DeviceTokenRow {
+  token: string;
+  environment: string | null;
 }
 
 /// JWT di autorizzazione APNs. Apple accetta lo stesso token per un'ora e
@@ -42,6 +53,34 @@ export function buildApnsJwt(cfg: ApnsConfig, nowMs: number): Promise<string> {
 
 export function apnsUrl(host: string, deviceToken: string): string {
   return `${host}/3/device/${deviceToken}`;
+}
+
+/// Host APNs per l'ambiente **dichiarato dal dispositivo** al momento della
+/// registrazione (`device_tokens.environment`, scritto da AppDelegate.swift
+/// in base agli entitlements con cui il build e' firmato).
+///
+/// Perche' non una variabile d'ambiente globale: un token registrato da un
+/// build Release/TestFlight (`production`) mandato all'host sandbox riceve
+/// `400 BadDeviceToken`, che [isTokenGone] classifica come token morto e
+/// `device_tokens_drop` cancella per sempre. Il dispositivo uscirebbe dai
+/// destinatari in silenzio. Lo stesso accade a specchio con i build di
+/// sviluppo verso l'host di produzione. L'unico che sa in quale ambiente
+/// vive un token e' il dispositivo che l'ha generato.
+///
+/// `fallback` copre soltanto una riga con ambiente assente o non
+/// riconosciuto (oggi impossibile: la colonna e' `not null` con `check`).
+export function apnsHostFor(
+  environment: string | null | undefined,
+  fallback: ApnsEnvironment,
+): string {
+  const env = environment === 'sandbox' || environment === 'production' ? environment : fallback;
+  return env === 'production' ? APNS_HOST_PRODUCTION : APNS_HOST_SANDBOX;
+}
+
+/// URL di consegna per un singolo dispositivo: host dall'ambiente della sua
+/// riga, path dal suo token.
+export function apnsUrlForDevice(row: DeviceTokenRow, fallback: ApnsEnvironment): string {
+  return apnsUrl(apnsHostFor(row.environment, fallback), row.token);
 }
 
 export function buildApnsPayload(

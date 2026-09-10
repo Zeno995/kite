@@ -4,13 +4,12 @@
 // server) può invocarla anche se qualcuno conoscesse l'URL.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import {
-  APNS_HOST_PRODUCTION,
-  APNS_HOST_SANDBOX,
-  apnsUrl,
+  apnsUrlForDevice,
   buildApnsJwt,
   buildApnsPayload,
   isTokenGone,
   type ApnsConfig,
+  type DeviceTokenRow,
 } from './lib.ts';
 
 function jsonResponse(body: unknown, status: number): Response {
@@ -32,6 +31,9 @@ Deno.serve(async (req: Request) => {
   const teamId = Deno.env.get('APNS_TEAM_ID');
   const bundleId = Deno.env.get('APNS_BUNDLE_ID');
   const privateKeyPem = Deno.env.get('APNS_PRIVATE_KEY');
+  // Ambiente di ripiego soltanto: l'host di ogni consegna lo decide
+  // `device_tokens.environment`, dichiarato dal dispositivo (vedi
+  // `apnsHostFor` in lib.ts).
   const environment = Deno.env.get('APNS_ENVIRONMENT') === 'production' ? 'production' : 'sandbox';
   if (!supabaseUrl || !serviceRoleKey || !keyId || !teamId || !bundleId || !privateKeyPem) {
     console.error('push: secret mancanti (APNS_* o SUPABASE_*)');
@@ -56,7 +58,9 @@ Deno.serve(async (req: Request) => {
     kind: string;
     payload: Record<string, unknown>;
   }>;
-  if (rows.length === 0) return jsonResponse({ sent: 0, failed: 0 }, 200);
+  if (rows.length === 0) {
+    return jsonResponse({ sent: 0, failed: 0, withoutRecipients: 0, droppedTokens: 0 }, 200);
+  }
 
   let jwt: string;
   try {
@@ -66,15 +70,15 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'server misconfigured' }, 500);
   }
 
-  const host = environment === 'production' ? APNS_HOST_PRODUCTION : APNS_HOST_SANDBOX;
   const sentIds: string[] = [];
   const deadTokens: string[] = [];
   let failed = 0;
+  let withoutRecipients = 0;
 
   for (const row of rows) {
     const { data: tokens, error: tokenError } = await supabase
       .from('device_tokens')
-      .select('token')
+      .select('token, environment')
       .eq('user_id', row.user_id);
     if (tokenError) {
       console.error('push: lettura token fallita', row.id, tokenError);
@@ -82,13 +86,20 @@ Deno.serve(async (req: Request) => {
       failed++;
       continue;
     }
-    const deviceTokens = (tokens ?? []).map((t: { token: string }) => t.token);
-    if (deviceTokens.length === 0) {
-      // Nessun dispositivo registrato: la notifica non ha destinatari e non
-      // va ritentata all'infinito. `sent` è onesto quanto basta: è uscita
-      // dalla coda perché non c'era dove mandarla, e il log lo dice.
+    const devices = (tokens ?? []) as DeviceTokenRow[];
+    if (devices.length === 0) {
+      // Nessun dispositivo registrato: la notifica non è stata spedita, e
+      // dirlo è l'unica risposta onesta. Non finisce in `sentIds`, così
+      // `sent_at` resta null e il numero in `{"sent": N}` conta consegne
+      // vere. Il retry non è infinito: `notifications_claim_batch` abbandona
+      // la riga dopo MAX_ATTEMPTS tentativi, e nel frattempo un dispositivo
+      // registrato poco dopo l'accodamento la riceve comunque.
       console.error('push: nessun device token per', row.user_id);
-      sentIds.push(row.id);
+      await supabase.rpc('notifications_mark_failed', {
+        p_id: row.id,
+        p_error: 'no device token',
+      });
+      withoutRecipients++;
       continue;
     }
 
@@ -100,10 +111,11 @@ Deno.serve(async (req: Request) => {
 
     let anyDelivered = false;
     let lastError = 'unknown';
-    for (const token of deviceTokens) {
+    for (const device of devices) {
+      const token = device.token;
       let response: Response;
       try {
-        response = await fetch(apnsUrl(host, token), {
+        response = await fetch(apnsUrlForDevice(device, environment), {
           method: 'POST',
           headers: {
             'authorization': `bearer ${jwt}`,
@@ -154,5 +166,13 @@ Deno.serve(async (req: Request) => {
     if (error) console.error('push: device_tokens_drop fallito', error);
   }
 
-  return jsonResponse({ sent: sentIds.length, failed, droppedTokens: deadTokens.length }, 200);
+  return jsonResponse(
+    {
+      sent: sentIds.length,
+      failed,
+      withoutRecipients,
+      droppedTokens: deadTokens.length,
+    },
+    200,
+  );
 });

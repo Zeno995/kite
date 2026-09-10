@@ -2,7 +2,9 @@ import { assert, assertEquals, assertStringIncludes } from 'jsr:@std/assert@1';
 import {
   APNS_HOST_PRODUCTION,
   APNS_HOST_SANDBOX,
+  apnsHostFor,
   apnsUrl,
+  apnsUrlForDevice,
   buildApnsJwt,
   buildApnsPayload,
   isTokenGone,
@@ -57,6 +59,29 @@ Deno.test('apnsUrl: host + path del device token', () => {
     'https://api.sandbox.push.apple.com/3/device/deadbeef',
   );
   assertEquals(APNS_HOST_PRODUCTION, 'https://api.push.apple.com');
+});
+
+Deno.test("apnsHostFor: l'host segue l'ambiente dichiarato dal dispositivo", () => {
+  assertEquals(apnsHostFor('production', 'sandbox'), APNS_HOST_PRODUCTION);
+  assertEquals(apnsHostFor('sandbox', 'production'), APNS_HOST_SANDBOX);
+});
+
+Deno.test('apnsHostFor: ambiente assente o ignoto -> ripiego, mai un default muto', () => {
+  assertEquals(apnsHostFor(null, 'production'), APNS_HOST_PRODUCTION);
+  assertEquals(apnsHostFor(undefined, 'sandbox'), APNS_HOST_SANDBOX);
+  assertEquals(apnsHostFor('staging', 'production'), APNS_HOST_PRODUCTION);
+});
+
+Deno.test('apnsUrlForDevice: due token dello stesso utente, due host diversi', () => {
+  const fallback = 'sandbox' as const;
+  assertEquals(
+    apnsUrlForDevice({ token: 'tf', environment: 'production' }, fallback),
+    'https://api.push.apple.com/3/device/tf',
+  );
+  assertEquals(
+    apnsUrlForDevice({ token: 'dev', environment: 'sandbox' }, fallback),
+    'https://api.sandbox.push.apple.com/3/device/dev',
+  );
 });
 
 Deno.test('buildApnsPayload: alert + sound, i dati custom fuori da aps', () => {

@@ -33,13 +33,20 @@ class SupabaseDeviceTokenApi implements DeviceTokenApi {
     required String platform,
     required String environment,
   }) async {
-    await _client.from('device_tokens').upsert({
-      'token': token,
-      'user_id': userId,
-      'platform': platform,
-      'environment': environment,
-      'updated_at': DateTime.now().toUtc().toIso8601String(),
-    }, onConflict: 'token');
+    // Non un upsert diretto sulla tabella: la primary key e' il token, e uno
+    // stesso telefono cambia account (logout di A, login di B). L'upsert
+    // diventerebbe `on conflict do update` su una riga di A mentre
+    // `auth.uid()` e' B, che la policy own-only respinge con 42501 — B non
+    // riceverebbe mai un alert e la riga di A resterebbe viva, consegnando le
+    // notifiche di A su un telefono che ora e' di B. La RPC security definer
+    // riassegna il token in una sola istruzione, e rifiuta comunque ogni
+    // `p_user` diverso da `auth.uid()`.
+    await _client.rpc<void>('device_tokens_register', params: <String, dynamic>{
+      'p_user': userId,
+      'p_token': token,
+      'p_platform': platform,
+      'p_environment': environment,
+    });
   }
 
   @override
@@ -92,16 +99,75 @@ final pushRepositoryProvider = Provider<PushRepository?>((ref) {
   return PushRepository(api, push);
 });
 
-/// `null` = offline, piattaforma senza push o utente sloggato. Chi chiama
-/// deve aver già garantito il login (`ensureSignedIn`).
-Future<PushRegistration?> enablePushAction(WidgetRef ref) async {
-  final PushRepository? repo = ref.read(pushRepositoryProvider);
-  final String? userId = ref.read(authUserProvider).valueOrNull?.id;
-  if (repo == null || userId == null) return null;
+/// Esito di [enablePushAction]. Quattro casi separati, non un `null` solo:
+/// "non applicabile" e "tentativo fallito" chiedono alla UI due cose diverse
+/// — il primo nasconde la riga, il secondo mostra lo stato di errore con
+/// riprova.
+enum PushEnableOutcome {
+  /// Permesso concesso e token registrato sul server.
+  registered,
+
+  /// L'utente ha negato il permesso di sistema (o iOS non ha dato un token):
+  /// niente da riprovare finché non cambia idea nelle impostazioni.
+  denied,
+
+  /// Piattaforma senza push, client Supabase assente o utente sloggato: non
+  /// c'è nulla da fare e nulla è andato storto.
+  unavailable,
+
+  /// Il tentativo è fallito (rete, RLS, server). La UI deve dirlo e offrire
+  /// una riprova.
+  failed,
+}
+
+/// Risultato di [enablePushAction]: l'esito più, quando c'è, la
+/// registrazione reale e l'errore che l'ha impedita.
+class PushEnableResult {
+  const PushEnableResult({required this.outcome, this.registration, this.error});
+
+  final PushEnableOutcome outcome;
+
+  /// Presente solo con [PushEnableOutcome.registered] e
+  /// [PushEnableOutcome.denied]: è lo stato che il sistema ha davvero
+  /// restituito.
+  final PushRegistration? registration;
+
+  /// Presente solo con [PushEnableOutcome.failed].
+  final Object? error;
+}
+
+/// Attiva le notifiche per l'utente loggato. Non lancia mai: traduce ogni
+/// esito in un [PushEnableResult] che la UI può mostrare per intero.
+/// Chi chiama deve aver già garantito il login (`ensureSignedIn`).
+Future<PushEnableResult> enablePushAction(WidgetRef ref) {
+  return runEnablePush(
+    ref.read(pushRepositoryProvider),
+    ref.read(authUserProvider).valueOrNull?.id,
+  );
+}
+
+/// Il corpo di [enablePushAction] senza `WidgetRef`, così il comportamento è
+/// testabile senza montare un widget.
+Future<PushEnableResult> runEnablePush(PushRepository? repo, String? userId) async {
+  if (repo == null || userId == null) {
+    return const PushEnableResult(outcome: PushEnableOutcome.unavailable);
+  }
   try {
-    return await repo.enableForCurrentUser(userId);
+    final PushRegistration reg = await repo.enableForCurrentUser(userId);
+    switch (reg.permission) {
+      case PushPermission.granted:
+        // Permesso concesso ma nessun token: iOS non ha completato la
+        // registrazione APNs. Non è un "sì" da mostrare come tale.
+        return reg.token == null
+            ? const PushEnableResult(outcome: PushEnableOutcome.denied)
+            : PushEnableResult(outcome: PushEnableOutcome.registered, registration: reg);
+      case PushPermission.denied:
+        return PushEnableResult(outcome: PushEnableOutcome.denied, registration: reg);
+      case PushPermission.unsupported:
+        return const PushEnableResult(outcome: PushEnableOutcome.unavailable);
+    }
   } catch (e, st) {
-    KiteLog.w('push', 'registrazione device token fallita', error: e, stackTrace: st);
-    return null;
+    KiteLog.e('push', 'registrazione device token fallita', error: e, stackTrace: st);
+    return PushEnableResult(outcome: PushEnableOutcome.failed, error: e);
   }
 }
