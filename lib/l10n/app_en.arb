@@ -1714,5 +1714,7 @@
   "trendSpotBreakdownTitle": "Best by spot",
   "@trendSpotBreakdownTitle": { "description": "Title of the premium per-spot breakdown card." },
   "trendPbTimelineTitle": "Your PBs over time",
-  "@trendPbTimelineTitle": { "description": "Title of the premium personal-best timeline card." }
+  "@trendPbTimelineTitle": { "description": "Title of the premium personal-best timeline card." },
+  "trendPbTimelineCaption": "ALL TIME, NOT JUST THIS PERIOD",
+  "@trendPbTimelineCaption": { "description": "Caption under the PB timeline title: this card ignores the period segmented control, records are all-time. Already uppercase (mono caption)." }
 }

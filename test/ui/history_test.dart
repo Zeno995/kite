@@ -790,6 +790,28 @@ void main() {
   );
 
   testWidgets(
+    'timeline PB: record di sempre anche sotto MONTH, non massimi di finestra',
+    (tester) async {
+      await seedFixtures();
+      await tester.pumpWidget(await _appWith(db, premium: true));
+      await tester.pumpAndSettle();
+
+      // Periodo di default MONTH: `old-session` (45 giorni fa, 6.10 M) sta
+      // fuori dalla finestra, `second-wing-session` (10 giorni fa, 5.50 M)
+      // dentro. Se la timeline girasse sul periodo, la prima tappa sarebbe
+      // 5.50 M chiamato record — mentre il badge della card sopra dice che
+      // il PB è 8.42. Gira su tutte le sessioni: 6.10 → 8.42, e 5.50 non è
+      // mai stato un record.
+      expect(find.text(_en.trendPbTimelineCaption), findsOneWidget);
+      expect(find.text('6.10 M'), findsOneWidget);
+      expect(find.text('8.42 M'), findsOneWidget);
+      expect(find.text('5.50 M'), findsNothing);
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
     'metrica senza dati: il grafico dice che non ce ne sono, non disegna zeri',
     (tester) async {
       await seedFixtures();

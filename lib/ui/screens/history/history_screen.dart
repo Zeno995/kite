@@ -112,8 +112,15 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     final List<SpotTrendRow> spotRows = premium
         ? buildSpotBreakdown(periodSessions, metric)
         : const [];
+    // La timeline dei PB gira su TUTTE le sessioni, non su `periodSessions`:
+    // un record personale è di sempre, come il badge della card qui sopra
+    // (`_allTimeBest`/`profile.bestHeightM`). Sul periodo, sotto MONTH, la
+    // prima tappa sarebbe stata il massimo di una finestra di 30 giorni
+    // chiamato "PB" — cioè il numero che il badge due righe sopra smentisce.
+    // La card lo dichiara con la sua caption "DI SEMPRE": è l'unico blocco
+    // della schermata che ignora il segmentato, e lo dice.
     final List<PbStep> pbSteps = premium
-        ? buildPbTimeline(periodSessions, metric)
+        ? buildPbTimeline(allSessions, metric)
         : const [];
 
     // Delta tiles — current period vs the immediately preceding equal
@@ -1250,6 +1257,11 @@ class _PbTimelineCard extends StatelessWidget {
               color: colors.textPrimary,
             ),
           ),
+          const SizedBox(height: 4),
+          // Questa card non segue il segmentato di periodo: i record sono di
+          // sempre. La caption lo dice, così MONTH non fa credere che le
+          // tappe siano solo quelle del mese.
+          MonoLabel(l10n.trendPbTimelineCaption, color: colors.textTertiary),
           const SizedBox(height: 12),
           for (final PbStep step in steps)
             Padding(

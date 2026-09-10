@@ -2302,4 +2302,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get trendPbTimelineTitle => 'Your PBs over time';
+
+  @override
+  String get trendPbTimelineCaption => 'ALL TIME, NOT JUST THIS PERIOD';
 }

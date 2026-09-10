@@ -3899,6 +3899,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your PBs over time'**
   String get trendPbTimelineTitle;
+
+  /// Caption under the PB timeline title: this card ignores the period segmented control, records are all-time. Already uppercase (mono caption).
+  ///
+  /// In en, this message translates to:
+  /// **'ALL TIME, NOT JUST THIS PERIOD'**
+  String get trendPbTimelineCaption;
 }
 
 class _AppLocalizationsDelegate
