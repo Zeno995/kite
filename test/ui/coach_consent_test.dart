@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/core/kite_log.dart';
 import 'package:kite/data/coach/coach_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/ui/foundation/theme.dart';
@@ -8,6 +11,13 @@ import 'package:kite/ui/screens/coach/coach_consent_sheet.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _FakeCoachApi implements CoachApi {
+  _FakeCoachApi({this.writeFailure});
+
+  /// Quando non è `null`, `writeConsent` la lancia invece di persistere:
+  /// serve a esercitare il ramo «l'utente ha detto sì ma la riga non è mai
+  /// stata scritta», che è l'unico modo per cui la sheet può mentire.
+  final Object? writeFailure;
+
   Map<String, dynamic>? consentRow;
   final List<bool> writes = <bool>[];
 
@@ -21,6 +31,8 @@ class _FakeCoachApi implements CoachApi {
   @override
   Future<void> writeConsent({required String userId, required bool granted}) async {
     writes.add(granted);
+    final Object? failure = writeFailure;
+    if (failure != null) throw failure;
     consentRow = <String, dynamic>{
       'opted_in_at': '2026-09-05T10:00:00.000Z',
       'revoked_at': granted ? null : '2026-09-05T11:00:00.000Z',
@@ -39,11 +51,20 @@ final User _signedInUser = User(
   createdAt: '2026-08-04T00:00:00.000Z',
 );
 
-Widget _app(_FakeCoachApi api, void Function(bool) onResult) {
+Widget _app(
+  _FakeCoachApi? api,
+  void Function(bool) onResult, {
+  bool signedIn = true,
+  void Function(WidgetRef)? onRef,
+}) {
   return ProviderScope(
     overrides: [
+      // `null` = backend non configurato: `coachRepositoryProvider` ne
+      // deriva `null` esattamente come in produzione offline.
       coachApiProvider.overrideWithValue(api),
-      authUserProvider.overrideWith((ref) => Stream<User?>.value(_signedInUser)),
+      authUserProvider.overrideWith(
+        (ref) => Stream<User?>.value(signedIn ? _signedInUser : null),
+      ),
     ],
     child: MaterialApp(
       theme: kiteDarkTheme,
@@ -52,6 +73,7 @@ Widget _app(_FakeCoachApi api, void Function(bool) onResult) {
           // Come nelle schermate reali, che mostrano il Coach solo da
           // loggati: lo stato auth è già osservato quando si apre la sheet.
           ref.watch(authUserProvider);
+          onRef?.call(ref);
           return Scaffold(
             body: Center(
               child: TextButton(
@@ -108,4 +130,133 @@ void main() {
     expect(api.writes, isEmpty);
     expect(granted, isFalse);
   });
+
+  testWidgets(
+    'scrittura fallita: la sheet ritorna false, non finge un consenso concesso',
+    (tester) async {
+      // L'invariante del doc comment di `showCoachConsentSheet` («un
+      // consenso non persistito non è un consenso»): se l'upsert su
+      // `coach_consent` fallisce, la riga non esiste e la Edge Function
+      // continuerà a rispondere 403 — dire `true` al chiamante qui
+      // significherebbe aprire il Coach su un consenso che non c'è.
+      final List<KiteLogRecord> logs = <KiteLogRecord>[];
+      void sink(KiteLogRecord r) => logs.add(r);
+      KiteLog.addSink(sink);
+      addTearDown(() => KiteLog.removeSink(sink));
+
+      final _FakeCoachApi api = _FakeCoachApi(
+        writeFailure: const SocketException('rete assente'),
+      );
+      late bool granted;
+
+      await tester.pumpWidget(_app(api, (bool v) => granted = v));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('apri'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ATTIVA IL COACH'));
+      await tester.pumpAndSettle();
+
+      // Il tentativo c'è stato...
+      expect(api.writes, [true]);
+      // ...ma non è andato a buon fine: nessun consenso, e nessun crash.
+      expect(api.consentRow, isNull);
+      expect(granted, isFalse);
+      expect(tester.takeException(), isNull);
+      // Nessun `catch` muto: l'errore vero è finito nel log strutturato.
+      expect(
+        logs.where(
+          (KiteLogRecord r) =>
+              r.tag == 'coach' &&
+              r.level == KiteLogLevel.warning &&
+              r.error is SocketException,
+        ),
+        isNotEmpty,
+      );
+    },
+  );
+
+  testWidgets('senza utente autenticato la sheet non concede nulla', (tester) async {
+    final _FakeCoachApi api = _FakeCoachApi();
+    late bool granted;
+
+    await tester.pumpWidget(_app(api, (bool v) => granted = v, signedIn: false));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('apri'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ATTIVA IL COACH'));
+    await tester.pumpAndSettle();
+
+    // `coach_consent.user_id` non è nullable: non c'è riga da scrivere.
+    expect(api.writes, isEmpty);
+    expect(granted, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('senza backend la sheet non concede nulla', (tester) async {
+    late bool granted;
+
+    await tester.pumpWidget(_app(null, (bool v) => granted = v));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('apri'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ATTIVA IL COACH'));
+    await tester.pumpAndSettle();
+
+    expect(granted, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'grant/revoke senza repository lanciano CoachUnavailableException',
+    (tester) async {
+      // Il contratto che regge la sheet: le action non ritornano in
+      // silenzio quando non c'è nulla da scrivere — chi chiama deve poter
+      // distinguere «salvato» da «non salvato».
+      late WidgetRef ref;
+
+      await tester.pumpWidget(
+        _app(null, (_) {}, onRef: (WidgetRef r) => ref = r),
+      );
+      await tester.pumpAndSettle();
+
+      await expectLater(
+        grantCoachConsentAction(ref),
+        throwsA(isA<CoachUnavailableException>()),
+      );
+      await expectLater(
+        revokeCoachConsentAction(ref),
+        throwsA(isA<CoachUnavailableException>()),
+      );
+
+    },
+  );
+
+  testWidgets(
+    'grant/revoke senza utente lanciano CoachUnavailableException',
+    (tester) async {
+      late WidgetRef ref;
+
+      await tester.pumpWidget(
+        _app(
+          _FakeCoachApi(),
+          (_) {},
+          signedIn: false,
+          onRef: (WidgetRef r) => ref = r,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await expectLater(
+        grantCoachConsentAction(ref),
+        throwsA(isA<CoachUnavailableException>()),
+      );
+      await expectLater(
+        revokeCoachConsentAction(ref),
+        throwsA(isA<CoachUnavailableException>()),
+      );
+    },
+  );
 }

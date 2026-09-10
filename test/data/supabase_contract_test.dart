@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:kite/data/coach/coach_repository.dart';
 import 'package:kite/data/community/feed_repository.dart';
 import 'package:kite/data/community/leaderboard_providers.dart';
 import 'package:kite/data/community/profile_repository.dart';
@@ -344,6 +345,136 @@ void main() {
       expect(req.url.path, '/functions/v1/weather');
       expect(req.param('lat'), '37.86');
       expect(req.param('lon'), '12.46');
+    });
+  });
+
+  group('SupabaseCoachApi', () {
+    test('invokeCoach: POST su /functions/v1/coach con il payload sul filo', () async {
+      final MockSupabase mock = MockSupabase(
+        (_) => jsonObject(const {
+          'insights': [
+            {'kind': 'pattern', 'headline': 'Vento medio', 'body': 'testo'},
+          ],
+          'cached': true,
+        }),
+      );
+      addTearDown(mock.dispose);
+
+      final Map<String, dynamic> out = await SupabaseCoachApi(mock.client).invokeCoach(const {
+        'scope': 'period',
+        'scopeKey': 'period:30',
+        'metrics': {'sessions': 4},
+      });
+
+      expect(out['cached'], true);
+      expect((out['insights'] as List).single, isA<Map<Object?, Object?>>());
+      final CapturedRequest req = mock.single;
+      expect(req.method, 'POST');
+      expect(req.url.path, '/functions/v1/coach');
+      expect(req.json, {
+        'scope': 'period',
+        'scopeKey': 'period:30',
+        'metrics': {'sessions': 4},
+      });
+    });
+
+    test('invokeCoach: ogni stato non 2xx diventa CoachHttpStatus con lo stesso status', () async {
+      for (final int status in const [402, 403, 429, 500]) {
+        final MockSupabase mock = MockSupabase(
+          (_) => http.Response(
+            jsonEncode(const {'error': 'nope'}),
+            status,
+            headers: const {'content-type': 'application/json'},
+          ),
+        );
+        addTearDown(mock.dispose);
+
+        await expectLater(
+          SupabaseCoachApi(mock.client).invokeCoach(const {'scope': 'period'}),
+          throwsA(
+            isA<CoachHttpStatus>().having((CoachHttpStatus e) => e.status, 'status', status),
+          ),
+        );
+      }
+    });
+
+    test('invokeCoach: 200 con un corpo che non è un oggetto → CoachHttpStatus(502)', () async {
+      // Data honesty: una risposta 200 inutilizzabile non deve poter
+      // scendere nel repository come se fosse un insight valido.
+      final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+      addTearDown(mock.dispose);
+
+      await expectLater(
+        SupabaseCoachApi(mock.client).invokeCoach(const {'scope': 'period'}),
+        throwsA(isA<CoachHttpStatus>().having((CoachHttpStatus e) => e.status, 'status', 502)),
+      );
+    });
+
+    test('fetchConsent: select delle due sole colonne, eq su user_id, riga singola', () async {
+      final MockSupabase mock = MockSupabase(
+        (_) => jsonRows(const [
+          {'opted_in_at': '2026-09-05T10:00:00Z', 'revoked_at': null},
+        ]),
+      );
+      addTearDown(mock.dispose);
+
+      final Map<String, dynamic>? row = await SupabaseCoachApi(mock.client).fetchConsent('u1');
+
+      expect(row?['opted_in_at'], '2026-09-05T10:00:00Z');
+      final CapturedRequest req = mock.single;
+      expect(req.method, 'GET');
+      expect(req.url.path, '/rest/v1/coach_consent');
+      expect(req.param('select'), 'opted_in_at,revoked_at');
+      expect(req.params('user_id').single, 'eq.u1');
+    });
+
+    test('fetchConsent: nessuna riga → null, non un errore', () async {
+      final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+      addTearDown(mock.dispose);
+
+      expect(await SupabaseCoachApi(mock.client).fetchConsent('u1'), isNull);
+    });
+
+    test('writeConsent(granted): upsert su user_id, opted_in_at ora UTC, revoked_at azzerato', () async {
+      final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+      addTearDown(mock.dispose);
+
+      final DateTime before = DateTime.now().toUtc();
+      await SupabaseCoachApi(mock.client).writeConsent(userId: 'u1', granted: true);
+      final DateTime after = DateTime.now().toUtc();
+
+      final CapturedRequest req = mock.single;
+      expect(req.method, 'POST');
+      expect(req.url.path, '/rest/v1/coach_consent');
+      // Senza `on_conflict` PostgREST rifiuta la seconda scrittura con un
+      // 409 sulla PK: l'upsert idempotente è tutto in questi due parametri.
+      expect(req.param('on_conflict'), 'user_id');
+      expect(req.headers['Prefer'], contains('resolution=merge-duplicates'));
+
+      final Map<String, dynamic> body = req.json;
+      expect(body['user_id'], 'u1');
+      expect(body['revoked_at'], isNull);
+      final DateTime optedIn = DateTime.parse(body['opted_in_at'] as String);
+      expect(optedIn.isUtc, isTrue);
+      expect(optedIn.isBefore(before), isFalse);
+      expect(optedIn.isAfter(after), isFalse);
+      expect(body['updated_at'], body['opted_in_at']);
+    });
+
+    test('writeConsent(revoked): revoked_at valorizzato e opted_in_at mai toccato', () async {
+      final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
+      addTearDown(mock.dispose);
+
+      await SupabaseCoachApi(mock.client).writeConsent(userId: 'u1', granted: false);
+
+      final Map<String, dynamic> body = mock.single.json;
+      // La revoca non deve riscrivere `opted_in_at`: `coach_consent_active`
+      // confronta le due date, e sovrascriverlo con "adesso" rimetterebbe
+      // il consenso attivo (revoked_at < opted_in_at).
+      expect(body.containsKey('opted_in_at'), isFalse);
+      expect(body['revoked_at'], isNotNull);
+      expect(DateTime.parse(body['revoked_at'] as String).isUtc, isTrue);
+      expect(mock.single.param('on_conflict'), 'user_id');
     });
   });
 
