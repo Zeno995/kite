@@ -1716,5 +1716,34 @@
   "trendPbTimelineTitle": "Your PBs over time",
   "@trendPbTimelineTitle": { "description": "Title of the premium personal-best timeline card." },
   "trendPbTimelineCaption": "ALL TIME, NOT JUST THIS PERIOD",
-  "@trendPbTimelineCaption": { "description": "Caption under the PB timeline title: this card ignores the period segmented control, records are all-time. Already uppercase (mono caption)." }
+  "@trendPbTimelineCaption": { "description": "Caption under the PB timeline title: this card ignores the period segmented control, records are all-time. Already uppercase (mono caption)." },
+  "spotIntelligenceWhenCaption": "WHEN PEOPLE GO OUT HERE",
+  "@spotIntelligenceWhenCaption": { "description": "Mono caption of the premium spot-intelligence card: the hours and month people actually ride here, measured from public sessions. Never a forecast. Already uppercase." },
+  "spotIntelligenceBestWindowLabel": "Busiest time slot",
+  "@spotIntelligenceBestWindowLabel": { "description": "Label under the 3-hour window in which most public sessions at this spot start." },
+  "spotIntelligenceBestMonthLabel": "Busiest month",
+  "@spotIntelligenceBestMonthLabel": { "description": "Label under the month with the most public sessions at this spot." },
+  "spotIntelligenceRecordsCaption": "SPOT RECORDS",
+  "@spotIntelligenceRecordsCaption": { "description": "Mono caption above the spot's best jump and top speed. Already uppercase." },
+  "spotIntelligenceRecordJumpLabel": "Highest jump (m)",
+  "@spotIntelligenceRecordJumpLabel": { "description": "Label under the highest jump ever recorded in a public session at this spot." },
+  "spotIntelligenceRecordSpeedLabel": "Top speed (kt)",
+  "@spotIntelligenceRecordSpeedLabel": { "description": "Label under the top speed ever recorded in a public session at this spot." },
+  "spotIntelligenceSuppressed": "Too few public riders here for anonymous stats.",
+  "@spotIntelligenceSuppressed": { "description": "Shown instead of the numbers when the server refuses to aggregate: under 5 distinct public riders an aggregate would identify individuals. Never zeros." },
+  "spotIntelligenceSummary": "{riders, plural, =1{1 rider} other{{riders} riders}} · {sessions, plural, =1{1 public session} other{{sessions} public sessions}} · {last30, plural, =1{1 in the last 30 days} other{{last30} in the last 30 days}}",
+  "@spotIntelligenceSummary": {
+    "description": "Footnote of the spot-intelligence card: how much public data the numbers above are built on.",
+    "placeholders": {
+      "riders": { "type": "int" },
+      "sessions": { "type": "int" },
+      "last30": { "type": "int" }
+    }
+  },
+  "spotProLabel": "KITE PRO",
+  "@spotProLabel": { "description": "Mono label on the spot-intelligence upsell card, caption style: already uppercase." },
+  "spotIntelligenceUpsellTitle": "Spot intelligence with Kite Pro",
+  "@spotIntelligenceUpsellTitle": { "description": "Title of the upsell card shown to a free rider in place of the spot statistics." },
+  "spotIntelligenceUpsellBody": "The hours and the month people actually go out here, and the spot's own records.",
+  "@spotIntelligenceUpsellBody": { "description": "Body of the spot-intelligence upsell card: what the premium section actually adds." }
 }

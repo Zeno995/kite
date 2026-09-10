@@ -2305,4 +2305,59 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get trendPbTimelineCaption => 'ALL TIME, NOT JUST THIS PERIOD';
+
+  @override
+  String get spotIntelligenceWhenCaption => 'WHEN PEOPLE GO OUT HERE';
+
+  @override
+  String get spotIntelligenceBestWindowLabel => 'Busiest time slot';
+
+  @override
+  String get spotIntelligenceBestMonthLabel => 'Busiest month';
+
+  @override
+  String get spotIntelligenceRecordsCaption => 'SPOT RECORDS';
+
+  @override
+  String get spotIntelligenceRecordJumpLabel => 'Highest jump (m)';
+
+  @override
+  String get spotIntelligenceRecordSpeedLabel => 'Top speed (kt)';
+
+  @override
+  String get spotIntelligenceSuppressed =>
+      'Too few public riders here for anonymous stats.';
+
+  @override
+  String spotIntelligenceSummary(int riders, int sessions, int last30) {
+    String _temp0 = intl.Intl.pluralLogic(
+      riders,
+      locale: localeName,
+      other: '$riders riders',
+      one: '1 rider',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      sessions,
+      locale: localeName,
+      other: '$sessions public sessions',
+      one: '1 public session',
+    );
+    String _temp2 = intl.Intl.pluralLogic(
+      last30,
+      locale: localeName,
+      other: '$last30 in the last 30 days',
+      one: '1 in the last 30 days',
+    );
+    return '$_temp0 · $_temp1 · $_temp2';
+  }
+
+  @override
+  String get spotProLabel => 'KITE PRO';
+
+  @override
+  String get spotIntelligenceUpsellTitle => 'Spot intelligence with Kite Pro';
+
+  @override
+  String get spotIntelligenceUpsellBody =>
+      'The hours and the month people actually go out here, and the spot\'s own records.';
 }

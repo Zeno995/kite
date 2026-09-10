@@ -632,5 +632,16 @@
   "trendUpsellBody": "Airtime, velocità, foil, pump e gybe nel tempo, il meglio per ogni spot e la storia dei tuoi record.",
   "trendSpotBreakdownTitle": "Best per spot",
   "trendPbTimelineTitle": "I tuoi PB nel tempo",
-  "trendPbTimelineCaption": "DI SEMPRE, NON SOLO IL PERIODO"
+  "trendPbTimelineCaption": "DI SEMPRE, NON SOLO IL PERIODO",
+  "spotIntelligenceWhenCaption": "QUANDO SI VA IN ACQUA QUI",
+  "spotIntelligenceBestWindowLabel": "Fascia più battuta",
+  "spotIntelligenceBestMonthLabel": "Mese più battuto",
+  "spotIntelligenceRecordsCaption": "RECORD DELLO SPOT",
+  "spotIntelligenceRecordJumpLabel": "Salto più alto (m)",
+  "spotIntelligenceRecordSpeedLabel": "Velocità massima (kt)",
+  "spotIntelligenceSuppressed": "Troppo pochi rider pubblici qui per statistiche anonime.",
+  "spotIntelligenceSummary": "{riders, plural, =1{1 rider} other{{riders} rider}} · {sessions, plural, =1{1 sessione pubblica} other{{sessions} sessioni pubbliche}} · {last30, plural, =1{1 negli ultimi 30 giorni} other{{last30} negli ultimi 30 giorni}}",
+  "spotProLabel": "KITE PRO",
+  "spotIntelligenceUpsellTitle": "Intelligence dello spot con Kite Pro",
+  "spotIntelligenceUpsellBody": "Fascia oraria e mese in cui si va davvero in acqua qui, e i record dello spot."
 }

@@ -42,6 +42,15 @@ void main() {
       expect(it.sessionAllJumps(31), 'TUTTI I 31 SALTI');
       expect(it.sessionAllJumps(1), 'TUTTO 1 SALTO');
     });
+    test('spot intelligence summary (E10.6)', () {
+      expect(en.spotIntelligenceSummary(1, 1, 1), '1 rider · 1 public session · 1 in the last 30 days');
+      expect(en.spotIntelligenceSummary(12, 88, 9), '12 riders · 88 public sessions · 9 in the last 30 days');
+      expect(it.spotIntelligenceSummary(1, 1, 1), '1 rider · 1 sessione pubblica · 1 negli ultimi 30 giorni');
+      expect(
+        it.spotIntelligenceSummary(12, 88, 9),
+        '12 rider · 88 sessioni pubbliche · 9 negli ultimi 30 giorni',
+      );
+    });
     test('history trend chart caption (E10.5)', () {
       expect(en.trendChartCaption('Max height', 1), 'Max height · last session');
       expect(en.trendChartCaption('Max height', 8), 'Max height · last 8');

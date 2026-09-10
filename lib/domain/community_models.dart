@@ -1,9 +1,8 @@
 /// Community feed + weather/leaderboard/spot domain models (ui-spec §3
 /// 1.3/2.1/5.1/5.2/6.1/7.1) — promoted out of `data/mock/mock_data.dart`
 /// (T10 for [FeedPost]/[Comment], T11 for [WindNow]/[HourlyForecast]/
-/// [SpotInfo]/[LeaderboardEntry]) so both the mock sample screens (e.g.
-/// `SpotInfo.todaySessions`, which reuses [FeedPost]'s shape for its "TODAY
-/// AT THIS SPOT" mini list) and the real Supabase-backed data
+/// [SpotInfo]/[LeaderboardEntry]) so both the mock sample screens and the
+/// real Supabase-backed data
 /// (`data/community/feed_repository.dart`, `.../weather_providers.dart`,
 /// `.../leaderboard_providers.dart`, `.../spot_repository.dart`) share one
 /// definition instead of two copies drifting apart. Field lists/types/
@@ -240,7 +239,6 @@ class SpotInfo {
     this.forecastFootnote,
     this.forecastTue = const [],
     this.forecastWed = const [],
-    this.todaySessions = const [],
   });
 
   final String id;
@@ -284,11 +282,6 @@ class SpotInfo {
   /// existed before S8's day-tab switcher).
   final List<HourlyForecast> forecastTue;
   final List<HourlyForecast> forecastWed;
-
-  /// Spot 7.1 "TODAY AT THIS SPOT" mini session list — reuses [FeedPost]'s
-  /// shape (rider, sport, foil time, height) rather than a new class, since
-  /// it already carries every field that list needs.
-  final List<FeedPost> todaySessions;
 }
 
 // ── 6.1 Leaderboard ─────────────────────────────────────────────────────────

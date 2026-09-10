@@ -137,7 +137,6 @@ final SpotInfo mockSpotLoStagnone = SpotInfo(
       'is the median of live sessions.',
   forecastTue: mockHourlyForecastTue,
   forecastWed: mockHourlyForecastWed,
-  todaySessions: mockSpotTodaySessions,
 );
 
 /// Onboarding 1.3: Punta San Teodoro · 6.8 KM · 310 RIDERS · 19 KT.
@@ -218,35 +217,6 @@ final FeedPost mockFeedPostSofia = FeedPost(
 );
 
 final List<FeedPost> mockFeedPosts = [mockFeedPostMarco, mockFeedPostSofia];
-
-/// Spot 7.1 "TODAY AT THIS SPOT" row 2 — Giulia Rossi, WING · 22:40 FOIL ·
-/// 5.60 M, ui-spec's exact sample values for that row. Not part of
-/// [mockFeedPosts] (a separate, Feed-screen-only sample set) so this rider
-/// doesn't also show up in 5.1/5.2. `startedAt`/`sendItCount`/
-/// `commentCount` aren't shown by the mini session row so are left at
-/// placeholder/zero values rather than fabricated ones.
-final FeedPost mockSpotSessionGiulia = FeedPost(
-  id: 'spot-session-giulia',
-  authorId: 'mock-user-giulia',
-  authorName: 'Giulia Rossi',
-  sport: Sport.wing,
-  spotName: 'Lo Stagnone',
-  startedAt: DateTime.utc(2026, 8, 2, 9),
-  isSpotRecord: false,
-  heightM: 5.60,
-  foilTimeS: 1360, // 22:40
-  sendItCount: 0,
-  commentCount: 0,
-);
-
-/// Spot 7.1 "TODAY AT THIS SPOT" list, exact per ui-spec: row 1 reuses
-/// [mockFeedPostMarco] verbatim (`WING · 31:02 FOIL`, `7.90` — identical
-/// fields, no need to duplicate the sample), row 2 is
-/// [mockSpotSessionGiulia].
-final List<FeedPost> mockSpotTodaySessions = [
-  mockFeedPostMarco,
-  mockSpotSessionGiulia,
-];
 
 /// Feed 5.1 live-presence strip: "11 riders on the water at Lo Stagnone
 /// now" — record al posto di una classe dedicata (due soli campi, nessuno

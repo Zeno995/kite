@@ -3905,6 +3905,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'ALL TIME, NOT JUST THIS PERIOD'**
   String get trendPbTimelineCaption;
+
+  /// Mono caption of the premium spot-intelligence card: the hours and month people actually ride here, measured from public sessions. Never a forecast. Already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'WHEN PEOPLE GO OUT HERE'**
+  String get spotIntelligenceWhenCaption;
+
+  /// Label under the 3-hour window in which most public sessions at this spot start.
+  ///
+  /// In en, this message translates to:
+  /// **'Busiest time slot'**
+  String get spotIntelligenceBestWindowLabel;
+
+  /// Label under the month with the most public sessions at this spot.
+  ///
+  /// In en, this message translates to:
+  /// **'Busiest month'**
+  String get spotIntelligenceBestMonthLabel;
+
+  /// Mono caption above the spot's best jump and top speed. Already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'SPOT RECORDS'**
+  String get spotIntelligenceRecordsCaption;
+
+  /// Label under the highest jump ever recorded in a public session at this spot.
+  ///
+  /// In en, this message translates to:
+  /// **'Highest jump (m)'**
+  String get spotIntelligenceRecordJumpLabel;
+
+  /// Label under the top speed ever recorded in a public session at this spot.
+  ///
+  /// In en, this message translates to:
+  /// **'Top speed (kt)'**
+  String get spotIntelligenceRecordSpeedLabel;
+
+  /// Shown instead of the numbers when the server refuses to aggregate: under 5 distinct public riders an aggregate would identify individuals. Never zeros.
+  ///
+  /// In en, this message translates to:
+  /// **'Too few public riders here for anonymous stats.'**
+  String get spotIntelligenceSuppressed;
+
+  /// Footnote of the spot-intelligence card: how much public data the numbers above are built on.
+  ///
+  /// In en, this message translates to:
+  /// **'{riders, plural, =1{1 rider} other{{riders} riders}} · {sessions, plural, =1{1 public session} other{{sessions} public sessions}} · {last30, plural, =1{1 in the last 30 days} other{{last30} in the last 30 days}}'**
+  String spotIntelligenceSummary(int riders, int sessions, int last30);
+
+  /// Mono label on the spot-intelligence upsell card, caption style: already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'KITE PRO'**
+  String get spotProLabel;
+
+  /// Title of the upsell card shown to a free rider in place of the spot statistics.
+  ///
+  /// In en, this message translates to:
+  /// **'Spot intelligence with Kite Pro'**
+  String get spotIntelligenceUpsellTitle;
+
+  /// Body of the spot-intelligence upsell card: what the premium section actually adds.
+  ///
+  /// In en, this message translates to:
+  /// **'The hours and the month people actually go out here, and the spot\'s own records.'**
+  String get spotIntelligenceUpsellBody;
 }
 
 class _AppLocalizationsDelegate

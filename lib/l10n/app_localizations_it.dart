@@ -2330,4 +2330,60 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get trendPbTimelineCaption => 'DI SEMPRE, NON SOLO IL PERIODO';
+
+  @override
+  String get spotIntelligenceWhenCaption => 'QUANDO SI VA IN ACQUA QUI';
+
+  @override
+  String get spotIntelligenceBestWindowLabel => 'Fascia più battuta';
+
+  @override
+  String get spotIntelligenceBestMonthLabel => 'Mese più battuto';
+
+  @override
+  String get spotIntelligenceRecordsCaption => 'RECORD DELLO SPOT';
+
+  @override
+  String get spotIntelligenceRecordJumpLabel => 'Salto più alto (m)';
+
+  @override
+  String get spotIntelligenceRecordSpeedLabel => 'Velocità massima (kt)';
+
+  @override
+  String get spotIntelligenceSuppressed =>
+      'Troppo pochi rider pubblici qui per statistiche anonime.';
+
+  @override
+  String spotIntelligenceSummary(int riders, int sessions, int last30) {
+    String _temp0 = intl.Intl.pluralLogic(
+      riders,
+      locale: localeName,
+      other: '$riders rider',
+      one: '1 rider',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      sessions,
+      locale: localeName,
+      other: '$sessions sessioni pubbliche',
+      one: '1 sessione pubblica',
+    );
+    String _temp2 = intl.Intl.pluralLogic(
+      last30,
+      locale: localeName,
+      other: '$last30 negli ultimi 30 giorni',
+      one: '1 negli ultimi 30 giorni',
+    );
+    return '$_temp0 · $_temp1 · $_temp2';
+  }
+
+  @override
+  String get spotProLabel => 'KITE PRO';
+
+  @override
+  String get spotIntelligenceUpsellTitle =>
+      'Intelligence dello spot con Kite Pro';
+
+  @override
+  String get spotIntelligenceUpsellBody =>
+      'Fascia oraria e mese in cui si va davvero in acqua qui, e i record dello spot.';
 }

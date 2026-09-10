@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/community/spot_repository.dart';
+import 'package:kite/data/community/spot_stats_repository.dart';
 import 'package:kite/data/community/weather_providers.dart';
+import 'package:kite/data/iap/iap_providers.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
@@ -190,6 +192,33 @@ User _fakeUser(String id) => User(
 List<Override> _signedInOverrides(String userId) => [
   authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient(_fakeUser(userId)))),
 ];
+
+/// Fake [SpotStatsApi] — le due RPC di E10.6 senza rete, stessa tecnica
+/// delle altre fake di questo file.
+class _FakeSpotStatsApi implements SpotStatsApi {
+  _FakeSpotStatsApi({this.stats, this.sessions = const []});
+
+  final Map<String, dynamic>? stats;
+  final List<Map<String, dynamic>> sessions;
+
+  @override
+  Future<Map<String, dynamic>?> fetchStats(String spotId, {int? utcOffsetSeconds}) async => stats;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchTodaySessions(String spotId, DateTime since) async => sessions;
+}
+
+Map<String, dynamic> _statsRow() => {
+  'riders_count': 12,
+  'sessions_count': 88,
+  'sessions_30d': 9,
+  'best_hour_start': 15,
+  'best_hour_end': 18,
+  'best_month': 7,
+  'record_jump_m': 9.5,
+  'record_speed_kn': 31.2,
+  'suppressed': false,
+};
 
 /// Fuso dello spot delle fixture: UTC+2 (Lo Stagnone, agosto). Le ore sono
 /// costruite come orologio *dello spot* (`DateTime.utc(...)`) e convertite in
@@ -621,7 +650,7 @@ void main() {
 
     testWidgets(
       'spotGroupRepositoryProvider not overridden (offline): group row hidden, '
-      'same as "today at this spot" (still no backend for that one)',
+      'same as "oggi a questo spot" (nessun repository stats: lista vuota)',
       (tester) async {
         final KitePreferences prefs = await _freshPrefs();
         final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
@@ -643,6 +672,148 @@ void main() {
         expect(find.text(_en.spotTodayCaption), findsNothing);
       },
     );
+
+    testWidgets('lista "Oggi a questo spot" dalle sessioni pubbliche reali', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
+
+      await tester.pumpWidget(
+        _wrap(
+          _kSpotUuid,
+          prefs,
+          overrides: [
+            ...onlineOverrides(
+              spotRow: spotRow(),
+              hourly: [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
+              now: fixedNow,
+            ),
+            spotStatsRepositoryProvider.overrideWithValue(
+              SpotStatsRepository(
+                _FakeSpotStatsApi(
+                  sessions: [
+                    {
+                      'session_id': 's1',
+                      'user_id': 'u1',
+                      'display_name': 'Marco Fadda',
+                      'username': 'marco',
+                      'avatar_url': null,
+                      'sport': 'wing',
+                      'started_at': DateTime.now().toUtc().toIso8601String(),
+                      'duration_s': 5400,
+                      'max_jump_m': 7.9,
+                      'foil_time_s': 1862.0,
+                    },
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(_en.spotTodayCaption), findsOneWidget);
+      expect(find.text('Marco Fadda'), findsOneWidget);
+      expect(find.text('7.90'), findsOneWidget);
+    });
+
+    testWidgets("Intelligence: utente gratis vede l'upsell, non i numeri", (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
+
+      await tester.pumpWidget(
+        _wrap(
+          _kSpotUuid,
+          prefs,
+          overrides: [
+            ...onlineOverrides(
+              spotRow: spotRow(),
+              hourly: [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
+              now: fixedNow,
+            ),
+            spotStatsRepositoryProvider.overrideWithValue(
+              SpotStatsRepository(_FakeSpotStatsApi(stats: _statsRow())),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(_en.spotIntelligenceUpsellTitle), findsOneWidget);
+      expect(find.text('15:00–18:00'), findsNothing);
+      expect(find.text('9.50'), findsNothing);
+    });
+
+    testWidgets('Intelligence: utente Pro vede fascia, mese e record reali', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
+
+      await tester.pumpWidget(
+        _wrap(
+          _kSpotUuid,
+          prefs,
+          overrides: [
+            ...onlineOverrides(
+              spotRow: spotRow(),
+              hourly: [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
+              now: fixedNow,
+            ),
+            premiumEntitlementProvider.overrideWith((ref) async => true),
+            spotStatsRepositoryProvider.overrideWithValue(
+              SpotStatsRepository(_FakeSpotStatsApi(stats: _statsRow())),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(_en.spotIntelligenceWhenCaption), findsOneWidget);
+      expect(find.text('15:00–18:00'), findsOneWidget);
+      expect(find.text('LUGLIO'), findsOneWidget);
+      expect(find.text('9.50'), findsOneWidget);
+      expect(find.text(_en.spotIntelligenceSummary(12, 88, 9)), findsOneWidget);
+    });
+
+    testWidgets('Intelligence soppressa: dice perché, non mostra zeri', (tester) async {
+      final KitePreferences prefs = await _freshPrefs();
+      final DateTime fixedNow = _utcOf(DateTime.utc(2026, 8, 4, 12));
+
+      await tester.pumpWidget(
+        _wrap(
+          _kSpotUuid,
+          prefs,
+          overrides: [
+            ...onlineOverrides(
+              spotRow: spotRow(),
+              hourly: [_hourAtSpot(DateTime.utc(2026, 8, 4, 12))],
+              now: fixedNow,
+            ),
+            premiumEntitlementProvider.overrideWith((ref) async => true),
+            spotStatsRepositoryProvider.overrideWithValue(
+              SpotStatsRepository(
+                _FakeSpotStatsApi(
+                  stats: {
+                    'riders_count': null,
+                    'sessions_count': null,
+                    'sessions_30d': null,
+                    'best_hour_start': null,
+                    'best_hour_end': null,
+                    'best_month': null,
+                    'record_jump_m': null,
+                    'record_speed_kn': null,
+                    'suppressed': true,
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(_en.spotIntelligenceSuppressed), findsOneWidget);
+      expect(find.text('0'), findsNothing);
+    });
   });
 
   group('SpotScreen (ui-spec §3 7.1) — spot group (T12, real)', () {

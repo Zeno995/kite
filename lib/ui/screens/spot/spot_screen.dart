@@ -10,11 +10,18 @@
 /// `data/community/spot_repository.dart`'s `SpotGroupRepository`) — the
 /// group card's name is always the spot's own name (contract: "nome = nome
 /// spot"), never [SpotInfo.groupName] (still always `null` for a real spot,
-/// unused by `_GroupRow` since T12). "TODAY AT THIS SPOT" / ★ SAVED still
-/// have no backend in fase 2 — [SpotInfo]'s corresponding fields stay at
-/// their default (`null`/`false`/empty), so those sections render nothing
-/// rather than a fabricated value. The "BEST TIME TO GO" A+-grade callout is
-/// mock-only for the same reason (no grading model exists server-side) —
+/// unused by `_GroupRow` since T12).
+///
+/// "OGGI A QUESTO SPOT" è reale da E10.6 (`spotTodaySessionsProvider`, RPC
+/// `spot_sessions_today`): sessioni pubbliche di oggi a questo spot, gratis
+/// come tutto il resto della community. La sezione "Intelligence" (fascia
+/// oraria e mese in cui si va in acqua qui, record dello spot) viene da
+/// `spot_stats`, richiede l'entitlement premium e, sotto i 5 rider pubblici,
+/// il server non risponde con numeri: la card lo dice invece di mostrare
+/// zeri. ★ SAVED non ha ancora backend e resta nascosto.
+///
+/// The "BEST TIME TO GO" A+-grade callout is mock-only for the same reason
+/// (no grading model exists server-side) —
 /// [SpotInfo.bestWindowGrade] stays `null` for real spots, so
 /// `_ForecastCard` never renders that callout; the forecast bars' own
 /// amber best-window highlighting (driven by [HourlyForecast.isBestWindow],
@@ -34,7 +41,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/kite_log.dart';
 import '../../../data/community/spot_repository.dart';
+import '../../../data/community/spot_stats_repository.dart';
 import '../../../data/community/weather_providers.dart';
+import '../../../data/iap/iap_providers.dart';
 import '../../../domain/community_models.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../foundation/format.dart';
@@ -233,19 +242,27 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
                     ),
                     const SizedBox(height: KiteSpacing.s4),
                     _GroupRow(colors: colors, spotId: widget.spotId, spotName: spot.name),
-                    if (spot.todaySessions.isNotEmpty) ...[
-                      const SizedBox(height: KiteSpacing.s6),
-                      _SectionHeader(
-                        colors: colors,
-                        title: l10n.spotTodayCaption,
-                        onTap: () => context.go(KiteRoutes.history),
-                      ),
-                      const SizedBox(height: KiteSpacing.s3),
-                      for (int i = 0; i < spot.todaySessions.length; i++) ...[
-                        if (i > 0) const SizedBox(height: 8),
-                        _SpotSessionRow(colors: colors, session: spot.todaySessions[i]),
-                      ],
-                    ],
+                    Consumer(
+                      builder: (BuildContext context, WidgetRef ref, Widget? child) {
+                        final List<SpotTodaySession> today =
+                            ref.watch(spotTodaySessionsProvider(widget.spotId)).valueOrNull ?? const [];
+                        if (today.isEmpty) return const SizedBox.shrink();
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const SizedBox(height: KiteSpacing.s6),
+                            MonoLabel(l10n.spotTodayCaption, color: colors.textTertiary, isHeader: true),
+                            const SizedBox(height: KiteSpacing.s3),
+                            for (int i = 0; i < today.length; i++) ...[
+                              if (i > 0) const SizedBox(height: 8),
+                              _SpotSessionRow(colors: colors, session: today[i]),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: KiteSpacing.s6),
+                    _IntelligenceSection(colors: colors, spotId: widget.spotId),
                     const SizedBox(height: KiteSpacing.s5),
                     Text(
                       _kAttributionText,
@@ -862,67 +879,13 @@ class _GroupActionButton extends StatelessWidget {
   }
 }
 
-// ── Section header ("TODAY AT THIS SPOT" + "ALL ›") ─────────────────────────
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.colors, required this.title, required this.onTap});
-
-  final KiteColors colors;
-  final String title;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        // N287 — titolo di sezione ('TODAY AT THIS SPOT').
-        MonoLabel(
-          title,
-          color: colors.textTertiary,
-          isHeader: true,
-          uppercase: false,
-        ),
-        Semantics(
-          button: true,
-          label: AppLocalizations.of(context).a11yAllSessions,
-          onTap: onTap,
-          // N281/N282 — il figlio disegna 'ALL ›': letto letteralmente
-          // aggiungeva "single right-pointing angle quotation mark" dopo la
-          // label. Escluso il figlio, l'azione torna qui.
-          excludeSemantics: true,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  AppLocalizations.of(context).spotAllSessionsLink,
-                  style: TextStyle(
-                    fontFamily: 'IBMPlexMono',
-                    fontWeight: FontWeight.w400,
-                    fontSize: 9.5,
-                    color: colors.textTertiary,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 // ── Mini session row ─────────────────────────────────────────────────────
 
 class _SpotSessionRow extends StatelessWidget {
   const _SpotSessionRow({required this.colors, required this.session});
 
   final KiteColors colors;
-  final FeedPost session;
+  final SpotTodaySession session;
 
   @override
   Widget build(BuildContext context) {
@@ -931,7 +894,7 @@ class _SpotSessionRow extends StatelessWidget {
       session.sport.label(l10n),
       session.foilTimeLabel ?? '—',
     );
-    final String valueStr = session.heightM?.toStringAsFixed(2) ?? '—';
+    final String valueStr = session.maxJumpM?.toStringAsFixed(2) ?? '—';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
@@ -954,7 +917,9 @@ class _SpotSessionRow extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  session.authorName,
+                  session.riderName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: 'Archivo',
                     fontWeight: FontWeight.w600,
@@ -985,6 +950,207 @@ class _SpotSessionRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ── Intelligence dello spot (premium — RPC `spot_stats`) ────────────────
+
+class _IntelligenceSection extends ConsumerWidget {
+  const _IntelligenceSection({required this.colors, required this.spotId});
+
+  final KiteColors colors;
+  final String spotId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final SpotStats? stats = ref.watch(spotStatsProvider(spotId)).valueOrNull;
+    // Offline o RPC fallita: niente sezione (non c'è nulla di onesto da
+    // dire e non è un errore che riguardi l'utente).
+    if (stats == null) return const SizedBox.shrink();
+
+    final bool premium = ref.watch(premiumEntitlementProvider).valueOrNull ?? false;
+    if (!premium) {
+      return _IntelligenceUpsell(colors: colors, onTap: () => context.push(KiteRoutes.paywall));
+    }
+    if (stats.suppressed) {
+      return _IntelligenceCard(
+        colors: colors,
+        child: Text(
+          l10n.spotIntelligenceSuppressed,
+          style: KiteText.note(color: colors.textTertiary),
+        ),
+      );
+    }
+
+    final String? window = stats.bestWindowLabel;
+    final String? month = stats.bestMonthLabel;
+    final int? riders = stats.ridersCount;
+    final int? sessions = stats.sessionsCount;
+    final int? last30 = stats.sessions30d;
+    return _IntelligenceCard(
+      colors: colors,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MonoLabel(l10n.spotIntelligenceWhenCaption, color: colors.textTertiary, isHeader: true),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _IntelligenceValue(
+                  colors: colors,
+                  value: window ?? '—',
+                  label: l10n.spotIntelligenceBestWindowLabel,
+                ),
+              ),
+              const SizedBox(width: KiteSpacing.s2),
+              Expanded(
+                child: _IntelligenceValue(
+                  colors: colors,
+                  value: month ?? '—',
+                  label: l10n.spotIntelligenceBestMonthLabel,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          MonoLabel(l10n.spotIntelligenceRecordsCaption, color: colors.textTertiary, isHeader: true),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _IntelligenceValue(
+                  colors: colors,
+                  value: stats.recordJumpM?.toStringAsFixed(2) ?? '—',
+                  label: l10n.spotIntelligenceRecordJumpLabel,
+                ),
+              ),
+              const SizedBox(width: KiteSpacing.s2),
+              Expanded(
+                child: _IntelligenceValue(
+                  colors: colors,
+                  value: stats.recordSpeedKn?.toStringAsFixed(1) ?? '—',
+                  label: l10n.spotIntelligenceRecordSpeedLabel,
+                ),
+              ),
+            ],
+          ),
+          // Il riepilogo esiste solo se i tre conteggi ci sono davvero: `?? 0`
+          // scriverebbe "0 rider" sotto numeri che invece esistono.
+          if (riders != null && sessions != null && last30 != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              l10n.spotIntelligenceSummary(riders, sessions, last30),
+              style: KiteText.note(color: colors.textTertiary),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _IntelligenceCard extends StatelessWidget {
+  const _IntelligenceCard({required this.colors, required this.child});
+
+  final KiteColors colors;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(KiteRadii.r3),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _IntelligenceValue extends StatelessWidget {
+  const _IntelligenceValue({required this.colors, required this.value, required this.label});
+
+  final KiteColors colors;
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontFamily: 'IBMPlexMono',
+            fontWeight: FontWeight.w600,
+            fontSize: 15,
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(label, style: KiteText.note(color: colors.textTertiary)),
+      ],
+    );
+  }
+}
+
+class _IntelligenceUpsell extends StatelessWidget {
+  const _IntelligenceUpsell({required this.colors, required this.onTap});
+
+  final KiteColors colors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return Semantics(
+      button: true,
+      label: l10n.spotIntelligenceUpsellTitle,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.coach.withValues(alpha: 0.4)),
+            borderRadius: BorderRadius.circular(KiteRadii.r2),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              MonoLabel(l10n.spotProLabel, color: colors.coach),
+              const SizedBox(height: 10),
+              Text(
+                l10n.spotIntelligenceUpsellTitle,
+                style: TextStyle(
+                  fontFamily: 'Archivo',
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.spotIntelligenceUpsellBody,
+                style: TextStyle(
+                  fontFamily: 'Archivo',
+                  fontWeight: FontWeight.w400,
+                  fontSize: 11.5,
+                  height: 1.5,
+                  color: colors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
