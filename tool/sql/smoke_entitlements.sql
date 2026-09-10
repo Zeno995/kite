@@ -1,4 +1,5 @@
--- Smoke test per 20260910110000_entitlements.sql.
+-- Smoke test per 20260910110000_entitlements.sql
+-- + 20260910120000_entitlement_hijack_guard.sql (guard anti-hijack indurito).
 -- Gira come ruolo "postgres": tool/db.sh psql -v ON_ERROR_STOP=1 -f tool/sql/smoke_entitlements.sql
 
 \set ON_ERROR_STOP on
@@ -133,6 +134,35 @@ begin
   end if;
 end $$;
 
+-- ...e non può eseguire le due funzioni riservate alle Edge Function.
+-- has_premium_for(uuid): se fosse eseguibile da `authenticated`, qualunque
+-- utente loggato leggerebbe lo stato premium di chiunque altro passando un
+-- uuid arbitrario.
+do $$
+begin
+  perform public.has_premium_for('aaaaaaaa-0000-0000-0000-000000000002');
+  raise exception 'has_premium_for(): eseguibile da authenticated';
+exception
+  when insufficient_privilege then null;
+end $$;
+
+-- upsert_entitlement(): security definer che bypassa RLS. Se fosse
+-- eseguibile da `authenticated`, un utente loggato si forgerebbe
+-- l'abbonamento da solo e l'intero gate premium cadrebbe.
+-- original_transaction_id nuovo e p_user_id = se stesso: l'unico 42501
+-- possibile qui è quello del grant mancante, non quello del guard anti-hijack.
+do $$
+begin
+  perform public.upsert_entitlement(
+    '1000000122222222', 'aaaaaaaa-0000-0000-0000-000000000001',
+    'com.enzocorsiero.kite.pro.yearly', 'Sandbox',
+    now(), now() + interval '400 days', null, true,
+    '1000000122222222', now());
+  raise exception 'upsert_entitlement(): eseguibile da authenticated';
+exception
+  when insufficient_privilege then null;
+end $$;
+
 -- L'altro utente non vede nulla e non è premium.
 select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-000000000002","role":"authenticated"}', true);
 do $$
@@ -167,8 +197,100 @@ exception
   when insufficient_privilege then null;
 end $$;
 
+do $$
+begin
+  perform public.has_premium_for('aaaaaaaa-0000-0000-0000-000000000001');
+  raise exception 'has_premium_for(): eseguibile da anon';
+exception
+  when insufficient_privilege then null;
+end $$;
+
+do $$
+begin
+  perform public.upsert_entitlement(
+    '1000000144444444', 'aaaaaaaa-0000-0000-0000-000000000001',
+    'com.enzocorsiero.kite.pro.yearly', 'Sandbox',
+    now(), now() + interval '400 days', null, true,
+    '1000000144444444', now());
+  raise exception 'upsert_entitlement(): eseguibile da anon';
+exception
+  when insufficient_privilege then null;
+end $$;
+
 -- ============================================================
--- 5. Revoca (rimborso) e scadenza tolgono il premium.
+-- 5. La SCADENZA (senza alcun evento REFUND) toglie il premium.
+--    È il modo più comune di perdere il premium: rinnovo non pagato.
+--    Riga di B, revoked_at null, expires_at nel passato.
+-- ============================================================
+set local role service_role;
+do $$
+declare v_row public.entitlements;
+begin
+  v_row := public.upsert_entitlement(
+    '1000000133333333', 'aaaaaaaa-0000-0000-0000-000000000002',
+    'com.enzocorsiero.kite.pro.monthly', 'Sandbox',
+    now() - interval '60 days', now() - interval '1 hour', null, false,
+    '1000000133333333', now());
+  if v_row.expires_at is null or v_row.expires_at > now() then
+    raise exception 'setup scadenza: expires_at non nel passato';
+  end if;
+  if v_row.revoked_at is not null then
+    raise exception 'setup scadenza: la riga risulta revocata, non scaduta';
+  end if;
+end $$;
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-000000000002","role":"authenticated"}', true);
+do $$
+declare v_n int;
+begin
+  select count(*) into v_n from public.entitlements;
+  if v_n <> 1 then
+    raise exception 'setup scadenza: B vede % righe invece della propria', v_n;
+  end if;
+  if public.has_premium() then
+    raise exception 'has_premium(): true su un abbonamento scaduto';
+  end if;
+end $$;
+
+-- ============================================================
+-- 6. Un no-op non deve somigliare a un successo: se il where di
+--    monotonia è falso e la riga in tabella è di un ALTRO utente, la
+--    funzione non può restituirla al chiamante come se fosse sua.
+--    (riga scaduta di B + evento vecchio inviato da A)
+-- ============================================================
+set local role service_role;
+do $$
+declare v_row public.entitlements;
+begin
+  v_row := public.upsert_entitlement(
+    '1000000133333333', 'aaaaaaaa-0000-0000-0000-000000000001',
+    'com.enzocorsiero.kite.pro.monthly', 'Sandbox',
+    now() - interval '60 days', now() + interval '30 days', null, true,
+    '1000000133333332', now() - interval '2 days');
+  raise exception 'upsert_entitlement: no-op su riga altrui restituito come successo (user_id=%)', v_row.user_id;
+exception
+  when insufficient_privilege then null;  -- errcode 42501 atteso
+end $$;
+
+-- ...ma su una riga MORTA il passaggio di proprietà resta lecito con un
+-- evento più recente (il predicato di proprietà nell'ON CONFLICT non deve
+-- bloccare questo caso).
+do $$
+declare v_row public.entitlements;
+begin
+  v_row := public.upsert_entitlement(
+    '1000000133333333', 'aaaaaaaa-0000-0000-0000-000000000001',
+    'com.enzocorsiero.kite.pro.monthly', 'Sandbox',
+    now(), now() + interval '30 days', null, true,
+    '1000000133333334', now() + interval '1 second');
+  if v_row.user_id <> 'aaaaaaaa-0000-0000-0000-000000000001' then
+    raise exception 'upsert_entitlement: riacquisto su abbonamento scaduto non trasferito (user_id=%)', v_row.user_id;
+  end if;
+end $$;
+
+-- ============================================================
+-- 7. La revoca (rimborso) toglie il premium.
 -- ============================================================
 set local role service_role;
 do $$
@@ -181,6 +303,17 @@ begin
     '1000000111111114', now() + interval '1 second');
   if v_row.revoked_at is null then
     raise exception 'upsert_entitlement: revoked_at non salvato';
+  end if;
+
+  -- Anche l'abbonamento riacquistato nella sezione 6 va revocato, altrimenti
+  -- il controllo qui sotto misurerebbe quello e non la revoca.
+  v_row := public.upsert_entitlement(
+    '1000000133333333', 'aaaaaaaa-0000-0000-0000-000000000001',
+    'com.enzocorsiero.kite.pro.monthly', 'Sandbox',
+    now(), now() + interval '30 days', now(), false,
+    '1000000133333335', now() + interval '2 seconds');
+  if v_row.revoked_at is null then
+    raise exception 'upsert_entitlement: revoked_at non salvato (riga 2)';
   end if;
 end $$;
 
