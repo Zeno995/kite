@@ -144,6 +144,7 @@
 		EEE5CF76DFF78310F7785BF4 /* Localizable.xcstrings */ = {isa = PBXFileReference; includeInIndex = 1; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		F11E770313E99A0441F58850 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		F13992B7EACB614BBB929B46 /* MotionProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MotionProvider.swift; sourceTree = "<group>"; };
+		F53642A2868384CB38162C68 /* Kite.storekit */ = {isa = PBXFileReference; includeInIndex = 1; path = Kite.storekit; sourceTree = "<group>"; };
 		F73584E1ADD125C47C5B46AB /* it */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = it; path = it.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		FE17E7FEE05B2BAE53D5BD11 /* KiteWatchTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KiteWatchTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FF19A13F41DE4C5DFB0F4DA8 /* AppModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
@@ -279,6 +280,7 @@
 				0D537FE649D9A37C13EE91D4 /* KiteWatch */,
 				0D40E9A01B9AF27D95BDE7E2 /* Pods */,
 				F6D2A9665955570C042E744C /* KiteWatchTests */,
+				F53642A2868384CB38162C68 /* Kite.storekit */,
 			);
 			sourceTree = "<group>";
 		};

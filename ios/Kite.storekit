@@ -1,0 +1,92 @@
+{
+  "identifier" : "3B7C1F2A",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+
+  ],
+  "settings" : {
+    "_askToBuyEnabled" : false,
+    "_billingIssuesEnabled" : false,
+    "_storefront" : "ITA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "20976431",
+      "localizations" : [
+
+      ],
+      "name" : "kite_pro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "4.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "20976432",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Coach AI, trend avanzati, spot intelligence, export GPX.",
+              "displayName" : "Kite Pro mensile",
+              "locale" : "it_IT"
+            },
+            {
+              "description" : "AI coach, deep trends, spot intelligence, GPX export.",
+              "displayName" : "Kite Pro monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.enzocorsiero.kite.pro.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Kite Pro Monthly",
+          "subscriptionGroupID" : "20976431",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "34.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "20976433",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Coach AI, trend avanzati, spot intelligence, export GPX.",
+              "displayName" : "Kite Pro annuale",
+              "locale" : "it_IT"
+            },
+            {
+              "description" : "AI coach, deep trends, spot intelligence, GPX export.",
+              "displayName" : "Kite Pro yearly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.enzocorsiero.kite.pro.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Kite Pro Yearly",
+          "subscriptionGroupID" : "20976431",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

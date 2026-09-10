@@ -64,7 +64,15 @@ dependencies:
   crypto: ^3.0.7
   image_picker: ^1.2.3
   image: ^4.9.2
+  # IAP nativi StoreKit 2 (decisione founder: nessun intermediario tipo
+  # RevenueCat). in_app_purchase 3.3.0 endorsa in_app_purchase_storekit
+  # 0.4.12, che usa StoreKit 2 di default: `PurchaseDetails.
+  # verificationData.serverVerificationData` è il JWS della transazione,
+  # che verifichiamo noi lato Supabase (E10.12).
+  in_app_purchase: ^3.3.0
   # A76/N63 — unico link esterno dell'app (privacy/termini/supporto).
+  # Da E10.10 serve anche ai link Termini/Privacy del paywall (requisito
+  # App Review 3.1.2).
   url_launcher: ^6.3.2
   share_plus: ^13.3.0
   sentry_flutter: ^9.29.0
