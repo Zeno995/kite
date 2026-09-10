@@ -3785,9 +3785,40 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 - Test: `test/tool/ios_privacy_test.dart`, `test/tool/ios_l10n_test.dart`
 **Interfaces:**
 - Consumes: `tool/add_l10n_resources.rb` (E7.6) e `tool/add_source_file.rb` (E3.1) come modello xcodeproj; `.lproj` di E7.6; `ios/KiteWatch/Sensors/WorkoutController.swift:34-45` (share types e `read: []`).
-- Produces: `tool/add_privacy_manifests.rb` (idempotente); `PrivacyInfo.xcprivacy` registrati nelle Resources di Runner e KiteWatch; `test/tool/ios_privacy_test.dart` come guardia permanente (fallisce se in futuro il codice nativo usa una required-reason API senza dichiararla, o se ricompare una purpose string che promette una lettura HealthKit che non facciamo). E11 compila l'etichetta App Privacy in App Store Connect con esattamente le categorie elencate qui.
+- Produces: `tool/add_privacy_manifests.rb` (idempotente); `PrivacyInfo.xcprivacy` registrati nelle Resources di Runner e KiteWatch; `test/tool/ios_privacy_test.dart` come guardia permanente (fallisce se in futuro il codice nativo usa una required-reason API senza dichiararla **o se un target ne dichiara una che non usa**, e se ricompare una purpose string che promette una lettura HealthKit che non facciamo). E11 compila l'etichetta App Privacy in App Store Connect con esattamente le categorie elencate qui.
 
 **Decisione su HealthKit (N241), motivata:** la lettura della frequenza cardiaca **non** viene aggiunta. `WorkoutController` chiede `requestAuthorization(toShare: shareTypes, read: [])`, nessun modello dell'app ha un campo HR (`TrackPoint`, `WatchPayload`) e nessuna view la mostra: introdurre un read type significherebbe chiedere all'utente dati che non usiamo, contro la minimizzazione. Si allineano quindi le dichiarazioni al codice: `NSHealthShareUsageDescription` sparisce da Runner e dal target watch (la chiave è richiesta da Apple solo se l'app legge; con `read: []` la sheet HealthKit non la mostrerebbe comunque, quindi oggi è solo una dichiarazione falsa nei metadati), e `NSHealthUpdateUsageDescription` viene riscritta per dire esattamente cosa scriviamo. La copy dell'onboarding è già stata corretta da E4.16 ("Heart rate and calories are saved to Health"): il test di questo task la blocca contro regressioni. L'entitlement `com.apple.developer.healthkit` su Runner resta com'è — è una capability, non una dichiarazione di dati raccolti, e toglierla cambierebbe la superficie di firma a ridosso del field test; E11 la rivede insieme al resto della configurazione di release.
+
+> **Ratifica registrata in E9.8 (round di fix 2): `NSPrivacyAccessedAPITypes` NON è vuoto.**
+> Il testo originale di questo task (Step 1 e Step 3, qui sotto già corretti) prescriveva
+> `<key>NSPrivacyAccessedAPITypes</key><array/>` in entrambi i manifest e un test che
+> asserisse `expect(declaredApis, isEmpty)`. Il presupposto veniva dall'audit del 2026-09-05
+> — «Il codice Swift proprio non usa API required-reason … → 0»
+> (`docs/notes/2026-09-05-release-audit.md:836`) — ed **era vero allora**: i quattro usi di
+> oggi sono entrati nel branch dopo quell'audit, da task successivi di questo stesso piano
+> (`5704e95` quarantena inbox → `UserDefaults.standard` in `AppDelegate` e `.creationDateKey`
+> in `WatchInbox`; `ac35dff` sport ricordato → `@AppStorage` in `StartView`; `29fbc88` flush
+> con rollback → `attributesOfItem` in `CrashSafeStore`; più `.contentModificationDateKey` in
+> `AppModel`). Dichiarare oggi l'array vuoto sarebbe una dichiarazione falsa nel manifest e un
+> rifiuto **ITMS-91053** al primo upload: l'opposto dell'obiettivo del task.
+>
+> **Decisione, presa qui e non altrove:** la deviazione è **accettata così com'è**. Entrambi i
+> target dichiarano `NSPrivacyAccessedAPICategoryFileTimestamp` con motivo `C617.1` (timestamp
+> di file dentro il container dell'app) e `NSPrivacyAccessedAPICategoryUserDefaults` con motivo
+> `CA92.1` (user defaults leggibili e scrivibili solo dall'app stessa), e il quarto test di
+> `test/tool/ios_privacy_test.dart` resta una **guardia di equivalenza per target** — fallisce
+> sia per uso non dichiarato sia per dichiarazione senza uso — invece di `expect(declaredApis,
+> isEmpty)`. È il secondo ramo che l'audit stesso prevedeva nel proprio fix di N134:
+> «`NSPrivacyAccessedAPITypes` vuoto (**o con i reason code se si aggiungono API**)»
+> (`docs/notes/2026-09-05-release-audit.md:838`). La deviazione è quindi dal testo scritto il
+> 2026-09-05, non dall'intento del piano.
+>
+> **Non è disposta** alcuna rimozione degli usi required-reason (`WatchInbox`, `AppModel`,
+> `CrashSafeStore`, `SportPreference`/`StartView`): sono funzionalità già riviste e approvate in
+> E3 e nei fix watch, e toglierle per tornare all'array vuoto peggiorerebbe il prodotto senza
+> migliorare la dichiarazione. Nessun lavoro fuori scope resta aperto da E9.8 per questo motivo.
+> Cosa resta vincolante a valle: **E11 deve riportare queste due categorie e i due reason code**
+> nel questionario App Privacy e confrontarli con il *Privacy Report* generato da Archive.
 
 - [ ] **Step 1: Scrivi il test che fallisce**
 
@@ -3805,14 +3836,26 @@ final RegExp _collectedType =
     RegExp(r'<key>NSPrivacyCollectedDataType</key>\s*<string>([^<]+)</string>');
 final RegExp _accessedApi =
     RegExp(r'<key>NSPrivacyAccessedAPIType</key>\s*<string>([^<]+)</string>');
+final RegExp _accessedApiReasons = RegExp(r'<key>NSPrivacyAccessedAPITypeReasons</key>');
 
 /// API "required reason": se il *nostro* codice nativo ne usa una senza
-/// dichiararla, l'upload viene rifiutato con ITMS-91053.
-final RegExp _requiredReasonApi = RegExp(
-  r'\b(UserDefaults|NSUserDefaults|attributesOfItem|contentModificationDate|'
-  r'creationDate|systemUptime|mach_absolute_time|volumeAvailableCapacity|'
-  r'systemFreeSize|activeProcessorCount)\b',
-);
+/// dichiararla, l'upload viene rifiutato con ITMS-91053. Le quattro categorie
+/// che possiamo incontrare qui, con i simboli che le tradiscono nel sorgente
+/// (`@AppStorage` scrive negli `UserDefaults` standard, quindi conta).
+const Map<String, String> _requiredReasonApis = <String, String>{
+  'NSPrivacyAccessedAPICategoryUserDefaults': r'\b(UserDefaults|NSUserDefaults|AppStorage)\b',
+  'NSPrivacyAccessedAPICategoryFileTimestamp':
+      r'\b(attributesOfItem|contentModificationDate|creationDate)\b',
+  'NSPrivacyAccessedAPICategorySystemBootTime': r'\b(systemUptime|mach_absolute_time)\b',
+  'NSPrivacyAccessedAPICategoryDiskSpace': r'\b(volumeAvailableCapacity|systemFreeSize)\b',
+};
+
+/// Sorgenti nativi che finiscono davvero nel bundle di ciascun target:
+/// `KiteWatchCore/Sources` è linkato dentro KiteWatch, i suoi `Tests` no.
+const Map<String, List<String>> _sourceDirs = <String, List<String>>{
+  'Runner': <String>['ios/Runner'],
+  'KiteWatch': <String>['ios/KiteWatch', 'ios/KiteWatchCore/Sources'],
+};
 
 String _read(String path) {
   final File file = File(path);
@@ -3820,8 +3863,8 @@ String _read(String path) {
   return file.readAsStringSync();
 }
 
-Iterable<File> _nativeSources() sync* {
-  for (final String dir in ['ios/Runner', 'ios/KiteWatch', 'ios/KiteWatchCore']) {
+Iterable<File> _nativeSources(List<String> dirs) sync* {
+  for (final String dir in dirs) {
     for (final FileSystemEntity entity in Directory(dir).listSync(recursive: true)) {
       if (entity is File && (entity.path.endsWith('.swift') || entity.path.endsWith('.m'))) {
         // GeneratedPluginRegistrant è generato da Flutter: i plugin portano
@@ -3881,24 +3924,46 @@ void main() {
       });
     });
 
-    test('nessuna required-reason API nel codice nativo nostro senza dichiararla', () {
-      final List<String> offenders = [
-        for (final File file in _nativeSources())
-          if (_requiredReasonApi.hasMatch(file.readAsStringSync())) file.path,
-      ];
-      final Set<String> declaredApis = {
-        for (final String target in ['Runner', 'KiteWatch'])
-          ..._accessedApi
-              .allMatches(_read('ios/$target/PrivacyInfo.xcprivacy'))
-              .map((RegExpMatch m) => m.group(1)!),
-      };
-      expect(
-        offenders,
-        isEmpty,
-        reason: 'required-reason API in $offenders: aggiungi NSPrivacyAccessedAPIType + '
-            'NSPrivacyAccessedAPITypeReasons nel manifest del target (oggi dichiarati: $declaredApis)',
-      );
-      expect(declaredApis, isEmpty, reason: 'dichiarazioni senza uso: rimuovile');
+    // Deviazione dal testo originale di E9.8, RATIFICATA nel piano:
+    // `docs/superpowers/plans/2026-09-04-kite-release-readiness/E9-account-privacy.md`,
+    // blocco «Ratifica registrata in E9.8 (round di fix 2)». Decisione accettata:
+    // `NSPrivacyAccessedAPITypes` NON è vuoto, i due target dichiarano
+    // FileTimestamp (C617.1) e UserDefaults (CA92.1), e questo test resta una
+    // guardia di equivalenza invece di `expect(declaredApis, isEmpty)`.
+    // Perché: il testo originale prescriveva l'array vuoto sulla base dell'audit
+    // del 2026-09-05 (N134: "il codice Swift proprio non usa API required-reason
+    // … → 0"), vero allora — i quattro usi di oggi sono entrati nel branch DOPO
+    // (29fbc88, ac35dff, 5704e95). Un array vuoto oggi sarebbe una dichiarazione
+    // falsa nel manifest e un rifiuto ITMS-91053 all'upload; lo stesso audit
+    // prevedeva questa strada ("vuoto o con i reason code se si aggiungono API").
+    // La guardia fallisce sia per uso non dichiarato sia per dichiarazione senza
+    // uso, così l'array non può tornare a mentire in nessuna delle due direzioni.
+    test('ogni target dichiara esattamente le required-reason API che usa', () {
+      for (final MapEntry<String, List<String>> entry in _sourceDirs.entries) {
+        final Map<String, List<String>> usedBy = <String, List<String>>{};
+        for (final File file in _nativeSources(entry.value)) {
+          final String source = file.readAsStringSync();
+          _requiredReasonApis.forEach((String category, String pattern) {
+            if (RegExp(pattern).hasMatch(source)) {
+              (usedBy[category] ??= <String>[]).add(file.path);
+            }
+          });
+        }
+        final String manifest = _read('ios/${entry.key}/PrivacyInfo.xcprivacy');
+        final Set<String> declared =
+            _accessedApi.allMatches(manifest).map((RegExpMatch m) => m.group(1)!).toSet();
+        expect(
+          declared,
+          usedBy.keys.toSet(),
+          reason: '${entry.key}: il manifest deve dichiarare (con i suoi '
+              'NSPrivacyAccessedAPITypeReasons) esattamente le API usate qui: $usedBy',
+        );
+        expect(
+          _accessedApiReasons.allMatches(manifest).length,
+          declared.length,
+          reason: '${entry.key}: ogni NSPrivacyAccessedAPIType vuole i suoi motivi',
+        );
+      }
     });
 
     test('il pbxproj spedisce entrambi i manifest come risorse', () {
@@ -3990,12 +4055,34 @@ Atteso: `ios/Runner/PrivacyInfo.xcprivacy manca`; commentando quel gruppo, `Expe
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
-	<!-- Nessuna required-reason API nel codice nativo dell'app: i plugin
+	<!-- Le required-reason API usate dal codice nativo *nostro*, con i loro
+	     motivi (ratifica del round di fix 2, qui sopra). I plugin
 	     (shared_preferences_foundation, image_picker_ios, …) portano il
 	     proprio manifest. `test/tool/ios_privacy_test.dart` fallisce se
-	     questa lista smette di essere vera. -->
+	     questa lista smette di corrispondere ai sorgenti del target. -->
 	<key>NSPrivacyAccessedAPITypes</key>
-	<array/>
+	<array>
+		<dict>
+			<!-- WatchInbox ordina i payload dell'inbox per `.creationDateKey`;
+			     l'inbox vive in Application Support, dentro il container. -->
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
+		<dict>
+			<!-- AppDelegate: build dell'ultimo requeue quarantena e ack watch
+			     pendenti, letti e scritti solo da questa app. -->
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
 		<dict>
@@ -4124,7 +4211,29 @@ Atteso: `ios/Runner/PrivacyInfo.xcprivacy manca`; commentando quel gruppo, `Expe
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
 	<key>NSPrivacyAccessedAPITypes</key>
-	<array/>
+	<array>
+		<dict>
+			<!-- AppModel sceglie la sessione da recuperare per data di ultima
+			     modifica, CrashSafeStore legge la dimensione del proprio file:
+			     entrambi dentro il container dell'app. -->
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
+		<dict>
+			<!-- `@AppStorage(SportPreference.storageKey)` in StartView: lo
+			     sport scelto, letto e scritto solo dal watch. -->
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
 		<dict>
