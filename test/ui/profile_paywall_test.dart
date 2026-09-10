@@ -10,6 +10,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kite/config/legal_urls.dart';
 import 'package:kite/data/community/profile_repository.dart';
 import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/db.dart';
@@ -30,6 +31,7 @@ import 'package:kite/ui/foundation/l10n_ext.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/tokens.dart';
 import 'package:kite/ui/foundation/widgets/kite_buttons.dart';
+import 'package:kite/ui/foundation/widgets/legal_links.dart';
 import 'package:kite/ui/screens/gear/gear_screen.dart';
 import 'package:kite/ui/screens/paywall/paywall_screen.dart';
 import 'package:kite/ui/screens/profile/delete_account_sheet.dart';
@@ -1990,6 +1992,116 @@ void main() {
       expect(row.publishedByUserId, isNull);
       expect(await OutboxDao(db).dueEntries(DateTime.now().add(const Duration(days: 1))), isEmpty);
       expect(prefs.onboardingOwnerUid, isNull);
+
+      await _settle(tester);
+    });
+  });
+
+  group('Privacy, termini e supporto (A76/N63)', () {
+    late KiteDb db;
+    final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+
+    setUp(() {
+      db = KiteDb(NativeDatabase.memory());
+      PackageInfo.setMockInitialValues(
+        appName: 'Kite',
+        packageName: 'com.enzocorsiero.kite',
+        version: '1.0.0',
+        buildNumber: '3',
+        buildSignature: '',
+      );
+    });
+
+    tearDown(() async {
+      await db.close();
+    });
+
+    testWidgets('la riga Privacy & termini apre i due documenti pubblicati', (tester) async {
+      _useTallSurface(tester);
+      final List<Uri> opened = <Uri>[];
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(
+        _profileApp(prefs, db, extraOverrides: [
+          urlOpenerProvider.overrideWithValue((Uri url) async {
+            opened.add(url);
+            return true;
+          }),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('profile-legal-row')));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining(LegalUrls.lastUpdated), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('legal-link-privacy')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('legal-link-terms')));
+      await tester.pumpAndSettle();
+
+      expect(opened, [LegalUrls.privacy, LegalUrls.terms]);
+
+      await _settle(tester);
+    });
+
+    testWidgets('link che non si apre: lo diciamo con l URL, mai un tap muto', (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(
+        _profileApp(prefs, db, extraOverrides: [
+          urlOpenerProvider.overrideWithValue((Uri url) async => false),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('profile-legal-row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('legal-link-privacy')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.legalOpenFailed(LegalUrls.privacy.toString())), findsOneWidget);
+
+      await _settle(tester);
+    });
+
+    testWidgets('la riga supporto dichiara i tempi di risposta e mostra la diagnostica che invia', (tester) async {
+      _useTallSurface(tester);
+      final List<Uri> opened = <Uri>[];
+      final KitePreferences prefs = await _prefsWith({});
+      await OutboxDao(db).enqueue(kind: 'publish_session', refId: 's1', now: DateTime.now(), userId: null);
+
+      await tester.pumpWidget(
+        _profileApp(prefs, db, extraOverrides: [
+          urlOpenerProvider.overrideWithValue((Uri url) async {
+            opened.add(url);
+            return true;
+          }),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('profile-support-row')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.supportReplyPolicy(LegalUrls.supportEmail)), findsOneWidget);
+      // Data honesty: la diagnostica mostrata è quella davvero allegata —
+      // versione reale (package_info) e coda reale (1 entry). Il prefisso
+      // 'Kite v...' distingue il blocco diagnostico dal footer del Profilo
+      // (sotto la sheet, ancora montato) che mostra la stessa versione in
+      // un'altra frase.
+      expect(find.textContaining('Kite v1.0.0 (3)'), findsOneWidget);
+      expect(find.textContaining('queued sessions: 1'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('support-email-button')));
+      await tester.pumpAndSettle();
+
+      expect(opened.single.scheme, 'mailto');
+      expect(opened.single.path, LegalUrls.supportEmail);
+      expect(opened.single.queryParameters['body'], contains('v1.0.0 (3)'));
+
+      await tester.tap(find.byKey(const ValueKey('support-faq-link')));
+      await tester.pumpAndSettle();
+      expect(opened.last, LegalUrls.support);
 
       await _settle(tester);
     });

@@ -589,5 +589,20 @@
   "accountDeleteErrorOffline": "Serve una connessione per eliminare l'account. Non è stato cancellato nulla.",
   "accountDeleteErrorSession": "La sessione è scaduta. Accedi di nuovo e riprova.",
   "accountDeleteErrorRetry": "Eliminazione non riuscita. Non è stato cancellato nulla: riprova.",
-  "accountDeleteClose": "Chiudi"
+  "accountDeleteClose": "Chiudi",
+  "profileLegalRow": "Privacy e termini",
+  "profileSupportRow": "Aiuto e supporto",
+  "profileSupportSubtitle": "Scrivici — rispondiamo entro 5 giorni lavorativi",
+  "legalSheetTitle": "Privacy e termini",
+  "legalUpdated": "Ultimo aggiornamento {date}",
+  "legalPrivacyLink": "Informativa sulla privacy",
+  "legalTermsLink": "Termini di servizio",
+  "legalUnavailable": "I documenti non sono pubblicati in questa build. Scrivi a {email} e te li mandiamo.",
+  "legalOpenFailed": "Impossibile aprire {url}",
+  "supportSheetTitle": "Aiuto e supporto",
+  "supportReplyPolicy": "Scrivi a {email}. Rispondiamo entro 5 giorni lavorativi.",
+  "supportDiagnosticsLabel": "Inviato insieme al messaggio",
+  "supportEmailButton": "Scrivi al supporto",
+  "supportFaqLink": "Problemi frequenti",
+  "supportMailSubject": "Kite — supporto"
 }

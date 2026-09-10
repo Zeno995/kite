@@ -64,6 +64,8 @@ dependencies:
   crypto: ^3.0.7
   image_picker: ^1.2.3
   image: ^4.9.2
+  # A76/N63 — unico link esterno dell'app (privacy/termini/supporto).
+  url_launcher: ^6.3.2
   share_plus: ^13.3.0
   sentry_flutter: ^9.29.0
   flutter_secure_storage: ^11.0.0

@@ -3647,6 +3647,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Close'**
   String get accountDeleteClose;
+
+  /// Settings row opening the legal documents
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy & terms'**
+  String get profileLegalRow;
+
+  /// Settings row opening the support sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Help & support'**
+  String get profileSupportRow;
+
+  /// Subtitle of the support settings row
+  ///
+  /// In en, this message translates to:
+  /// **'Write to us — we reply within 5 working days'**
+  String get profileSupportSubtitle;
+
+  /// Title of the legal sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy & terms'**
+  String get legalSheetTitle;
+
+  /// Date the legal documents were last changed
+  ///
+  /// In en, this message translates to:
+  /// **'Last updated {date}'**
+  String legalUpdated(String date);
+
+  /// Link to the privacy policy
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy policy'**
+  String get legalPrivacyLink;
+
+  /// Link to the terms of service
+  ///
+  /// In en, this message translates to:
+  /// **'Terms of service'**
+  String get legalTermsLink;
+
+  /// Fallback when no legal base url was compiled in
+  ///
+  /// In en, this message translates to:
+  /// **'The documents are not published in this build. Write to {email} and we will send them to you.'**
+  String legalUnavailable(String email);
+
+  /// Snackbar shown when the system refuses to open a link
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open {url}'**
+  String legalOpenFailed(String url);
+
+  /// Title of the support sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Help & support'**
+  String get supportSheetTitle;
+
+  /// Support contact and stated response time
+  ///
+  /// In en, this message translates to:
+  /// **'Write to {email}. We reply within 5 working days.'**
+  String supportReplyPolicy(String email);
+
+  /// Label above the diagnostics block
+  ///
+  /// In en, this message translates to:
+  /// **'Sent with your message'**
+  String get supportDiagnosticsLabel;
+
+  /// Opens the mail app with a prefilled message
+  ///
+  /// In en, this message translates to:
+  /// **'Write to support'**
+  String get supportEmailButton;
+
+  /// Link to the support page
+  ///
+  /// In en, this message translates to:
+  /// **'Common issues'**
+  String get supportFaqLink;
+
+  /// Subject line of the prefilled support e-mail
+  ///
+  /// In en, this message translates to:
+  /// **'Kite — support'**
+  String get supportMailSubject;
 }
 
 class _AppLocalizationsDelegate

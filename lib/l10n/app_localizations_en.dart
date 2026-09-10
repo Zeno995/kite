@@ -2151,4 +2151,58 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accountDeleteClose => 'Close';
+
+  @override
+  String get profileLegalRow => 'Privacy & terms';
+
+  @override
+  String get profileSupportRow => 'Help & support';
+
+  @override
+  String get profileSupportSubtitle =>
+      'Write to us — we reply within 5 working days';
+
+  @override
+  String get legalSheetTitle => 'Privacy & terms';
+
+  @override
+  String legalUpdated(String date) {
+    return 'Last updated $date';
+  }
+
+  @override
+  String get legalPrivacyLink => 'Privacy policy';
+
+  @override
+  String get legalTermsLink => 'Terms of service';
+
+  @override
+  String legalUnavailable(String email) {
+    return 'The documents are not published in this build. Write to $email and we will send them to you.';
+  }
+
+  @override
+  String legalOpenFailed(String url) {
+    return 'Could not open $url';
+  }
+
+  @override
+  String get supportSheetTitle => 'Help & support';
+
+  @override
+  String supportReplyPolicy(String email) {
+    return 'Write to $email. We reply within 5 working days.';
+  }
+
+  @override
+  String get supportDiagnosticsLabel => 'Sent with your message';
+
+  @override
+  String get supportEmailButton => 'Write to support';
+
+  @override
+  String get supportFaqLink => 'Common issues';
+
+  @override
+  String get supportMailSubject => 'Kite — support';
 }

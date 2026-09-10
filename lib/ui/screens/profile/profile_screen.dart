@@ -92,6 +92,7 @@ import '../../foundation/widgets/choice_sheet.dart';
 import '../../foundation/widgets/kite_avatar.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/legal_links.dart';
 import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/preview_banner.dart';
@@ -1499,6 +1500,19 @@ class _SettingsCard extends ConsumerWidget {
         colors: colors,
         label: l10n.profileSettingsGear,
         onTap: () => context.push(KiteRoutes.gear),
+      ),
+      _SettingsRow(
+        key: const ValueKey('profile-legal-row'),
+        colors: colors,
+        label: l10n.profileLegalRow,
+        onTap: () => showLegalSheet(context, colors),
+      ),
+      _SettingsRow(
+        key: const ValueKey('profile-support-row'),
+        colors: colors,
+        label: l10n.profileSupportRow,
+        subtitle: l10n.profileSupportSubtitle,
+        onTap: () => showSupportSheet(context, colors),
       ),
     ];
 

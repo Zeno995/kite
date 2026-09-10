@@ -2175,4 +2175,58 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get accountDeleteClose => 'Chiudi';
+
+  @override
+  String get profileLegalRow => 'Privacy e termini';
+
+  @override
+  String get profileSupportRow => 'Aiuto e supporto';
+
+  @override
+  String get profileSupportSubtitle =>
+      'Scrivici — rispondiamo entro 5 giorni lavorativi';
+
+  @override
+  String get legalSheetTitle => 'Privacy e termini';
+
+  @override
+  String legalUpdated(String date) {
+    return 'Ultimo aggiornamento $date';
+  }
+
+  @override
+  String get legalPrivacyLink => 'Informativa sulla privacy';
+
+  @override
+  String get legalTermsLink => 'Termini di servizio';
+
+  @override
+  String legalUnavailable(String email) {
+    return 'I documenti non sono pubblicati in questa build. Scrivi a $email e te li mandiamo.';
+  }
+
+  @override
+  String legalOpenFailed(String url) {
+    return 'Impossibile aprire $url';
+  }
+
+  @override
+  String get supportSheetTitle => 'Aiuto e supporto';
+
+  @override
+  String supportReplyPolicy(String email) {
+    return 'Scrivi a $email. Rispondiamo entro 5 giorni lavorativi.';
+  }
+
+  @override
+  String get supportDiagnosticsLabel => 'Inviato insieme al messaggio';
+
+  @override
+  String get supportEmailButton => 'Scrivi al supporto';
+
+  @override
+  String get supportFaqLink => 'Problemi frequenti';
+
+  @override
+  String get supportMailSubject => 'Kite — supporto';
 }

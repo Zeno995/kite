@@ -110,6 +110,14 @@ class OutboxDao extends DatabaseAccessor<KiteDb> with _$OutboxDaoMixin {
   /// punta a un utente che non esiste più, ritentarla produrrebbe solo 401.
   Future<int> clearAll() => delete(syncOutbox).go();
 
+  /// Numero di operazioni ancora in coda. Usato solo dalla diagnostica
+  /// allegata alle richieste di supporto.
+  Future<int> count() async =>
+      (await (selectOnly(syncOutbox)..addColumns([syncOutbox.id.count()]))
+              .getSingle())
+          .read(syncOutbox.id.count()) ??
+      0;
+
   /// Elimina ogni entry di questa coppia `(kind, refId)` — la dead-letter e
   /// il riaccodamento manuale (`SyncService.retryFailed`/`discardFailed`)
   /// non devono mai lasciare indietro un duplicato.

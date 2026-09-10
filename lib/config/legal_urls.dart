@@ -26,4 +26,10 @@ abstract final class LegalUrls {
   static Uri get privacy => Uri.parse('$baseUrl/privacy.html');
   static Uri get terms => Uri.parse('$baseUrl/terms.html');
   static Uri get support => Uri.parse('$baseUrl/support.html');
+
+  /// `false` quando la build è stata compilata con
+  /// `--dart-define=KITE_LEGAL_BASE_URL=` (pagine non ancora pubblicate):
+  /// la UI mostra allora l'indirizzo e-mail invece di un link che darebbe
+  /// 404. Mai un link legale che non porta da nessuna parte.
+  static bool get published => baseUrl.isNotEmpty;
 }
