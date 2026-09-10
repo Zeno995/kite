@@ -7,11 +7,15 @@
 //   1) input valido  2) utente  3) entitlement  4) consenso
 //   5) cache (nessuna chiamata upstream)  6) quota  7) DeepSeek
 //
-// DIPENDENZA DI DEPLOY: `has_active_premium` è prodotta da E10.10 (paywall /
-// IAP / entitlement). Finché quella migration non è su DB, PostgREST risponde
-// PGRST202 e questa function restituisce 500 a ogni richiesta (fail-closed:
-// nessun bypass del gate premium). Non pubblicare `coach` prima — vedi
-// DEPLOY.md, sezione «Edge Functions».
+// DIPENDENZA DI DEPLOY: il gate premium è `public.has_premium_for(p_user uuid)`,
+// creata da E10.11 (schema `entitlements`), `security definer`, `stable`, con
+// `execute` concesso al solo `service_role`. Il brief di E10.2 la chiamava
+// `has_active_premium` e indicava proprio questo come «l'unico punto d'attrito
+// da allineare» se il redattore del paywall l'avesse nominata diversamente: è
+// quello che è successo, e il nome usato qui è quello vero della migration.
+// Finché quella migration non è su DB, PostgREST risponde PGRST202 e questa
+// function restituisce 500 a ogni richiesta (fail-closed: nessun bypass del
+// gate premium). Non pubblicare `coach` prima — vedi DEPLOY.md, «Edge Functions».
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import {
   buildMessages,
@@ -67,11 +71,11 @@ Deno.serve(async (req: Request) => {
   const userId = userData?.user?.id;
   if (userError || !userId) return jsonResponse({ error: 'auth required' }, 401);
 
-  const { data: premium, error: premiumError } = await supabase.rpc('has_active_premium', {
+  const { data: premium, error: premiumError } = await supabase.rpc('has_premium_for', {
     p_user: userId,
   });
   if (premiumError) {
-    console.error('coach: has_active_premium fallita', premiumError);
+    console.error('coach: has_premium_for fallita', premiumError);
     return jsonResponse({ error: 'server misconfigured' }, 500);
   }
   if (premium !== true) return jsonResponse({ error: 'premium required' }, 402);

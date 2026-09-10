@@ -277,17 +277,27 @@ Ordine quando un task cambia sia schema sia function: prima `tool/db.sh push`,
 poi `supabase functions deploy` — la function nuova può contare su una tabella
 nuova, quella vecchia non deve dipendere da una tabella che non c'è ancora.
 
-### `coach` — non pubblicare prima di E10.10
+### `coach` — non pubblicare prima della migration `entitlements` (E10.11)
 
 La function `coach` (Coach AI su DeepSeek) è committata ma **non va deployata
-finché non esiste `public.has_active_premium(p_user uuid)`**, la funzione SQL
-che E10.10 (paywall / IAP / entitlement) crea insieme alla tabella
-`public.entitlements`. Senza quella funzione PostgREST risponde `PGRST202` alla
-prima RPC e `coach` restituisce `500 server misconfigured` a **ogni** richiesta.
-Il gate è fail-closed — nessuna richiesta passa il controllo premium per errore
-— quindi non è un buco di sicurezza, è una function che non serve a nulla
-finché lo schema non c'è. Ordine corretto: migration di E10.10 con
-`tool/db.sh push`, poi il deploy.
+finché non esiste `public.has_premium_for(p_user uuid)`**, la funzione SQL che
+E10.11 (schema `entitlements`) crea insieme alla tabella `public.entitlements`
+in `supabase/migrations/20260910090000_entitlements.sql`. Senza quella funzione
+PostgREST risponde `PGRST202` alla prima RPC e `coach` restituisce
+`500 server misconfigured` a **ogni** richiesta. Il gate è fail-closed —
+nessuna richiesta passa il controllo premium per errore — quindi non è un buco
+di sicurezza, è una function che non serve a nulla finché lo schema non c'è.
+
+Verifica prima del deploy (deve stampare una riga, non zero):
+
+```bash
+tool/db.sh psql -v ON_ERROR_STOP=1 -c \
+  "select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace \
+   where n.nspname = 'public' and p.proname = 'has_premium_for';"
+```
+
+Ordine corretto: `tool/db.sh push` della migration di E10.11, il comando qui
+sopra, poi il deploy della function.
 
 Prima del deploy servono anche due secret:
 
