@@ -97,6 +97,19 @@ void main() {
       });
     });
 
+    // Deviazione dal brief E9.8, registrata per il controller di piano.
+    // Il brief prescriveva `NSPrivacyAccessedAPITypes` vuoto e un test che
+    // asserisse `expect(declaredApis, isEmpty)`. Quel presupposto veniva
+    // dall'audit del 2026-09-05 (N134: "il codice Swift proprio non usa API
+    // required-reason … → 0") ed era vero allora: le quattro chiamate di oggi
+    // sono entrate nel branch DOPO l'audit (29fbc88, ac35dff, 5704e95).
+    // Dichiarare oggi un array vuoto sarebbe una dichiarazione falsa nel
+    // manifest e un rifiuto ITMS-91053 all'upload — l'opposto dell'obiettivo
+    // del task. Lo stesso audit prevede questa strada: "NSPrivacyAccessedAPITypes
+    // vuoto (o con i reason code se si aggiungono API)". Questo test è quindi
+    // una guardia di equivalenza per target: fallisce sia per uso non
+    // dichiarato sia per dichiarazione senza uso, così l'array non può tornare
+    // a mentire in nessuna delle due direzioni.
     test('ogni target dichiara esattamente le required-reason API che usa', () {
       for (final MapEntry<String, List<String>> entry in _sourceDirs.entries) {
         final Map<String, List<String>> usedBy = <String, List<String>>{};
