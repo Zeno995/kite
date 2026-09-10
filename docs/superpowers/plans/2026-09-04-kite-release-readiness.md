@@ -272,9 +272,9 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 
 ### E9 — Ciclo di vita account, privacy e requisiti legali  ·  [`E9-account-privacy.md`](2026-09-04-kite-release-readiness/E9-account-privacy.md)
 
-- [ ] E9.1 — Testi legali, pagina statica pubblicabile e costanti URL in app **[UTENTE]** (chiude: C2)
-- [ ] E9.2 — Migration `account_privacy` — retention e accesso alle segnalazioni, FK che bloccava la cancellazione, colonne di consenso (chiude: N248)
-- [ ] E9.3 — Edge Function `delete-account` — Storage, `auth.users` e revoca del token Apple **[UTENTE]** (chiude: N93)
+- [x] E9.1 — Testi legali, pagina statica pubblicabile e costanti URL in app **[UTENTE]** (chiude: C2) · df6f432
+- [x] E9.2 — Migration `account_privacy` — retention e accesso alle segnalazioni, FK che bloccava la cancellazione, colonne di consenso (chiude: N248) · 08237ef
+- [x] E9.3 — Edge Function `delete-account` — Storage, `auth.users` e revoca del token Apple **[UTENTE]** (chiude: N93) · 4721d56
 - [ ] E9.4 — "Elimina account" nel Profilo — conferma digitata, stato in volo, pulizia locale, comportamento offline (chiude: N140, N237)
 - [ ] E9.5 — Privacy, termini e supporto raggiungibili dall'app (chiude: A76, N63)
 - [ ] E9.6 — Consenso, età minima e trasparenza su ciò che l'onboarding rende pubblico (chiude: N243, N247)
