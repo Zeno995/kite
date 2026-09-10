@@ -2229,4 +2229,33 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get supportMailSubject => 'Kite — supporto';
+
+  @override
+  String get loginConsentLabel =>
+      'Ho almeno 16 anni e accetto l\'informativa sulla privacy e i termini.';
+
+  @override
+  String get loginConsentRequired => 'Spunta la casella per accedere.';
+
+  @override
+  String get loginSharePublicTitle => 'Cosa vedranno gli altri rider';
+
+  @override
+  String loginShareName(String name) {
+    return 'Nome: $name';
+  }
+
+  @override
+  String loginShareHomeSpot(String spot) {
+    return 'Spot di casa: $spot';
+  }
+
+  @override
+  String get loginShareSportLevel => 'Sport e livello';
+
+  @override
+  String get loginShareNotSet => 'non impostato';
+
+  @override
+  String get loginShareToggleLabel => 'Pubblicali sul mio profilo';
 }

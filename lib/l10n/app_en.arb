@@ -1642,5 +1642,21 @@
   "supportFaqLink": "Common issues",
   "@supportFaqLink": { "description": "Link to the support page" },
   "supportMailSubject": "Kite — support",
-  "@supportMailSubject": { "description": "Subject line of the prefilled support e-mail" }
+  "@supportMailSubject": { "description": "Subject line of the prefilled support e-mail" },
+  "loginConsentLabel": "I am at least 16 and I accept the privacy policy and the terms.",
+  "@loginConsentLabel": { "description": "Consent + minimum age checkbox in the login sheet" },
+  "loginConsentRequired": "Tick the box to sign in.",
+  "@loginConsentRequired": { "description": "Hint shown while the consent box is unticked" },
+  "loginSharePublicTitle": "What other riders will see",
+  "@loginSharePublicTitle": { "description": "Title of the block listing the profile fields pushed on first sign-in" },
+  "loginShareName": "Name: {name}",
+  "@loginShareName": { "description": "Display name that becomes public", "placeholders": { "name": { "type": "String" } } },
+  "loginShareHomeSpot": "Home spot: {spot}",
+  "@loginShareHomeSpot": { "description": "Home spot that becomes public", "placeholders": { "spot": { "type": "String" } } },
+  "loginShareSportLevel": "Sport and level",
+  "@loginShareSportLevel": { "description": "Third field that becomes public" },
+  "loginShareNotSet": "not set",
+  "@loginShareNotSet": { "description": "Placeholder when a field has no value yet" },
+  "loginShareToggleLabel": "Publish them on my profile",
+  "@loginShareToggleLabel": { "description": "Toggle that decides whether onboarding prefs are pushed to profiles" }
 }

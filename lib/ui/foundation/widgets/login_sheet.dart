@@ -10,12 +10,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 import '../../../core/kite_log.dart';
+import '../../../data/community/spot_repository.dart';
+import '../../../data/providers.dart';
 import '../../../data/remote/auth_repository.dart';
 import '../../../data/remote/supabase_providers.dart';
 import '../../../l10n/app_localizations.dart';
 import '../tokens.dart';
 import '../typography.dart';
 import 'kite_context.dart';
+import 'kite_toggle.dart';
+import 'legal_links.dart';
 
 /// `true` immediately if already signed in (no UI shown). Otherwise opens
 /// [LoginSheet] and returns its outcome: `true` on a completed sign-in,
@@ -54,11 +58,21 @@ class LoginSheet extends ConsumerStatefulWidget {
 
 class _LoginSheetState extends ConsumerState<LoginSheet> {
   bool _submitting = false;
+  late final KitePreferences _prefs = ref.read(preferencesProvider);
+
+  /// Chi ha già accettato in un accesso precedente non deve riaccettare: la
+  /// casella nasce spuntata solo in quel caso (N243).
+  late bool _consent = _prefs.consentAcceptedAt != null;
+  late bool _share = _prefs.shareOnboardingProfile;
 
   Future<void> _signInWithApple(AuthRepository repo) async {
     // A95/A96: mai `setState` su uno State smontato (foglio già chiuso).
     if (!mounted) return;
     setState(() => _submitting = true);
+    // Il consenso è un fatto dell'utente, non del server: si registra qui,
+    // prima ancora di parlare con Apple, così un login fallito non lo perde.
+    await _prefs.setConsentAccepted(DateTime.now());
+    await _prefs.setShareOnboardingProfile(_share);
     try {
       await repo.signInWithApple();
       if (!mounted) return;
@@ -142,6 +156,28 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
                 style: KiteText.body(color: colors.textSecondary),
               ),
               if (!backendMissing) ...[
+                const SizedBox(height: KiteSpacing.s4),
+                _SharePreview(
+                  colors: colors,
+                  share: _share,
+                  onChanged: (bool v) => setState(() => _share = v),
+                ),
+                const SizedBox(height: KiteSpacing.s4),
+                _ConsentCheck(
+                  colors: colors,
+                  value: _consent,
+                  label: l10n.loginConsentLabel,
+                  onChanged: (bool v) => setState(() => _consent = v),
+                ),
+                const SizedBox(height: KiteSpacing.s2),
+                LegalLinksRow(colors: colors),
+                if (!_consent) ...[
+                  const SizedBox(height: KiteSpacing.s2),
+                  Text(
+                    l10n.loginConsentRequired,
+                    style: KiteText.note(color: colors.textMuted),
+                  ),
+                ],
                 const SizedBox(height: KiteSpacing.s5),
                 // Apple mandates the literal black/white of these two HIG
                 // styles for this exact button graphic (not our app's token
@@ -152,12 +188,13 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
                 SizedBox(
                   height: 48,
                   child: Opacity(
-                    opacity: _submitting ? 0.6 : 1,
+                    opacity: (_submitting || !_consent) ? 0.6 : 1,
                     child: SignInWithAppleButton(
                       // Nullable onPressed disables the button's own tap
                       // handling while a request is in flight — no separate
-                      // IgnorePointer needed.
-                      onPressed: _submitting
+                      // IgnorePointer needed. Stesso meccanismo per il gate
+                      // del consenso (N243): senza spunta non si accede.
+                      onPressed: (_submitting || !_consent)
                           ? null
                           : () => _signInWithApple(repo),
                       style: isDark
@@ -171,6 +208,119 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Casella di consenso: quadrato + spunta, tap target 48, `Semantics`
+/// checkbox (VoiceOver deve poter dire "selezionata"/"non selezionata").
+class _ConsentCheck extends StatelessWidget {
+  const _ConsentCheck({
+    required this.colors,
+    required this.value,
+    required this.label,
+    required this.onChanged,
+  });
+
+  final KiteColors colors;
+  final bool value;
+  final String label;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      checked: value,
+      label: label,
+      child: InkWell(
+        key: const ValueKey('login-consent-check'),
+        onTap: () => onChanged(!value),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 22,
+                height: 22,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: value ? colors.ok : null,
+                  border: Border.all(color: value ? colors.ok : colors.hairlineStrong),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: value ? Icon(Icons.check, size: 15, color: colors.bgInk) : null,
+              ),
+              const SizedBox(width: KiteSpacing.s3),
+              Expanded(child: Text(label, style: KiteText.body(color: colors.textPrimary))),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Cosa dell'onboarding finirà su `profiles` (leggibile dalla community) al
+/// primo accesso, con l'interruttore per non pubblicarlo (N247). Elenca i
+/// valori veri, non categorie astratte: se il nome non c'è lo dice.
+class _SharePreview extends ConsumerWidget {
+  const _SharePreview({required this.colors, required this.share, required this.onChanged});
+
+  final KiteColors colors;
+  final bool share;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final KitePreferences prefs = ref.watch(preferencesProvider);
+    final String? homeSpotId = ref.watch(homeSpotIdProvider);
+    // Data honesty: uno spot scelto ma il cui nome non è ancora arrivato (o
+    // non arriverà, rete giù) non è "non impostato" — è un dato che non
+    // abbiamo, cioè `'—'`, come ovunque nell'app.
+    final String homeSpot = homeSpotId == null
+        ? l10n.loginShareNotSet
+        : ref.watch(spotInfoRealProvider(homeSpotId)).valueOrNull?.name ?? '—';
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.hairlineSubtle),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(l10n.loginSharePublicTitle, style: KiteText.body(color: colors.textPrimary)),
+          const SizedBox(height: 8),
+          Text(
+            l10n.loginShareName(prefs.displayName ?? l10n.loginShareNotSet),
+            style: KiteText.note(color: colors.textSecondary),
+          ),
+          Text(
+            l10n.loginShareHomeSpot(homeSpot),
+            style: KiteText.note(color: colors.textSecondary),
+          ),
+          Text(l10n.loginShareSportLevel, style: KiteText.note(color: colors.textSecondary)),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Text(l10n.loginShareToggleLabel, style: KiteText.note(color: colors.textPrimary)),
+              ),
+              KiteToggle(
+                key: const ValueKey('login-share-toggle'),
+                colors: colors,
+                value: share,
+                onChanged: onChanged,
+                semanticLabel: l10n.loginShareToggleLabel,
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

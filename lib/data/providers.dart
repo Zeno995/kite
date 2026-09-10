@@ -122,6 +122,40 @@ class KitePreferences {
   Future<void> setOnboardingOwnerUid(String uid) =>
       _prefs.setString(_kOnboardingOwner, uid);
   Future<void> clearOnboardingOwner() => _prefs.remove(_kOnboardingOwner);
+
+  static const String _kConsentAt = 'pref_consent_at';
+  static const String _kAgeConfirmedAt = 'pref_age_confirmed_at';
+  static const String _kShareOnboardingProfile = 'pref_share_onboarding_profile';
+
+  /// Età minima dichiarata nell'informativa e nei termini (E9.1) e
+  /// confermata nella login sheet. Una sola costante per tutta l'app.
+  static const int minimumAge = 16;
+
+  static DateTime? _parseIso(String? raw) => raw == null ? null : DateTime.tryParse(raw);
+
+  /// Momento in cui l'utente ha accettato informativa e termini, in UTC.
+  /// `null` = mai accettato (account creati prima di questa versione
+  /// inclusi): la login sheet non lascia procedere finché non lo è.
+  DateTime? get consentAcceptedAt => _parseIso(_prefs.getString(_kConsentAt));
+
+  /// Momento in cui ha dichiarato di avere almeno [minimumAge] anni. È la
+  /// stessa spunta del consenso, quindi lo stesso istante — colonne
+  /// separate perché sono due basi giuridiche diverse.
+  DateTime? get ageConfirmedAt => _parseIso(_prefs.getString(_kAgeConfirmedAt));
+
+  Future<void> setConsentAccepted(DateTime when) async {
+    final String iso = when.toUtc().toIso8601String();
+    await _prefs.setString(_kConsentAt, iso);
+    await _prefs.setString(_kAgeConfirmedAt, iso);
+  }
+
+  /// `true` (default) = nome, sport, livello e spot di casa dichiarati in
+  /// onboarding vengono copiati su `profiles` al primo accesso, dove sono
+  /// leggibili dalla community. La login sheet lo dice e lascia
+  /// disattivarlo (N247).
+  bool get shareOnboardingProfile => _prefs.getBool(_kShareOnboardingProfile) ?? true;
+  Future<void> setShareOnboardingProfile(bool value) =>
+      _prefs.setBool(_kShareOnboardingProfile, value);
 }
 
 /// Iniettato da `main()` con l'istanza `SharedPreferences` già caricata

@@ -812,6 +812,8 @@ class ProfileRepository {
     String? level,
     List<String>? sports,
     String? homeSpotId,
+    DateTime? consentAt,
+    DateTime? ageConfirmedAt,
   }) async {
     // È il proprio profilo: serve la RPC, perché level/sports/home_spot_id
     // — esattamente i campi che questa funzione riempie — non arrivano più
@@ -835,6 +837,15 @@ class ProfileRepository {
     }
     if (row['home_spot_id'] == null && homeSpotId != null) {
       patch['home_spot_id'] = homeSpotId;
+    }
+    // Fatti storici: si scrivono una volta e non si riscrivono più, neanche
+    // se l'utente riaccetta su un altro dispositivo (la data che conta è la
+    // prima).
+    if (row['consent_at'] == null && consentAt != null) {
+      patch['consent_at'] = consentAt.toUtc().toIso8601String();
+    }
+    if (row['age_confirmed_at'] == null && ageConfirmedAt != null) {
+      patch['age_confirmed_at'] = ageConfirmedAt.toUtc().toIso8601String();
     }
     if (patch.isEmpty) return;
     await _api.updateProfile(userId, patch);
@@ -1200,12 +1211,18 @@ final profileBootstrapProvider = Provider<void>((ref) {
         // l'app (stesso spirito "no crash" di `main.dart`'s `_kickSync`);
         // `validHomeSpotId` guarda anche una pref home-spot legacy non-uuid
         // (`spot_repository.dart`) dal raggiungere la colonna FK uuid.
+        final bool share = prefs.shareOnboardingProfile;
         await repo.pushOnboardingProfileIfNeeded(
           userId: user.id,
-          displayName: prefs.displayName,
-          level: prefs.level,
-          sports: sportsArrayFromPref(prefs.sport),
-          homeSpotId: validHomeSpotId(prefs.homeSpot),
+          // N247: senza consenso alla pubblicazione niente nome/spot/
+          // sport/livello — restano preferenze locali, come li ha
+          // inseriti l'utente prima di avere un account.
+          displayName: share ? prefs.displayName : null,
+          level: share ? prefs.level : null,
+          sports: share ? sportsArrayFromPref(prefs.sport) : null,
+          homeSpotId: share ? validHomeSpotId(prefs.homeSpot) : null,
+          consentAt: prefs.consentAcceptedAt,
+          ageConfirmedAt: prefs.ageConfirmedAt,
         );
       } catch (e, st) {
         KiteLog.w('profile', 'push onboarding profilo fallito per ${user.id}', error: e, stackTrace: st);

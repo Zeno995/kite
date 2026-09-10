@@ -3737,6 +3737,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Kite — support'**
   String get supportMailSubject;
+
+  /// Consent + minimum age checkbox in the login sheet
+  ///
+  /// In en, this message translates to:
+  /// **'I am at least 16 and I accept the privacy policy and the terms.'**
+  String get loginConsentLabel;
+
+  /// Hint shown while the consent box is unticked
+  ///
+  /// In en, this message translates to:
+  /// **'Tick the box to sign in.'**
+  String get loginConsentRequired;
+
+  /// Title of the block listing the profile fields pushed on first sign-in
+  ///
+  /// In en, this message translates to:
+  /// **'What other riders will see'**
+  String get loginSharePublicTitle;
+
+  /// Display name that becomes public
+  ///
+  /// In en, this message translates to:
+  /// **'Name: {name}'**
+  String loginShareName(String name);
+
+  /// Home spot that becomes public
+  ///
+  /// In en, this message translates to:
+  /// **'Home spot: {spot}'**
+  String loginShareHomeSpot(String spot);
+
+  /// Third field that becomes public
+  ///
+  /// In en, this message translates to:
+  /// **'Sport and level'**
+  String get loginShareSportLevel;
+
+  /// Placeholder when a field has no value yet
+  ///
+  /// In en, this message translates to:
+  /// **'not set'**
+  String get loginShareNotSet;
+
+  /// Toggle that decides whether onboarding prefs are pushed to profiles
+  ///
+  /// In en, this message translates to:
+  /// **'Publish them on my profile'**
+  String get loginShareToggleLabel;
 }
 
 class _AppLocalizationsDelegate

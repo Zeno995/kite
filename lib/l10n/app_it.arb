@@ -604,5 +604,13 @@
   "supportDiagnosticsLabel": "Inviato insieme al messaggio",
   "supportEmailButton": "Scrivi al supporto",
   "supportFaqLink": "Problemi frequenti",
-  "supportMailSubject": "Kite — supporto"
+  "supportMailSubject": "Kite — supporto",
+  "loginConsentLabel": "Ho almeno 16 anni e accetto l'informativa sulla privacy e i termini.",
+  "loginConsentRequired": "Spunta la casella per accedere.",
+  "loginSharePublicTitle": "Cosa vedranno gli altri rider",
+  "loginShareName": "Nome: {name}",
+  "loginShareHomeSpot": "Spot di casa: {spot}",
+  "loginShareSportLevel": "Sport e livello",
+  "loginShareNotSet": "non impostato",
+  "loginShareToggleLabel": "Pubblicali sul mio profilo"
 }

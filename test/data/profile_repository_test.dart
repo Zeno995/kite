@@ -757,6 +757,24 @@ void main() {
 
       expect(api.profiles, isEmpty);
     });
+
+    test('scrive consenso ed età solo se il profilo remoto non li ha (N243)', () async {
+      final FakeProfileApi api = FakeProfileApi()..profiles['u1'] = <String, dynamic>{'id': 'u1'};
+      final ProfileRepository repo = ProfileRepository(api);
+      final DateTime when = DateTime.utc(2026, 9, 5, 10, 30);
+
+      await repo.pushOnboardingProfileIfNeeded(userId: 'u1', consentAt: when, ageConfirmedAt: when);
+      expect(api.profiles['u1']!['consent_at'], when.toIso8601String());
+      expect(api.profiles['u1']!['age_confirmed_at'], when.toIso8601String());
+
+      await repo.pushOnboardingProfileIfNeeded(
+        userId: 'u1',
+        consentAt: DateTime.utc(2027),
+        ageConfirmedAt: DateTime.utc(2027),
+      );
+      // Il consenso è un fatto storico: non si riscrive a ogni accesso.
+      expect(api.profiles['u1']!['consent_at'], when.toIso8601String());
+    });
   });
 
   group('ProfileRepository.fetchProfile', () {
@@ -861,6 +879,41 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
       expect(api.profiles['user-A']!['display_name'], 'Enzo');
+    });
+
+    test('con shareOnboardingProfile=false il bootstrap non pubblica nome né home spot (N247)', () async {
+      SharedPreferences.setMockInitialValues({
+        'pref_display_name': 'Luca Ferrari',
+        'pref_home_spot': '550e8400-e29b-41d4-a716-446655440000',
+        'pref_sport': 'kite',
+        'pref_level': 'advanced',
+        'pref_share_onboarding_profile': false,
+        'pref_consent_at': '2026-09-05T10:30:00.000Z',
+        'pref_age_confirmed_at': '2026-09-05T10:30:00.000Z',
+      });
+      final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
+      final FakeProfileApi api = FakeProfileApi()..profiles['u1'] = <String, dynamic>{'id': 'u1'};
+      final User user = User(
+        id: 'u1', appMetadata: const {}, userMetadata: const {},
+        aud: 'authenticated', createdAt: '2026-09-05T00:00:00.000Z',
+      );
+
+      final ProviderContainer container = ProviderContainer(overrides: [
+        profileApiProvider.overrideWithValue(api),
+        preferencesProvider.overrideWithValue(prefs),
+        authUserProvider.overrideWith((ref) => Stream<User?>.value(user)),
+      ]);
+      addTearDown(container.dispose);
+
+      container.read(profileBootstrapProvider);
+      await container.read(authUserProvider.future);
+      await pumpEventQueue();
+
+      expect(api.profiles['u1']!.containsKey('display_name'), isFalse);
+      expect(api.profiles['u1']!.containsKey('home_spot_id'), isFalse);
+      expect(api.profiles['u1']!.containsKey('sports'), isFalse);
+      // Il consenso viaggia comunque: è un obbligo, non un contenuto di profilo.
+      expect(api.profiles['u1']!['consent_at'], '2026-09-05T10:30:00.000Z');
     });
   });
 

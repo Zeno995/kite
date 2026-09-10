@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/ui/foundation/widgets/login_sheet.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:sign_in_with_apple_platform_interface/sign_in_with_apple_platform_interface.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -144,7 +146,25 @@ Widget _harness({
   );
 }
 
+/// Prefs di un device qualunque, con solo le chiavi che il test dichiara.
+Future<KitePreferences> _prefsWith(Map<String, Object> values) async {
+  SharedPreferences.setMockInitialValues({'onboarding_done': true, ...values});
+  return KitePreferences(await SharedPreferences.getInstance());
+}
+
 void main() {
+  /// Prefs di chi ha già accettato in un accesso precedente: la casella nasce
+  /// spuntata e il bottone Apple è abilitato, così i test che erano qui prima
+  /// di E9.6 continuano a esercitare quello che esercitavano.
+  late KitePreferences returning;
+
+  setUp(() async {
+    returning = await _prefsWith({
+      'pref_consent_at': '2026-08-01T09:00:00.000Z',
+      'pref_age_confirmed_at': '2026-08-01T09:00:00.000Z',
+    });
+  });
+
   group('ensureSignedIn / LoginSheet', () {
     testWidgets(
       'already signed in: resolves true immediately, no sheet shown',
@@ -152,7 +172,10 @@ void main() {
         bool? result;
         await tester.pumpWidget(
           _harness(
-            overrides: [isSignedInProvider.overrideWithValue(true)],
+            overrides: [
+              preferencesProvider.overrideWithValue(returning),
+              isSignedInProvider.overrideWithValue(true),
+            ],
             onResult: (bool r) => result = r,
           ),
         );
@@ -171,7 +194,10 @@ void main() {
       (tester) async {
         bool? result;
         await tester.pumpWidget(
-          _harness(overrides: [], onResult: (bool r) => result = r),
+          _harness(
+            overrides: [preferencesProvider.overrideWithValue(returning)],
+            onResult: (bool r) => result = r,
+          ),
         );
 
         await tester.tap(find.text('trigger'));
@@ -203,7 +229,10 @@ void main() {
 
         await tester.pumpWidget(
           _harness(
-            overrides: [authRepositoryProvider.overrideWithValue(repo)],
+            overrides: [
+              preferencesProvider.overrideWithValue(returning),
+              authRepositoryProvider.overrideWithValue(repo),
+            ],
             onResult: (bool r) => result = r,
           ),
         );
@@ -243,7 +272,10 @@ void main() {
 
       await tester.pumpWidget(
         _harness(
-          overrides: [authRepositoryProvider.overrideWithValue(repo)],
+          overrides: [
+              preferencesProvider.overrideWithValue(returning),
+              authRepositoryProvider.overrideWithValue(repo),
+            ],
           onResult: (bool r) => result = r,
         ),
       );
@@ -268,7 +300,10 @@ void main() {
 
       await tester.pumpWidget(
         _harness(
-          overrides: [authRepositoryProvider.overrideWithValue(repo)],
+          overrides: [
+              preferencesProvider.overrideWithValue(returning),
+              authRepositoryProvider.overrideWithValue(repo),
+            ],
           onResult: (_) {},
         ),
       );
@@ -308,6 +343,7 @@ void main() {
         await tester.pumpWidget(
           _harness(
             overrides: [
+              preferencesProvider.overrideWithValue(returning),
               authRepositoryProvider.overrideWithValue(
                 AuthRepository.withAuthClient(auth),
               ),
@@ -353,6 +389,7 @@ void main() {
         await tester.pumpWidget(
           _harness(
             overrides: [
+              preferencesProvider.overrideWithValue(returning),
               authRepositoryProvider.overrideWithValue(
                 AuthRepository.withAuthClient(auth),
               ),
@@ -381,6 +418,7 @@ void main() {
         await tester.pumpWidget(
           _harness(
             overrides: [
+              preferencesProvider.overrideWithValue(returning),
               authRepositoryProvider.overrideWithValue(
                 AuthRepository.withAuthClient(auth),
               ),
@@ -411,5 +449,89 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+  });
+
+  group('consenso, età minima e trasparenza (N243/N247)', () {
+    final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+
+    testWidgets('senza spunta il bottone Apple è disabilitato e nessun consenso viene registrato', (tester) async {
+      final KitePreferences prefs = await _prefsWith({'pref_display_name': 'Luca Ferrari'});
+      await tester.pumpWidget(
+        _harness(
+          overrides: [
+            preferencesProvider.overrideWithValue(prefs),
+            authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient())),
+          ],
+          onResult: (_) {},
+        ),
+      );
+      await tester.tap(find.text('trigger'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.loginConsentLabel), findsOneWidget);
+      expect(
+        tester.widget<SignInWithAppleButton>(find.byType(SignInWithAppleButton)).onPressed,
+        isNull,
+      );
+      expect(prefs.consentAcceptedAt, isNull);
+      expect(prefs.ageConfirmedAt, isNull);
+    });
+
+    testWidgets('la spunta abilita l accesso e registra i due timestamp', (tester) async {
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(
+        _harness(
+          overrides: [
+            preferencesProvider.overrideWithValue(prefs),
+            authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient())),
+          ],
+          onResult: (_) {},
+        ),
+      );
+      await tester.tap(find.text('trigger'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('login-consent-check')));
+      await tester.pump();
+      expect(
+        tester.widget<SignInWithAppleButton>(find.byType(SignInWithAppleButton)).onPressed,
+        isNotNull,
+      );
+
+      await tester.tap(find.byType(SignInWithAppleButton));
+      await tester.pumpAndSettle();
+
+      // Registrati prima di parlare con Apple: se il login fallisce il
+      // consenso resta comunque quello che l'utente ha dato, con la sua ora.
+      expect(prefs.consentAcceptedAt, isNotNull);
+      expect(prefs.ageConfirmedAt, prefs.consentAcceptedAt);
+    });
+
+    testWidgets('dice cosa diventerà pubblico e lascia disattivarlo (N247)', (tester) async {
+      final KitePreferences prefs = await _prefsWith({'pref_display_name': 'Luca Ferrari'});
+      await tester.pumpWidget(
+        _harness(
+          overrides: [
+            preferencesProvider.overrideWithValue(prefs),
+            authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient())),
+          ],
+          onResult: (_) {},
+        ),
+      );
+      await tester.tap(find.text('trigger'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.loginSharePublicTitle), findsOneWidget);
+      expect(find.text(l10n.loginShareName('Luca Ferrari')), findsOneWidget);
+      expect(find.text(l10n.loginShareHomeSpot(l10n.loginShareNotSet)), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('login-consent-check')));
+      await tester.tap(find.byKey(const ValueKey('login-share-toggle')));
+      await tester.pump();
+      await tester.tap(find.byType(SignInWithAppleButton));
+      await tester.pumpAndSettle();
+
+      expect(prefs.shareOnboardingProfile, isFalse);
+    });
   });
 }
