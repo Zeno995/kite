@@ -275,11 +275,11 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 - [x] E9.1 — Testi legali, pagina statica pubblicabile e costanti URL in app **[UTENTE]** (chiude: C2) · df6f432
 - [x] E9.2 — Migration `account_privacy` — retention e accesso alle segnalazioni, FK che bloccava la cancellazione, colonne di consenso (chiude: N248) · 08237ef
 - [x] E9.3 — Edge Function `delete-account` — Storage, `auth.users` e revoca del token Apple **[UTENTE]** (chiude: N93) · 4721d56
-- [ ] E9.4 — "Elimina account" nel Profilo — conferma digitata, stato in volo, pulizia locale, comportamento offline (chiude: N140, N237)
-- [ ] E9.5 — Privacy, termini e supporto raggiungibili dall'app (chiude: A76, N63)
-- [ ] E9.6 — Consenso, età minima e trasparenza su ciò che l'onboarding rende pubblico (chiude: N243, N247)
-- [ ] E9.7 — L'avatar pubblico non porta più con sé EXIF e GPS della foto originale (chiude: N238)
-- [ ] E9.8 — Il bundle iOS dichiara il vero — `PrivacyInfo.xcprivacy`, export compliance, purpose string HealthKit (chiude: N134, N60, N241)
+- [x] E9.4 — "Elimina account" nel Profilo — conferma digitata, stato in volo, pulizia locale, comportamento offline (chiude: N140, N237) · 45a0edd
+- [x] E9.5 — Privacy, termini e supporto raggiungibili dall'app (chiude: A76, N63) · 8756ba8
+- [x] E9.6 — Consenso, età minima e trasparenza su ciò che l'onboarding rende pubblico (chiude: N243, N247) · dcbaa5d
+- [x] E9.7 — L'avatar pubblico non porta più con sé EXIF e GPS della foto originale (chiude: N238) · 69acb5b
+- [x] E9.8 — Il bundle iOS dichiara il vero — `PrivacyInfo.xcprivacy`, export compliance, purpose string HealthKit (chiude: N134, N60, N241) · 07ee0f2
 
 ### E10 — Fase 3 premium: Coach AI, paywall StoreKit, trend, spot intelligence, alert vento  ·  [`E10-premium.md`](2026-09-04-kite-release-readiness/E10-premium.md)
 

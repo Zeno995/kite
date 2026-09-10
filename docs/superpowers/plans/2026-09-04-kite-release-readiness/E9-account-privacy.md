@@ -3795,7 +3795,9 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 > presa qui»: era un'autocertificazione: chi implementa non può accettare le proprie deviazioni.
 > Il round di fix 3 corregge la formulazione e lascia la decisione a chi spetta.
 >
-> **Accept del controller di piano: ☐ NON DATO.** Chi accetta sostituisce *questa* riga con
+> **Accept del controller di piano: ☑ ACCETTATA il 2026-09-10 (stato del branch 07ee0f2).** Si dichiara `NSPrivacyAccessedAPITypes` non vuoto (opzione A): l'app usa davvero due required-reason API — la data di creazione dei file dell'inbox del watch, che vive nel container dell'app (C617.1), e le preferenze di sistema per lo stato del ponte watch, lette e scritte solo da questa app (CA92.1). Entrambe hanno il codice motivazione corretto e sono coperte dal test che verifica la corrispondenza con i sorgenti. L'opzione B (rimuovere quegli usi) non è praticabile: sono funzioni necessarie, non comodità. Costo se sbagliato: nessuno, la dichiarazione è quella che Apple si aspetta per questi usi.
+>
+> Riga originale, superata: chi accetta sostituisce *questa* riga con
 > `☑ ACCETTATA dal controller di piano il <data> (commit <sha>)`. Finché la casella è vuota,
 > E9.8 è chiuso nel merito tecnico ma **aperto sulla governance della deviazione**.
 >
