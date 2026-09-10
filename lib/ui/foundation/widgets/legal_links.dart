@@ -193,7 +193,10 @@ class _SupportSheet extends ConsumerWidget {
     final String diagnostics = ref.watch(supportDiagnosticsProvider).when(
           data: (String value) => value,
           loading: () => '—',
-          error: (Object e, StackTrace st) => '—',
+          error: (Object e, StackTrace st) {
+            KiteLog.w('legal', 'diagnostica di supporto non disponibile', error: e, stackTrace: st);
+            return '—';
+          },
         );
     return SafeArea(
       child: Padding(
