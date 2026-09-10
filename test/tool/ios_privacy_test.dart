@@ -97,20 +97,23 @@ void main() {
       });
     });
 
-    // Deviazione dal testo originale di E9.8, RATIFICATA nel piano:
+    // Deviazione dal testo originale di E9.8: `NSPrivacyAccessedAPITypes` NON è
+    // vuoto — i due target dichiarano FileTimestamp (C617.1) e UserDefaults
+    // (CA92.1) — e questo test è una guardia di equivalenza invece di
+    // `expect(declaredApis, isEmpty)`. La deviazione è DICHIARATA e in attesa
+    // dell'accept del controller di piano: dossier e casella dell'accept in
     // `docs/superpowers/plans/2026-09-04-kite-release-readiness/E9-account-privacy.md`,
-    // blocco «Ratifica registrata in E9.8 (round di fix 2)». Decisione accettata:
-    // `NSPrivacyAccessedAPITypes` NON è vuoto, i due target dichiarano
-    // FileTimestamp (C617.1) e UserDefaults (CA92.1), e questo test resta una
-    // guardia di equivalenza invece di `expect(declaredApis, isEmpty)`.
-    // Perché: il testo originale prescriveva l'array vuoto sulla base dell'audit
-    // del 2026-09-05 (N134: "il codice Swift proprio non usa API required-reason
-    // … → 0"), vero allora — i quattro usi di oggi sono entrati nel branch DOPO
-    // (29fbc88, ac35dff, 5704e95). Un array vuoto oggi sarebbe una dichiarazione
-    // falsa nel manifest e un rifiuto ITMS-91053 all'upload; lo stesso audit
-    // prevedeva questa strada ("vuoto o con i reason code se si aggiungono API").
-    // La guardia fallisce sia per uso non dichiarato sia per dichiarazione senza
-    // uso, così l'array non può tornare a mentire in nessuna delle due direzioni.
+    // blocco «Deviazione E9.8 su NSPrivacyAccessedAPITypes (non vuoto)». Non è
+    // una ratifica dell'implementer, che non può accettare le proprie deviazioni.
+    // Perché il codice sta così: il testo originale prescriveva l'array vuoto
+    // sulla base dell'audit del 2026-09-05 (N134: "il codice Swift proprio non usa
+    // API required-reason … → 0"), vero allora — i quattro usi di oggi sono
+    // entrati nel branch DOPO (29fbc88, ac35dff, 5704e95). Un array vuoto oggi
+    // sarebbe una dichiarazione falsa nel manifest e un rifiuto ITMS-91053
+    // all'upload; lo stesso audit prevedeva questa strada ("vuoto o con i reason
+    // code se si aggiungono API"). La guardia fallisce sia per uso non dichiarato
+    // sia per dichiarazione senza uso, così l'array non può tornare a mentire in
+    // nessuna delle due direzioni.
     test('ogni target dichiara esattamente le required-reason API che usa', () {
       for (final MapEntry<String, List<String>> entry in _sourceDirs.entries) {
         final Map<String, List<String>> usedBy = <String, List<String>>{};

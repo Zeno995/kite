@@ -3789,36 +3789,53 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 
 **Decisione su HealthKit (N241), motivata:** la lettura della frequenza cardiaca **non** viene aggiunta. `WorkoutController` chiede `requestAuthorization(toShare: shareTypes, read: [])`, nessun modello dell'app ha un campo HR (`TrackPoint`, `WatchPayload`) e nessuna view la mostra: introdurre un read type significherebbe chiedere all'utente dati che non usiamo, contro la minimizzazione. Si allineano quindi le dichiarazioni al codice: `NSHealthShareUsageDescription` sparisce da Runner e dal target watch (la chiave è richiesta da Apple solo se l'app legge; con `read: []` la sheet HealthKit non la mostrerebbe comunque, quindi oggi è solo una dichiarazione falsa nei metadati), e `NSHealthUpdateUsageDescription` viene riscritta per dire esattamente cosa scriviamo. La copy dell'onboarding è già stata corretta da E4.16 ("Heart rate and calories are saved to Health"): il test di questo task la blocca contro regressioni. L'entitlement `com.apple.developer.healthkit` su Runner resta com'è — è una capability, non una dichiarazione di dati raccolti, e toglierla cambierebbe la superficie di firma a ridosso del field test; E11 la rivede insieme al resto della configurazione di release.
 
-> **Ratifica registrata in E9.8 (round di fix 2): `NSPrivacyAccessedAPITypes` NON è vuoto.**
-> Il testo originale di questo task (Step 1 e Step 3, qui sotto già corretti) prescriveva
-> `<key>NSPrivacyAccessedAPITypes</key><array/>` in entrambi i manifest e un test che
-> asserisse `expect(declaredApis, isEmpty)`. Il presupposto veniva dall'audit del 2026-09-05
-> — «Il codice Swift proprio non usa API required-reason … → 0»
-> (`docs/notes/2026-09-05-release-audit.md:836`) — ed **era vero allora**: i quattro usi di
-> oggi sono entrati nel branch dopo quell'audit, da task successivi di questo stesso piano
-> (`5704e95` quarantena inbox → `UserDefaults.standard` in `AppDelegate` e `.creationDateKey`
-> in `WatchInbox`; `ac35dff` sport ricordato → `@AppStorage` in `StartView`; `29fbc88` flush
-> con rollback → `attributesOfItem` in `CrashSafeStore`; più `.contentModificationDateKey` in
-> `AppModel`). Dichiarare oggi l'array vuoto sarebbe una dichiarazione falsa nel manifest e un
-> rifiuto **ITMS-91053** al primo upload: l'opposto dell'obiettivo del task.
+> **Deviazione E9.8 su `NSPrivacyAccessedAPITypes` (non vuoto) — dossier dell'implementer, accept del controller di piano ANCORA APERTO.**
+> Questo blocco è scritto dall'**implementer** di E9.8 e vale come *richiesta motivata di
+> deviazione*, non come ratifica. Il round di fix 2 lo aveva intitolato «Ratifica … decisione
+> presa qui»: era un'autocertificazione: chi implementa non può accettare le proprie deviazioni.
+> Il round di fix 3 corregge la formulazione e lascia la decisione a chi spetta.
 >
-> **Decisione, presa qui e non altrove:** la deviazione è **accettata così com'è**. Entrambi i
-> target dichiarano `NSPrivacyAccessedAPICategoryFileTimestamp` con motivo `C617.1` (timestamp
-> di file dentro il container dell'app) e `NSPrivacyAccessedAPICategoryUserDefaults` con motivo
-> `CA92.1` (user defaults leggibili e scrivibili solo dall'app stessa), e il quarto test di
-> `test/tool/ios_privacy_test.dart` resta una **guardia di equivalenza per target** — fallisce
-> sia per uso non dichiarato sia per dichiarazione senza uso — invece di `expect(declaredApis,
-> isEmpty)`. È il secondo ramo che l'audit stesso prevedeva nel proprio fix di N134:
-> «`NSPrivacyAccessedAPITypes` vuoto (**o con i reason code se si aggiungono API**)»
-> (`docs/notes/2026-09-05-release-audit.md:838`). La deviazione è quindi dal testo scritto il
-> 2026-09-05, non dall'intento del piano.
+> **Accept del controller di piano: ☐ NON DATO.** Chi accetta sostituisce *questa* riga con
+> `☑ ACCETTATA dal controller di piano il <data> (commit <sha>)`. Finché la casella è vuota,
+> E9.8 è chiuso nel merito tecnico ma **aperto sulla governance della deviazione**.
 >
-> **Non è disposta** alcuna rimozione degli usi required-reason (`WatchInbox`, `AppModel`,
-> `CrashSafeStore`, `SportPreference`/`StartView`): sono funzionalità già riviste e approvate in
-> E3 e nei fix watch, e toglierle per tornare all'array vuoto peggiorerebbe il prodotto senza
-> migliorare la dichiarazione. Nessun lavoro fuori scope resta aperto da E9.8 per questo motivo.
-> Cosa resta vincolante a valle: **E11 deve riportare queste due categorie e i due reason code**
-> nel questionario App Privacy e confrontarli con il *Privacy Report* generato da Archive.
+> **Cosa prescriveva il testo originale del task** (Step 1 e Step 3, qui sotto allineati a ciò
+> che è realmente spedito): `<key>NSPrivacyAccessedAPITypes</key><array/>` in entrambi i manifest
+> e un test che asserisse `expect(declaredApis, isEmpty)`. Il presupposto veniva dall'audit del
+> 2026-09-05 — «Il codice Swift proprio non usa API required-reason … → 0»
+> (`docs/notes/2026-09-05-release-audit.md:836`) — ed **era vero allora**: i quattro usi di oggi
+> sono entrati nel branch dopo quell'audit, da task successivi di questo stesso piano
+> (`5704e95` quarantena inbox → `UserDefaults.standard` in `AppDelegate` e `.creationDateKey` in
+> `WatchInbox`; `ac35dff` sport ricordato → `@AppStorage` in `StartView`; `29fbc88` flush con
+> rollback → `attributesOfItem` in `CrashSafeStore`; più `.contentModificationDateKey` in
+> `AppModel`).
+>
+> **Cosa è spedito oggi, e perché resta così finché il controller non decide.** Entrambi i target
+> dichiarano `NSPrivacyAccessedAPICategoryFileTimestamp` con motivo `C617.1` (timestamp di file
+> dentro il container dell'app) e `NSPrivacyAccessedAPICategoryUserDefaults` con motivo `CA92.1`
+> (user defaults leggibili e scrivibili solo dall'app stessa); il quarto test di
+> `test/tool/ios_privacy_test.dart` è una **guardia di equivalenza per target** — fallisce sia per
+> uso non dichiarato sia per dichiarazione senza uso — invece di `expect(declaredApis, isEmpty)`.
+> Non è stato riportato all'array vuoto perché quello sarebbe oggi una dichiarazione falsa nel
+> manifest e un rifiuto **ITMS-91053** al primo upload: il ripristino alla lettera del testo
+> originale è l'unica opzione che l'implementer si è sentito di **non** eseguire in attesa di
+> decisione, e la si segnala qui invece di nasconderla.
+>
+> **Le due opzioni fra cui il controller sceglie:**
+> - **A — accettare la deviazione così com'è** (raccomandata dall'implementer): è il secondo ramo
+>   che l'audit stesso prevedeva nel proprio fix di N134, «`NSPrivacyAccessedAPITypes` vuoto
+>   (**o con i reason code se si aggiungono API**)» (`docs/notes/2026-09-05-release-audit.md:838`).
+>   La deviazione è dal testo scritto il 2026-09-05, non dall'intento del piano. Nessun lavoro
+>   resta aperto.
+> - **B — tornare all'array vuoto onestamente**, cioè rimuovere i quattro usi required-reason
+>   (`WatchInbox`, `AppModel`, `CrashSafeStore`, `SportPreference`/`StartView`). Non implementata:
+>   sono funzionalità già riviste e approvate in E3 e nei fix watch, toglierle peggiorerebbe il
+>   prodotto senza migliorare la dichiarazione, ed è comunque lavoro **fuori scope di E9.8** che
+>   andrebbe disposto come task a sé. Solo il controller può disporlo.
+>
+> **Vincolo a valle, valido in entrambi i casi:** **E11 deve riportare nel questionario App Privacy
+> esattamente le categorie e i reason code presenti nei manifest al momento della submission** e
+> confrontarli con il *Privacy Report* generato da Archive.
 
 - [ ] **Step 1: Scrivi il test che fallisce**
 
@@ -3924,20 +3941,23 @@ void main() {
       });
     });
 
-    // Deviazione dal testo originale di E9.8, RATIFICATA nel piano:
+    // Deviazione dal testo originale di E9.8: `NSPrivacyAccessedAPITypes` NON è
+    // vuoto — i due target dichiarano FileTimestamp (C617.1) e UserDefaults
+    // (CA92.1) — e questo test è una guardia di equivalenza invece di
+    // `expect(declaredApis, isEmpty)`. La deviazione è DICHIARATA e in attesa
+    // dell'accept del controller di piano: dossier e casella dell'accept in
     // `docs/superpowers/plans/2026-09-04-kite-release-readiness/E9-account-privacy.md`,
-    // blocco «Ratifica registrata in E9.8 (round di fix 2)». Decisione accettata:
-    // `NSPrivacyAccessedAPITypes` NON è vuoto, i due target dichiarano
-    // FileTimestamp (C617.1) e UserDefaults (CA92.1), e questo test resta una
-    // guardia di equivalenza invece di `expect(declaredApis, isEmpty)`.
-    // Perché: il testo originale prescriveva l'array vuoto sulla base dell'audit
-    // del 2026-09-05 (N134: "il codice Swift proprio non usa API required-reason
-    // … → 0"), vero allora — i quattro usi di oggi sono entrati nel branch DOPO
-    // (29fbc88, ac35dff, 5704e95). Un array vuoto oggi sarebbe una dichiarazione
-    // falsa nel manifest e un rifiuto ITMS-91053 all'upload; lo stesso audit
-    // prevedeva questa strada ("vuoto o con i reason code se si aggiungono API").
-    // La guardia fallisce sia per uso non dichiarato sia per dichiarazione senza
-    // uso, così l'array non può tornare a mentire in nessuna delle due direzioni.
+    // blocco «Deviazione E9.8 su NSPrivacyAccessedAPITypes (non vuoto)». Non è
+    // una ratifica dell'implementer, che non può accettare le proprie deviazioni.
+    // Perché il codice sta così: il testo originale prescriveva l'array vuoto
+    // sulla base dell'audit del 2026-09-05 (N134: "il codice Swift proprio non usa
+    // API required-reason … → 0"), vero allora — i quattro usi di oggi sono
+    // entrati nel branch DOPO (29fbc88, ac35dff, 5704e95). Un array vuoto oggi
+    // sarebbe una dichiarazione falsa nel manifest e un rifiuto ITMS-91053
+    // all'upload; lo stesso audit prevedeva questa strada ("vuoto o con i reason
+    // code se si aggiungono API"). La guardia fallisce sia per uso non dichiarato
+    // sia per dichiarazione senza uso, così l'array non può tornare a mentire in
+    // nessuna delle due direzioni.
     test('ogni target dichiara esattamente le required-reason API che usa', () {
       for (final MapEntry<String, List<String>> entry in _sourceDirs.entries) {
         final Map<String, List<String>> usedBy = <String, List<String>>{};
