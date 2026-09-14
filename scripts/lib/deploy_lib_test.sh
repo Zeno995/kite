@@ -141,5 +141,53 @@ rm -f "$TMP_ENV"
 KITE_DEPLOY_ENV=/tmp/kite-nessun-file-$$ load_deploy_env
 check 'file assente: exit 1, nessun crash' '1' "$?"
 
+echo 'json_login_body'
+# Una password realistica generata da un password manager: virgolette,
+# backslash, dollaro, backtick e spazio. Nell'heredoc non quotato di prima
+# ognuno di questi rompeva il body (il dollaro veniva pure espanso da bash).
+BAD_PASS='p"a\s$w`o rd'
+BODY=$(json_login_body 'rider+kite@example.test' "$BAD_PASS")
+check 'email round-trip' 'rider+kite@example.test' \
+  "$(printf '%s' "$BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin)["email"])')"
+check 'password round-trip con caratteri speciali' "$BAD_PASS" \
+  "$(printf '%s' "$BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin)["password"])')"
+check 'body su una riga sola' '1' "$(printf '%s\n' "$BODY" | wc -l | tr -d ' ')"
+
+echo 'next_build_number / set_pubspec_build'
+TMP_PUBSPEC=$(mktemp)
+printf 'name: kite\nversion: 1.0.0+3\n' >"$TMP_PUBSPEC"
+check 'build successivo' '4' "$(next_build_number "$TMP_PUBSPEC")"
+check 'nome della versione' '1.0.0' "$(version_name "$(pubspec_version "$TMP_PUBSPEC")")"
+set_pubspec_build "$TMP_PUBSPEC" '1.0.0' '4'
+check 'pubspec riscritto' 'version: 1.0.0+4' "$(grep '^version:' "$TMP_PUBSPEC")"
+printf 'name: kite\nversion: 1.0.0\n' >"$TMP_PUBSPEC"
+next_build_number "$TMP_PUBSPEC" >/dev/null
+check 'versione senza +N: errore, non build 1' '2' "$?"
+rm -f "$TMP_PUBSPEC"
+
+echo 'commit_bump'
+REPO=$(mktemp -d)
+(
+  cd "$REPO" || exit 9
+  git init -q .
+  git config user.email 'test@example.invalid'
+  git config user.name 'Test'
+  printf 'version: 1.0.0+3\n' >pubspec.yaml
+  printf 'x\n' >altro.txt
+  git add pubspec.yaml altro.txt
+  git commit -q -m 'initial'
+  printf 'version: 1.0.0+4\n' >pubspec.yaml
+  printf 'modificato\n' >altro.txt
+  git add altro.txt   # file già in stage: lo scenario del difetto
+  commit_bump 4
+)
+check 'commit riuscito' '0' "$?"
+check 'messaggio del commit' 'bump: build 4' "$(git -C "$REPO" log -1 --pretty=%s)"
+check 'il commit tocca solo pubspec.yaml' 'pubspec.yaml' \
+  "$(git -C "$REPO" show --name-only --pretty=format: HEAD | tr -d '\n')"
+check 'il file già in stage resta in stage' 'altro.txt' \
+  "$(git -C "$REPO" diff --cached --name-only | tr -d '\n')"
+rm -rf "$REPO"
+
 printf '\n%s passati, %s falliti\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

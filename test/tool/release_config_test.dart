@@ -340,4 +340,43 @@ void main() {
       expect(res.exitCode, 0, reason: '${res.stdout}\n${res.stderr}');
     }, skip: Platform.isMacOS ? null : 'PlistBuddy e date -j esistono solo su macOS');
   });
+
+  group('Deploy Ad Hoc — credenziali, bump e commit (N119, N120, N204)', () {
+    final String script = File('scripts/deploy_adhoc.sh').readAsStringSync();
+    final String lib = File('scripts/lib/deploy_lib.sh').readAsStringSync();
+
+    test('il body del login non è più un heredoc interpolato', () {
+      expect(script, contains('json_login_body'));
+      expect(script.contains(r'{"email":"$IPA_STORE_EMAIL"'), isFalse,
+          reason: 'una password con " \\ o \$ produceva un 400 che sembrava '
+              'un problema del server');
+      expect(lib, contains('jq -cn --arg email'));
+    });
+
+    test('nessun commit git protetto da || true', () {
+      final Iterable<String> commitLines = script
+          .split('\n')
+          .where((String line) => line.contains('git commit'));
+      expect(commitLines.where((String line) => line.contains('|| true')), isEmpty,
+          reason: 'un commit fallito non deve passare per riuscito '
+              '(gli || true legittimi su codesign restano)');
+    });
+
+    test('il commit del bump è path-limited e vive nella libreria', () {
+      expect(script, contains('commit_bump'));
+      expect(lib, contains('git commit -q -m "bump: build \$1" -- pubspec.yaml'),
+          reason: 'senza il pathspec il commit porta con sé i file in stage');
+    });
+
+    test('--no-upload brucia il build number invece di riusarlo', () {
+      final int start = script.indexOf(r'if ! $DO_UPLOAD; then');
+      expect(start, isNot(-1));
+      final String block = script.substring(start, script.indexOf('fi', start));
+      expect(block, contains('set_pubspec_build'),
+          reason: 'due IPA con lo stesso CFBundleVersion e codice diverso: la '
+              'watch app non si aggiorna e l\'OTA può non reinstallare');
+      expect(block.contains('commit_bump'), isFalse,
+          reason: 'il commit resta legato a un upload riuscito');
+    });
+  });
 }

@@ -61,7 +61,11 @@ Solo build locale, senza upload:
 ```
 
 Lo script fa preflight, build, verifica del pacchetto, upload, e **solo a
-upload riuscito** incrementa il build number in `pubspec.yaml`.
+upload riuscito** committa il bump del build number. Il numero, invece, si
+incrementa in `pubspec.yaml` non appena la IPA esiste — anche con
+`--no-upload`: quella IPA porta già il numero nuovo, e riusarlo per una
+build diversa significa una watch app che non si aggiorna e un OTA che non
+reinstalla, senza alcun errore visibile.
 
 ## Segreti delle Edge Function
 

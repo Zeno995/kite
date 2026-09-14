@@ -208,13 +208,15 @@ for b in "$BUNDLE_ID" "$WATCH_BUNDLE_ID"; do
 done
 
 # ------------------------------------------------------------------- build
-# Il build number sale in memoria: pubspec.yaml viene toccato solo a fine
-# corsa, dopo un upload riuscito. Così un tentativo fallito non lascia né un
-# file sporco né un commit "bump" per una build che non esiste.
-CURRENT_VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//')
-VERSION_NAME="${CURRENT_VERSION%%+*}"
-CURRENT_BUILD="${CURRENT_VERSION##*+}"
-NEW_BUILD=$((CURRENT_BUILD + 1))
+# Il build number sale in memoria; pubspec.yaml viene toccato solo dopo che
+# la IPA esiste. Il commit, invece, solo dopo un upload riuscito: un
+# tentativo fallito non deve lasciare un commit "bump" per una build che
+# nessuno ha mai visto.
+CURRENT_VERSION=$(pubspec_version pubspec.yaml)
+VERSION_NAME=$(version_name "$CURRENT_VERSION")
+CURRENT_BUILD=$(version_build "$CURRENT_VERSION")
+NEW_BUILD=$(next_build_number pubspec.yaml) \
+  || die "Versione '$CURRENT_VERSION' senza +<numero> in pubspec.yaml: correggila a mano."
 
 say "Build $VERSION_NAME ($CURRENT_BUILD → $NEW_BUILD)"
 flutter build ipa \
@@ -287,8 +289,16 @@ grep -q 'com.apple.developer.healthkit' <<<"$WATCH_ENT" \
 ok "entitlements watch: healthkit"
 
 if ! $DO_UPLOAD; then
+  # La IPA appena prodotta porta CFBundleVersion = NEW_BUILD. Se pubspec
+  # restasse indietro, il prossimo giro produrrebbe una seconda build con lo
+  # stesso numero e codice diverso: iOS e watchOS le trattano come identiche,
+  # la watch app non si aggiorna e l'OTA può non reinstallare. Il numero è
+  # bruciato, quindi si bumpa subito — ma senza commit, che resta legato a
+  # un upload riuscito.
+  set_pubspec_build pubspec.yaml "$VERSION_NAME" "$NEW_BUILD"
   say "Fatto (nessun upload richiesto)"
   echo "  $IPA_PATH"
+  echo "  pubspec.yaml → ${VERSION_NAME}+${NEW_BUILD} (non committato: il build $NEW_BUILD è ormai bruciato)"
   exit 0
 fi
 
@@ -306,17 +316,16 @@ COOKIE=$(mktemp)
 trap 'rm -rf "$WORK" "$COOKIE"' EXIT
 
 # Le credenziali viaggiano su stdin, mai in argv: la riga di comando di curl
-# è leggibile da qualunque processo della macchina.
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$IPA_STORE_URL/api/auth/login" \
-  -H 'Content-Type: application/json' \
-  --data-binary @- -c "$COOKIE" <<JSON
-{"email":"$IPA_STORE_EMAIL","password":"$IPA_STORE_PASSWORD"}
-JSON
-)
+# è leggibile da qualunque processo della macchina. E il body lo costruisce
+# jq, non un heredoc: una password con " \ o $ romperebbe il JSON.
+CODE=$(json_login_body "$IPA_STORE_EMAIL" "$IPA_STORE_PASSWORD" \
+  | curl -s -o /dev/null -w '%{http_code}' -X POST "$IPA_STORE_URL/api/auth/login" \
+      -H 'Content-Type: application/json' --data-binary @- -c "$COOKIE")
 # La sessione ora vive nel cookie: le credenziali non servono più a nessuno,
 # e il resto dello script (upload, bump, git) gira senza averle in memoria.
 unset IPA_STORE_EMAIL IPA_STORE_PASSWORD
-[[ "$CODE" == "200" ]] || die "Login all'IPA Store fallito (HTTP $CODE)"
+[[ "$CODE" == "200" ]] || die "Login all'IPA Store fallito (HTTP $CODE).
+   Se è 400, controlla le credenziali in $(deploy_env_path): il body è JSON valido per costruzione."
 ok "autenticato"
 
 for attempt in 1 2 3; do
@@ -336,11 +345,14 @@ done
 ok "caricata"
 
 # ------------------------------------------------- bump, solo ora che è andata
-sed -i '' "s/^version: .*/version: ${VERSION_NAME}+${NEW_BUILD}/" pubspec.yaml
-if $DO_COMMIT; then
-  git add pubspec.yaml && git commit -q -m "bump: build $NEW_BUILD" || true
-fi
+set_pubspec_build pubspec.yaml "$VERSION_NAME" "$NEW_BUILD"
 ok "pubspec.yaml → ${VERSION_NAME}+${NEW_BUILD}"
+if $DO_COMMIT; then
+  commit_bump "$NEW_BUILD" || die "Commit del bump fallito (hook? identità git?).
+   pubspec.yaml è già a ${VERSION_NAME}+${NEW_BUILD} sul disco e la build $NEW_BUILD è sullo
+   store: committalo a mano, altrimenti quella build non è tracciabile a un commit."
+  ok "commit $(git rev-parse --short HEAD) su $(git rev-parse --abbrev-ref HEAD)"
+fi
 
 say "Fatto"
 echo "  Installa da Safari sull'iPhone: $IPA_STORE_URL"

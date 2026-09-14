@@ -123,3 +123,48 @@ profile_days_left() { # $1 = ISO 8601 Z, $2 = epoch "adesso" (default: ora)
   exp=$(TZ=UTC date -j -f '%Y-%m-%dT%H:%M:%SZ' "$iso" +%s 2>/dev/null) || return 2
   printf '%s' $(( (exp - now) / 86400 ))
 }
+
+# ------------------------------------------------------------------ JSON
+# Le credenziali non si interpolano mai a mano in un letterale JSON: una
+# password con " \ o $ produce un body invalido e un 400 che sembra un
+# problema del server. jq (in /usr/bin su macOS) fa l'escaping corretto;
+# python3 è il ripiego.
+json_login_body() { # $1 = email, $2 = password
+  if command -v jq >/dev/null 2>&1; then
+    jq -cn --arg email "$1" --arg password "$2" '{email: $email, password: $password}'
+  else
+    KITE_JSON_EMAIL="$1" KITE_JSON_PASSWORD="$2" python3 -c \
+      'import json, os; print(json.dumps({"email": os.environ["KITE_JSON_EMAIL"], "password": os.environ["KITE_JSON_PASSWORD"]}))'
+  fi
+}
+
+# -------------------------------------------------------- versione e bump
+pubspec_version() { # $1 = percorso di pubspec.yaml
+  /usr/bin/grep '^version:' "$1" | head -1 | /usr/bin/sed 's/^version:[[:space:]]*//'
+}
+
+version_name()  { printf '%s' "${1%%+*}"; }
+version_build() { printf '%s' "${1##*+}"; }
+
+# Build successivo. Exit 2 se la versione non ha la forma <nome>+<numero>:
+# meglio fermarsi che partire da un "1" inventato.
+next_build_number() { # $1 = percorso di pubspec.yaml
+  local version build
+  version="$(pubspec_version "$1")"
+  build="$(version_build "$version")"
+  [[ "$build" =~ ^[0-9]+$ ]] || return 2
+  printf '%s' $((build + 1))
+}
+
+set_pubspec_build() { # $1 = pubspec, $2 = nome versione, $3 = build
+  /usr/bin/sed -i '' "s/^version: .*/version: ${2}+${3}/" "$1"
+}
+
+# Commit del solo pubspec.yaml. Il pathspec è la differenza fra "bump: build
+# N" e "bump: build N + qualunque cosa fosse in stage": senza, il commit
+# porta con sé lavoro non correlato con un messaggio che non lo nomina.
+# Nessun `|| true`: un commit fallito (hook, branch protetto, identità git
+# assente) deve risalire al chiamante, non finire sotto un "Fatto".
+commit_bump() { # $1 = build number
+  git commit -q -m "bump: build $1" -- pubspec.yaml
+}
