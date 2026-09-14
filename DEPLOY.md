@@ -13,13 +13,15 @@ la watch app: viaggia dentro l'IPA dell'iPhone e arriva sul polso da sola.
 | Privacy Policy URL | https://enzocorsiero.github.io/kite/legal/privacy.html |
 | Support URL | https://enzocorsiero.github.io/kite/legal/support.html |
 | Termini di servizio | https://enzocorsiero.github.io/kite/legal/terms.html |
-| IPA Store | https://n8n.srv1478214.hstgr.cloud/apps |
+| IPA Store | URL nel file credenziali (`IPA_STORE_URL`) |
 | App ID sullo store | _da assegnare alla creazione_ |
-| Credenziali store | `IPA_STORE_EMAIL` / `IPA_STORE_PASSWORD` in `~/Projects/Personal/ipa-store/credentials/.env` |
+| File credenziali | `~/Projects/Personal/ipa-store/credentials/.env`, oppure il percorso in `KITE_DEPLOY_ENV` |
+| Chiavi richieste | `IPA_STORE_URL`, `IPA_STORE_EMAIL`, `IPA_STORE_PASSWORD`, `KITE_WATCH_UDID` |
 | Profili Ad Hoc | _da creare, vedi sotto_ |
-| Scadenza profili | _annotare alla creazione: 12 mesi_ |
+| Scadenza profili | 12 mesi — la controlla il preflight, non serve annotarla |
 
-Le credenziali non vanno mai scritte qui: lo script le legge dal `.env`.
+Il repo è pubblico: né le credenziali né l'URL dello store vanno scritti qui
+o negli script. Vivono tutti nel file credenziali, fuori dall'albero di lavoro.
 
 Le tre pagine vivono in `docs/legal/` e sono servite da GitHub Pages
 (*Settings → Pages → branch `main`, folder `/docs`*). Sono i valori da incollare
@@ -138,9 +140,9 @@ partire finché ci sono i segnaposto.
 
 ### 4. Creare l'app sullo store
 
-Dal pannello admin (https://n8n.srv1478214.hstgr.cloud/apps/admin) oppure via
-API. L'id assegnato va poi passato con `--app-id`. Caricare anche un'icona
-PNG 512×512: senza, durante l'installazione OTA compare un riquadro vuoto.
+Dal pannello admin dello store (`$IPA_STORE_URL/admin`) oppure via API. L'id
+assegnato va poi passato con `--app-id`. Caricare anche un'icona PNG 512×512:
+senza, durante l'installazione OTA compare un riquadro vuoto.
 
 ### 5. Aggiungere un device in seguito
 
@@ -161,9 +163,12 @@ Prima di ogni build, in ordine:
 - **`.env.app` con `SUPABASE_URL` e `SUPABASE_ANON_KEY`** — senza, l'app si
   installa e si apre lo stesso ma resta offline-only: niente login, niente
   feed, niente sync, e nessun errore visibile
+- **config di deploy** leggibile (`IPA_STORE_URL`, credenziali, `KITE_WATCH_UDID`)
 - **certificato di distribuzione** nel keychain
-- **entrambi i profili Ad Hoc** installati, con device elencati e
-  `get-task-allow = false`
+- **entrambi i profili Ad Hoc** installati, con `get-task-allow = false`,
+  **non scaduti** (avviso sotto i 21 giorni) e con **l'UDID dell'Apple Watch
+  fra i device**: è l'unico controllo che intercetta il caso in cui l'app si
+  installa sul telefono e sul quadrante non compare nulla, senza errori
 
 Dopo la build, sull'IPA prodotta:
 

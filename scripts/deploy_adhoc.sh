@@ -20,14 +20,18 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 ROOT="$PWD"
 
+# shellcheck source=scripts/lib/deploy_lib.sh
+source "$ROOT/scripts/lib/deploy_lib.sh"
+
 readonly TEAM_ID="25T7KR6CEZ"
 readonly BUNDLE_ID="com.enzocorsiero.kite"
 readonly WATCH_BUNDLE_ID="com.enzocorsiero.kite.watchkitapp"
-readonly IPA_STORE_URL="https://n8n.srv1478214.hstgr.cloud/apps"
-readonly CREDENTIALS_ENV="$HOME/Projects/Personal/ipa-store/credentials/.env"
 readonly EXPORT_OPTIONS="ios/ExportOptions-AdHoc.plist"
 readonly ENV_APP=".env.app"
 readonly MIN_FREE_GB=8
+# Soglia sotto la quale vale la pena rigenerare i profili prima del prossimo
+# giro, invece di scoprirli scaduti alla prima build urgente.
+readonly PROFILE_WARN_DAYS=21
 
 APP_ID=""
 DO_UPLOAD=true
@@ -77,6 +81,26 @@ grep -q '^SUPABASE_URL=' "$ENV_APP" && grep -q '^SUPABASE_ANON_KEY=' "$ENV_APP" 
   || die "$ENV_APP non contiene SUPABASE_URL e SUPABASE_ANON_KEY"
 ok "$ENV_APP presente"
 
+# Configurazione che non può stare nel repo: URL dello store OTA, credenziali,
+# UDID dei device registrati sul portale Apple.
+if load_deploy_env; then
+  ok "config di deploy: $(deploy_env_path)"
+elif $DO_UPLOAD; then
+  die "Config di deploy non trovata in $(deploy_env_path).
+   Serve un file .env (fuori dal repo) con IPA_STORE_URL, IPA_STORE_EMAIL,
+   IPA_STORE_PASSWORD e KITE_WATCH_UDID. Percorso alternativo: KITE_DEPLOY_ENV=/path/.env"
+else
+  printf '    ⚠︎ %s\n' "config di deploy assente ($(deploy_env_path)): serve comunque KITE_WATCH_UDID"
+fi
+
+WATCH_UDID="${KITE_WATCH_UDID:-}"
+[[ -n "$WATCH_UDID" ]] || die "KITE_WATCH_UDID non impostato.
+   È l'UDID dell'Apple Watch, il device che il preflight deve cercare nei due profili Ad Hoc:
+   se manca dal profilo, l'IPA si installa sull'iPhone e la watch app non compare mai sul
+   quadrante, senza alcun errore. Si legge da Xcode → Window → Devices and Simulators
+   con l'orologio abbinato all'iPhone collegato. Va in $(deploy_env_path)."
+ok "UDID watch atteso nei profili: $WATCH_UDID"
+
 # SENTRY_* (facoltative) per l'upload dei dSYM: stessa load_env di tool/db.sh
 # (E0.3), senza `source .env` — le credenziali non finiscono nell'ambiente
 # come side-effect di un source qualunque.
@@ -114,36 +138,63 @@ security find-identity -v -p codesigning 2>/dev/null | grep -q "Apple Distributi
   || die "Nessuna identità 'Apple Distribution' del team $TEAM_ID nel keychain"
 ok "certificato di distribuzione presente"
 
-# Cerca un profilo ad hoc valido per ciascun bundle id: application-identifier
-# corrispondente, con device elencati e get-task-allow disattivato (è ciò che
-# distingue un Ad Hoc da un profilo di development).
-find_adhoc_profile() {
-  local target_bundle="$1" found=""
+# Un profilo Ad Hoc è utilizzabile solo se ha tutte e quattro le proprietà:
+# application-identifier corrispondente, get-task-allow disattivato (è ciò
+# che distingue un Ad Hoc da un profilo di development), non scaduto, e con
+# l'UDID dell'Apple Watch fra i device. Le ultime due passavano prima senza
+# essere guardate: la scadenza si scopriva all'export dopo venti minuti di
+# archive (CODE_SIGN_STYLE = Automatic firma l'archive con il profilo di
+# development), il watch mancante non si scopriva affatto.
+check_adhoc_profile() {
+  local target_bundle="$1" now name plist appid gta iso days
+  local best_name="" best_days="" reasons=""
+  now=$(date +%s)
   for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" \
              "$HOME/Library/MobileDevice/Provisioning Profiles"; do
     [[ -d "$dir" ]] || continue
     while IFS= read -r -d '' profile; do
-      local plist appid gta name
       plist=$(security cms -D -i "$profile" 2>/dev/null) || continue
       appid=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' /dev/stdin <<<"$plist" 2>/dev/null) || continue
       [[ "$appid" == "$TEAM_ID.$target_bundle" ]] || continue
-      /usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices' /dev/stdin <<<"$plist" >/dev/null 2>&1 || continue
-      gta=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:get-task-allow' /dev/stdin <<<"$plist" 2>/dev/null) || continue
-      [[ "$gta" == "false" ]] || continue
-      name=$(/usr/libexec/PlistBuddy -c 'Print :Name' /dev/stdin <<<"$plist" 2>/dev/null) || continue
-      found="$name"
+      name=$(/usr/libexec/PlistBuddy -c 'Print :Name' /dev/stdin <<<"$plist" 2>/dev/null) || name="(profilo senza nome)"
+      gta=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:get-task-allow' /dev/stdin <<<"$plist" 2>/dev/null) || gta="?"
+      if [[ "$gta" != "false" ]]; then
+        reasons+="   · $name: profilo di development (get-task-allow = $gta)"$'\n'
+        continue
+      fi
+      iso=$(profile_expiration_iso <<<"$plist")
+      if ! days=$(profile_days_left "$iso" "$now"); then
+        reasons+="   · $name: ExpirationDate assente o illeggibile ('$iso')"$'\n'
+        continue
+      fi
+      if (( days < 0 )); then
+        reasons+="   · $name: scaduto da $(( -days )) giorni ($iso)"$'\n'
+        continue
+      fi
+      if ! profile_has_device "$WATCH_UDID" <<<"$plist"; then
+        reasons+="   · $name: l'UDID del watch non è fra i $(profile_devices <<<"$plist" | wc -l | tr -d ' ') device del profilo"$'\n'
+        continue
+      fi
+      best_name="$name"
+      best_days="$days"
       break
     done < <(find "$dir" -name '*.mobileprovision' -print0 2>/dev/null)
-    [[ -n "$found" ]] && break
+    [[ -n "$best_name" ]] && break
   done
-  printf '%s' "$found"
+  [[ -n "$best_name" ]] || die "Nessun profilo Ad Hoc utilizzabile per $target_bundle.
+${reasons:-   (nessun profilo installato con application-identifier $TEAM_ID.$target_bundle)}
+   Rigenera il profilo su https://developer.apple.com/account/resources/profiles/list
+   con iPhone E Apple Watch selezionati, scaricalo e aprilo con doppio click.
+   Aggiungere un device richiede di rigenerare entrambi i profili: non si aggiornano da soli."
+  printf '%s|%s' "$best_name" "$best_days"
 }
 
 for b in "$BUNDLE_ID" "$WATCH_BUNDLE_ID"; do
-  name=$(find_adhoc_profile "$b")
-  [[ -n "$name" ]] || die "Nessun profilo Ad Hoc installato per $b.
-   Scaricalo dal portale Apple e aprilo con doppio click."
-  ok "profilo Ad Hoc per $b: $name"
+  found=$(check_adhoc_profile "$b")
+  ok "profilo Ad Hoc per $b: ${found%|*} (scade fra ${found#*|} giorni, watch incluso)"
+  if (( ${found#*|} <= PROFILE_WARN_DAYS )); then
+    printf '    ⚠︎ meno di %s giorni: rigeneralo prima del prossimo giro\n' "$PROFILE_WARN_DAYS"
+  fi
 done
 
 # ------------------------------------------------------------------- build
@@ -233,13 +284,9 @@ fi
 
 # ------------------------------------------------------------------ upload
 say "Upload su IPA Store (app id $APP_ID)"
-[[ -f "$CREDENTIALS_ENV" ]] || die "Credenziali non trovate in $CREDENTIALS_ENV"
-set -a
-# shellcheck source=/dev/null
-source "$CREDENTIALS_ENV"
-set +a
-[[ -n "${IPA_STORE_EMAIL:-}" && -n "${IPA_STORE_PASSWORD:-}" ]] \
-  || die "IPA_STORE_EMAIL o IPA_STORE_PASSWORD mancanti in $CREDENTIALS_ENV"
+[[ -n "${IPA_STORE_URL:-}" && -n "${IPA_STORE_EMAIL:-}" && -n "${IPA_STORE_PASSWORD:-}" ]] \
+  || die "IPA_STORE_URL, IPA_STORE_EMAIL o IPA_STORE_PASSWORD mancanti in $(deploy_env_path)"
+IPA_STORE_URL="${IPA_STORE_URL%/}"
 
 COOKIE=$(mktemp)
 trap 'rm -rf "$WORK" "$COOKIE"' EXIT

@@ -263,4 +263,61 @@ void main() {
       expect(doc, contains('scripts/check_apple_provider.sh'));
     });
   });
+
+  group('Deploy Ad Hoc — profili e host privati (N123, N205, N206)', () {
+    final String script = File('scripts/deploy_adhoc.sh').readAsStringSync();
+
+    test('il preflight legge scadenza e device dei profili', () {
+      expect(script, contains('profile_days_left'),
+          reason: 'un Ad Hoc scaduto emerge solo all\'export, dopo l\'archive');
+      expect(script, contains('profile_has_device'));
+      expect(script, contains('KITE_WATCH_UDID'),
+          reason: 'senza il watch nel profilo la watch app non compare, in silenzio');
+    });
+
+    test('la libreria è sourcata, non copiata', () {
+      expect(script, contains('scripts/lib/deploy_lib.sh'));
+      expect(File('scripts/lib/deploy_lib.sh').existsSync(), isTrue);
+    });
+
+    test('nessun URL di infrastruttura privata hardcoded nello script', () {
+      expect(RegExp(r'IPA_STORE_URL="https?://').hasMatch(script), isFalse,
+          reason: 'l\'URL dello store vive nel file credenziali, fuori repo');
+      expect(script, contains(r'${IPA_STORE_URL'));
+      expect(script, contains('KITE_DEPLOY_ENV'),
+          reason: 'il percorso delle credenziali deve essere sovrascrivibile');
+    });
+
+    test('nessun file tracciato nomina l\'host dello store OTA', () {
+      // Il needle è spezzato in due letterali adiacenti (Dart li concatena a
+      // compile time): così questo file non contiene la stringa che cerca e
+      // non trova sé stesso.
+      const String needle = 'srv1478214.hst' 'gr.cloud';
+      final ProcessResult tracked = Process.runSync('git', <String>['ls-files']);
+      final List<String> hits = <String>[];
+      for (final String path in (tracked.stdout as String).split('\n')) {
+        if (path.isEmpty) continue;
+        final File file = File(path);
+        if (!file.existsSync()) continue;
+        String content;
+        try {
+          content = file.readAsStringSync();
+        } on FileSystemException {
+          continue; // binario (png, keystore): nessun URL da cercare qui
+        }
+        if (content.contains(needle)) hits.add(path);
+      }
+      expect(hits, isEmpty,
+          reason: 'repo pubblico: l\'host dello store OTA e del suo pannello '
+              'admin non vanno esposti — vivono nel file credenziali');
+    });
+
+    test('la suite bash della libreria di deploy passa', () {
+      final ProcessResult res = Process.runSync(
+        'bash',
+        <String>['scripts/lib/deploy_lib_test.sh'],
+      );
+      expect(res.exitCode, 0, reason: '${res.stdout}\n${res.stderr}');
+    }, skip: Platform.isMacOS ? null : 'PlistBuddy e date -j esistono solo su macOS');
+  });
 }

@@ -3125,7 +3125,7 @@ Convenzioni uid: `A<n>` = difetto dell'audit 2026-08-28 (n = numero nel report),
 
 **Repo pubblico: DEPLOY.md:13/:89 e scripts/deploy_adhoc.sh:26 esporranno al commit l'URL dell'IPA Store self-hosted e del suo pannello admin**
 
-- Evidenza: DEPLOY.md:14 `https://n8n.srv1478214.hstgr.cloud/apps`, :78 URL del pannello admin; scripts/deploy_adhoc.sh:26 `IPA_STORE_URL`; repo GitHub PUBLIC (gh repo view). File oggi untracked ma destinati al commit.
+- Evidenza: DEPLOY.md:14 `$IPA_STORE_URL`, :78 URL del pannello admin; scripts/deploy_adhoc.sh:26 `IPA_STORE_URL`; repo GitHub PUBLIC (gh repo view). File oggi untracked ma destinati al commit.
 - Scenario: Chiunque trova la pagina di login admin e la dashboard OTA con le build interne: bersaglio per credential stuffing e leak delle IPA di test.
 - Fix: Spostare l'URL in `IPA_STORE_URL` nel .env delle credenziali (fuori repo), lasciare DEPLOY.md generico; in alternativa rendere privato il repo.
 

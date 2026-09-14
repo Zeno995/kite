@@ -319,7 +319,7 @@ Coordinate ricorrenti: bundle id `com.enzocorsiero.kite`, watch `com.enzocorsier
 
 ### U8 — Creare l'app sull'IPA Store e annotare l'`--app-id`
 
-- **Dove:** https://n8n.srv1478214.hstgr.cloud/apps/admin (credenziali in `~/Projects/Personal/ipa-store/credentials/.env`, mai nel repo). Caricare un'icona PNG 512×512 (vedi U6).
+- **Dove:** `$IPA_STORE_URL/admin` (credenziali in `~/Projects/Personal/ipa-store/credentials/.env`, mai nel repo). Caricare un'icona PNG 512×512 (vedi U6).
 - **Serve prima:** U6 per l'icona, U7 per i profili.
 - **Tempo:** ~15 min.
 - **Sblocca:** `./scripts/deploy_adhoc.sh --app-id <N>`, cioè la distribuzione OTA con cui si installano le build da provare in acqua senza cavo.
@@ -416,7 +416,7 @@ Coordinate ricorrenti: bundle id `com.enzocorsiero.kite`, watch `com.enzocorsier
 
 ### U18 — Keep-alive Supabase fuori da GitHub Actions
 
-- **Dove:** https://n8n.srv1478214.hstgr.cloud → importare `docs/ops/n8n-supabase-keepalive.json`, attivarlo, impostare un Error Workflow con notifica via mail. In alternativa rendere privato il repo GitHub (nei repo privati i workflow schedulati non vengono disabilitati dopo 60 giorni di inattività).
+- **Dove:** l'istanza n8n self-hosted (URL nel file credenziali) → importare `docs/ops/n8n-supabase-keepalive.json`, attivarlo, impostare un Error Workflow con notifica via mail. In alternativa rendere privato il repo GitHub (nei repo privati i workflow schedulati non vengono disabilitati dopo 60 giorni di inattività).
 - **Serve prima:** U1 (la chiave anon nuova) e il push del branch; poi `gh workflow run supabase-keepalive.yml` per verificare che il run sia verde.
 - **Tempo:** ~30 min.
 - **Sblocca:** il progetto Supabase free tier viene messo in pausa dopo 7 giorni senza attività: al risveglio l'app appare semplicemente rotta a chiunque la stia usando.
