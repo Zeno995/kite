@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Colori usati fuori da Flutter (icona, splash di sistema). Restano
+     allineati ai token di lib/ui/foundation/tokens.dart. -->
+<resources>
+    <color name="ic_launcher_background">#0B0F12</color>
+</resources>

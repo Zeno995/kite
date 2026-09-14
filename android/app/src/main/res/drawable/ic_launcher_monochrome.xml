@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Variante monocromatica per le icone temate (Android 13+): il sistema
+     ricolora, quindi il tratto è pieno e senza il 40% delle briglie. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108"
+    android:tint="#FFFFFF">
+    <path
+        android:pathData="M54,26 L80,54 L54,82 L28,54 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.8"
+        android:strokeLineJoin="miter" />
+    <path
+        android:pathData="M54,26 L54,82 M28,54 L80,54"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4" />
+</vector>
