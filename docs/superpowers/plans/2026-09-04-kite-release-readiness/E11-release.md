@@ -1967,7 +1967,7 @@ EOF
 - Test: `scripts/lib/deploy_lib_test.sh`, `test/tool/release_config_test.dart`
 **Interfaces:**
 - Consumes: `scripts/deploy_adhoc.sh` e `DEPLOY.md` committati in E0.1; `test/tool/release_config_test.dart` di E11.1.
-- Produces: `scripts/lib/deploy_lib.sh` con le funzioni `deploy_env_path`, `load_deploy_env`, `profile_devices`, `profile_has_device`, `profile_expiration_iso`, `profile_days_left <iso> [now_epoch]`. E11.7 e E11.8 aggiungono funzioni a **questo stesso file** e casi a **questa stessa suite**. Produce inoltre il contratto della configurazione fuori repo: `IPA_STORE_URL`, `IPA_STORE_EMAIL`, `IPA_STORE_PASSWORD`, `KITE_WATCH_UDID` (e da E11.8 `ASC_KEY_ID`, `ASC_ISSUER_ID`), lette dal file indicato da `KITE_DEPLOY_ENV`.
+- Produces: `scripts/lib/deploy_lib.sh` con le funzioni `deploy_env_path`, `load_deploy_env [chiave...]`, `deploy_env_value <chiave>`, `profile_devices`, `profile_has_device`, `profile_expiration_iso`, `profile_days_left <iso> [now_epoch]`. E11.7 e E11.8 aggiungono funzioni a **questo stesso file** e casi a **questa stessa suite**. Produce inoltre il contratto della configurazione fuori repo: `IPA_STORE_URL`, `IPA_STORE_EMAIL`, `IPA_STORE_PASSWORD`, `KITE_WATCH_UDID` (e da E11.8 `ASC_KEY_ID`, `ASC_ISSUER_ID`), lette dal file indicato da `KITE_DEPLOY_ENV`. **Le chiavi si caricano dove servono, non tutte all'inizio:** `load_deploy_env` accetta i nomi delle chiavi da leggere e non esporta nulla nell'ambiente, così un segreto non resta a disposizione dei processi figli (xcodebuild, script delle pod, `sentry-cli`, `altool`) per tutta la durata di una build. Chi aggiunge una chiave in E11.7/E11.8 la carica subito prima di usarla.
 
 **Prerequisito [UTENTE]:** aggiungere al file credenziali (`~/Projects/Personal/ipa-store/credentials/.env`, o quello puntato da `KITE_DEPLOY_ENV`) due righe: `IPA_STORE_URL=…` (l'URL dello store OTA, che esce dal repo con questo task) e `KITE_WATCH_UDID=…` (l'UDID dell'Apple Watch, da Xcode → Window → Devices and Simulators con l'orologio abbinato all'iPhone collegato). Senza `KITE_WATCH_UDID` il preflight si ferma con le istruzioni; niente di ciò che segue dipende da questi valori per compilare o passare i test.
 
@@ -2062,13 +2062,61 @@ check 'sovrascrivibile con KITE_DEPLOY_ENV' '/tmp/kite-deploy.env' \
 
 echo 'load_deploy_env'
 TMP_ENV=$(mktemp)
-printf 'IPA_STORE_URL=https://example.invalid/apps\nKITE_WATCH_UDID=%s\n' "$WATCH_UDID" >"$TMP_ENV"
+{
+  printf 'IPA_STORE_URL=https://example.invalid/apps\n'
+  printf 'IPA_STORE_EMAIL=deploy@example.invalid\n'
+  printf 'IPA_STORE_PASSWORD=segreto-che-non-deve-girare\n'
+  printf 'KITE_WATCH_UDID=%s\n' "$WATCH_UDID"
+} >"$TMP_ENV"
 (
   KITE_DEPLOY_ENV="$TMP_ENV"
   load_deploy_env
   [[ "${IPA_STORE_URL:-}" == 'https://example.invalid/apps' && "${KITE_WATCH_UDID:-}" == "$WATCH_UDID" ]]
 )
-check 'esporta le variabili del file credenziali' '0' "$?"
+check 'legge le variabili del file credenziali' '0' "$?"
+
+# Il punto del caricamento selettivo: il preflight ha bisogno del solo UDID del
+# watch, e la password dello store non deve esistere nell'ambiente durante i
+# venti minuti di `flutter build ipa`.
+check 'carica solo le chiavi richieste' "$WATCH_UDID|assente" \
+  "$(
+    KITE_DEPLOY_ENV="$TMP_ENV"
+    load_deploy_env KITE_WATCH_UDID
+    printf '%s|%s' "${KITE_WATCH_UDID:-assente}" "${IPA_STORE_PASSWORD:-assente}"
+  )"
+
+# Non esporta: un processo figlio non vede la password nemmeno dopo il load.
+check 'le variabili non sono esportate ai processi figli' 'assente' \
+  "$(
+    KITE_DEPLOY_ENV="$TMP_ENV"
+    load_deploy_env
+    bash -c 'printf "%s" "${IPA_STORE_PASSWORD:-assente}"'
+  )"
+
+# Un file di credenziali non è uno script: niente `source`, niente esecuzione.
+printf 'IPA_STORE_EMAIL=$(touch %s)\n' "$TMP_ENV.eseguito" >>"$TMP_ENV"
+(
+  KITE_DEPLOY_ENV="$TMP_ENV"
+  load_deploy_env IPA_STORE_EMAIL >/dev/null 2>&1
+)
+check 'nessun comando eseguito dal file credenziali' 'no' \
+  "$([[ -e "$TMP_ENV.eseguito" ]] && echo si || echo no)"
+rm -f "$TMP_ENV.eseguito"
+
+echo 'deploy_env_value'
+check 'stampa il valore della chiave' "$WATCH_UDID" \
+  "$(KITE_DEPLOY_ENV="$TMP_ENV" deploy_env_value KITE_WATCH_UDID)"
+(
+  KITE_DEPLOY_ENV="$TMP_ENV"
+  deploy_env_value KITE_WATCH_UDID >/dev/null
+  [[ -z "${KITE_WATCH_UDID:-}" ]]
+)
+check 'non lascia nulla nel chiamante' '0' "$?"
+KITE_DEPLOY_ENV="$TMP_ENV" deploy_env_value CHIAVE_ASSENTE >/dev/null
+check 'chiave assente: exit 2, distinguibile da valore vuoto' '2' "$?"
+KITE_DEPLOY_ENV=/tmp/kite-nessun-file-$$ deploy_env_value KITE_WATCH_UDID >/dev/null
+check 'file assente: exit 1' '1' "$?"
+
 rm -f "$TMP_ENV"
 KITE_DEPLOY_ENV=/tmp/kite-nessun-file-$$ load_deploy_env
 check 'file assente: exit 1, nessun crash' '1' "$?"
@@ -2089,6 +2137,26 @@ E aggiungi in coda a `test/tool/release_config_test.dart`, dentro `main()`:
       expect(script, contains('profile_has_device'));
       expect(script, contains('KITE_WATCH_UDID'),
           reason: 'senza il watch nel profilo la watch app non compare, in silenzio');
+    });
+
+    test('i segreti dello store non vivono nell\'ambiente della build', () {
+      // Il comando, non le due volte che i commenti lo citano.
+      final int build = RegExp(r'^flutter build ipa', multiLine: true)
+          .firstMatch(script)!
+          .start;
+      final String beforeBuild = script.substring(0, build);
+      expect(beforeBuild, contains('deploy_env_value KITE_WATCH_UDID'),
+          reason: 'del file credenziali il preflight ha bisogno di una chiave '
+              'sola: l\'UDID del watch');
+      expect(beforeBuild, isNot(contains('load_deploy_env')),
+          reason: 'caricare tutto il file nel preflight terrebbe '
+              'IPA_STORE_PASSWORD viva per i venti minuti di archive, '
+              'visibile a xcodebuild, alle pod e a sentry-cli');
+      expect(script.indexOf('load_deploy_env IPA_STORE'), greaterThan(build),
+          reason: 'le credenziali si leggono nella sezione di upload');
+      expect(script, contains('unset IPA_STORE_EMAIL IPA_STORE_PASSWORD'),
+          reason: 'dopo il login la sessione è nel cookie: le credenziali '
+              'non servono più al resto dello script');
     });
 
     test('la libreria è sourcata, non copiata', () {
@@ -2170,16 +2238,69 @@ deploy_env_path() {
   printf '%s' "${KITE_DEPLOY_ENV:-$HOME/Projects/Personal/ipa-store/credentials/.env}"
 }
 
-# Esporta nell'ambiente le variabili del file di cui sopra. 1 se non esiste.
-load_deploy_env() {
-  local file
-  file="$(deploy_env_path)"
-  [[ -f "$file" ]] || return 1
-  set -a
-  # shellcheck source=/dev/null
-  source "$file"
-  set +a
+# Carica dal file di cui sopra le chiavi richieste (tutte, se non se ne passa
+# nessuna) come variabili di shell del chiamante. Ritorna 1 se il file manca.
+#
+# Due scelte deliberate, entrambe sulla superficie di esposizione dei segreti:
+#
+#  1. Non `source`: il file viene letto riga per riga. Un `source` eseguirebbe
+#     qualunque cosa ci sia dentro (`$(...)`, backtick) con i privilegi di chi
+#     lancia il deploy, e un file di credenziali non è uno script.
+#  2. Le variabili NON sono esportate. Una password esportata finisce
+#     nell'ambiente di ogni processo figlio — xcodebuild, gli script delle pod,
+#     sentry-cli — per tutta la durata della build. Qui resta una variabile di
+#     shell del solo script chiamante; se un comando ha davvero bisogno di
+#     vederla, gliela si passa esplicitamente e solo a lui
+#     (`FOO="$FOO" comando`, o su stdin, che è meglio).
+#
+# Corollario per chi chiama: carica le chiavi nel punto in cui servono, non
+# all'inizio, e passa i nomi — `load_deploy_env IPA_STORE_EMAIL IPA_STORE_PASSWORD`.
+load_deploy_env() { # $... = chiavi da caricare (default: tutte)
+  local _dev_file _dev_line _dev_key _dev_val _dev_arg _dev_wanted
+  _dev_file="$(deploy_env_path)"
+  [[ -f "$_dev_file" ]] || return 1
+  while IFS= read -r _dev_line || [[ -n "$_dev_line" ]]; do
+    _dev_line="${_dev_line#"${_dev_line%%[![:space:]]*}"}"   # trim a sinistra
+    [[ -z "$_dev_line" || "$_dev_line" == \#* ]] && continue
+    [[ "$_dev_line" == *=* ]] || continue
+    _dev_key="${_dev_line%%=*}"
+    _dev_val="${_dev_line#*=}"
+    _dev_key="${_dev_key#export }"
+    _dev_key="${_dev_key%"${_dev_key##*[![:space:]]}"}"
+    [[ "$_dev_key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    if [[ $# -gt 0 ]]; then
+      _dev_wanted=false
+      for _dev_arg in "$@"; do
+        [[ "$_dev_arg" == "$_dev_key" ]] && { _dev_wanted=true; break; }
+      done
+      [[ "$_dev_wanted" == true ]] || continue
+    fi
+    _dev_val="${_dev_val#"${_dev_val%%[![:space:]]*}"}"
+    _dev_val="${_dev_val%"${_dev_val##*[![:space:]]}"}"
+    if [[ ${#_dev_val} -ge 2 && ( "$_dev_val" == \"*\" || "$_dev_val" == \'*\' ) ]]; then
+      _dev_val="${_dev_val:1:${#_dev_val}-2}"
+    fi
+    printf -v "$_dev_key" '%s' "$_dev_val"
+  done < "$_dev_file"
 }
+
+# Stampa il valore di una sola chiave, senza lasciare nulla nell'ambiente del
+# chiamante (la lettura avviene in una subshell). 1 = file assente,
+# 2 = chiave assente: un valore vuoto e una chiave che non c'è sono due cose
+# diverse, e il chiamante deve poterle distinguere.
+deploy_env_value() { # $1 = KEY
+  local _dev_name="$1" _dev_out _dev_rc
+  _dev_out=$(
+    load_deploy_env "$_dev_name" || exit 1
+    _dev_k="$_dev_name"
+    [[ -n "${!_dev_k+impostata}" ]] || exit 2
+    printf '%s' "${!_dev_k}"
+  )
+  _dev_rc=$?
+  [[ $_dev_rc -eq 0 ]] || return $_dev_rc
+  printf '%s' "$_dev_out"
+}
+
 
 # ------------------------------------------------ profili di provisioning
 # UDID provisionati, uno per riga. Nessun output se la chiave manca.
@@ -2255,7 +2376,14 @@ Nel preflight, subito dopo il controllo di `$ENV_APP` (righe 65-71), aggiungi:
 ```bash
 # Configurazione che non può stare nel repo: URL dello store OTA, credenziali,
 # UDID dei device registrati sul portale Apple.
-if load_deploy_env; then
+#
+# Qui il preflight legge UNA chiave sola, KITE_WATCH_UDID, che è l'unica che
+# serve prima della build. Le credenziali dello store restano sul disco fino
+# alla sezione di upload: caricarle adesso significherebbe tenere
+# IPA_STORE_PASSWORD viva per tutta la durata di `flutter build ipa` — venti
+# minuti di xcodebuild, script delle pod e sentry-cli — invece dei pochi
+# secondi della POST di login.
+if [[ -f "$(deploy_env_path)" ]]; then
   ok "config di deploy: $(deploy_env_path)"
 elif $DO_UPLOAD; then
   die "Config di deploy non trovata in $(deploy_env_path).
@@ -2265,7 +2393,10 @@ else
   printf '    ⚠︎ %s\n' "config di deploy assente ($(deploy_env_path)): serve comunque KITE_WATCH_UDID"
 fi
 
-WATCH_UDID="${KITE_WATCH_UDID:-}"
+# Il file vince sull'ambiente, come faceva il `source` di prima; se il file non
+# c'è (o non ha la chiave) resta valido un KITE_WATCH_UDID passato a mano.
+WATCH_UDID="$(deploy_env_value KITE_WATCH_UDID || true)"
+[[ -n "$WATCH_UDID" ]] || WATCH_UDID="${KITE_WATCH_UDID:-}"
 [[ -n "$WATCH_UDID" ]] || die "KITE_WATCH_UDID non impostato.
    È l'UDID dell'Apple Watch, il device che il preflight deve cercare nei due profili Ad Hoc:
    se manca dal profilo, l'IPA si installa sull'iPhone e la watch app non compare mai sul
@@ -2337,16 +2468,28 @@ for b in "$BUNDLE_ID" "$WATCH_BUNDLE_ID"; do
 done
 ```
 
-Nella sezione upload (righe 184-190) le credenziali sono già in ambiente: resta solo da pretenderle.
+Nella sezione upload (righe 184-190) si leggono le credenziali — qui e non prima, e si cancellano appena il cookie di sessione esiste.
 
 ```bash
 say "Upload su IPA Store (app id $APP_ID)"
+# Solo ora le credenziali lasciano il disco, e come variabili di shell non
+# esportate: non entrano nell'ambiente di curl né di nessun altro figlio.
+load_deploy_env IPA_STORE_URL IPA_STORE_EMAIL IPA_STORE_PASSWORD \
+  || die "Config di deploy non leggibile: $(deploy_env_path)"
 [[ -n "${IPA_STORE_URL:-}" && -n "${IPA_STORE_EMAIL:-}" && -n "${IPA_STORE_PASSWORD:-}" ]] \
   || die "IPA_STORE_URL, IPA_STORE_EMAIL o IPA_STORE_PASSWORD mancanti in $(deploy_env_path)"
 IPA_STORE_URL="${IPA_STORE_URL%/}"
 ```
 
-E il messaggio finale (righe 229-231) resta identico: `$IPA_STORE_URL` ora viene dall'ambiente.
+E subito dopo la POST di login, prima di controllarne l'esito:
+
+```bash
+# La sessione ora vive nel cookie: le credenziali non servono più a nessuno,
+# e il resto dello script (upload, bump, git) gira senza averle in memoria.
+unset IPA_STORE_EMAIL IPA_STORE_PASSWORD
+```
+
+E il messaggio finale (righe 229-231) resta identico: `$IPA_STORE_URL` è una variabile dello script.
 
 In `DEPLOY.md`, la tabella Coordinate (righe 6-19) diventa:
 
@@ -3053,7 +3196,8 @@ grep -q 'ITSAppUsesNonExemptEncryption' ios/Runner/Info.plist \
 
 # La chiave serve anche con --validate-only: altool la richiede per
 # entrambe le operazioni.
-load_deploy_env || die "Config di deploy non trovata in $(deploy_env_path)"
+load_deploy_env ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH \
+  || die "Config di deploy non trovata in $(deploy_env_path)"
 [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" ]] \
   || die "ASC_KEY_ID / ASC_ISSUER_ID mancanti in $(deploy_env_path).
    Si creano su App Store Connect → Users and Access → Integrations → App Store Connect API."

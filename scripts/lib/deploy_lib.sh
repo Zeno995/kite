@@ -15,15 +15,67 @@ deploy_env_path() {
   printf '%s' "${KITE_DEPLOY_ENV:-$HOME/Projects/Personal/ipa-store/credentials/.env}"
 }
 
-# Esporta nell'ambiente le variabili del file di cui sopra. 1 se non esiste.
-load_deploy_env() {
-  local file
-  file="$(deploy_env_path)"
-  [[ -f "$file" ]] || return 1
-  set -a
-  # shellcheck source=/dev/null
-  source "$file"
-  set +a
+# Carica dal file di cui sopra le chiavi richieste (tutte, se non se ne passa
+# nessuna) come variabili di shell del chiamante. Ritorna 1 se il file manca.
+#
+# Due scelte deliberate, entrambe sulla superficie di esposizione dei segreti:
+#
+#  1. Non `source`: il file viene letto riga per riga. Un `source` eseguirebbe
+#     qualunque cosa ci sia dentro (`$(...)`, backtick) con i privilegi di chi
+#     lancia il deploy, e un file di credenziali non è uno script.
+#  2. Le variabili NON sono esportate. Una password esportata finisce
+#     nell'ambiente di ogni processo figlio — xcodebuild, gli script delle pod,
+#     sentry-cli — per tutta la durata della build. Qui resta una variabile di
+#     shell del solo script chiamante; se un comando ha davvero bisogno di
+#     vederla, gliela si passa esplicitamente e solo a lui
+#     (`FOO="$FOO" comando`, o su stdin, che è meglio).
+#
+# Corollario per chi chiama: carica le chiavi nel punto in cui servono, non
+# all'inizio, e passa i nomi — `load_deploy_env IPA_STORE_EMAIL IPA_STORE_PASSWORD`.
+load_deploy_env() { # $... = chiavi da caricare (default: tutte)
+  local _dev_file _dev_line _dev_key _dev_val _dev_arg _dev_wanted
+  _dev_file="$(deploy_env_path)"
+  [[ -f "$_dev_file" ]] || return 1
+  while IFS= read -r _dev_line || [[ -n "$_dev_line" ]]; do
+    _dev_line="${_dev_line#"${_dev_line%%[![:space:]]*}"}"   # trim a sinistra
+    [[ -z "$_dev_line" || "$_dev_line" == \#* ]] && continue
+    [[ "$_dev_line" == *=* ]] || continue
+    _dev_key="${_dev_line%%=*}"
+    _dev_val="${_dev_line#*=}"
+    _dev_key="${_dev_key#export }"
+    _dev_key="${_dev_key%"${_dev_key##*[![:space:]]}"}"
+    [[ "$_dev_key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    if [[ $# -gt 0 ]]; then
+      _dev_wanted=false
+      for _dev_arg in "$@"; do
+        [[ "$_dev_arg" == "$_dev_key" ]] && { _dev_wanted=true; break; }
+      done
+      [[ "$_dev_wanted" == true ]] || continue
+    fi
+    _dev_val="${_dev_val#"${_dev_val%%[![:space:]]*}"}"
+    _dev_val="${_dev_val%"${_dev_val##*[![:space:]]}"}"
+    if [[ ${#_dev_val} -ge 2 && ( "$_dev_val" == \"*\" || "$_dev_val" == \'*\' ) ]]; then
+      _dev_val="${_dev_val:1:${#_dev_val}-2}"
+    fi
+    printf -v "$_dev_key" '%s' "$_dev_val"
+  done < "$_dev_file"
+}
+
+# Stampa il valore di una sola chiave, senza lasciare nulla nell'ambiente del
+# chiamante (la lettura avviene in una subshell). 1 = file assente,
+# 2 = chiave assente: un valore vuoto e una chiave che non c'è sono due cose
+# diverse, e il chiamante deve poterle distinguere.
+deploy_env_value() { # $1 = KEY
+  local _dev_name="$1" _dev_out _dev_rc
+  _dev_out=$(
+    load_deploy_env "$_dev_name" || exit 1
+    _dev_k="$_dev_name"
+    [[ -n "${!_dev_k+impostata}" ]] || exit 2
+    printf '%s' "${!_dev_k}"
+  )
+  _dev_rc=$?
+  [[ $_dev_rc -eq 0 ]] || return $_dev_rc
+  printf '%s' "$_dev_out"
 }
 
 # ------------------------------------------------ profili di provisioning

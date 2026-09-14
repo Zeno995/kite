@@ -275,6 +275,26 @@ void main() {
           reason: 'senza il watch nel profilo la watch app non compare, in silenzio');
     });
 
+    test('i segreti dello store non vivono nell\'ambiente della build', () {
+      // Il comando, non le due volte che i commenti lo citano.
+      final int build = RegExp(r'^flutter build ipa', multiLine: true)
+          .firstMatch(script)!
+          .start;
+      final String beforeBuild = script.substring(0, build);
+      expect(beforeBuild, contains('deploy_env_value KITE_WATCH_UDID'),
+          reason: 'del file credenziali il preflight ha bisogno di una chiave '
+              'sola: l\'UDID del watch');
+      expect(beforeBuild, isNot(contains('load_deploy_env')),
+          reason: 'caricare tutto il file nel preflight terrebbe '
+              'IPA_STORE_PASSWORD viva per i venti minuti di archive, '
+              'visibile a xcodebuild, alle pod e a sentry-cli');
+      expect(script.indexOf('load_deploy_env IPA_STORE'), greaterThan(build),
+          reason: 'le credenziali si leggono nella sezione di upload');
+      expect(script, contains('unset IPA_STORE_EMAIL IPA_STORE_PASSWORD'),
+          reason: 'dopo il login la sessione è nel cookie: le credenziali '
+              'non servono più al resto dello script');
+    });
+
     test('la libreria è sourcata, non copiata', () {
       expect(script, contains('scripts/lib/deploy_lib.sh'));
       expect(File('scripts/lib/deploy_lib.sh').existsSync(), isTrue);

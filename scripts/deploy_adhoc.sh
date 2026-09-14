@@ -83,7 +83,14 @@ ok "$ENV_APP presente"
 
 # Configurazione che non può stare nel repo: URL dello store OTA, credenziali,
 # UDID dei device registrati sul portale Apple.
-if load_deploy_env; then
+#
+# Qui il preflight legge UNA chiave sola, KITE_WATCH_UDID, che è l'unica che
+# serve prima della build. Le credenziali dello store restano sul disco fino
+# alla sezione di upload: caricarle adesso significherebbe tenere
+# IPA_STORE_PASSWORD viva per tutta la durata di `flutter build ipa` — venti
+# minuti di xcodebuild, script delle pod e sentry-cli — invece dei pochi
+# secondi della POST di login.
+if [[ -f "$(deploy_env_path)" ]]; then
   ok "config di deploy: $(deploy_env_path)"
 elif $DO_UPLOAD; then
   die "Config di deploy non trovata in $(deploy_env_path).
@@ -93,7 +100,10 @@ else
   printf '    ⚠︎ %s\n' "config di deploy assente ($(deploy_env_path)): serve comunque KITE_WATCH_UDID"
 fi
 
-WATCH_UDID="${KITE_WATCH_UDID:-}"
+# Il file vince sull'ambiente, come faceva il `source` di prima; se il file non
+# c'è (o non ha la chiave) resta valido un KITE_WATCH_UDID passato a mano.
+WATCH_UDID="$(deploy_env_value KITE_WATCH_UDID || true)"
+[[ -n "$WATCH_UDID" ]] || WATCH_UDID="${KITE_WATCH_UDID:-}"
 [[ -n "$WATCH_UDID" ]] || die "KITE_WATCH_UDID non impostato.
    È l'UDID dell'Apple Watch, il device che il preflight deve cercare nei due profili Ad Hoc:
    se manca dal profilo, l'IPA si installa sull'iPhone e la watch app non compare mai sul
@@ -284,6 +294,10 @@ fi
 
 # ------------------------------------------------------------------ upload
 say "Upload su IPA Store (app id $APP_ID)"
+# Solo ora le credenziali lasciano il disco, e come variabili di shell non
+# esportate: non entrano nell'ambiente di curl né di nessun altro figlio.
+load_deploy_env IPA_STORE_URL IPA_STORE_EMAIL IPA_STORE_PASSWORD \
+  || die "Config di deploy non leggibile: $(deploy_env_path)"
 [[ -n "${IPA_STORE_URL:-}" && -n "${IPA_STORE_EMAIL:-}" && -n "${IPA_STORE_PASSWORD:-}" ]] \
   || die "IPA_STORE_URL, IPA_STORE_EMAIL o IPA_STORE_PASSWORD mancanti in $(deploy_env_path)"
 IPA_STORE_URL="${IPA_STORE_URL%/}"
@@ -299,6 +313,9 @@ CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$IPA_STORE_URL/api/auth/l
 {"email":"$IPA_STORE_EMAIL","password":"$IPA_STORE_PASSWORD"}
 JSON
 )
+# La sessione ora vive nel cookie: le credenziali non servono più a nessuno,
+# e il resto dello script (upload, bump, git) gira senza averle in memoria.
+unset IPA_STORE_EMAIL IPA_STORE_PASSWORD
 [[ "$CODE" == "200" ]] || die "Login all'IPA Store fallito (HTTP $CODE)"
 ok "autenticato"
 

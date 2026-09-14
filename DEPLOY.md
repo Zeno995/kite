@@ -16,7 +16,7 @@ la watch app: viaggia dentro l'IPA dell'iPhone e arriva sul polso da sola.
 | IPA Store | URL nel file credenziali (`IPA_STORE_URL`) |
 | App ID sullo store | _da assegnare alla creazione_ |
 | File credenziali | `~/Projects/Personal/ipa-store/credentials/.env`, oppure il percorso in `KITE_DEPLOY_ENV` |
-| Chiavi richieste | `IPA_STORE_URL`, `IPA_STORE_EMAIL`, `IPA_STORE_PASSWORD`, `KITE_WATCH_UDID` |
+| Chiavi richieste | `IPA_STORE_URL`, `IPA_STORE_EMAIL`, `IPA_STORE_PASSWORD` (lette solo all'upload), `KITE_WATCH_UDID` (letta nel preflight) |
 | Profili Ad Hoc | _da creare, vedi sotto_ |
 | Scadenza profili | 12 mesi — la controlla il preflight, non serve annotarla |
 
@@ -163,7 +163,11 @@ Prima di ogni build, in ordine:
 - **`.env.app` con `SUPABASE_URL` e `SUPABASE_ANON_KEY`** — senza, l'app si
   installa e si apre lo stesso ma resta offline-only: niente login, niente
   feed, niente sync, e nessun errore visibile
-- **config di deploy** leggibile (`IPA_STORE_URL`, credenziali, `KITE_WATCH_UDID`)
+- **config di deploy** leggibile, e da essa la sola chiave `KITE_WATCH_UDID`:
+  le `IPA_STORE_*` si leggono più tardi, nella sezione di upload, e si
+  cancellano subito dopo il login. Caricarle qui terrebbe
+  `IPA_STORE_PASSWORD` nell'ambiente per tutti i venti minuti di archive,
+  a disposizione di xcodebuild, degli script delle pod e di `sentry-cli`
 - **certificato di distribuzione** nel keychain
 - **entrambi i profili Ad Hoc** installati, con `get-task-allow = false`,
   **non scaduti** (avviso sotto i 21 giorni) e con **l'UDID dell'Apple Watch
