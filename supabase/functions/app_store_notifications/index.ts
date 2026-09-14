@@ -11,7 +11,12 @@
 // qualunque altro = riprova (fino a 5 tentativi in 3 giorni). Per questo un
 // abbonamento non ancora noto risponde 503 e non 200: è quasi sempre la
 // corsa fra la notifica SUBSCRIBED e la chiamata del client a
-// `verify_purchase`, e al tentativo successivo la riga esisterà.
+// `verify_purchase`, e al tentativo successivo la riga esisterà. Per lo stesso
+// motivo una verifica NON CONCLUSA (OCSP Apple irraggiungibile) risponde
+// `502 apple_unavailable` e non `401 invalid_signature`: per Apple i due sono
+// lo stesso retry, ma il 401 accuserebbe la firma di un guasto che è di Apple
+// — e chi legge i log dovrebbe indovinare. Stessa distinzione di
+// `verify_purchase` (E10.12), stessa funzione di classificazione.
 //
 // ORDINE DI DEPLOY — vincolo duro, in entrambe le direzioni.
 // Questa function chiama `public.upsert_entitlement` con **undici** argomenti:
@@ -34,12 +39,14 @@ import { Buffer } from 'node:buffer';
 import {
   Environment,
   SignedDataVerifier,
+  VerificationException,
+  VerificationStatus,
   type JWSRenewalInfoDecodedPayload,
   type JWSTransactionDecodedPayload,
   type ResponseBodyV2DecodedPayload,
 } from '@apple/app-store-server-library';
 import { APPLE_ROOT_CERTS_B64 } from '../verify_purchase/apple_root_certs.ts';
-import { type AppleTransaction } from '../verify_purchase/lib.ts';
+import { classifyVerificationError, type AppleTransaction } from '../verify_purchase/lib.ts';
 import {
   entitlementFromNotification,
   isEntitlementAffecting,
@@ -56,6 +63,56 @@ function jsonResponse(body: unknown, status: number): Response {
 }
 
 const rootCerts: Buffer[] = APPLE_ROOT_CERTS_B64.map((b64) => Buffer.from(b64, 'base64'));
+
+/// `String(e)` su una `VerificationException` dà solo "Error": il motivo vero
+/// sta in `status`, l'unico campo che distingue una firma falsa da un bundle id
+/// sbagliato o da un OCSP Apple irraggiungibile. È il log che si legge quando
+/// il *Request a Test Notification* di App Store Connect non va a buon fine.
+///
+/// Il campo è letto attraverso il tipo della libreria, non attraverso un
+/// `{ status?: unknown }` scritto a mano: se una versione futura di
+/// `@apple/app-store-server-library` rinominasse `status`, `deno check` fallisce
+/// QUI: senza il tipo, il log degraderebbe in silenzio a `undefined` proprio nel
+/// ramo diagnostico che serve a chiudere il passo [UTENTE].
+export function verificationStatusOf(e: unknown): VerificationStatus | undefined {
+  if (e instanceof VerificationException) return e.status;
+  // Fallback per l'eccezione che non supera `instanceof` (copia diversa del
+  // modulo dopo un bundling, errore ri-lanciato): il campo resta quello, e
+  // resta tipato.
+  const status = (e as Partial<VerificationException> | null | undefined)?.status;
+  return typeof status === 'number' ? status : undefined;
+}
+
+/// Risposta dei due rami di verifica firma. `classifyVerificationError` è la
+/// stessa di `verify_purchase`: `RETRYABLE_VERIFICATION_FAILURE` (o un errore
+/// di rete sfuggito alla libreria) significa "non ho potuto verificare", non
+/// "non è autentica".
+///
+/// `export` (insieme a `verificationStatusOf`) perché il ramo ritentabile non
+/// è raggiungibile da fuori con una richiesta HTTP: servirebbe una notifica
+/// davvero firmata da Apple *e* un guasto OCSP in corso. Esportarlo permette di
+/// provarlo chiamandolo con una `VerificationException` vera, senza simulare
+/// la libreria.
+export function verificationFailure(
+  e: unknown,
+  message: string,
+  context: Record<string, unknown>,
+): Response {
+  const status = verificationStatusOf(e);
+  if (
+    classifyVerificationError(e, VerificationStatus.RETRYABLE_VERIFICATION_FAILURE) ===
+      'apple_unavailable'
+  ) {
+    console.error('app_store_notifications: verifica non conclusa, Apple non raggiungibile', {
+      ...context,
+      status,
+      error: String(e),
+    });
+    return jsonResponse({ error: 'apple_unavailable' }, 502);
+  }
+  console.error(message, { ...context, status, error: String(e) });
+  return jsonResponse({ error: 'invalid_signature' }, 401);
+}
 
 function verifierFor(environment: 'Sandbox' | 'Production', bundleId: string, appAppleId?: number) {
   return new SignedDataVerifier(
@@ -135,17 +192,7 @@ Deno.serve(async (req: Request) => {
   try {
     payload = await verifier.verifyAndDecodeNotification(signedPayload);
   } catch (e) {
-    // `String(e)` su una VerificationException dà solo "Error": il motivo vero
-    // sta in `status` (VerificationStatus), l'unico campo che distingue una
-    // firma falsa da un bundle id sbagliato o da un OCSP Apple irraggiungibile.
-    // È il log che si legge quando il *Request a Test Notification* di App
-    // Store Connect non va a buon fine; stessa forma di `verify_purchase`.
-    console.error('app_store_notifications: notifica rifiutata', {
-      environment,
-      status: (e as { status?: unknown } | null)?.status,
-      error: String(e),
-    });
-    return jsonResponse({ error: 'invalid_signature' }, 401);
+    return verificationFailure(e, 'app_store_notifications: notifica rifiutata', { environment });
   }
 
   const envelope: AppleNotificationEnvelope = {
@@ -165,7 +212,9 @@ Deno.serve(async (req: Request) => {
 
   // Decodifichiamo la transazione (se c'è) prima del claim: serve
   // `originalTransactionId` per il log, ed è comunque una verifica di firma
-  // che deve fallire in 401, non in 500.
+  // che deve fallire in 401/502, non in 500. Entrambi i rami di verifica stanno
+  // PRIMA del claim: un 502 non lascia quindi traccia della notifica, e la
+  // riconsegna di Apple la ritrova intatta.
   const signedTx = payload.data?.signedTransactionInfo;
   const signedRenewal = payload.data?.signedRenewalInfo;
   let decodedTx: JWSTransactionDecodedPayload | null = null;
@@ -178,12 +227,10 @@ Deno.serve(async (req: Request) => {
       decodedRenewal = await verifier.verifyAndDecodeRenewalInfo(signedRenewal);
     }
   } catch (e) {
-    console.error('app_store_notifications: payload interno rifiutato', {
+    return verificationFailure(e, 'app_store_notifications: payload interno rifiutato', {
+      environment,
       notificationType: envelope.notificationType,
-      status: (e as { status?: unknown } | null)?.status,
-      error: String(e),
     });
-    return jsonResponse({ error: 'invalid_signature' }, 401);
   }
 
   const originalTransactionId =

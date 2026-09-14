@@ -74,15 +74,34 @@ select f.sig || case when to_regprocedure(f.sig) is null
     or not has_function_privilege('service_role', to_regprocedure(f.sig), 'EXECUTE');
 "
 
-missing="$("$repo_root/tool/db.sh" psql -X -q -t -A -v ON_ERROR_STOP=1 \
-  -c "$tables_sql" -c "$functions_sql")"
+# La query va eseguita dentro un `if`, non in un'assegnazione nuda: con
+# `set -e` un `tool/db.sh` che fallisce (.env assente, DB irraggiungibile,
+# password sbagliata) interromperebbe lo script QUI, stampando l'errore grezzo
+# di psql e saltando il blocco riassuntivo in fondo. L'esito sarebbe comunque
+# fail-closed — exit != 0, quindi il `&& supabase functions deploy` non parte —
+# ma chi legge non vedrebbe la riga che conta, «non deployare». Così invece il
+# database irraggiungibile è un ✗ come gli altri, con la ragione sotto.
+db_stderr="$(mktemp)"
+trap 'rm -f "$db_stderr"' EXIT
+db_unreachable=0
+
+if ! missing="$("$repo_root/tool/db.sh" psql -X -q -t -A -v ON_ERROR_STOP=1 \
+  -c "$tables_sql" -c "$functions_sql" 2>"$db_stderr")"; then
+  db_unreachable=1
+  missing=""
+  say_missing "database non interrogabile: lo schema non è stato verificato"
+  while IFS= read -r row; do
+    [[ -z "$row" ]] && continue
+    printf '      %s\n' "$row" >&2
+  done <"$db_stderr"
+fi
 
 if [[ -n "$missing" ]]; then
   while IFS= read -r row; do
     [[ -z "$row" ]] && continue
     say_missing "$row"
   done <<<"$missing"
-else
+elif [[ "$db_unreachable" -eq 0 ]]; then
   echo "  ✓ tabella di log, funzioni di idempotenza e upsert_entitlement a 11 argomenti"
 fi
 
@@ -129,6 +148,10 @@ app_store_notifications preflight: FALLITO — non deployare.
   poi rilanciare. Deployare adesso significa 500 su ogni notifica Apple.
 - Se mancano i secret, servono prima della scheda app su App Store Connect:
   APP_STORE_APP_APPLE_ID è l'id numerico che compare lì.
+- Se il database non è interrogabile, il preflight non ha potuto dire NULLA
+  sullo schema: controllare `.env` (SUPABASE_PROJECT_REF, SUPABASE_DB_PASSWORD)
+  e la raggiungibilità del pooler, poi rilanciare. Un errore di lettura non è
+  un via libera.
 EOF
   exit 1
 fi

@@ -398,7 +398,10 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 Il punto 4 deve stampare **401**. Se stampasse `200`, la firma non verrebbe
 verificata e chiunque potrebbe regalarsi il premium con un POST. Se stampasse
 `500`, manca un secret (il log della function dice quale) — e in quello stato
-non si passa al punto 5.
+non si passa al punto 5. Se stampasse `502 apple_unavailable`, la firma non è
+stata smentita ma **non è stato possibile verificarla** (OCSP Apple
+irraggiungibile o in errore): non è un guasto nostro, si riprova più tardi —
+per Apple qualunque non-2xx è comunque un retry.
 
 5. App Store Connect → *App → General → App Information → App Store Server
    Notifications*: **Version 2**, e lo stesso indirizzo
@@ -408,9 +411,11 @@ non si passa al punto 5.
    `notificationType=TEST` e la risposta deve essere `200 {"status":"ignored"}`.
 
 Se il test fallisce, la riga di log da leggere è
-`app_store_notifications: notifica rifiutata`: il campo `status` è il
-`VerificationStatus` della libreria Apple ed è l'unico che distingue una firma
-non valida da un bundle id sbagliato o da un OCSP Apple irraggiungibile.
+`app_store_notifications: notifica rifiutata` (oppure
+`app_store_notifications: verifica non conclusa, Apple non raggiungibile` per il
+ramo 502): il campo `status` è il `VerificationStatus` della libreria Apple —
+`1` firma non valida, `3` bundle id o app id sbagliato, `4` ambiente sbagliato,
+`6` certificato non riconducibile alle root Apple, `2` verifica non conclusa.
 
 `verify_jwt = false` in `supabase/config.toml` è voluto e non va cambiato: a
 chiamare è Apple, che non ha alcun JWT Supabase. L'autenticità viene dalla
