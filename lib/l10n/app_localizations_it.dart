@@ -414,8 +414,15 @@ class AppLocalizationsIt extends AppLocalizations {
   String get onboardingSportBothCaption => 'SCEGLI A OGNI SESSIONE SUL WATCH';
 
   @override
+  String get onboardingSportBothCaptionNoWatch => 'SCEGLI A OGNI SESSIONE';
+
+  @override
   String get onboardingSportFootnote =>
       'Funziona con il solo Apple Watch.\nNessun sensore da comprare.';
+
+  @override
+  String get onboardingSportFootnoteNoWatch =>
+      'Le sessioni le registra l\'app Kite su Apple Watch.\nQui le vedi, insieme al feed e alle previsioni.';
 
   @override
   String get onboardingLevelTitle => 'A che punto sei?';
@@ -466,6 +473,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get onboardingPermissionsTitle => 'Due permessi, chiesti sul Watch';
 
   @override
+  String get onboardingPermissionsTitleNoWatch =>
+      'Qui non c\'è niente da autorizzare';
+
+  @override
   String get onboardingPermissionsNameHint => 'Il tuo nome (facoltativo)';
 
   @override
@@ -481,6 +492,14 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get onboardingPermissionsHealthBody =>
       'Necessario: ogni sessione è un allenamento Health, ed è ciò che tiene vivo il GPS in background. Battito e calorie finiscono in Health. Il Watch lo chiede alla prima sessione.';
+
+  @override
+  String get onboardingPermissionsNoWatchCardTitle =>
+      'Questo telefono non registra';
+
+  @override
+  String get onboardingPermissionsNoWatchCardBody =>
+      'Niente posizione, niente dati salute, nessuna richiesta. Le sessioni arrivano dall\'app Kite su Apple Watch. Qui funzionano feed, classifiche, previsioni del tuo spot e attrezzatura.';
 
   @override
   String get onboardingPermissionsFinish => 'Inizia a navigare';
@@ -1822,7 +1841,7 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get profileAccountLinked => 'Account Apple collegato';
+  String get profileAccountLinked => 'Account collegato';
 
   @override
   String get profileGuestCaption => 'OSPITE';

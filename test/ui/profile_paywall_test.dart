@@ -21,6 +21,7 @@ import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/data/sync/outbox_dao.dart';
 import 'package:kite/l10n/app_localizations.dart';
+import 'package:kite/platform/host_platform.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
@@ -362,6 +363,10 @@ Widget _profileApp(
     overrides: [
       preferencesProvider.overrideWithValue(prefs),
       kiteDbProvider.overrideWithValue(db),
+      // In un widget test `defaultTargetPlatform` è sempre
+      // TargetPlatform.android (foundation/platform.dart): senza questo
+      // default ogni test di questo file leggerebbe la copy Android.
+      hostPlatformProvider.overrideWithValue(KiteHostPlatform.ios),
       ...extraOverrides,
     ],
   );
@@ -1635,6 +1640,22 @@ void main() {
         expect(prefs.locale, isNull);
         await _settle(tester);
       });
+    });
+
+    testWidgets('su Android non c\'è la riga Watch app e l\'account non è "Apple" (N214)',
+        (tester) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(_profileApp(prefs, db, extraOverrides: [
+        hostPlatformProvider.overrideWithValue(KiteHostPlatform.android),
+      ]));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Watch app'), findsNothing,
+          reason: 'una riga che può solo dire "—" è rumore dove il Watch '
+              'non c\'entra');
+      expect(find.textContaining('Apple'), findsNothing);
+      await _settle(tester);
     });
   });
 

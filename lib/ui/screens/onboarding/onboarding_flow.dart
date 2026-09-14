@@ -23,6 +23,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../data/providers.dart';
+import '../../../platform/host_platform.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../shell/router.dart';
 import 'step1_sport.dart';
@@ -83,9 +84,13 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   @override
   Widget build(BuildContext context) {
     final colors = context.kiteColors;
+    // Una sola lettura per l'intero flusso: gli step restano StatelessWidget
+    // e un test li pompa nelle due varianti senza ProviderScope (N214).
+    final bool hasWatch = ref.watch(hostPlatformProvider).isIos;
     final Widget step = switch (_step) {
       1 => SportStep(
         colors: colors,
+        hasWatch: hasWatch,
         selectedSport: _sport,
         onSelect: (String v) => setState(() => _sport = v),
         onContinue: _next,
@@ -114,6 +119,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
       ),
       _ => PermissionsStep(
         colors: colors,
+        hasWatch: hasWatch,
         displayName: _displayName,
         onDisplayNameChanged: (String v) => _displayName = v,
         onFinish: _finish,

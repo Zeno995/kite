@@ -656,11 +656,23 @@ abstract class AppLocalizations {
   /// **'PICK PER SESSION ON THE WATCH'**
   String get onboardingSportBothCaption;
 
+  /// Caption of the 'Both' sport card where there is no Apple Watch to pick on. N214.
+  ///
+  /// In en, this message translates to:
+  /// **'PICK PER SESSION'**
+  String get onboardingSportBothCaptionNoWatch;
+
   /// No description provided for @onboardingSportFootnote.
   ///
   /// In en, this message translates to:
   /// **'Works with Apple Watch alone.\nNo extra sensor to buy.'**
   String get onboardingSportFootnote;
+
+  /// Step 1 footnote on platforms with no session source. N214.
+  ///
+  /// In en, this message translates to:
+  /// **'Sessions are recorded by the Kite app on Apple Watch.\nThis phone shows them, with the feed and the forecast.'**
+  String get onboardingSportFootnoteNoWatch;
 
   /// No description provided for @onboardingLevelTitle.
   ///
@@ -746,6 +758,12 @@ abstract class AppLocalizations {
   /// **'Two permissions, asked on the Watch'**
   String get onboardingPermissionsTitle;
 
+  /// Step 4 heading on platforms that record nothing. N214.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to allow here'**
+  String get onboardingPermissionsTitleNoWatch;
+
   /// No description provided for @onboardingPermissionsNameHint.
   ///
   /// In en, this message translates to:
@@ -775,6 +793,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Required: every session runs as a Health workout, which is what keeps GPS alive in the background. Heart rate and calories are saved to Health. The Watch asks at your first session.'**
   String get onboardingPermissionsHealthBody;
+
+  /// Step 4 info card title on platforms with no session source. N214.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone doesn\'t record'**
+  String get onboardingPermissionsNoWatchCardTitle;
+
+  /// Step 4 info card body on platforms with no session source. N214.
+  ///
+  /// In en, this message translates to:
+  /// **'No location, no health data, nothing asked. Sessions come from the Kite app on Apple Watch. What works here: the feed, the leaderboards, your spot\'s forecast and your gear.'**
+  String get onboardingPermissionsNoWatchCardBody;
 
   /// No description provided for @onboardingPermissionsFinish.
   ///
@@ -3057,7 +3087,7 @@ abstract class AppLocalizations {
   /// No description provided for @profileAccountLinked.
   ///
   /// In en, this message translates to:
-  /// **'Apple account linked'**
+  /// **'Account linked'**
   String get profileAccountLinked;
 
   /// No description provided for @profileGuestCaption.

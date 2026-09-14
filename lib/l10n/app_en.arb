@@ -330,7 +330,15 @@
   "onboardingSportKiteCaption": "JUMP HEIGHT · AIRTIME · SPEED",
   "onboardingSportBoth": "Both",
   "onboardingSportBothCaption": "PICK PER SESSION ON THE WATCH",
+  "onboardingSportBothCaptionNoWatch": "PICK PER SESSION",
+  "@onboardingSportBothCaptionNoWatch": {
+    "description": "Caption of the 'Both' sport card where there is no Apple Watch to pick on. N214."
+  },
   "onboardingSportFootnote": "Works with Apple Watch alone.\nNo extra sensor to buy.",
+  "onboardingSportFootnoteNoWatch": "Sessions are recorded by the Kite app on Apple Watch.\nThis phone shows them, with the feed and the forecast.",
+  "@onboardingSportFootnoteNoWatch": {
+    "description": "Step 1 footnote on platforms with no session source. N214."
+  },
   "onboardingLevelTitle": "Where are you now?",
   "onboardingLevelSubtitle": "Only used to calibrate Coach advice. It never gates a metric.",
   "onboardingLevelLearning": "Learning",
@@ -345,11 +353,23 @@
   "onboardingSpotSetHome": "Set as home spot",
   "onboardingSpotContinueWithout": "Continue without one",
   "onboardingPermissionsTitle": "Two permissions, asked on the Watch",
+  "onboardingPermissionsTitleNoWatch": "Nothing to allow here",
+  "@onboardingPermissionsTitleNoWatch": {
+    "description": "Step 4 heading on platforms that record nothing. N214."
+  },
   "onboardingPermissionsNameHint": "Your name (optional)",
   "onboardingPermissionsLocationTitle": "Location",
   "onboardingPermissionsLocationBody": "The Watch asks for it at your first session start. It records your track on the Watch itself — the phone can stay in the van.",
   "onboardingPermissionsHealthTitle": "Apple Health",
   "onboardingPermissionsHealthBody": "Required: every session runs as a Health workout, which is what keeps GPS alive in the background. Heart rate and calories are saved to Health. The Watch asks at your first session.",
+  "onboardingPermissionsNoWatchCardTitle": "This phone doesn't record",
+  "@onboardingPermissionsNoWatchCardTitle": {
+    "description": "Step 4 info card title on platforms with no session source. N214."
+  },
+  "onboardingPermissionsNoWatchCardBody": "No location, no health data, nothing asked. Sessions come from the Kite app on Apple Watch. What works here: the feed, the leaderboards, your spot's forecast and your gear.",
+  "@onboardingPermissionsNoWatchCardBody": {
+    "description": "Step 4 info card body on platforms with no session source. N214."
+  },
   "onboardingPermissionsFinish": "Start riding",
   "onboardingReliabilityNote": "Sessions record on-device and sync later. Airplane mode, dead phone, no signal — you don't lose a session.",
   "spotPickerTitle": "Pick a spot",
@@ -1356,7 +1376,7 @@
       }
     }
   },
-  "profileAccountLinked": "Apple account linked",
+  "profileAccountLinked": "Account linked",
   "profileGuestCaption": "GUEST",
   "profileCommunityLinked": "Community connected",
   "profileSignInExplainer": "Sign in to publish and follow other riders",

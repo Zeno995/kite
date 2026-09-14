@@ -8,6 +8,7 @@ import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/l10n/app_localizations.dart';
+import 'package:kite/platform/host_platform.dart';
 import 'package:kite/ui/foundation/widgets/kite_toggle.dart';
 import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -87,6 +88,10 @@ Widget _appWith(KitePreferences prefs, KiteDb db, {List<Override> extraOverrides
     overrides: [
       preferencesProvider.overrideWithValue(prefs),
       kiteDbProvider.overrideWithValue(db),
+      // In un widget test `defaultTargetPlatform` è sempre
+      // TargetPlatform.android (foundation/platform.dart): senza questo
+      // default ogni test di questo file leggerebbe la copy Android.
+      hostPlatformProvider.overrideWithValue(KiteHostPlatform.ios),
       ...extraOverrides,
     ],
     child: Consumer(
@@ -737,6 +742,33 @@ void main() {
     expect(find.bySemanticsLabel('Step 4 of 4'), findsOneWidget);
 
     handle.dispose();
+    await _settle(tester);
+  });
+
+  testWidgets('su Android il flusso arriva in fondo senza nominare Watch né Health (N214)',
+      (tester) async {
+    final KitePreferences prefs = await _freshPrefs();
+    await tester.pumpWidget(_appWith(prefs, _freshDb(), extraOverrides: [
+      hostPlatformProvider.overrideWithValue(KiteHostPlatform.android),
+    ]));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('ON THE WATCH'), findsNothing);
+
+    await tester.tap(find.text(_en.onboardingContinue.toUpperCase())); // 1 -> 2
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_en.onboardingSkipCaption)); // 2 -> 3
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_en.onboardingSkipCaption)); // 3 -> 4
+    await tester.pumpAndSettle();
+
+    expect(find.text(_en.onboardingPermissionsTitleNoWatch), findsOneWidget);
+    expect(find.textContaining('Apple Health'), findsNothing);
+
+    await tester.ensureVisible(find.text(_en.onboardingPermissionsFinish.toUpperCase()));
+    await tester.tap(find.text(_en.onboardingPermissionsFinish.toUpperCase()));
+    await tester.pumpAndSettle();
+    expect(prefs.onboardingDone, isTrue);
     await _settle(tester);
   });
 }

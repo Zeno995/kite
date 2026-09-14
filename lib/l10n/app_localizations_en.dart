@@ -398,8 +398,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingSportBothCaption => 'PICK PER SESSION ON THE WATCH';
 
   @override
+  String get onboardingSportBothCaptionNoWatch => 'PICK PER SESSION';
+
+  @override
   String get onboardingSportFootnote =>
       'Works with Apple Watch alone.\nNo extra sensor to buy.';
+
+  @override
+  String get onboardingSportFootnoteNoWatch =>
+      'Sessions are recorded by the Kite app on Apple Watch.\nThis phone shows them, with the feed and the forecast.';
 
   @override
   String get onboardingLevelTitle => 'Where are you now?';
@@ -451,6 +458,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Two permissions, asked on the Watch';
 
   @override
+  String get onboardingPermissionsTitleNoWatch => 'Nothing to allow here';
+
+  @override
   String get onboardingPermissionsNameHint => 'Your name (optional)';
 
   @override
@@ -466,6 +476,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get onboardingPermissionsHealthBody =>
       'Required: every session runs as a Health workout, which is what keeps GPS alive in the background. Heart rate and calories are saved to Health. The Watch asks at your first session.';
+
+  @override
+  String get onboardingPermissionsNoWatchCardTitle =>
+      'This phone doesn\'t record';
+
+  @override
+  String get onboardingPermissionsNoWatchCardBody =>
+      'No location, no health data, nothing asked. Sessions come from the Kite app on Apple Watch. What works here: the feed, the leaderboards, your spot\'s forecast and your gear.';
 
   @override
   String get onboardingPermissionsFinish => 'Start riding';
@@ -1799,7 +1817,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get profileAccountLinked => 'Apple account linked';
+  String get profileAccountLinked => 'Account linked';
 
   @override
   String get profileGuestCaption => 'GUEST';

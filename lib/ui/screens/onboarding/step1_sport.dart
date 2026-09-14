@@ -18,12 +18,17 @@ class SportStep extends StatelessWidget {
   const SportStep({
     super.key,
     required this.colors,
+    required this.hasWatch,
     required this.selectedSport,
     required this.onSelect,
     required this.onContinue,
   });
 
   final KiteColors colors;
+
+  /// `false` dove non esiste una sorgente di sessioni (N209/N214): la copy
+  /// non può promettere un Apple Watch che l'utente non userà.
+  final bool hasWatch;
   final String selectedSport;
   final ValueChanged<String> onSelect;
   final VoidCallback onContinue;
@@ -114,7 +119,9 @@ class SportStep extends StatelessWidget {
               ],
             ),
             title: l10n.onboardingSportBoth,
-            caption: l10n.onboardingSportBothCaption,
+            caption: hasWatch
+                ? l10n.onboardingSportBothCaption
+                : l10n.onboardingSportBothCaptionNoWatch,
             onTap: () => onSelect('both'),
           ),
         ],
@@ -128,7 +135,9 @@ class SportStep extends StatelessWidget {
           ),
           const SizedBox(height: KiteSpacing.s3 + 2),
           Text(
-            l10n.onboardingSportFootnote,
+            hasWatch
+                ? l10n.onboardingSportFootnote
+                : l10n.onboardingSportFootnoteNoWatch,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontFamily: 'IBMPlexMono',

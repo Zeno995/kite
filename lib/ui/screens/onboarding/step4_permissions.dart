@@ -1,12 +1,17 @@
 /// 1.4 Permissions — "reason before ask", riscritto per dire il vero
-/// (A70/N242): l'app iPhone non chiede alcun permesso di sistema. Le due
-/// autorizzazioni reali (CoreLocation when-in-use e HealthKit workout)
+/// (A70/N242): su iOS l'app iPhone non chiede alcun permesso di sistema. Le
+/// due autorizzazioni reali (CoreLocation when-in-use e HealthKit workout)
 /// vengono richieste dall'app Watch al primo Start (ios/KiteWatch/
 /// AppModel.swift `start`). HealthKit non è opzionale: la HKWorkoutSession è
 /// ciò che mantiene attivo il GPS in background sul Watch. Nessuna card
 /// Notifications: non esiste infrastruttura push (arriva con gli alert
 /// vento, E10). Niente toggle: un interruttore che non comanda nulla è una
 /// consent UI decorativa.
+///
+/// Dove [hasWatch] è `false` (N214) non si chiede nulla: non c'è Watch, non
+/// c'è CoreLocation, non c'è HealthKit. Una sola card spiega cosa funziona
+/// comunque (feed, classifiche, previsioni, attrezzatura) invece delle due
+/// card di permesso.
 library;
 
 import 'package:flutter/material.dart';
@@ -21,6 +26,7 @@ class PermissionsStep extends StatelessWidget {
   const PermissionsStep({
     super.key,
     required this.colors,
+    required this.hasWatch,
     required this.displayName,
     required this.onDisplayNameChanged,
     required this.onFinish,
@@ -28,6 +34,10 @@ class PermissionsStep extends StatelessWidget {
   });
 
   final KiteColors colors;
+
+  /// `false` dove non esiste una sorgente di sessioni (N209/N214): la copy
+  /// non può promettere un Apple Watch che l'utente non userà.
+  final bool hasWatch;
 
   /// T12 — `KitePreferences.displayName`, synced to `profiles` on first
   /// login. Empty stays empty (never forced) — the display-name gap
@@ -48,25 +58,36 @@ class PermissionsStep extends StatelessWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(l10n.onboardingPermissionsTitle, style: onboardingH1(color: colors.textPrimary)),
+          Text(
+            hasWatch ? l10n.onboardingPermissionsTitle : l10n.onboardingPermissionsTitleNoWatch,
+            style: onboardingH1(color: colors.textPrimary),
+          ),
           const SizedBox(height: KiteSpacing.s6),
           _NameField(colors: colors, value: displayName, onChanged: onDisplayNameChanged),
           const SizedBox(height: KiteSpacing.s6),
-          _PermissionCard(
-            colors: colors,
-            icon: KiteIcon.gpsLock(color: colors.ok, size: 22),
-            title: l10n.onboardingPermissionsLocationTitle,
-            body: l10n.onboardingPermissionsLocationBody,
-          ),
-          const SizedBox(height: KiteSpacing.s3),
-          _PermissionCard(
-            colors: colors,
-            icon: OnboardingIcons.heart(color: colors.alert, size: 22),
-            title: l10n.onboardingPermissionsHealthTitle,
-            body: l10n.onboardingPermissionsHealthBody,
-          ),
-          const SizedBox(height: KiteSpacing.s6 + 2),
-          OnboardingReliabilityNote(colors: colors),
+          if (hasWatch) ...<Widget>[
+            _PermissionCard(
+              colors: colors,
+              icon: KiteIcon.gpsLock(color: colors.ok, size: 22),
+              title: l10n.onboardingPermissionsLocationTitle,
+              body: l10n.onboardingPermissionsLocationBody,
+            ),
+            const SizedBox(height: KiteSpacing.s3),
+            _PermissionCard(
+              colors: colors,
+              icon: OnboardingIcons.heart(color: colors.alert, size: 22),
+              title: l10n.onboardingPermissionsHealthTitle,
+              body: l10n.onboardingPermissionsHealthBody,
+            ),
+            const SizedBox(height: KiteSpacing.s6 + 2),
+            OnboardingReliabilityNote(colors: colors),
+          ] else
+            _PermissionCard(
+              colors: colors,
+              icon: KiteIcon.community(color: colors.measure, size: 22),
+              title: l10n.onboardingPermissionsNoWatchCardTitle,
+              body: l10n.onboardingPermissionsNoWatchCardBody,
+            ),
         ],
       ),
       footer: KitePrimaryButton(colors: colors, label: l10n.onboardingPermissionsFinish, onPressed: onFinish),

@@ -77,6 +77,7 @@ import '../../../domain/community_models.dart';
 import '../../../domain/units.dart';
 import '../../../export/session_export.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../../platform/host_platform.dart';
 import '../../../platform/watch_status.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
@@ -1354,6 +1355,9 @@ class _SettingsCard extends ConsumerWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final KitePreferences prefs = ref.watch(preferencesProvider);
     final HomeSpotLabel homeSpot = ref.watch(homeSpotLabelProvider);
+    // La riga "Watch app" esiste solo dove un Apple Watch può esserci: su
+    // Android `watchStatusProvider` non potrebbe che dire "—" (N214).
+    final bool isIos = ref.watch(hostPlatformProvider).isIos;
 
     Future<void> pick({
       required String title,
@@ -1461,7 +1465,7 @@ class _SettingsCard extends ConsumerWidget {
       ),
       // 'Appearance' rimossa: il tema segue il sistema (main.dart
       // `ThemeMode.system`) e non esiste alcuna preferenza da mostrare.
-      _WatchRow(colors: colors),
+      if (isIos) _WatchRow(colors: colors),
       _SettingsRow(
         colors: colors,
         label: l10n.profileSettingsTolerance,
