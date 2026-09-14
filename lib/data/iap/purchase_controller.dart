@@ -62,8 +62,16 @@ enum PurchaseFailure {
   /// Verifica non riuscita per rete: la transazione resta aperta.
   network,
 
-  /// Verifica rifiutata dal server in modo definitivo.
+  /// Verifica rifiutata dal server in modo definitivo: la transazione non è
+  /// valida (firma, bundle id) e riproporla darebbe sempre lo stesso esito.
   invalidTransaction,
+
+  /// Il server non conosce questo prodotto (403 `unknown_product`): è una
+  /// misconfigurazione dell'allowlist di `verify_purchase`, non un difetto
+  /// della transazione. È quindi **temporaneo**: la transazione resta aperta
+  /// e verrà riverificata quando l'allowlist sarà aggiornata, altrimenti un
+  /// utente che ha pagato un prodotto nuovo perderebbe l'acquisto per sempre.
+  unknownProduct,
 
   /// Lo stesso abbonamento Apple è già di un altro account Kite.
   alreadyLinked,
@@ -287,8 +295,8 @@ class PurchaseController extends Notifier<PurchaseState> {
       KiteLog.w('iap', 'verifica rifiutata (${e.failure.name})', error: e, stackTrace: st);
       final PurchaseFailure failure = switch (e.failure) {
         EntitlementFailure.authRequired => PurchaseFailure.notSignedIn,
-        EntitlementFailure.invalidTransaction ||
-        EntitlementFailure.unknownProduct => PurchaseFailure.invalidTransaction,
+        EntitlementFailure.invalidTransaction => PurchaseFailure.invalidTransaction,
+        EntitlementFailure.unknownProduct => PurchaseFailure.unknownProduct,
         EntitlementFailure.alreadyLinked => PurchaseFailure.alreadyLinked,
         EntitlementFailure.network => PurchaseFailure.network,
         EntitlementFailure.server => PurchaseFailure.server,
@@ -296,6 +304,12 @@ class PurchaseController extends Notifier<PurchaseState> {
       // Definitivo → chiudiamo (riproporla darebbe lo stesso esito per
       // sempre). Temporaneo → la lasciamo aperta: StoreKit la riproporrà al
       // prossimo avvio e allora l'entitlement verrà concesso.
+      //
+      // `unknownProduct` sta fra i temporanei di proposito: il 403 dice che
+      // il prodotto manca dall'allowlist server, cioè che siamo noi a doverla
+      // aggiornare. Chiudere la transazione qui brucerebbe l'acquisto di chi
+      // ha pagato per un prodotto pubblicato su App Store Connect prima che
+      // il server lo conoscesse.
       const Set<PurchaseFailure> permanent = {
         PurchaseFailure.invalidTransaction,
         PurchaseFailure.alreadyLinked,

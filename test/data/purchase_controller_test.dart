@@ -240,6 +240,26 @@ void main() {
       expect(store.completedPurchaseIds, ['2000000900000001']);
     });
 
+    test('403 unknown_product: failure dedicata, transazione NON chiusa (allowlist server da aggiornare)', () async {
+      final FakeIapStore store = FakeIapStore();
+      addTearDown(store.dispose);
+      final FakeEntitlementApi api = FakeEntitlementApi(
+        verifyError: const EntitlementVerificationException(EntitlementFailure.unknownProduct),
+      );
+      final ProviderContainer container = await _container(
+        store: store,
+        api: api,
+        user: _fakeUser('u1'),
+      );
+      container.read(purchaseControllerProvider);
+
+      store.controller.add([fakePurchase()]);
+      await _drain();
+
+      expect(container.read(purchaseControllerProvider).failure, PurchaseFailure.unknownProduct);
+      expect(store.completedPurchaseIds, isEmpty);
+    });
+
     test('409 already_linked: failure dedicata, transazione chiusa', () async {
       final FakeIapStore store = FakeIapStore();
       addTearDown(store.dispose);
