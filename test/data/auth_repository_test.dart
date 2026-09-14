@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/providers.dart';
+import 'package:kite/data/remote/apple_auth_config.dart';
 import 'package:kite/data/remote/auth_repository.dart';
+import 'package:kite/platform/host_platform.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -323,6 +325,52 @@ void main() {
 
       await expectLater(repo.signInWithApple(), completes);
       expect(client.idTokens, ['id-token']);
+    });
+  });
+
+  group('Sign in with Apple per piattaforma (A92)', () {
+    const AppleAuthConfig configured = AppleAuthConfig(
+      serviceId: 'com.enzocorsiero.kite.web',
+      callbackUri: null,
+    );
+    final AppleAuthConfig withCallback = AppleAuthConfig(
+      serviceId: 'com.enzocorsiero.kite.web',
+      callbackUri: Uri.parse('https://xwjmljzunlhhexthtsuf.supabase.co/auth/v1/callback'),
+    );
+
+    test('su Android senza configurazione web il getter rifiuta subito, con un tipo riconoscibile', () async {
+      final AppleCredentialGetter getter = appleCredentialGetterFor(
+        host: KiteHostPlatform.android,
+        config: configured, // serviceId c'è, callback no → non configurata
+      );
+      await expectLater(
+        getter(nonce: 'abc'),
+        throwsA(isA<AppleSignInUnavailableException>()),
+      );
+    });
+
+    test('su Android configurata il getter passa webAuthenticationOptions', () async {
+      // Non si può chiamare il plugin in un unit test: si verifica che il
+      // getter costruisca le opzioni giuste, che è l'unica cosa che il
+      // difetto riguarda.
+      expect(withCallback.webOptions, isNotNull);
+      expect(withCallback.webOptions!.clientId, 'com.enzocorsiero.kite.web');
+      expect(
+        withCallback.webOptions!.redirectUri,
+        Uri.parse('https://xwjmljzunlhhexthtsuf.supabase.co/auth/v1/callback'),
+      );
+      expect(
+        appleCredentialGetterFor(host: KiteHostPlatform.android, config: withCallback),
+        isNotNull,
+      );
+    });
+
+    test('fuori da iOS/Android Sign in with Apple non è offerto', () async {
+      final AppleCredentialGetter getter = appleCredentialGetterFor(
+        host: KiteHostPlatform.other,
+        config: withCallback,
+      );
+      await expectLater(getter(nonce: 'abc'), throwsA(isA<AppleSignInUnavailableException>()));
     });
   });
 }

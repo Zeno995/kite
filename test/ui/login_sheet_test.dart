@@ -8,6 +8,7 @@ import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/l10n/app_localizations.dart';
+import 'package:kite/platform/host_platform.dart';
 import 'package:kite/ui/foundation/widgets/login_sheet.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -128,7 +129,14 @@ Widget _harness({
   required void Function(bool) onResult,
 }) {
   return localizedApp(
-    overrides: overrides,
+    // Il gating per piattaforma del bottone Apple (A92) ha il suo gruppo in
+    // fondo al file: qui la piattaforma è iOS, cioè il flusso nativo che
+    // questi test esercitano davvero. Senza questo override girerebbero
+    // sull'`android` di default di flutter_test, dove il bottone non c'è.
+    overrides: [
+      hostPlatformProvider.overrideWithValue(KiteHostPlatform.ios),
+      ...overrides,
+    ],
     home: Consumer(
       builder: (BuildContext context, WidgetRef ref, _) {
         return Scaffold(
@@ -583,5 +591,62 @@ void main() {
         handle.dispose();
       },
     );
+  });
+
+  group('Bottone Apple gatato per piattaforma (A92)', () {
+    testWidgets('Android senza APPLE_SERVICE_ID: nessun bottone Apple, spiegazione al posto suo', (tester) async {
+      await pumpLocalized(
+        tester,
+        // In produzione il foglio vive dentro `showModalBottomSheet`, che gli
+        // dà sia un `Material` (per gli InkWell) sia un'altezza illimitata
+        // (`isScrollControlled`): montarlo nudo come `home` non ha né l'uno
+        // né l'altra. Lo `Scaffold` + scroll view è l'equivalente minimo.
+        home: const Scaffold(
+          body: SingleChildScrollView(child: LoginSheet()),
+        ),
+        overrides: [
+          preferencesProvider.overrideWithValue(returning),
+          supabaseClientProvider.overrideWithValue(null),
+          authRepositoryProvider.overrideWithValue(
+            AuthRepository.withAuthClient(_FakeAuthClient()),
+          ),
+          hostPlatformProvider.overrideWithValue(KiteHostPlatform.android),
+          appleSignInAvailableProvider.overrideWithValue(false),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+      expect(find.byType(SignInWithAppleButton), findsNothing);
+      expect(find.text(l10n.loginAppleUnavailable), findsOneWidget);
+    });
+
+    testWidgets('iOS: il bottone Apple resta', (tester) async {
+      await pumpLocalized(
+        tester,
+        // In produzione il foglio vive dentro `showModalBottomSheet`, che gli
+        // dà sia un `Material` (per gli InkWell) sia un'altezza illimitata
+        // (`isScrollControlled`): montarlo nudo come `home` non ha né l'uno
+        // né l'altra. Lo `Scaffold` + scroll view è l'equivalente minimo.
+        home: const Scaffold(
+          body: SingleChildScrollView(child: LoginSheet()),
+        ),
+        overrides: [
+          preferencesProvider.overrideWithValue(returning),
+          authRepositoryProvider.overrideWithValue(
+            AuthRepository.withAuthClient(_FakeAuthClient()),
+          ),
+          hostPlatformProvider.overrideWithValue(KiteHostPlatform.ios),
+          appleSignInAvailableProvider.overrideWithValue(true),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SignInWithAppleButton), findsOneWidget);
+      expect(
+        find.text(lookupAppLocalizations(const Locale('en')).loginAppleUnavailable),
+        findsNothing,
+      );
+    });
   });
 }

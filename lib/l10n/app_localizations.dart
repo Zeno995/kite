@@ -188,6 +188,12 @@ abstract class AppLocalizations {
   /// **'Sign-in failed. Try again.'**
   String get loginRetryMessage;
 
+  /// Shown instead of the Apple button where the Apple flow can't work (Android without a configured Services ID). A92.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with Apple isn\'t available on this device. Sign in from your iPhone, or use another provider.'**
+  String get loginAppleUnavailable;
+
   /// Whole SnackBar sentence after a failed write of a preference — the invitation to retry is part of the message, never concatenated in code.
   ///
   /// In en, this message translates to:

@@ -24,6 +24,10 @@
   "@loginRetryMessage": {
     "description": "Whole SnackBar sentence after a failed sign-in — the invitation to retry is part of the message, never concatenated in code."
   },
+  "loginAppleUnavailable": "Sign in with Apple isn't available on this device. Sign in from your iPhone, or use another provider.",
+  "@loginAppleUnavailable": {
+    "description": "Shown instead of the Apple button where the Apple flow can't work (Android without a configured Services ID). A92."
+  },
   "errorSaveFailedRetry": "Couldn’t save. Try again.",
   "@errorSaveFailedRetry": {
     "description": "Whole SnackBar sentence after a failed write of a preference — the invitation to retry is part of the message, never concatenated in code."

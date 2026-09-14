@@ -56,6 +56,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loginRetryMessage => 'Sign-in failed. Try again.';
 
   @override
+  String get loginAppleUnavailable =>
+      'Sign in with Apple isn\'t available on this device. Sign in from your iPhone, or use another provider.';
+
+  @override
   String get errorSaveFailedRetry => 'Couldn’t save. Try again.';
 
   @override

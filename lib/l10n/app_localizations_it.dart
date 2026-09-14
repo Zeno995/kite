@@ -56,6 +56,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get loginRetryMessage => 'Accesso non riuscito. Riprova.';
 
   @override
+  String get loginAppleUnavailable =>
+      'Su questo dispositivo l\'accesso con Apple non è disponibile. Accedi dall\'iPhone, oppure usa un altro provider.';
+
+  @override
   String get errorSaveFailedRetry => 'Salvataggio non riuscito. Riprova.';
 
   @override

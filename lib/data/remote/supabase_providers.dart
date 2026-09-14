@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../platform/host_platform.dart';
 import '../db.dart';
 import '../providers.dart';
 import '../sync/supabase_sync_api.dart';
 import '../sync/sync_api.dart';
 import '../sync/sync_service.dart';
+import 'apple_auth_config.dart';
 import 'auth_repository.dart';
 import 'supabase_env.dart';
 
@@ -35,9 +37,32 @@ final authRepositoryProvider = Provider<AuthRepository?>((ref) {
   final KitePreferences prefs = ref.watch(preferencesProvider);
   return AuthRepository(
     client,
+    getAppleCredential: appleCredentialGetterFor(
+      host: ref.watch(hostPlatformProvider),
+      config: ref.watch(appleAuthConfigProvider),
+    ),
     onProviderFullName: (String fullName) =>
         storeProviderDisplayName(prefs, fullName),
   );
+});
+
+/// Configurazione del flusso web di Sign in with Apple, derivata
+/// dall'ambiente (A92).
+final appleAuthConfigProvider = Provider<AppleAuthConfig>(
+  (ref) => AppleAuthConfig.fromEnv(ref.watch(supabaseEnvProvider)),
+);
+
+/// `true` quando ha senso mostrare il bottone Apple: sempre su iOS, su
+/// Android solo se il Services ID è configurato, mai altrove. La UI legge
+/// questo, non la piattaforma: un bottone che non può funzionare è peggio
+/// di un bottone assente.
+final appleSignInAvailableProvider = Provider<bool>((ref) {
+  final KiteHostPlatform host = ref.watch(hostPlatformProvider);
+  return switch (host) {
+    KiteHostPlatform.ios => true,
+    KiteHostPlatform.android => ref.watch(appleAuthConfigProvider).configured,
+    KiteHostPlatform.other => false,
+  };
 });
 
 /// Utente autenticato corrente, `null` se sloggato **o** se il backend non è

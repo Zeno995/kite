@@ -13,8 +13,10 @@
 ///   tests use to inject a fake, hitting no network at all.
 /// - Apple: `SignInWithApple.getAppleIDCredential` is a static over a
 ///   platform channel, so `signInWithApple()` itself was untestable (N10) —
-///   [AppleCredentialGetter] makes it an injectable parameter, defaulting to
-///   the real plugin call in production.
+///   [AppleCredentialGetter] makes it an injectable parameter. In produzione
+///   lo costruisce [appleCredentialGetterFor], che sceglie flusso nativo o
+///   web in base alla piattaforma (A92); il default dei costruttori è il
+///   solo flusso nativo, per i test che non iniettano nulla.
 library;
 
 import 'dart:convert';
@@ -26,7 +28,9 @@ import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/kite_log.dart';
+import '../../platform/host_platform.dart';
 import '../providers.dart';
+import 'apple_auth_config.dart';
 
 /// Minimal auth surface [AuthRepository] needs — see the library doc comment
 /// for why this exists instead of depending on `GoTrueClient` directly.
@@ -125,15 +129,74 @@ String hashNonce(String raw) => sha256.convert(utf8.encode(raw)).toString();
 typedef AppleCredentialGetter =
     Future<AuthorizationCredentialAppleID> Function({required String nonce});
 
+/// Scope richiesti ad Apple: l'email per l'account Supabase, il nome per
+/// riempire il profilo alla primissima autorizzazione (A91).
+const List<AppleIDAuthorizationScopes> _kAppleScopes = [
+  AppleIDAuthorizationScopes.email,
+  AppleIDAuthorizationScopes.fullName,
+];
+
+/// Flusso nativo iOS. Resta il default dei costruttori per i test che non
+/// iniettano nulla; in produzione passa sempre da
+/// [appleCredentialGetterFor], che sceglie il flusso in base alla
+/// piattaforma.
 Future<AuthorizationCredentialAppleID> _nativeAppleCredential({
   required String nonce,
 }) => SignInWithApple.getAppleIDCredential(
-  scopes: const [
-    AppleIDAuthorizationScopes.email,
-    AppleIDAuthorizationScopes.fullName,
-  ],
+  scopes: _kAppleScopes,
   nonce: nonce,
 );
+
+/// Sign in with Apple non è utilizzabile su questa piattaforma con questa
+/// configurazione (A92). Tipo dedicato — e non la `Exception` generica del
+/// plugin — così il login sheet può decidere di non mostrare affatto il
+/// bottone e il log dice *perché*, invece di far girare un RIPROVA che non
+/// riuscirà mai.
+class AppleSignInUnavailableException implements Exception {
+  const AppleSignInUnavailableException(this.reason);
+
+  final String reason;
+
+  @override
+  String toString() => 'AppleSignInUnavailableException: $reason';
+}
+
+/// Getter di credenziali Apple adatto alla piattaforma ospite.
+///
+/// - iOS: flusso nativo, nessuna opzione web (passarle sarebbe innocuo ma
+///   inutile).
+/// - Android: flusso web, che **richiede** `webAuthenticationOptions`; se il
+///   Services ID non è configurato si fallisce subito con un tipo
+///   riconoscibile invece di lasciar lanciare al plugin una `Exception` nuda.
+/// - Tutto il resto: non offerto.
+AppleCredentialGetter appleCredentialGetterFor({
+  required KiteHostPlatform host,
+  required AppleAuthConfig config,
+}) {
+  return ({required String nonce}) async {
+    switch (host) {
+      case KiteHostPlatform.ios:
+        return _nativeAppleCredential(nonce: nonce);
+      case KiteHostPlatform.android:
+        final WebAuthenticationOptions? options = config.webOptions;
+        if (options == null) {
+          throw const AppleSignInUnavailableException(
+            'APPLE_SERVICE_ID non configurato: su Android il flusso web è '
+            'obbligatorio.',
+          );
+        }
+        return SignInWithApple.getAppleIDCredential(
+          scopes: _kAppleScopes,
+          nonce: nonce,
+          webAuthenticationOptions: options,
+        );
+      case KiteHostPlatform.other:
+        throw const AppleSignInUnavailableException(
+          'Piattaforma senza Sign in with Apple.',
+        );
+    }
+  };
+}
 
 /// Nome completo così come Apple lo restituisce, normalizzato, o `null` se
 /// Apple non l'ha dato (A91).

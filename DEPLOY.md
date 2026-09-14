@@ -169,7 +169,11 @@ Prima di ogni build, in ordine:
   corrotta
 - **`.env.app` con `SUPABASE_URL` e `SUPABASE_ANON_KEY`** — senza, l'app si
   installa e si apre lo stesso ma resta offline-only: niente login, niente
-  feed, niente sync, e nessun errore visibile
+  feed, niente sync, e nessun errore visibile. Il file porta anche i define
+  facoltativi `SENTRY_DSN` (crash reporting) e `APPLE_SERVICE_ID` (Services ID
+  del flusso web di Sign in with Apple, A92): il primo spegne il reporting se
+  manca, il secondo serve solo fuori da iOS — senza, il bottone Apple non
+  compare affatto su Android invece di lanciare a ogni tap
 - **config di deploy** leggibile, e da essa la sola chiave `KITE_WATCH_UDID`:
   le `IPA_STORE_*` si leggono più tardi, nella sezione di upload, e si
   cancellano subito dopo il login. Caricarle qui terrebbe

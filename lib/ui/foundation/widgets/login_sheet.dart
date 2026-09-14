@@ -85,6 +85,27 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
       if (error.code != AuthorizationErrorCode.canceled) {
         _showRetry();
       }
+    } on AppleSignInUnavailableException catch (e, st) {
+      // Non è un errore transitorio: RIPROVA non servirebbe a niente (A92).
+      KiteLog.w(
+        'auth',
+        'Sign in with Apple non disponibile',
+        error: e,
+        stackTrace: st,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                AppLocalizations.of(context).loginAppleUnavailable,
+                style: KiteText.note(color: context.kiteColors.textPrimary),
+              ),
+              backgroundColor: context.kiteColors.bgRaised,
+            ),
+          );
+      }
     } catch (e, st) {
       // Covers AuthException (Supabase-side rejection) and
       // AuthRepositoryException (missing identity token) alike — both are
@@ -123,6 +144,7 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final AuthRepository? repo = ref.watch(authRepositoryProvider);
     final bool backendMissing = repo == null;
+    final bool appleAvailable = ref.watch(appleSignInAvailableProvider);
 
     // A55: finché la richiesta è in volo il foglio non è scartabile
     // (barriera, swipe-down, back di sistema). `Navigator.pop(true)` dal
@@ -178,32 +200,47 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
                     style: KiteText.note(color: colors.textMuted),
                   ),
                 ],
-                const SizedBox(height: KiteSpacing.s5),
-                // Apple mandates the literal black/white of these two HIG
-                // styles for this exact button graphic (not our app's token
-                // palette — token substitutes here would violate the HIG this
-                // button exists to satisfy); everything *around* it (sheet
-                // background, text, spacing, radius) still comes from
-                // KiteColors/KiteSpacing/KiteRadii like every other surface.
-                SizedBox(
-                  height: 48,
-                  child: Opacity(
-                    opacity: (_submitting || !_consent) ? 0.6 : 1,
-                    child: SignInWithAppleButton(
-                      // Nullable onPressed disables the button's own tap
-                      // handling while a request is in flight — no separate
-                      // IgnorePointer needed. Stesso meccanismo per il gate
-                      // del consenso (N243): senza spunta non si accede.
-                      onPressed: (_submitting || !_consent)
-                          ? null
-                          : () => _signInWithApple(repo),
-                      style: isDark
-                          ? SignInWithAppleButtonStyle.black
-                          : SignInWithAppleButtonStyle.whiteOutlined,
-                      borderRadius: BorderRadius.circular(KiteRadii.r1),
+                if (appleAvailable) ...[
+                  const SizedBox(height: KiteSpacing.s5),
+                  // Apple mandates the literal black/white of these two HIG
+                  // styles for this exact button graphic (not our app's token
+                  // palette — token substitutes here would violate the HIG this
+                  // button exists to satisfy); everything *around* it (sheet
+                  // background, text, spacing, radius) still comes from
+                  // KiteColors/KiteSpacing/KiteRadii like every other surface.
+                  SizedBox(
+                    height: 48,
+                    child: Opacity(
+                      opacity: (_submitting || !_consent) ? 0.6 : 1,
+                      child: SignInWithAppleButton(
+                        // Nullable onPressed disables the button's own tap
+                        // handling while a request is in flight — no separate
+                        // IgnorePointer needed. Stesso meccanismo per il gate
+                        // del consenso (N243): senza spunta non si accede.
+                        onPressed: (_submitting || !_consent)
+                            ? null
+                            : () => _signInWithApple(repo),
+                        style: isDark
+                            ? SignInWithAppleButtonStyle.black
+                            : SignInWithAppleButtonStyle.whiteOutlined,
+                        borderRadius: BorderRadius.circular(KiteRadii.r1),
+                      ),
                     ),
                   ),
-                ),
+                ],
+                // Nessun provider utilizzabile su questa piattaforma: si dice
+                // perché, invece di mostrare un bottone che lancerebbe sempre
+                // (A92).
+                if (!appleAvailable) ...[
+                  const SizedBox(height: KiteSpacing.s4),
+                  Text(
+                    l10n.loginAppleUnavailable,
+                    // `textMuted`, non `textTertiary`: qui il fondo è
+                    // `bgRaised` e la regola N274 vale anche per questa riga
+                    // (test/ui/tokens_test.dart la rende eseguibile).
+                    style: KiteText.note(color: colors.textMuted),
+                  ),
+                ],
               ],
             ],
           ),

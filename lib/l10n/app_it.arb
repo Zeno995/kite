@@ -15,6 +15,7 @@
   "loginExplainer": "Serve un account per pubblicare e seguire altri rider — il tracking resta libero",
   "loginOfflineExplainer": "Accesso non disponibile: questa build è stata compilata senza backend. Il tracking resta libero.",
   "loginRetryMessage": "Accesso non riuscito. Riprova.",
+  "loginAppleUnavailable": "Su questo dispositivo l'accesso con Apple non è disponibile. Accedi dall'iPhone, oppure usa un altro provider.",
   "errorSaveFailedRetry": "Salvataggio non riuscito. Riprova.",
   "profileSettingsLanguage": "Lingua",
   "languageSheetTitle": "LINGUA",

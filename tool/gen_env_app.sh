@@ -43,6 +43,10 @@ load_env
 {
   echo "SUPABASE_URL=${SUPABASE_URL}"
   echo "SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}"
+  # Services ID Apple per il flusso web di Sign in with Apple (A92): pubblico
+  # come l'anon key, finisce comunque nel binario. Vuoto = fuori da iOS il
+  # bottone Apple non compare affatto.
+  echo "APPLE_SERVICE_ID=${APPLE_SERVICE_ID:-}"
   # Opzionale: senza SENTRY_DSN l'app parte con il crash reporting spento.
   [[ -n "${SENTRY_DSN:-}" ]] && echo "SENTRY_DSN=${SENTRY_DSN}"
 } > "$out_file"
