@@ -52,8 +52,8 @@ Tracking, history, map, community and basic weather cost nothing, with no
 cap on sessions.
 
 KITE PRO (optional)
-Personal coach on your own metrics, advanced trends, spot intelligence, GPX
-export and wind alerts. 4,99 € per month or 34,99 € per year, auto-renewing:
+Personal coach on your own metrics, advanced trends, spot intelligence and
+wind alerts. 4,99 € per month or 34,99 € per year, with automatic renewal:
 cancel any time from your Apple ID settings.
 
 Your location and health data stay yours: no ads, no profiling, no selling
@@ -68,4 +68,6 @@ First public release of Kite.
 - Remove the KITE PRO paragraph if the submitted build does not include the
   in-app purchases yet, and check every feature it lists against the build
   being submitted: describing features that are not there is a 2.3.1
-  rejection. As of this file, GPX export only exists in the paywall copy.
+  rejection. GPX export is deliberately not listed: it only exists in the
+  paywall copy (`lib/ui/screens/paywall/paywall_screen.dart`) and in the
+  ARB files, not in `lib/`. Add it here only once the feature ships.

@@ -58,9 +58,9 @@ Tracking, storico, mappa, community e meteo di base non costano nulla e non
 hanno limiti di sessioni.
 
 KITE PRO (facoltativo)
-Coach personale sulle tue metriche, trend avanzati, spot intelligence,
-export GPX e alert vento. 4,99 € al mese o 34,99 € all'anno, con rinnovo
-automatico: si disdice quando si vuole dalle impostazioni dell'Apple ID.
+Coach personale sulle tue metriche, trend avanzati, spot intelligence e
+alert vento. 4,99 € al mese o 34,99 € all'anno, con rinnovo automatico: si
+disdice quando si vuole dalle impostazioni dell'Apple ID.
 
 I dati di posizione e salute restano tuoi: nessuna pubblicità, nessuna
 profilazione, nessuna vendita a terzi.
@@ -73,8 +73,10 @@ Prima versione pubblica di Kite.
 
 - Il paragrafo KITE PRO va rimosso se la build inviata non contiene ancora
   gli acquisti in-app, e ogni funzione che elenca va verificata nella build
-  che si invia: descrivere funzioni assenti è un rifiuto 2.3.1. Alla data di
-  questo file l'export GPX esiste solo nella copy del paywall.
+  che si invia: descrivere funzioni assenti è un rifiuto 2.3.1. L'export GPX
+  non è elencato apposta: esiste solo nella copy del paywall
+  (`lib/ui/screens/paywall/paywall_screen.dart`) e negli ARB, non in `lib/`.
+  Va aggiunto qui solo quando la funzione esiste davvero nella build.
 - Il nome (30 caratteri) e il sottotitolo (30) sono i due campi che gli
   utenti leggono nei risultati di ricerca: si cambiano solo con una nuova
   versione, non a build già inviata.

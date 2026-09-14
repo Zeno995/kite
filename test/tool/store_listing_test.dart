@@ -93,7 +93,9 @@ void main() {
 
       test('$path — se nomina Pro, dichiara i prezzi esatti', () {
         final String description = _section(path, descriptionHeading[path]!);
-        if (description.contains('Kite Pro')) {
+        // Confronto case-insensitive: le schede scrivono "KITE PRO"
+        // in maiuscolo come intestazione di paragrafo.
+        if (description.toUpperCase().contains('KITE PRO')) {
           expect(description, contains('34,99'));
           expect(description, contains('4,99'));
           expect(description.toLowerCase(), contains('automatic'),
