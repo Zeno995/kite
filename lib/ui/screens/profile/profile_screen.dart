@@ -9,10 +9,10 @@
 /// (`data/providers.dart`) for the identity caption + Units/Lingua row
 /// values; il nome dello spot di casa nella caption e nella riga `Home spot`
 /// arriva da `spotInfoRealProvider` (E4.2 — prima era un lookup nel mock).
-/// The violet "Kite Pro" subscription card is MOCK dietro `PreviewBanner`
-/// finché E10 (`subscriptionStatusProvider`, `data/mock/mock_providers.
-/// dart`) — no billing system exists, it just links into S11's other
-/// screen, the Paywall.
+/// La card "Kite Pro" è REALE da E10.15: legge `premiumEntitlementProvider`
+/// (`data/iap/iap_providers.dart`), cioè la RPC `public.has_premium()`.
+/// Nessun prezzo e nessuna data di rinnovo: quelli li conosce solo lo store,
+/// e stanno nel Paywall.
 ///
 /// **Display name**: profilo remoto (`myProfileProvider`) se l'utente è
 /// loggato e online, altrimenti il nome inserito in onboarding
@@ -68,12 +68,7 @@ import '../../../core/kite_log.dart';
 import '../../../data/app_info_providers.dart';
 import '../../../data/community/profile_repository.dart';
 import '../../../data/community/spot_repository.dart';
-// E4.2: di questo file resta solo il *tipo* della card abbonamento mock —
-// il lookup nomi spot su `mockSpotsById` è sparito (ora è
-// `homeSpotNameProvider`, dati reali). `show` esplicito così `SpotInfo`
-// arriva dal dominio, non dal re-export di mock_data.
-import '../../../data/mock/mock_data.dart' show SubscriptionStatus;
-import '../../../data/mock/mock_providers.dart';
+import '../../../data/iap/iap_providers.dart';
 import '../../../data/providers.dart';
 import '../../../data/remote/auth_actions.dart';
 import '../../../data/remote/supabase_providers.dart';
@@ -95,7 +90,6 @@ import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/legal_links.dart';
 import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
-import '../../foundation/widgets/preview_banner.dart';
 import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
@@ -315,9 +309,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final KiteColors colors = context.kiteColors;
     final KitePreferences prefs = ref.watch(preferencesProvider);
     final ProfileStats stats = ref.watch(profileStatsProvider);
-    final SubscriptionStatus subscription = ref.watch(
-      subscriptionStatusProvider,
-    );
     final User? authUser = ref.watch(authUserProvider).valueOrNull;
 
     // Nome: profilo remoto se loggato e online, altrimenti quello inserito
@@ -376,15 +367,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               const SizedBox(height: KiteSpacing.s3),
               _SettingsCard(colors: colors, signedIn: authUser != null),
               const SizedBox(height: KiteSpacing.s4),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: PreviewBanner(
-                  colors: colors,
-                  text: l10n.paywallPreviewBanner,
-                ),
-              ),
-              const SizedBox(height: KiteSpacing.s2),
-              _SubscriptionCard(colors: colors, subscription: subscription),
+              _SubscriptionCard(colors: colors),
               const SizedBox(height: KiteSpacing.s4),
               Text(
                 l10n.profileVersionFootnote(
@@ -1845,30 +1828,29 @@ void _showWatchHelpSheet(BuildContext context, KiteColors colors, WatchPairing p
   ));
 }
 
-// ── Subscription card (MOCK — links to Paywall) ─────────────────────────
+// ── Subscription card (stato reale — links to Paywall) ──────────────────
 
-class _SubscriptionCard extends StatelessWidget {
-  const _SubscriptionCard({required this.colors, required this.subscription});
+/// Stato reale dell'abbonamento (E10.15): `premiumEntitlementProvider` è la
+/// RPC `public.has_premium()`. Finché non ha risposto la riga è `—`, mai un
+/// "NOT ACTIVE" indovinato — un abbonato che apre il Profilo offline non deve
+/// leggere che non è abbonato.
+class _SubscriptionCard extends ConsumerWidget {
+  const _SubscriptionCard({required this.colors});
 
   final KiteColors colors;
-  final SubscriptionStatus subscription;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String statusWord = subscription.isActive
-        ? l10n.subscriptionActiveCaption
-        : l10n.subscriptionNotActiveCaption;
-    // Solo i segmenti realmente valorizzati: con il mock inattivo la riga
-    // è il solo `NOT ACTIVE`, mai "· RENEWS … · …€/YR" vuoti o inventati.
-    final String detail = [
-      statusWord,
-      if (subscription.renewsOnLabel.isNotEmpty) subscription.renewsOnLabel,
-      if (subscription.priceLabel.isNotEmpty) subscription.priceLabel,
-    ].join(' · ');
+    final bool? premium = ref.watch(premiumEntitlementProvider).valueOrNull;
+    final String statusWord = switch (premium) {
+      true => l10n.subscriptionActiveCaption,
+      false => l10n.subscriptionNotActiveCaption,
+      null => '—',
+    };
     return Semantics(
       button: true,
-      label: l10n.a11ySubscription(subscription.planLabel, statusWord),
+      label: l10n.a11ySubscription('Kite Pro', statusWord),
       child: InkWell(
         onTap: () => context.push(KiteRoutes.paywall),
         borderRadius: BorderRadius.circular(KiteRadii.r2),
@@ -1890,7 +1872,7 @@ class _SubscriptionCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      subscription.planLabel,
+                      'Kite Pro',
                       style: TextStyle(
                         fontFamily: 'Archivo',
                         fontWeight: FontWeight.w600,
@@ -1900,7 +1882,7 @@ class _SubscriptionCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      detail,
+                      statusWord,
                       style: TextStyle(
                         fontFamily: 'IBMPlexMono',
                         fontWeight: FontWeight.w400,

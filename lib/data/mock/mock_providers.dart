@@ -66,21 +66,3 @@ final leaderboardEntriesProvider = Provider<List<LeaderboardEntry>>(
 final leaderboardFootnoteProvider = Provider<String>(
   (ref) => mockLeaderboardFootnote,
 );
-
-// ── 10.1 Profile / 11.1 Paywall ─────────────────────────────────────────────
-
-final subscriptionStatusProvider = Provider<SubscriptionStatus>(
-  (ref) => mockSubscriptionStatus,
-);
-
-final paywallBenefitsProvider = Provider<List<PaywallBenefit>>(
-  (ref) => mockPaywallBenefits,
-);
-
-final paywallPricingProvider = Provider<PaywallPricing>(
-  (ref) => mockPaywallPricing,
-);
-
-final paywallFreeFeaturesProvider = Provider<List<String>>(
-  (ref) => mockPaywallFreeFeatures,
-);

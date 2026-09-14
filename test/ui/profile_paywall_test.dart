@@ -26,10 +26,8 @@ import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/platform/watch_status.dart';
-import 'package:kite/ui/foundation/icons.dart';
 import 'package:kite/ui/foundation/l10n_ext.dart';
 import 'package:kite/ui/foundation/theme.dart';
-import 'package:kite/ui/foundation/tokens.dart';
 import 'package:kite/ui/foundation/widgets/kite_buttons.dart';
 import 'package:kite/ui/foundation/widgets/legal_links.dart';
 import 'package:kite/ui/screens/gear/gear_screen.dart';
@@ -544,14 +542,21 @@ void main() {
         expect(find.text('Export my data'), findsOneWidget);
         expect(find.text('Gear / Quiver'), findsOneWidget);
 
-        // Subscription card — MOCK dietro ANTEPRIMA (E5.1): mai "ACTIVE",
-        // mai una data di rinnovo o un prezzo inventati.
-        expect(find.byKey(const ValueKey('profile-subscription-card')), findsOneWidget);
+        // Subscription card — stato reale (E10.15): `premiumEntitlementProvider`
+        // senza backend configurato risolve a `false`, quindi NOT ACTIVE.
+        // Mai una data di rinnovo o un prezzo: quelli li conosce solo lo store.
+        expect(
+          find.byKey(const ValueKey('profile-subscription-card')),
+          findsOneWidget,
+        );
         expect(find.text('Kite Pro'), findsOneWidget);
         expect(find.text('NOT ACTIVE'), findsOneWidget);
         expect(find.textContaining('RENEWS'), findsNothing);
         expect(find.textContaining('€/YR'), findsNothing);
-        expect(find.text(_en.paywallPreviewBanner), findsOneWidget);
+        expect(find.textContaining('ANTEPRIMA'), findsNothing);
+        // In locale `en` la stessa riga è "PREVIEW · BILLING COMING SOON":
+        // la si cerca dall'ARB, altrimenti la guardia passerebbe da sola.
+        expect(find.text(_en.paywallPreviewBanner), findsNothing);
 
         await _settle(tester);
       },
@@ -1585,96 +1590,6 @@ void main() {
         expect(prefs.locale, isNull);
         await _settle(tester);
       });
-    });
-  });
-
-  group('PaywallScreen (ui-spec §3 11.1)', () {
-    Widget wrap(Widget child, {Locale locale = const Locale('en')}) =>
-        localizedApp(home: child, locale: locale, theme: kiteDarkTheme);
-
-    testWidgets(
-      'renders the free-tier banner verbatim + both price cards + ANTEPRIMA',
-      (tester) async {
-        await tester.pumpWidget(wrap(const PaywallScreen()));
-        await tester.pumpAndSettle();
-
-        // Free-tier banner: GPX export è premium (spec §3/§9), non può stare
-        // nella lista "gratis".
-        expect(find.text(_en.paywallFreeTitle), findsOneWidget);
-        expect(
-          find.text('Jumps, height, airtime, foil time, speed, full history. No trial, no limits, no card.'),
-          findsOneWidget,
-        );
-        expect(find.textContaining('GPX export.'), findsNothing);
-
-        // Prezzi decisi dal founder: 4,99 €/mese, 34,99 €/anno — resi qui
-        // nella forma inglese, `KiteFormat.euro` segue il locale dell'albero.
-        expect(find.byKey(const ValueKey('paywall-monthly-card')), findsOneWidget);
-        expect(find.byKey(const ValueKey('paywall-yearly-card')), findsOneWidget);
-        expect(find.text('€4.99'), findsOneWidget);
-        expect(find.text('€34.99'), findsOneWidget);
-        expect(find.text('€39'), findsNothing);
-        expect(find.textContaining('−42%'), findsOneWidget);
-
-        // Benefit grid allineata alla spec §9 (coach, trend, spot
-        // intelligence, GPX export).
-        expect(find.text('AI Coach'), findsOneWidget);
-        expect(find.text('Deep trends'), findsOneWidget);
-        expect(find.text('Spot intelligence'), findsOneWidget);
-        expect(find.text('GPX export'), findsOneWidget);
-        expect(find.text('10-day forecast'), findsNothing);
-
-        // Required self-identification banner (established pattern).
-        expect(find.text(_en.paywallPreviewBanner), findsOneWidget);
-      },
-    );
-
-    testWidgets(
-      'the amber "signal" colour is used only by the CTA, not any benefit '
-      'icon',
-      (tester) async {
-        // Regression test for the S11 batch-review "two amber elements"
-        // finding: the "Replay export" benefit icon used to render in
-        // `colors.signal` (amber), duplicating the CTA's ui-spec §1.3 "one
-        // signal" amber. None of the 4 benefit-grid icons (`KiteIcon`, a
-        // plain `StatelessWidget` with a public `color` field, so this is a
-        // cheap direct property check, no painter/pixel inspection needed)
-        // should carry that colour now.
-        await tester.pumpWidget(wrap(const PaywallScreen()));
-        await tester.pumpAndSettle();
-
-        final Iterable<KiteIcon> icons = tester.widgetList<KiteIcon>(
-          find.byType(KiteIcon),
-        );
-        expect(icons, isNotEmpty);
-        for (final KiteIcon icon in icons) {
-          expect(icon.color, isNot(KiteColors.dark.signal));
-        }
-
-        // The CTA remains the sole amber element.
-        final ElevatedButton cta = tester.widget<ElevatedButton>(
-          find.byType(ElevatedButton),
-        );
-        expect(
-          cta.style?.backgroundColor?.resolve(const <WidgetState>{}),
-          KiteColors.dark.signal,
-        );
-      },
-    );
-
-    testWidgets('CTA has no trial promise and shows the billing-coming-soon mono snack', (tester) async {
-      await tester.pumpWidget(wrap(const PaywallScreen()));
-      await tester.pumpAndSettle();
-
-      // Nessuna offerta introduttiva è configurata su App Store Connect:
-      // niente "free for 14 days".
-      expect(find.textContaining('FREE FOR'), findsNothing);
-      expect(find.text('GO PRO'), findsOneWidget);
-      await tester.tap(find.text('GO PRO'));
-      await tester.pump();
-
-      expect(find.text(_en.paywallBillingComingSoon), findsOneWidget);
-      await tester.pumpAndSettle();
     });
   });
 

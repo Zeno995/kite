@@ -33,23 +33,4 @@ void main() {
     expect(you.rank, 14);
     expect(you.valueM, 8.42);
   });
-
-  test('subscriptionStatusProvider è inattivo e senza rinnovo/prezzo inventati (E5.1)', () {
-    final sub = container.read(subscriptionStatusProvider);
-    expect(sub.planLabel, 'Kite Pro');
-    expect(sub.isActive, isFalse);
-    expect(sub.renewsOnLabel, isEmpty);
-    expect(sub.priceLabel, isEmpty);
-  });
-
-  test('paywallPricingProvider riflette il listino deciso (34,99 €/anno, 4,99 €/mese)', () {
-    final pricing = container.read(paywallPricingProvider);
-    expect(pricing.monthlyPriceEur, 4.99);
-    expect(pricing.yearlyPriceEur, 34.99);
-    expect(pricing.yearlyDiscountPct, 42);
-  });
-
-  test('paywallFreeFeaturesProvider non promette GPX export gratis', () {
-    expect(container.read(paywallFreeFeaturesProvider), isNot(contains('GPX export')));
-  });
 }

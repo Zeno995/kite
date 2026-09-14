@@ -1,74 +1,127 @@
-/// S11 Paywall (ui-spec §3 11.1). Rewritten in place by the S11
-/// screen-agent; class name below is frozen (referenced by `router.dart`,
-/// route `/paywall`, pushed as a fullscreen-dialog `MaterialPage` — see
-/// that route's own comment on why: reached from `profile_screen.dart`'s
-/// subscription card).
+/// S11 Paywall (ui-spec §3 11.1). Il nome della classe è congelato:
+/// `router.dart` lo monta sulla route `/paywall` come `MaterialPage`
+/// fullscreen-dialog, raggiunta dalla card abbonamento del Profilo.
 ///
-/// MOCK per ui-spec §3 11.1's own classification — no billing/subscription
-/// system exists anywhere in `lib/`; every value here comes from
-/// `data/mock/mock_providers.dart` (`paywallFreeFeaturesProvider`,
-/// `paywallBenefitsProvider`, `paywallPricingProvider`), all of which
-/// already carried the exact sample copy/values this screen needs — no new
-/// mock model fields were needed. "Soft, value-based, free core stated
-/// first" (ui-spec's own screen label): the free-tier reassurance banner is
-/// literally the first thing under the close button, ahead of any Pro pitch.
+/// **Non è più un mock (N128).** Ogni cifra su questa schermata viene da
+/// StoreKit: `ProductDetails.price` è già formattato e localizzato da Apple
+/// per lo storefront dell'utente, quindi non esiste alcuna costante di
+/// prezzo nel codice — 4,99 €/mese e 34,99 €/anno sono valori configurati in
+/// App Store Connect, non qui. Anche lo sconto dell'annuale è calcolato dai
+/// due `rawPrice` ([yearlySavingPct]) invece di essere scritto a mano. Se il
+/// catalogo non arriva, questa schermata mostra il perché e **nessun prezzo**:
+/// mai una cifra di ripiego.
 ///
-/// Required self-identification banner (`PreviewBanner`,
-/// `foundation/widgets/preview_banner.dart`): `ANTEPRIMA · BILLING IN
-/// ARRIVO`.
+/// Cosa serve ad App Review, e sta qui perché senza rifiuterebbero la build:
+/// acquisto reale (3.1.1), **ripristino acquisti** (3.1.1: chi cambia iPhone
+/// deve riavere ciò che ha pagato), durata e rinnovo dichiarati, link a
+/// Termini e Privacy (3.1.2). Nessuna promessa di trial: non esiste alcuna
+/// introductory offer configurata.
 ///
-/// The `TRY PRO FREE FOR N DAYS` CTA is visual-only — tapping it shows a
-/// mono snack ("Fase 2 — billing in arrivo"), same "ephemeral toast,
-/// documented as a stub" convention `post_detail_screen.dart`'s
-/// `_showComingSoonToast` and `coach_chat_screen.dart`'s canned reply both
-/// use. No purchase flow exists to wire it to.
+/// La copy dei benefici, della fascia gratuita e di ogni stato vive qui sotto
+/// come costante: è testo, non dato, e non ha più senso che stia in
+/// `data/mock/` — quel blocco è stato cancellato con questo task. Come le
+/// altre schermate riscritte in E10 (Coach, trend, spot, alert) le stringhe
+/// nascono qui e non nell'ARB: sarà E7 a localizzarle in blocco.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:in_app_purchase/in_app_purchase.dart';
 
-import '../../../data/mock/mock_data.dart';
-import '../../../data/mock/mock_providers.dart';
-import '../../../l10n/app_localizations.dart';
-import '../../foundation/format.dart';
+import '../../../config/legal_urls.dart';
+import '../../../core/kite_log.dart';
+import '../../../data/iap/iap_providers.dart';
+import '../../../data/iap/iap_store.dart';
+import '../../../data/iap/purchase_controller.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_context.dart';
-import '../../foundation/widgets/preview_banner.dart';
+import '../../foundation/widgets/legal_links.dart';
+import '../../foundation/widgets/login_sheet.dart';
+import '../../foundation/widgets/mono_label.dart';
 import '../../shell/router.dart';
 
-/// Titolo e corpo di un beneficio, e il nome di una feature gratuita,
-/// arrivano dall'ARB: le stringhe di `mock_data.dart` sono l'identità della
-/// riga (e la chiave con cui [_benefitVisual] sceglie icona e colore), non
-/// la copy che si legge a schermo (E7.5).
-String _benefitTitle(AppLocalizations l10n, String id) => switch (id) {
-  'AI Coach' => l10n.paywallBenefitCoachTitle,
-  'Deep trends' => l10n.paywallBenefitTrendsTitle,
-  'Spot intelligence' => l10n.paywallBenefitSpotTitle,
-  'GPX export' => l10n.paywallBenefitExportTitle,
-  _ => id,
-};
+/// Pagina di gestione degli abbonamenti dell'App Store. È l'unico posto in
+/// cui Apple consente di disdire: dirlo apertamente è più onesto della vecchia
+/// riga "Cancel in two taps, in this app.", che prometteva una gestione che
+/// non è mai esistita (N128).
+final Uri _kManageSubscriptions = Uri.parse('https://apps.apple.com/account/subscriptions');
 
-String _benefitBody(AppLocalizations l10n, String id) => switch (id) {
-  'AI Coach' => l10n.paywallBenefitCoachBody,
-  'Deep trends' => l10n.paywallBenefitTrendsBody,
-  'Spot intelligence' => l10n.paywallBenefitSpotBody,
-  'GPX export' => l10n.paywallBenefitExportBody,
-  _ => '',
-};
+// ── Copy ────────────────────────────────────────────────────────────────
+//
+// Ogni etichetta passata a un widget sta in una costante e non inline: è la
+// stessa convenzione delle altre schermate di E10 (`coach_consent_sheet.
+// dart`), e tiene la copy in un blocco solo invece che sparsa nel layout.
 
-String _freeFeature(AppLocalizations l10n, String id) => switch (id) {
-  'Jumps' => l10n.paywallFeatureJumps,
-  'Height' => l10n.paywallFeatureHeight,
-  'Airtime' => l10n.paywallFeatureAirtime,
-  'Foil time' => l10n.paywallFeatureFoilTime,
-  'Speed' => l10n.paywallFeatureSpeed,
-  'Full history' => l10n.paywallFeatureFullHistory,
-  _ => id,
-};
+const String _kCloseA11yLabel = 'Close';
+const String _kFreeTitle = 'Tracking stays free. Forever.';
+const String _kFreeTail = 'No trial, no limits, no card.';
+const String _kHeadline = 'Pro is for riders who want the why, not just the what.';
+const String _kSubhead = "Four things raw numbers can't give you.";
+const String _kMonthlyLabel = 'MONTHLY';
+const String _kYearlyLabel = 'YEARLY';
+const String _kLoadingPrices = 'Loading prices…';
+const String _kGoProLabel = 'Go Pro';
+const String _kRestoreLabel = 'Restore purchases';
+const String _kActiveTitle = 'You’re on Kite Pro.';
+const String _kManageLabel = 'Manage subscription';
+const String _kTermsLabel = 'Terms';
+const String _kPrivacyLabel = 'Privacy';
+
+/// Requisito App Review 3.1.2: durata, rinnovo automatico e dove si disdice,
+/// detti esplicitamente.
+const String _kRenewalDisclosure =
+    'Auto-renewing subscription. It renews unless you cancel at least 24 h before the '
+    'end of the period. Manage or cancel in the App Store.';
+
+/// Ciò che resta gratis per sempre (spec §3/§9). GPX export NON è qui: è un
+/// beneficio Pro.
+const List<String> _kFreeFeatures = <String>[
+  'Jumps',
+  'Height',
+  'Airtime',
+  'Foil time',
+  'Speed',
+  'Full history',
+];
+
+class _Benefit {
+  const _Benefit(this.title, this.body);
+
+  final String title;
+  final String body;
+}
+
+/// Griglia 2×2, allineata a spec §9 (coach, trend, spot intelligence, GPX).
+const List<_Benefit> _kBenefits = <_Benefit>[
+  _Benefit('AI Coach', 'Patterns and progression pulled from your own sessions.'),
+  _Benefit('Deep trends', 'Season-long charts beyond the free 30-day window.'),
+  _Benefit(
+    'Spot intelligence',
+    'Best periods at your spots, from your history and the community.',
+  ),
+  _Benefit('GPX export', 'Take any track with you, in the format every tool reads.'),
+];
+
+/// Sconto dell'annuale rispetto a dodici mensilità, **calcolato dai prezzi
+/// dello store**. Se domani il listino cambia in App Store Connect, o l'utente
+/// è su un altro storefront, la percentuale segue da sola. `null` quando non è
+/// calcolabile (un piano manca, valute diverse, prezzi non positivi): in quel
+/// caso l'etichetta non mostra sconto, mai uno inventato.
+int? yearlySavingPct(IapCatalog catalog) {
+  final ProductDetails? monthly = catalog.monthly;
+  final ProductDetails? yearly = catalog.yearly;
+  if (monthly == null || yearly == null) return null;
+  if (monthly.currencyCode != yearly.currencyCode) return null;
+  final double twelveMonths = monthly.rawPrice * 12;
+  if (twelveMonths <= 0 || yearly.rawPrice <= 0) return null;
+  final double saving = (twelveMonths - yearly.rawPrice) / twelveMonths * 100;
+  if (saving <= 0) return null;
+  return saving.round();
+}
 
 void _goBack(BuildContext context) {
   if (context.canPop()) {
@@ -78,29 +131,115 @@ void _goBack(BuildContext context) {
   }
 }
 
-void _showBillingSnack(BuildContext context, KiteColors colors) {
-  ScaffoldMessenger.of(context).clearSnackBars();
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(
-        AppLocalizations.of(context).paywallBillingComingSoon,
-        style: KiteText.note(color: colors.textPrimary),
-      ),
-      backgroundColor: colors.bgRaised,
-    ),
-  );
+/// Perché non ci sono prezzi. Nessuno di questi rami produce una cifra.
+String _storeErrorMessage(Object error) {
+  if (error is StoreUnavailableException) {
+    return switch (error.reason) {
+      StoreUnavailableReason.unsupportedPlatform =>
+        'In-app purchases are not available on this device.',
+      StoreUnavailableReason.storeDisabled =>
+        'In-app purchases are turned off on this device. Check Screen Time restrictions, then try again.',
+      StoreUnavailableReason.productsMissing =>
+        'Prices are not available right now. Try again in a moment.',
+    };
+  }
+  return 'Prices are not available right now. Try again in a moment.';
 }
 
-final class PaywallScreen extends ConsumerWidget {
+/// La copy dei fallimenti vive qui e non nel controller (E10.14): il
+/// controller espone una condizione, la schermata sceglie come raccontarla.
+String _failureMessage(PurchaseState state) {
+  final String base = switch (state.failure) {
+    PurchaseFailure.storeUnavailable => 'The App Store is not available on this device.',
+    PurchaseFailure.notSignedIn =>
+      'Sign in first: your subscription is tied to your Kite account.',
+    PurchaseFailure.storeError => 'The App Store could not complete the purchase.',
+    PurchaseFailure.network =>
+      'No connection. Nothing is lost: we finish the purchase as soon as you are back online.',
+    PurchaseFailure.invalidTransaction => 'We could not confirm this purchase with Apple.',
+    // Temporaneo lato nostro (allowlist di `verify_purchase` da aggiornare):
+    // la transazione resta aperta, quindi non si dice all'utente che ha
+    // perso l'acquisto.
+    PurchaseFailure.unknownProduct =>
+      'We cannot confirm this subscription yet. It will be confirmed automatically.',
+    PurchaseFailure.alreadyLinked =>
+      'This subscription is already linked to another Kite account.',
+    PurchaseFailure.server =>
+      'We could not reach Kite. The purchase will be confirmed automatically.',
+    PurchaseFailure.notActive => 'That subscription is no longer active.',
+    PurchaseFailure.nothingToRestore => 'No purchase to restore on this Apple ID.',
+    null => 'Something went wrong.',
+  };
+  final String? store = state.storeMessage;
+  return store == null || store.isEmpty ? base : '$base $store';
+}
+
+/// `null` quando non c'è niente da dire (idle, o annullato dall'utente:
+/// chiudere il foglio di pagamento non è un errore e non merita un messaggio).
+String? _statusMessage(PurchaseState state) => switch (state.phase) {
+  PurchasePhase.idle || PurchasePhase.cancelled => null,
+  PurchasePhase.buying => 'Opening the App Store…',
+  PurchasePhase.pending => 'Waiting for approval. Nothing has been charged yet.',
+  PurchasePhase.verifying => 'Confirming your purchase…',
+  PurchasePhase.restoring => 'Looking for previous purchases…',
+  PurchasePhase.success => _kActiveTitle,
+  PurchasePhase.failed => _failureMessage(state),
+};
+
+final class PaywallScreen extends ConsumerStatefulWidget {
   const PaywallScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
+  ConsumerState<PaywallScreen> createState() => _PaywallScreenState();
+}
+
+class _PaywallScreenState extends ConsumerState<PaywallScreen> {
+  /// Annuale preselezionato: è il piano consigliato (ui-spec §3 11.1).
+  String _selectedId = KiteProducts.yearlyId;
+
+  Future<void> _goPro(IapCatalog catalog) async {
+    final ProductDetails? product = catalog.byId(_selectedId);
+    if (product == null) return;
+    // L'abbonamento vive su un account Kite (E10.11): senza login non c'è
+    // dove scriverlo, e un ripristino su un altro iPhone non troverebbe nulla.
+    if (!await ensureSignedIn(context, ref)) return;
+    if (!mounted) return;
+    await ref.read(purchaseControllerProvider.notifier).buy(product);
+  }
+
+  Future<void> _restore() async {
+    if (!await ensureSignedIn(context, ref)) return;
+    if (!mounted) return;
+    await ref.read(purchaseControllerProvider.notifier).restore();
+  }
+
+  Future<void> _open(Uri url) async {
+    bool ok = false;
+    try {
+      ok = await ref.read(urlOpenerProvider)(url);
+    } catch (e, st) {
+      KiteLog.w('paywall', 'apertura di $url non riuscita', error: e, stackTrace: st);
+    }
+    if (ok || !mounted) return;
+    // Mai un tap che non fa niente: se il browser non si apre, l'indirizzo
+    // resta almeno copiabile.
     final KiteColors colors = context.kiteColors;
-    final List<String> freeFeatures = ref.watch(paywallFreeFeaturesProvider);
-    final List<PaywallBenefit> benefits = ref.watch(paywallBenefitsProvider);
-    final PaywallPricing pricing = ref.watch(paywallPricingProvider);
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(url.toString(), style: KiteText.note(color: colors.textPrimary)),
+          backgroundColor: colors.bgRaised,
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final KiteColors colors = context.kiteColors;
+    final AsyncValue<IapCatalog> catalog = ref.watch(iapCatalogProvider);
+    final bool premium = ref.watch(premiumEntitlementProvider).valueOrNull ?? false;
+    final PurchaseState purchase = ref.watch(purchaseControllerProvider);
 
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -111,26 +250,8 @@ final class PaywallScreen extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(KiteSpacing.s5, KiteSpacing.s1, KiteSpacing.s5, 0),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // `Flexible` + the banner's own ellipsis (not drawn in the
-                  // mockup — this whole banner is an additive
-                  // self-identification requirement, see the library doc
-                  // comment) so it shrinks instead of overflowing at the
-                  // narrow end of ui-spec §1.6's 402px reference width,
-                  // where "ANTEPRIMA · BILLING IN ARRIVO" + the close button
-                  // don't both fit at full size.
-                  Flexible(
-                    child: PreviewBanner(
-                      colors: colors,
-                      text: l10n.paywallPreviewBanner,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _CloseButton(colors: colors, onTap: () => _goBack(context)),
-                ],
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [_CloseButton(colors: colors, onTap: () => _goBack(context))],
               ),
             ),
             Expanded(
@@ -144,10 +265,10 @@ final class PaywallScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _FreeBanner(colors: colors, features: freeFeatures),
+                    _FreeBanner(colors: colors, features: _kFreeFeatures),
                     const SizedBox(height: 22),
                     Text(
-                      l10n.paywallHeadline,
+                      _kHeadline,
                       style: TextStyle(
                         fontFamily: 'Archivo',
                         fontWeight: FontWeight.w700,
@@ -159,7 +280,7 @@ final class PaywallScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      l10n.paywallSubhead,
+                      _kSubhead,
                       style: TextStyle(
                         fontFamily: 'Archivo',
                         fontWeight: FontWeight.w400,
@@ -169,12 +290,22 @@ final class PaywallScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 18),
-                    _BenefitGrid(colors: colors, benefits: benefits),
+                    _BenefitGrid(colors: colors, benefits: _kBenefits),
                   ],
                 ),
               ),
             ),
-            _Footer(colors: colors, pricing: pricing),
+            _Footer(
+              colors: colors,
+              catalog: catalog,
+              premium: premium,
+              purchase: purchase,
+              selectedId: _selectedId,
+              onSelect: (String id) => setState(() => _selectedId = id),
+              onGoPro: _goPro,
+              onRestore: _restore,
+              onOpen: _open,
+            ),
           ],
         ),
       ),
@@ -194,7 +325,7 @@ class _CloseButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: AppLocalizations.of(context).a11yClose,
+      label: _kCloseA11yLabel,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -221,36 +352,23 @@ class _CloseButton extends StatelessWidget {
 
 // ── Free-tier reassurance banner ────────────────────────────────────────
 
-/// `feature[0]` is `true`-uppercase when it looks like an acronym (both of
-/// its first two letters are uppercase, e.g. `GPX`) — used by
-/// [_sentenceCaseFeature] to leave acronyms untouched while still
-/// lowercasing ordinary title-cased words.
+/// Minuscolizza l'iniziale per l'uso a metà frase, lasciando stare gli
+/// acronimi (`GPX export` resta tale, non diventa `gPX export`).
 bool _looksLikeAcronymStart(String s) {
   if (s.length < 2) return false;
   bool isUpper(String ch) => ch.toUpperCase() == ch && ch.toLowerCase() != ch;
   return isUpper(s[0]) && isUpper(s[1]);
 }
 
-/// Lowercases a feature name's leading letter for mid-sentence use, unless
-/// it looks like an acronym (`GPX export` stays `GPX export`, not
-/// `gPX export`) — matches ui-spec §3 11.1's literal sample sentence
-/// ("Jumps, height, airtime, foil time, speed, full history, GPX export.")
-/// exactly, while still deriving the sentence from
-/// `paywallFreeFeaturesProvider`'s list (`mock_data.dart`'s
-/// `mockPaywallFreeFeatures`, each entry individually Title Cased) instead
-/// of hand-duplicating the whole sentence as a second literal string.
 String _sentenceCaseFeature(String feature) {
   if (feature.isEmpty || _looksLikeAcronymStart(feature)) return feature;
   return feature[0].toLowerCase() + feature.substring(1);
 }
 
-String _freeFeaturesSentence(AppLocalizations l10n, List<String> features) {
+String _freeFeaturesSentence(List<String> features) {
   if (features.isEmpty) return '';
-  final List<String> localized = [
-    for (final String f in features) _freeFeature(l10n, f),
-  ];
-  final String first = localized.first;
-  final String rest = localized.skip(1).map(_sentenceCaseFeature).join(', ');
+  final String first = features.first;
+  final String rest = features.skip(1).map(_sentenceCaseFeature).join(', ');
   return rest.isEmpty ? '$first.' : '$first, $rest.';
 }
 
@@ -262,7 +380,6 @@ class _FreeBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
@@ -289,7 +406,7 @@ class _FreeBanner extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  l10n.paywallFreeTitle,
+                  _kFreeTitle,
                   style: TextStyle(
                     fontFamily: 'Archivo',
                     fontWeight: FontWeight.w600,
@@ -300,9 +417,7 @@ class _FreeBanner extends StatelessWidget {
                 ),
                 const SizedBox(height: 7),
                 Text(
-                  l10n.paywallFreeFeaturesSentence(
-                    _freeFeaturesSentence(l10n, features),
-                  ),
+                  '${_freeFeaturesSentence(features)} $_kFreeTail',
                   style: TextStyle(
                     fontFamily: 'Archivo',
                     fontWeight: FontWeight.w400,
@@ -329,18 +444,8 @@ class _BenefitVisual {
   final Color borderColor;
 }
 
-/// Maps each benefit (by title) to an icon + colour for that exact card
-/// (ui-spec §3 11.1's 2×2 grid: violet AI-Coach spark, cyan for the other
-/// three). All 4 SVG paths already exist verbatim in `foundation/icons.dart`
-/// (`KiteIcon.coach`/`.trends`/`.wind`/`.jump`), so this is a lookup, not a
-/// new icon. E5.1 realigned the grid's titles to spec §9 (AI Coach, Deep
-/// trends, Spot intelligence, GPX export — dropping the invented "10-day
-/// forecast"/"Replay export" pair) while keeping this same icon mapping.
-///
-/// **One-amber rule**: ui-spec §1.3 reserves amber for exactly one element
-/// per screen — here that's the sticky-footer CTA (see `_Footer`'s comment
-/// below). Every benefit card therefore renders in `colors.measure` (cyan)
-/// or `colors.coach` (violet, AI Coach only), never amber.
+/// Amber resta riservato al solo CTA (ui-spec §1.3 "one signal"): le icone dei
+/// benefici sono violet (Coach) o cyan.
 _BenefitVisual _benefitVisual(String title, KiteColors colors) {
   switch (title) {
     case 'AI Coach':
@@ -366,12 +471,12 @@ class _BenefitGrid extends StatelessWidget {
   const _BenefitGrid({required this.colors, required this.benefits});
 
   final KiteColors colors;
-  final List<PaywallBenefit> benefits;
+  final List<_Benefit> benefits;
 
   @override
   Widget build(BuildContext context) {
     final List<Widget> cards = [
-      for (final b in benefits) _BenefitCard(colors: colors, benefit: b),
+      for (final _Benefit b in benefits) _BenefitCard(colors: colors, benefit: b),
     ];
     final List<Widget> rows = [];
     for (var i = 0; i < cards.length; i += 2) {
@@ -396,11 +501,10 @@ class _BenefitCard extends StatelessWidget {
   const _BenefitCard({required this.colors, required this.benefit});
 
   final KiteColors colors;
-  final PaywallBenefit benefit;
+  final _Benefit benefit;
 
   @override
   Widget build(BuildContext context) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
     final _BenefitVisual visual = _benefitVisual(benefit.title, colors);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
@@ -415,7 +519,7 @@ class _BenefitCard extends StatelessWidget {
           visual.icon,
           const SizedBox(height: 11),
           Text(
-            _benefitTitle(l10n, benefit.title),
+            benefit.title,
             style: TextStyle(
               fontFamily: 'Archivo',
               fontWeight: FontWeight.w600,
@@ -426,7 +530,7 @@ class _BenefitCard extends StatelessWidget {
           ),
           const SizedBox(height: 7),
           Text(
-            _benefitBody(l10n, benefit.title),
+            benefit.body,
             style: TextStyle(
               fontFamily: 'Archivo',
               fontWeight: FontWeight.w400,
@@ -441,18 +545,33 @@ class _BenefitCard extends StatelessWidget {
   }
 }
 
-// ── Sticky footer: pricing cards + CTA ──────────────────────────────────
+// ── Sticky footer ───────────────────────────────────────────────────────
 
 class _Footer extends StatelessWidget {
-  const _Footer({required this.colors, required this.pricing});
+  const _Footer({
+    required this.colors,
+    required this.catalog,
+    required this.premium,
+    required this.purchase,
+    required this.selectedId,
+    required this.onSelect,
+    required this.onGoPro,
+    required this.onRestore,
+    required this.onOpen,
+  });
 
   final KiteColors colors;
-  final PaywallPricing pricing;
+  final AsyncValue<IapCatalog> catalog;
+  final bool premium;
+  final PurchaseState purchase;
+  final String selectedId;
+  final ValueChanged<String> onSelect;
+  final Future<void> Function(IapCatalog catalog) onGoPro;
+  final Future<void> Function() onRestore;
+  final Future<void> Function(Uri url) onOpen;
 
   @override
   Widget build(BuildContext context) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final Locale locale = Localizations.localeOf(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.bgInk,
@@ -464,49 +583,244 @@ class _Footer extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: _PriceCard(
-                    colors: colors,
-                    label: l10n.paywallMonthlyCaption,
-                    price: KiteFormat.euro(locale, pricing.monthlyPriceEur),
-                    highlighted: false,
-                  ),
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: _PriceCard(
-                    colors: colors,
-                    label: l10n.paywallYearlyCaption(pricing.yearlyDiscountPct),
-                    price: KiteFormat.euro(locale, pricing.yearlyPriceEur),
-                    highlighted: true,
-                  ),
-                ),
-              ],
-            ),
+            if (premium) ..._activeBlock() else ..._purchaseBlock(),
             const SizedBox(height: 10),
-            // The one amber element on this screen (ui-spec §1.3 "one
-            // signal"). Nessuna promessa di trial: non esiste un'offerta
-            // introduttiva configurata (C3).
-            KitePrimaryButton(
-              colors: colors,
-              label: l10n.paywallGoProCta,
-              onPressed: () => _showBillingSnack(context, colors),
-            ),
-            const SizedBox(height: 10),
+            _LegalRow(colors: colors, onOpen: onOpen),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Abbonamento attivo: qui non c'è niente da vendere. Si dice cosa si ha e
+  /// dove si gestisce.
+  List<Widget> _activeBlock() {
+    return [
+      Container(
+        key: const ValueKey('paywall-active-banner'),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: colors.coach.withValues(alpha: 0.1),
+          border: Border.all(color: colors.coach.withValues(alpha: 0.55)),
+          borderRadius: BorderRadius.circular(KiteRadii.r2),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
             Text(
-              l10n.paywallCancelNote,
-              textAlign: TextAlign.center,
+              _kActiveTitle,
               style: TextStyle(
-                fontFamily: 'IBMPlexMono',
-                fontWeight: FontWeight.w400,
-                fontSize: 10,
-                color: colors.textTertiary,
+                fontFamily: 'Archivo',
+                fontWeight: FontWeight.w600,
+                fontSize: 13.5,
+                height: 1.3,
+                color: colors.coach,
               ),
             ),
+            const SizedBox(height: 8),
+            _LinkText(
+              key: const ValueKey('paywall-manage'),
+              colors: colors,
+              label: _kManageLabel,
+              onTap: () => onOpen(_kManageSubscriptions),
+            ),
           ],
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _purchaseBlock() {
+    final String? status = _statusMessage(purchase);
+    final Widget? statusLine = status == null
+        ? null
+        : Padding(
+            key: const ValueKey('paywall-status'),
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              status,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'Archivo',
+                fontWeight: FontWeight.w400,
+                fontSize: 11.5,
+                height: 1.45,
+                color: purchase.phase == PurchasePhase.failed ? colors.alert : colors.textSecondary,
+              ),
+            ),
+          );
+
+    return catalog.when(
+      loading: () => [
+        MonoLabel(_kLoadingPrices, color: colors.textTertiary, textAlign: TextAlign.center),
+        ?statusLine,
+      ],
+      error: (Object error, StackTrace _) => [
+        Text(
+          _storeErrorMessage(error),
+          key: const ValueKey('paywall-store-error'),
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontFamily: 'Archivo',
+            fontWeight: FontWeight.w400,
+            fontSize: 12,
+            height: 1.5,
+            color: colors.textSecondary,
+          ),
+        ),
+        ?statusLine,
+      ],
+      data: (IapCatalog value) {
+        final int? saving = yearlySavingPct(value);
+        final ProductDetails? monthly = value.monthly;
+        final ProductDetails? yearly = value.yearly;
+        return [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _PriceCard(
+                  cardKey: const ValueKey('paywall-monthly-card'),
+                  colors: colors,
+                  label: _kMonthlyLabel,
+                  // Mai `null`: `iapCatalogProvider` fallisce se un piano
+                  // manca, quindi qui entrambi ci sono.
+                  price: monthly!.price,
+                  selected: selectedId == KiteProducts.monthlyId,
+                  recommended: false,
+                  onTap: () => onSelect(KiteProducts.monthlyId),
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: _PriceCard(
+                  cardKey: const ValueKey('paywall-yearly-card'),
+                  colors: colors,
+                  label: saving == null ? _kYearlyLabel : '$_kYearlyLabel · −$saving%',
+                  price: yearly!.price,
+                  selected: selectedId == KiteProducts.yearlyId,
+                  recommended: true,
+                  onTap: () => onSelect(KiteProducts.yearlyId),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          // L'unico elemento amber della schermata (ui-spec §1.3).
+          KitePrimaryButton(
+            key: const ValueKey('paywall-cta'),
+            colors: colors,
+            label: _kGoProLabel,
+            onPressed: purchase.isBusy ? null : () => onGoPro(value),
+          ),
+          const SizedBox(height: 8),
+          KiteOutlineButton(
+            key: const ValueKey('paywall-restore'),
+            colors: colors,
+            label: _kRestoreLabel,
+            onPressed: purchase.isBusy ? null : onRestore,
+          ),
+          ?statusLine,
+          const SizedBox(height: 10),
+          Text(
+            _kRenewalDisclosure,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: 'IBMPlexMono',
+              fontWeight: FontWeight.w400,
+              fontSize: 10,
+              height: 1.5,
+              color: colors.textTertiary,
+            ),
+          ),
+        ];
+      },
+    );
+  }
+}
+
+/// Termini e Privacy: obbligatori accanto a un abbonamento (App Review
+/// 3.1.2). Se in questa build i documenti non sono pubblicati, mostriamo
+/// l'indirizzo di contatto invece di due link che darebbero 404.
+class _LegalRow extends StatelessWidget {
+  const _LegalRow({required this.colors, required this.onOpen});
+
+  final KiteColors colors;
+  final Future<void> Function(Uri url) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!LegalUrls.published) {
+      return MonoLabel(
+        'Terms and privacy: ${LegalUrls.supportEmail}',
+        color: colors.textTertiary,
+        textAlign: TextAlign.center,
+      );
+    }
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        _LinkText(
+          key: const ValueKey('paywall-terms'),
+          colors: colors,
+          label: _kTermsLabel,
+          onTap: () => onOpen(LegalUrls.terms),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: KiteSpacing.s3),
+          child: Text(
+            '·',
+            style: TextStyle(
+              fontFamily: 'IBMPlexMono',
+              fontSize: 10,
+              color: colors.textTertiary,
+            ),
+          ),
+        ),
+        _LinkText(
+          key: const ValueKey('paywall-privacy'),
+          colors: colors,
+          label: _kPrivacyLabel,
+          onTap: () => onOpen(LegalUrls.privacy),
+        ),
+      ],
+    );
+  }
+}
+
+/// Tap target ≥48 (ui-spec §4) con etichetta piccola: il padding verticale fa
+/// il lavoro, il testo resta della dimensione del footer.
+class _LinkText extends StatelessWidget {
+  const _LinkText({super.key, required this.colors, required this.label, required this.onTap});
+
+  final KiteColors colors;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      link: true,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 4),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'IBMPlexMono',
+              fontWeight: FontWeight.w500,
+              fontSize: 10,
+              letterSpacing: 0.08 * 10,
+              decoration: TextDecoration.underline,
+              decorationColor: colors.textTertiary,
+              color: colors.textSecondary,
+            ),
+          ),
         ),
       ),
     );
@@ -515,56 +829,79 @@ class _Footer extends StatelessWidget {
 
 class _PriceCard extends StatelessWidget {
   const _PriceCard({
+    required this.cardKey,
     required this.colors,
     required this.label,
     required this.price,
-    required this.highlighted,
+    required this.selected,
+    required this.recommended,
+    required this.onTap,
   });
 
+  final Key cardKey;
   final KiteColors colors;
   final String label;
+
+  /// Già formattato e localizzato da StoreKit: non lo tocchiamo.
   final String price;
 
-  /// Yearly plan only — violet-highlighted as the recommended plan
-  /// (ui-spec §3 11.1).
-  final bool highlighted;
+  final bool selected;
+
+  /// Annuale: violet come piano consigliato (ui-spec §3 11.1).
+  final bool recommended;
+
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final Color accent = highlighted ? colors.coach : colors.textTertiary;
-    return Container(
-      key: ValueKey(highlighted ? 'paywall-yearly-card' : 'paywall-monthly-card'),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: highlighted ? colors.coach.withValues(alpha: 0.1) : colors.bgSurface,
-        border: Border.all(color: highlighted ? colors.coach.withValues(alpha: 0.55) : colors.hairline),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontFamily: 'IBMPlexMono',
-              fontWeight: FontWeight.w500,
-              fontSize: 9,
-              letterSpacing: 0.12 * 9,
-              color: accent,
+    final Color accent = recommended ? colors.coach : colors.textTertiary;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$label, $price',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          key: cardKey,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: recommended ? colors.coach.withValues(alpha: 0.1) : colors.bgSurface,
+            border: Border.all(
+              color: selected
+                  ? (recommended ? colors.coach : colors.textSecondary)
+                  : colors.hairline,
+              width: selected ? 1.6 : 1,
             ),
+            borderRadius: BorderRadius.circular(4),
           ),
-          const SizedBox(height: 8),
-          Text(
-            price,
-            style: TextStyle(
-              fontFamily: 'IBMPlexMono',
-              fontWeight: FontWeight.w600,
-              fontSize: 19,
-              color: highlighted ? colors.coach : colors.textPrimary,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w500,
+                  fontSize: 9,
+                  letterSpacing: 0.12 * 9,
+                  color: accent,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                price,
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w600,
+                  fontSize: 19,
+                  color: recommended ? colors.coach : colors.textPrimary,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
