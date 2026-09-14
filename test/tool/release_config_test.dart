@@ -126,4 +126,72 @@ void main() {
       expect(night, contains('#0B0F12'));
     });
   });
+
+  group('Firma release Android (A28, A86)', () {
+    final String gradle =
+        File('android/app/build.gradle.kts').readAsStringSync();
+
+    test('la release non è più firmata con la debug keystore', () {
+      expect(gradle.contains('signingConfigs.getByName("debug")'), isFalse,
+          reason: 'Play Console rifiuta un bundle firmato in debug; un APK '
+              'sideload così firmato è sovrascrivibile da chiunque.');
+    });
+
+    test('esiste una signingConfig "release" alimentata da key.properties', () {
+      expect(gradle, contains('create("release")'));
+      expect(gradle, contains('key.properties'));
+      expect(gradle, contains('signingConfig = signingConfigs.getByName("release")'));
+    });
+
+    test('senza key.properties la build di release fallisce, non ricade su debug', () {
+      expect(gradle, contains('gradle.taskGraph.whenReady'));
+      expect(gradle, contains('GradleException'));
+    });
+
+    test('key.properties.example non contiene password né keystore nel repo', () {
+      final String example =
+          File('android/key.properties.example').readAsStringSync();
+      expect(example, contains('storeFile='));
+      expect(example, contains('keyAlias='));
+      expect(RegExp(r'^storePassword=\s*$', multiLine: true).hasMatch(example),
+          isTrue, reason: 'il campo va lasciato vuoto nel file di esempio');
+      expect(RegExp(r'^keyPassword=\s*$', multiLine: true).hasMatch(example),
+          isTrue);
+      final String storeFile = RegExp(r'^storeFile=(.*)$', multiLine: true)
+          .firstMatch(example)!
+          .group(1)!;
+      expect(storeFile.startsWith('/'), isTrue,
+          reason: 'percorso assoluto fuori dall\'albero del repo');
+      expect(storeFile.contains('/kite/android'), isFalse);
+    });
+
+    test('né key.properties né un keystore sono tracciati da git', () {
+      final ProcessResult tracked = Process.runSync('git', <String>[
+        'ls-files',
+        'android/key.properties',
+        '*.jks',
+        '*.keystore',
+      ]);
+      expect((tracked.stdout as String).trim(), isEmpty,
+          reason: 'il keystore di upload non entra mai nel repo');
+    });
+
+    test('lo script di generazione esiste, è eseguibile e non contiene segreti', () {
+      final File script = File('scripts/android_release_keystore.sh');
+      expect(script.existsSync(), isTrue);
+      final String body = script.readAsStringSync();
+      expect(body, contains('keytool'));
+      expect(body.contains('storePassword=1234'), isFalse);
+      final ProcessResult stat =
+          Process.runSync('test', <String>['-x', script.path]);
+      expect(stat.exitCode, 0, reason: 'chmod +x mancante');
+    });
+
+    test('le istruzioni esistono e citano il rischio di perdere il keystore', () {
+      final String doc =
+          File('docs/notes/android-release-signing.md').readAsStringSync();
+      expect(doc.toLowerCase(), contains('backup'));
+      expect(doc, contains('key.properties'));
+    });
+  });
 }
