@@ -62,3 +62,8 @@ backups/
 
 # Playwright MCP tool artifacts (never committed)
 .playwright-mcp/
+
+# Lockfile generati da `deno test` nelle Edge Function: non fanno parte del
+# deploy (Supabase risolve le dipendenze dal proprio import map) e cambiano a
+# ogni esecuzione locale.
+supabase/functions/*/deno.lock
