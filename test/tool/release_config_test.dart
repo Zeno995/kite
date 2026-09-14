@@ -226,7 +226,16 @@ void main() {
     test('il secret resta una env(), mai in chiaro', () {
       expect(appleSection(),
           contains('secret = "env(SUPABASE_AUTH_EXTERNAL_APPLE_SECRET)"'));
-      expect(RegExp(r'^secret = "(?!env\()').hasMatch(appleSection()), isFalse);
+      // multiLine: true è obbligatorio: senza, `^` ancora solo all'inizio di
+      // appleSection(), che è sempre `[auth.external.apple]`, e l'asserzione
+      // non potrebbe mai fallire. Con multiLine ogni riga del blocco viene
+      // testata, quindi un `secret = "valore-in-chiaro"` rompe qui.
+      expect(
+        RegExp(r'^secret = "(?!env\()', multiLine: true)
+            .hasMatch(appleSection()),
+        isFalse,
+        reason: 'nessuna riga secret = può avere un valore letterale',
+      );
     });
 
     test('.env.example documenta la variabile richiesta da supabase start', () {
