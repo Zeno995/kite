@@ -4,7 +4,7 @@ Elenco completo e ordinato di tutto ciò che il lavoro autonomo **non** può ese
 
 Ordine: prima ciò che è urgente (segreti compromessi), poi ciò che ha tempi di attesa lunghi e non dipende da noi (accordi Apple, verifiche), poi ciò che serve al field test, poi le integrazioni, infine Android. Il blocco F raccoglie le voci emerse durante l'esecuzione degli epic: sta in fondo perché gli id sono stabili e già citati altrove, non perché sia meno urgente — ogni voce dice dove si colloca davvero.
 
-Convenzioni: ogni voce ha un id stabile `U<n>` citabile dal piano; `Task del piano` elenca i task (o gli epic) che la voce sblocca; `Fatto` si spunta a mano (`[ ]` → `[x]`) man mano. Il checker `test/docs/user_prereqs_test.dart` verifica che ogni riga `Prerequisito [UTENTE]` del piano abbia qui una voce corrispondente.
+Convenzioni: ogni voce ha un id stabile `U<n>` citabile dal piano; `Task del piano` elenca i task (o gli epic) che la voce sblocca; `Fatto` si spunta a mano (`[ ]` → `[x]`) man mano. Il checker `test/docs/user_prereqs_test.dart` verifica che ogni riga della sezione `## Prerequisiti [UTENTE]` del piano assemblato abbia qui una voce corrispondente, e che i task citati esistano davvero.
 
 Coordinate ricorrenti: bundle id `com.enzocorsiero.kite`, watch `com.enzocorsiero.kite.watchkitapp`, Apple Team `25T7KR6CEZ`, progetto Supabase `xwjmljzunlhhexthtsuf` (region eu-west-1). Il repo è pubblico: URL dello store OTA, credenziali e chiavi private non entrano in nessun file versionato, vivono nel file credenziali (`~/Projects/Personal/ipa-store/credentials/.env`, o il percorso in `KITE_DEPLOY_ENV`), in `.env` o nei secret del progetto.
 
@@ -256,7 +256,7 @@ Voci aggiunte dopo la stesura dell'elenco, perché nate da fatti scoperti mentre
 
 ### U25 — App Store Server Notifications V2 e id numerico dell'app
 
-- **Dove:** App Store Connect → *App → General → App Information → App Store Server Notifications*: **Version 2**, stesso indirizzo `https://xwjmljzunlhhexthtsuf.supabase.co/functions/v1/app_store_notifications` sia in *Production Server URL* sia in *Sandbox Server URL*, poi *Request a Test Notification*. Prima: `supabase secrets set APP_STORE_BUNDLE_ID=com.enzocorsiero.kite APP_STORE_APP_APPLE_ID=<id numerico>`, `tool/app_store_notifications_preflight.sh` verde, deploy della function.
+- **Dove:** App Store Connect → *App → General → App Information → App Store Server Notifications*: **Version 2**, stesso indirizzo `https://xwjmljzunlhhexthtsuf.supabase.co/functions/v1/app_store_notifications` sia in *Production Server URL* sia in *Sandbox Server URL*, poi *Request a Test Notification*. Prima: `supabase secrets set APP_STORE_BUNDLE_ID=com.enzocorsiero.kite APP_STORE_APP_APPLE_ID=<id numerico>`, `tool/app_store_notifications_preflight.sh` verde, deploy della function. Gli stessi due secret li legge anche `verify_purchase` (E10.12), che vuole in più `APP_STORE_ENVIRONMENT=Sandbox` (`Production` al lancio): senza, risponde «server misconfigured» e nessun acquisto viene mai verificato.
 - **Serve prima:** U4 — l'`APP_STORE_APP_APPLE_ID` è l'id numerico che App Store Connect assegna alla scheda e non esiste finché la scheda non è stata creata; U14 per il deploy. La migration che dà a `upsert_entitlement` la firma a undici argomenti è già applicata sul database live: la function va deployata **dopo** di essa, mai prima.
 - **Tempo:** ~30 min.
 - **Sblocca:** rinnovi, disdette, scadenze, rimborsi, revoche e grace period sull'entitlement premium: senza, `has_premium()` resta fermo alla prima transazione e un rimborso non toglie mai il premium. Verifica: un POST non firmato deve rispondere **401**, e la Test Notification deve comparire nel log come `notificationType=TEST` con risposta `200 {"status":"ignored"}`. Runbook completo in `DEPLOY.md` § `app_store_notifications`.
@@ -288,4 +288,13 @@ Voci aggiunte dopo la stesura dell'elenco, perché nate da fatti scoperti mentre
 - **Tempo:** ~1 h.
 - **Sblocca:** `N46`. Il bottone Google compare **solo** dove i due client id sono compilati nel binario: senza, resta il solo Sign in with Apple e nessun test fallisce. Se in *Authorized Client IDs* manca uno dei tre, `signInWithIdToken` risponde `invalid audience`. Procedura per esteso in `DEPLOY.md` § Google Sign-In.
 - **Task del piano:** E12.4, E12
+- **Fatto:** [ ]
+
+### U29 — Decisione di prodotto sulla sorgente delle sessioni Android
+
+- **Dove:** `docs/notes/2026-09-05-android-fase-successiva.md`, ultima riga prima della sezione "Dati locali e backup": sostituire `Decisione: _(da compilare — A | B | C, con data)_` con la scelta e la data. **A** = tracking dal telefono (GPS in foreground service + IMU, nessun barometro garantito, Location Permissions form di Play); **B** = Android companion che legge e non registra, già quello che l'epic E12 ha consegnato; **C** = app Wear OS nativa in Kotlin. La raccomandazione scritta nella nota è **B ora, A dopo il lancio iOS** e solo se i dati d'uso mostrano domanda Android.
+- **Serve prima:** nulla di tecnico: le tre opzioni sono già descritte per esteso nella nota, con costi, permessi, ricadute sulle metriche e stima di effort.
+- **Tempo:** ~30 min di lettura e decisione.
+- **Sblocca:** il perimetro della fase Android e la prima riga della scheda Play. Il lavoro autonomo non aspetta la scelta — la build Android è onesta in tutte e tre le ipotesi (E12.6: nessuna promessa di Apple Watch, HealthKit o tracking dove non ci sono) — ma finché la riga resta vuota nessuno sa se la descrizione Play debba aprire con "companion per chi registra con Apple Watch", che è ciò che evita le recensioni a 1 stella il primo giorno.
+- **Task del piano:** E12.1, E12
 - **Fatto:** [ ]
