@@ -424,6 +424,14 @@
   "homeEmptyWatchAppNotInstalled": "Install Kite on your wrist: Watch app on your iPhone → Kite → Install",
   "homeEmptyWatchReady": "Start a session from your wrist — it lands here when you stop",
   "sessionsEmptyNone": "No sessions yet — your first ride will land here",
+  "homeEmptyNoSessionSource": "No tracking on this device — sessions are recorded by the Kite app on Apple Watch. Feed, leaderboards and forecast work here.",
+  "@homeEmptyNoSessionSource": {
+    "description": "Home empty state on platforms with no session source (Android). N209."
+  },
+  "historyEmptyNoSessionSource": "Nothing to show — sessions are recorded by the Kite app on Apple Watch, and this device can't record them.",
+  "@historyEmptyNoSessionSource": {
+    "description": "History empty state on platforms with no session source (Android). N209."
+  },
   "sessionNoJumpsCaption": "NO JUMPS",
   "@sessionNoJumpsCaption": {
     "description": "Unit caption under the height hero when the session has no jump at all — never a fabricated 0."

@@ -582,6 +582,14 @@ class AppLocalizationsIt extends AppLocalizations {
       'Ancora nessuna sessione — la prima uscita arriverà qui';
 
   @override
+  String get homeEmptyNoSessionSource =>
+      'Su questo dispositivo non c\'è tracking — le sessioni le registra l\'app Kite su Apple Watch. Feed, classifiche e previsioni funzionano qui.';
+
+  @override
+  String get historyEmptyNoSessionSource =>
+      'Niente da mostrare — le sessioni le registra l\'app Kite su Apple Watch, questo dispositivo non può registrarle.';
+
+  @override
   String get sessionNoJumpsCaption => 'NESSUN SALTO';
 
   @override

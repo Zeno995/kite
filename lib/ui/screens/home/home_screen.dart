@@ -38,6 +38,7 @@ import '../../../domain/track_point.dart';
 import '../../../domain/units.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../metrics/foil_metrics.dart';
+import '../../../platform/host_platform.dart';
 import '../../../platform/watch_status.dart';
 import '../../foundation/format.dart';
 import '../../foundation/l10n_ext.dart';
@@ -118,6 +119,12 @@ final class HomeScreen extends ConsumerWidget {
       loading: () => WatchPairing.unknown,
       error: (_, _) => WatchPairing.unknown,
     );
+
+    // N209 — su una piattaforma senza produttore di sessioni nessun ramo
+    // del Watch è pertinente: non c'è niente da abbinare e nessuna "prima
+    // uscita" da promettere.
+    final bool hasSessionSource =
+        ref.watch(hostPlatformProvider).hasSessionSource;
 
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -226,7 +233,11 @@ final class HomeScreen extends ConsumerWidget {
                   data: (List<SessionListItem> list) => list.isEmpty
                       ? _NoteCard(
                           colors: colors,
-                          text: _emptySessionsNote(l10n, pairing),
+                          text: _emptySessionsNote(
+                            l10n,
+                            pairing,
+                            hasSessionSource: hasSessionSource,
+                          ),
                         )
                       : _LastSessionCard(
                           colors: colors,
@@ -733,7 +744,17 @@ class _TapLink extends StatelessWidget {
 /// — nessun Watch, device che non può abbinarne uno, watch app da
 /// installare, tutto pronto — e un quinto (`unknown`) che non diagnostica
 /// nulla perché non sa nulla.
-String _emptySessionsNote(AppLocalizations l10n, WatchPairing pairing) {
+String _emptySessionsNote(
+  AppLocalizations l10n,
+  WatchPairing pairing, {
+  required bool hasSessionSource,
+}) {
+  // N209 — dove non esiste un produttore di sessioni (Android) promettere
+  // "la tua prima uscita atterrerà qui" è una bugia: quell'uscita non
+  // arriverà mai finché il founder non sceglie una sorgente
+  // (`docs/notes/2026-09-05-android-fase-successiva.md`). Precede ogni ramo
+  // del Watch, che lì non ha senso.
+  if (!hasSessionSource) return l10n.homeEmptyNoSessionSource;
   switch (pairing) {
     case WatchPairing.notPaired:
       return l10n.homeEmptyWatchNotPaired;

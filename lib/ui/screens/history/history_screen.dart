@@ -53,6 +53,7 @@ import '../../../domain/sport.dart';
 import '../../../domain/units.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../metrics/foil_metrics.dart';
+import '../../../platform/host_platform.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/l10n_ext.dart';
@@ -143,6 +144,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         _groupByMonth(periodSessions, Localizations.localeOf(context));
     final List<_HistoryEntry> entries = _flattenGroups(groups);
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final bool hasSessionSource =
+        ref.watch(hostPlatformProvider).hasSessionSource;
 
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -175,7 +178,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                   data: (List<SessionListItem> list) => list.isEmpty
                       ? _EmptyState(
                           colors: colors,
-                          text: l10n.sessionsEmptyNone,
+                          // N209 — stessa regola di `_emptySessionsNote` in
+                          // home_screen.dart: senza un produttore di
+                          // sessioni su questa piattaforma, "la prima
+                          // uscita arriverà qui" è una promessa che
+                          // nessuno manterrà.
+                          text: hasSessionSource
+                              ? l10n.sessionsEmptyNone
+                              : l10n.historyEmptyNoSessionSource,
                         )
                       : CustomScrollView(
                           slivers: [

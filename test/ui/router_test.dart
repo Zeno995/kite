@@ -8,6 +8,7 @@ import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/dev/dev_seed.dart';
 import 'package:kite/l10n/app_localizations.dart';
+import 'package:kite/platform/host_platform.dart';
 import 'package:kite/ui/screens/history/history_screen.dart';
 import 'package:kite/ui/screens/home/home_screen.dart';
 import 'package:kite/ui/screens/session/jump_replay_screen.dart';
@@ -28,6 +29,10 @@ Widget _appWith(KitePreferences prefs, KiteDb db) {
     overrides: [
       preferencesProvider.overrideWithValue(prefs),
       kiteDbProvider.overrideWithValue(db),
+      // N209: nel binding di `flutter_test` `defaultTargetPlatform` è
+      // Android, dove Home e History mostrano la copy "nessuna sorgente di
+      // sessioni". Questi test asseriscono la shell del prodotto iOS.
+      hostPlatformProvider.overrideWithValue(KiteHostPlatform.ios),
     ],
     child: Consumer(
       builder: (context, ref, _) => MaterialApp.router(
@@ -47,6 +52,10 @@ Widget _localizedAppWith(KitePreferences prefs, KiteDb db) {
     overrides: [
       preferencesProvider.overrideWithValue(prefs),
       kiteDbProvider.overrideWithValue(db),
+      // N209: nel binding di `flutter_test` `defaultTargetPlatform` è
+      // Android, dove Home e History mostrano la copy "nessuna sorgente di
+      // sessioni". Questi test asseriscono la shell del prodotto iOS.
+      hostPlatformProvider.overrideWithValue(KiteHostPlatform.ios),
     ],
     child: Consumer(
       builder: (context, ref, _) => MaterialApp.router(

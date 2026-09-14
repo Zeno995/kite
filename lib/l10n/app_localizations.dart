@@ -944,6 +944,18 @@ abstract class AppLocalizations {
   /// **'No sessions yet — your first ride will land here'**
   String get sessionsEmptyNone;
 
+  /// Home empty state on platforms with no session source (Android). N209.
+  ///
+  /// In en, this message translates to:
+  /// **'No tracking on this device — sessions are recorded by the Kite app on Apple Watch. Feed, leaderboards and forecast work here.'**
+  String get homeEmptyNoSessionSource;
+
+  /// History empty state on platforms with no session source (Android). N209.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to show — sessions are recorded by the Kite app on Apple Watch, and this device can\'t record them.'**
+  String get historyEmptyNoSessionSource;
+
   /// Unit caption under the height hero when the session has no jump at all — never a fabricated 0.
   ///
   /// In en, this message translates to:

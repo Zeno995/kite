@@ -141,6 +141,8 @@
   "homeEmptyWatchAppNotInstalled": "Installa Kite al polso: app Watch su iPhone → Kite → Installa",
   "homeEmptyWatchReady": "Avvia una sessione dal polso — arriva qui quando ti fermi",
   "sessionsEmptyNone": "Ancora nessuna sessione — la prima uscita arriverà qui",
+  "homeEmptyNoSessionSource": "Su questo dispositivo non c'è tracking — le sessioni le registra l'app Kite su Apple Watch. Feed, classifiche e previsioni funzionano qui.",
+  "historyEmptyNoSessionSource": "Niente da mostrare — le sessioni le registra l'app Kite su Apple Watch, questo dispositivo non può registrarle.",
   "sessionNoJumpsCaption": "NESSUN SALTO",
   "sessionPbCaption": "{unit} · PB",
   "sessionMetaCaption": "{spot} · {duration} · {jumps}",

@@ -14,6 +14,7 @@ import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/foil_metrics.dart';
+import 'package:kite/platform/host_platform.dart';
 import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/ui/foundation/format.dart';
@@ -37,11 +38,16 @@ final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 /// tree down + settles once more so Drift's `.watch()` teardown timer fires
 /// inside the test body (see those files' identical doc comments for why
 /// `flutter_test`'s "no pending Timer" assertion requires this).
+/// `hostPlatform`: stesso pin di `test/ui/home_test.dart` — nel binding di
+/// `flutter_test` `defaultTargetPlatform` è Android, e senza questo default
+/// l'archivio mostrerebbe ovunque la copy N209 "nessuna sorgente di
+/// sessioni".
 Future<Widget> _appWith(
   KiteDb db, {
   List<Override> extraOverrides = const [],
   Locale locale = const Locale('en'),
   bool premium = false,
+  KiteHostPlatform hostPlatform = KiteHostPlatform.ios,
 }) async {
   SharedPreferences.setMockInitialValues(const {});
   final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
@@ -53,6 +59,7 @@ Future<Widget> _appWith(
       kiteDbProvider.overrideWithValue(db),
       preferencesProvider.overrideWithValue(prefs),
       premiumEntitlementProvider.overrideWith((ref) async => premium),
+      hostPlatformProvider.overrideWithValue(hostPlatform),
       ...extraOverrides,
     ],
   );
@@ -615,6 +622,7 @@ void main() {
         overrides: [
           kiteDbProvider.overrideWithValue(db),
           sessionsStreamProvider.overrideWith((ref) => controller.stream),
+          hostPlatformProvider.overrideWithValue(KiteHostPlatform.ios),
         ],
       ),
     );
@@ -826,4 +834,35 @@ void main() {
       await _settle(tester);
     },
   );
+
+  group('Empty state onesto per piattaforma (N209)', () {
+    testWidgets(
+      'Android: History dice che il tracking richiede Apple Watch',
+      (tester) async {
+        await tester.pumpWidget(
+          await _appWith(db, hostPlatform: KiteHostPlatform.android),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text(_en.historyEmptyNoSessionSource), findsOneWidget);
+        expect(find.text(_en.sessionsEmptyNone), findsNothing);
+
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
+      'iOS: History mantiene la copy della prima uscita',
+      (tester) async {
+        await tester.pumpWidget(
+          await _appWith(db, hostPlatform: KiteHostPlatform.ios),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text(_en.sessionsEmptyNone), findsOneWidget);
+
+        await _settle(tester);
+      },
+    );
+  });
 }

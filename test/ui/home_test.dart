@@ -17,6 +17,7 @@ import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/speed_stats.dart';
+import 'package:kite/platform/host_platform.dart';
 import 'package:kite/platform/watch_status.dart';
 import 'package:kite/ui/foundation/widgets/wind_rose.dart';
 import 'package:kite/ui/screens/home/home_screen.dart';
@@ -108,11 +109,22 @@ Map<String, dynamic> _hourAtSpot(
 /// watch-ingest path, not read). No `go_router` ancestor either: none of
 /// these tests tap a nav link/card, and `context.go(...)`/`context.push(...)`
 /// calls only run inside `onTap` closures, never during build.
-Widget _appWith(KiteDb db, KitePreferences prefs, {List<Override> extraOverrides = const []}) {
+/// `hostPlatform` è fissata a iOS per default (N209): nel binding di
+/// `flutter_test` `defaultTargetPlatform` è Android, quindi senza questo
+/// pin ogni test di questo file leggerebbe la copy "nessuna sorgente di
+/// sessioni" invece di quella del prodotto che spedisce. I test che
+/// vogliono davvero Android la passano esplicitamente.
+Widget _appWith(
+  KiteDb db,
+  KitePreferences prefs, {
+  List<Override> extraOverrides = const [],
+  KiteHostPlatform hostPlatform = KiteHostPlatform.ios,
+}) {
   return localizedApp(
     overrides: [
       kiteDbProvider.overrideWithValue(db),
       preferencesProvider.overrideWithValue(prefs),
+      hostPlatformProvider.overrideWithValue(hostPlatform),
       ...extraOverrides,
     ],
     home: const HomeScreen(),
@@ -705,4 +717,39 @@ void main() {
       await _settle(tester);
     },
   );
+
+  group('Empty state onesto per piattaforma (N209)', () {
+    testWidgets(
+      'iOS senza sessioni: la copy promette la prima uscita',
+      (tester) async {
+        final KitePreferences prefs = await _freshPrefs();
+        await tester.pumpWidget(
+          _appWith(db, prefs, hostPlatform: KiteHostPlatform.ios),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text(_en.sessionsEmptyNone), findsOneWidget);
+        expect(find.text(_en.homeEmptyNoSessionSource), findsNothing);
+
+        await _settle(tester);
+      },
+    );
+
+    testWidgets(
+      'Android senza sessioni: dice che il tracking richiede Apple Watch, '
+      'non "la tua prima uscita"',
+      (tester) async {
+        final KitePreferences prefs = await _freshPrefs();
+        await tester.pumpWidget(
+          _appWith(db, prefs, hostPlatform: KiteHostPlatform.android),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text(_en.homeEmptyNoSessionSource), findsOneWidget);
+        expect(find.text(_en.sessionsEmptyNone), findsNothing);
+
+        await _settle(tester);
+      },
+    );
+  });
 }
