@@ -168,3 +168,52 @@ set_pubspec_build() { # $1 = pubspec, $2 = nome versione, $3 = build
 commit_bump() { # $1 = build number
   git commit -q -m "bump: build $1" -- pubspec.yaml
 }
+
+# --------------------------------------------------- verifica del pacchetto
+# Tre difetti passano build e firma e si manifestano solo sul device: watch
+# app assente dall'IPA, background mode del watch mancante, versioni
+# disallineate. Valgono identici per l'IPA Ad Hoc e per quella App Store,
+# quindi vivono qui e non in uno dei due script.
+# Stampa su stdout il CFBundleVersion verificato; diagnosi su stderr.
+verify_bundle_plists() { # $1 = percorso di Payload/Runner.app
+  local app="$1" watch="$1/Watch/KiteWatch.app" host_v watch_v
+  if [[ ! -d "$watch" ]]; then
+    echo "✗ La watch app non è dentro l'IPA ($watch): sul polso non arriverebbe nulla, e nessun errore lo direbbe" >&2
+    return 1
+  fi
+  # CoreLocation, non WatchKit, decide se l'app può tenere su il GPS: il
+  # setter di allowsBackgroundLocationUpdates fa un assert su
+  # CLClientIsBackgroundable, che legge UIBackgroundModes. WKBackgroundModes
+  # non lo soddisfa: senza questa chiave l'app abortisce (SIGABRT) al primo
+  # Start, sul device e solo lì.
+  if ! /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$watch/Info.plist" 2>/dev/null \
+       | grep -q 'location'; then
+    echo "✗ UIBackgroundModes:location assente dall'Info.plist del watch: al tap su Start l'app crasha (assert CoreLocation: \"Application must support the location background mode\")" >&2
+    return 1
+  fi
+  host_v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist" 2>/dev/null) \
+    || { echo "✗ CFBundleVersion illeggibile in $app/Info.plist" >&2; return 1; }
+  watch_v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$watch/Info.plist" 2>/dev/null) \
+    || { echo "✗ CFBundleVersion illeggibile in $watch/Info.plist" >&2; return 1; }
+  if [[ "$host_v" != "$watch_v" ]]; then
+    echo "✗ Versioni disallineate (host $host_v, watch $watch_v): l'app sul polso non si aggiornerebbe" >&2
+    return 1
+  fi
+  printf '%s' "$host_v"
+}
+
+# Entitlements che falliscono a runtime, mai in build. Nessun `|| true`:
+# se codesign non riesce a leggerle, la risposta è "non lo so", non "ok".
+verify_bundle_entitlements() { # $1 = percorso di Payload/Runner.app
+  local app="$1" ent watch_ent
+  ent=$(codesign -dv --entitlements :- "$app" 2>/dev/null) \
+    || { echo "✗ Entitlements dell'app host illeggibili (bundle non firmato?)" >&2; return 1; }
+  grep -q 'com.apple.developer.applesignin' <<<"$ent" \
+    || { echo "✗ Sign in with Apple assente dalle entitlements: il login fallirebbe a runtime, non in build" >&2; return 1; }
+  grep -q 'com.apple.developer.healthkit' <<<"$ent" \
+    || { echo "✗ HealthKit assente dalle entitlements dell'app host" >&2; return 1; }
+  watch_ent=$(codesign -dv --entitlements :- "$app/Watch/KiteWatch.app" 2>/dev/null) \
+    || { echo "✗ Entitlements del watch illeggibili (bundle non firmato?)" >&2; return 1; }
+  grep -q 'com.apple.developer.healthkit' <<<"$watch_ent" \
+    || { echo "✗ HealthKit assente dalle entitlements del watch: niente workout session, niente tracking" >&2; return 1; }
+}

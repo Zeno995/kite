@@ -246,47 +246,26 @@ else
 fi
 
 # ------------------------------------------------------- verifica dell'IPA
-# Tre difetti passano silenziosamente la build e si manifestano solo sul
-# device: watch app assente, entitlements perse, versioni disallineate.
+# Le tre guardie (watch app dentro l'IPA, background mode del watch,
+# versioni allineate) e le entitlements vivono in deploy_lib.sh: identiche
+# qui e in scripts/deploy_testflight.sh.
 say "Verifica del pacchetto"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 unzip -q "$IPA_PATH" -d "$WORK"
 APP="$WORK/Payload/Runner.app"
-WATCH_APP="$APP/Watch/KiteWatch.app"
 
-[[ -d "$WATCH_APP" ]] \
-  || die "La watch app non è dentro l'IPA: sul polso non arriverebbe nulla e nessun errore lo direbbe"
-ok "watch app presente"
+BUNDLE_V=$(verify_bundle_plists "$APP") || die "Verifica del pacchetto fallita (motivo qui sopra)"
+ok "watch app presente, background mode location, versioni allineate: $BUNDLE_V"
+verify_bundle_entitlements "$APP" || die "Verifica delle entitlements fallita (motivo qui sopra)"
+ok "entitlements: applesignin + healthkit (host), healthkit (watch)"
 
-# CoreLocation, non WatchKit, decide se l'app può tenere su il GPS: il setter
-# di `allowsBackgroundLocationUpdates` fa un assert su CLClientIsBackgroundable,
-# che legge UIBackgroundModes — WKBackgroundModes non lo soddisfa. Senza la
-# chiave l'app abortisce (SIGABRT, eccezione ObjC non catturabile da Swift) al
-# primo Start, sul device e solo lì: build, firma e installazione passano tutte.
-# La stessa guardia controlla che WKBackgroundModes non contenga valori non
-# documentati (N118), che la validazione di App Store Connect può rifiutare.
-"$(dirname "$0")/../tool/check_watch_plist.sh" "$WATCH_APP/Info.plist" \
+# In più, sul solo Info.plist del watch: WKBackgroundModes con soli valori
+# documentati da Apple (N118). Non è nella libreria perché non riguarda il
+# pacchetto ma quella chiave sola, ed è invocabile anche sul sorgente.
+"$ROOT/tool/check_watch_plist.sh" "$APP/Watch/KiteWatch.app/Info.plist" \
   || die "Info.plist del watch non conforme (vedi sopra)"
 ok "background modes del watch verificati"
-
-host_v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")
-watch_v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$WATCH_APP/Info.plist")
-[[ "$host_v" == "$watch_v" ]] \
-  || die "Versioni disallineate (host $host_v, watch $watch_v): l'app sul polso non si aggiornerebbe"
-ok "versioni allineate: $host_v"
-
-ENT=$(codesign -dv --entitlements :- "$APP" 2>/dev/null || true)
-grep -q 'com.apple.developer.applesignin' <<<"$ENT" \
-  || die "Sign in with Apple assente dalle entitlements: il login fallirebbe a runtime, non in build"
-grep -q 'com.apple.developer.healthkit' <<<"$ENT" \
-  || die "HealthKit assente dalle entitlements dell'app host"
-ok "entitlements host: applesignin + healthkit"
-
-WATCH_ENT=$(codesign -dv --entitlements :- "$WATCH_APP" 2>/dev/null || true)
-grep -q 'com.apple.developer.healthkit' <<<"$WATCH_ENT" \
-  || die "HealthKit assente dalle entitlements del watch: niente workout session, niente tracking"
-ok "entitlements watch: healthkit"
 
 if ! $DO_UPLOAD; then
   # La IPA appena prodotta porta CFBundleVersion = NEW_BUILD. Se pubspec

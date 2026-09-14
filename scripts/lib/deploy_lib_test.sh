@@ -189,5 +189,39 @@ check 'il file già in stage resta in stage' 'altro.txt' \
   "$(git -C "$REPO" diff --cached --name-only | tr -d '\n')"
 rm -rf "$REPO"
 
+echo 'verify_bundle_plists'
+fake_bundle() { # $1 = dir, $2 = versione host, $3 = versione watch, $4 = "location"|"nessuno"|"senza-watch"
+  local root="$1"
+  mkdir -p "$root/Payload/Runner.app"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $2" \
+    "$root/Payload/Runner.app/Info.plist" >/dev/null
+  [[ "$4" == 'senza-watch' ]] && return 0
+  mkdir -p "$root/Payload/Runner.app/Watch/KiteWatch.app"
+  local plist="$root/Payload/Runner.app/Watch/KiteWatch.app/Info.plist"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $3" "$plist" >/dev/null
+  if [[ "$4" == 'location' ]]; then
+    /usr/libexec/PlistBuddy -c 'Add :UIBackgroundModes array' \
+      -c 'Add :UIBackgroundModes:0 string location' "$plist" >/dev/null
+  fi
+}
+
+B1=$(mktemp -d); fake_bundle "$B1" 7 7 location
+check 'bundle coerente: stampa la versione verificata' '7' \
+  "$(verify_bundle_plists "$B1/Payload/Runner.app" 2>/dev/null)"
+B2=$(mktemp -d); fake_bundle "$B2" 7 7 senza-watch
+verify_bundle_plists "$B2/Payload/Runner.app" >/dev/null 2>&1
+check 'watch app assente: fallisce' '1' "$?"
+B3=$(mktemp -d); fake_bundle "$B3" 7 7 nessuno
+verify_bundle_plists "$B3/Payload/Runner.app" >/dev/null 2>&1
+check 'watch senza UIBackgroundModes:location: fallisce' '1' "$?"
+B4=$(mktemp -d); fake_bundle "$B4" 8 7 location
+verify_bundle_plists "$B4/Payload/Runner.app" >/dev/null 2>&1
+check 'versioni disallineate host/watch: fallisce' '1' "$?"
+
+echo 'verify_bundle_entitlements'
+verify_bundle_entitlements "$B1/Payload/Runner.app" >/dev/null 2>&1
+check 'bundle non firmato: fallisce invece di passare in silenzio' '1' "$?"
+rm -rf "$B1" "$B2" "$B3" "$B4"
+
 printf '\n%s passati, %s falliti\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

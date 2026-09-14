@@ -1,7 +1,10 @@
-# Deploy Kite — Ad Hoc OTA
+# Deploy Kite — Ad Hoc OTA e App Store
 
-Distribuzione su IPA Store self-hosted, come per gli altri progetti. Include
-la watch app: viaggia dentro l'IPA dell'iPhone e arriva sul polso da sola.
+Due percorsi, stessa app: `scripts/deploy_adhoc.sh` per l'IPA Store
+self-hosted (installazione OTA, fino a 100 device registrati) e
+`scripts/deploy_testflight.sh` per App Store Connect (TestFlight e
+submission). Entrambi includono la watch app: viaggia dentro l'IPA
+dell'iPhone e arriva sul polso da sola.
 
 ## Coordinate
 
@@ -433,3 +436,26 @@ ramo 502): il campo `status` è il `VerificationStatus` della libreria Apple —
 `verify_jwt = false` in `supabase/config.toml` è voluto e non va cambiato: a
 chiamare è Apple, che non ha alcun JWT Supabase. L'autenticità viene dalla
 firma del payload, verificata contro le root CA Apple.
+
+## TestFlight e App Store
+
+```bash
+./scripts/deploy_testflight.sh                 # gate, build, valida, carica
+./scripts/deploy_testflight.sh --validate-only # senza upload
+```
+
+Cosa fa in più rispetto all'Ad Hoc:
+
+1. **Gate `flutter analyze` + `flutter test` prima dell'archive.** Un build
+   number caricato su App Store Connect non si riusa mai: una build rotta
+   brucia un numero e venti minuti.
+2. **Export con `ios/ExportOptions-AppStore.plist`** (`app-store-connect`,
+   firma automatica, `uploadSymbols = true`: senza dSYM i crash di TestFlight
+   arrivano come indirizzi esadecimali).
+3. **`xcrun altool --validate-app` prima dell'upload**, che intercetta subito
+   ciò che altrimenti arriva via mail ore dopo.
+
+Serve nel file credenziali: `ASC_KEY_ID`, `ASC_ISSUER_ID`, più il `.p8` in
+`~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8` (scaricabile una sola
+volta). Il record dell'app su App Store Connect deve esistere prima del
+primo upload.

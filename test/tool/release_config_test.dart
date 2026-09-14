@@ -379,4 +379,68 @@ void main() {
           reason: 'il commit resta legato a un upload riuscito');
     });
   });
+
+  group('Pipeline App Store (N197)', () {
+    test('ExportOptions App Store: method giusto e simboli caricati', () {
+      final String plist =
+          File('ios/ExportOptions-AppStore.plist').readAsStringSync();
+      expect(plist, contains('<string>app-store-connect</string>'),
+          reason: 'nome moderno di app-store (Xcode 15.3+), come '
+              'release-testing lo è di ad-hoc');
+      expect(
+        RegExp(r'<key>uploadSymbols</key>\s*<true/>').hasMatch(plist),
+        isTrue,
+        reason: 'senza dSYM i crash di TestFlight arrivano non simbolicati',
+      );
+      expect(plist, contains('<string>25T7KR6CEZ</string>'));
+      expect(plist.contains('release-testing'), isFalse);
+    });
+
+    test('lo script TestFlight esiste, è eseguibile e non contiene segreti', () {
+      final File script = File('scripts/deploy_testflight.sh');
+      expect(script.existsSync(), isTrue);
+      final String body = script.readAsStringSync();
+      expect(Process.runSync('test', <String>['-x', script.path]).exitCode, 0);
+      expect(body, contains('ios/ExportOptions-AppStore.plist'));
+      expect(body, contains('ASC_KEY_ID'));
+      expect(RegExp(r'ASC_KEY_ID="?[0-9A-Z]{8,}').hasMatch(body), isFalse,
+          reason: 'le chiavi vivono nel file credenziali, fuori repo');
+    });
+
+    test('il gate analyze+test precede l\'archive e non è aggirabile in silenzio', () {
+      final String body = File('scripts/deploy_testflight.sh').readAsStringSync();
+      final int analyze = body.indexOf('flutter analyze');
+      final int tests = body.indexOf('flutter test');
+      final int build = body.indexOf('flutter build ipa');
+      expect(analyze, isNot(-1));
+      expect(tests, greaterThan(analyze));
+      expect(build, greaterThan(tests),
+          reason: 'un build number caricato su App Store Connect non si riusa: '
+              'il gate deve stare prima dell\'archive');
+      final Iterable<String> gateLines = body
+          .split('\n')
+          .where((String l) => l.contains('flutter analyze') || l.contains('flutter test'));
+      expect(gateLines.where((String l) => l.contains('|| true')), isEmpty);
+    });
+
+    test('i due script condividono la verifica del pacchetto', () {
+      final String lib = File('scripts/lib/deploy_lib.sh').readAsStringSync();
+      expect(lib, contains('verify_bundle_plists'));
+      expect(lib, contains('verify_bundle_entitlements'));
+      for (final String path in <String>[
+        'scripts/deploy_adhoc.sh',
+        'scripts/deploy_testflight.sh',
+      ]) {
+        final String body = File(path).readAsStringSync();
+        expect(body, contains('verify_bundle_plists'), reason: path);
+        expect(body, contains('verify_bundle_entitlements'), reason: path);
+      }
+    });
+
+    test('DEPLOY.md documenta entrambi i percorsi', () {
+      final String doc = File('DEPLOY.md').readAsStringSync();
+      expect(doc, contains('TestFlight'));
+      expect(doc, contains('scripts/deploy_testflight.sh'));
+    });
+  });
 }
