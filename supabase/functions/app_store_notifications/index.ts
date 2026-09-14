@@ -1,0 +1,263 @@
+// Edge Function `app_store_notifications` (verify_jwt OFF): endpoint delle
+// App Store Server Notifications V2.
+//
+// verify_jwt DEVE restare off: a chiamare è Apple, che non ha e non può
+// avere un JWT Supabase. L'autenticazione non viene dall'header ma dal
+// payload: `verifyAndDecodeNotification` accetta solo un JWS firmato da un
+// certificato riconducibile alle root CA Apple e destinato al nostro bundle
+// id. Un POST non firmato riceve 401 e non tocca nulla.
+//
+// Codici di risposta, letti dal punto di vista di Apple: 2xx = consegnata,
+// qualunque altro = riprova (fino a 5 tentativi in 3 giorni). Per questo un
+// abbonamento non ancora noto risponde 503 e non 200: è quasi sempre la
+// corsa fra la notifica SUBSCRIBED e la chiamata del client a
+// `verify_purchase`, e al tentativo successivo la riga esisterà.
+import { createClient } from '@supabase/supabase-js';
+import { Buffer } from 'node:buffer';
+import {
+  Environment,
+  SignedDataVerifier,
+  type JWSRenewalInfoDecodedPayload,
+  type JWSTransactionDecodedPayload,
+  type ResponseBodyV2DecodedPayload,
+} from '@apple/app-store-server-library';
+import { APPLE_ROOT_CERTS_B64 } from '../verify_purchase/apple_root_certs.ts';
+import { type AppleTransaction } from '../verify_purchase/lib.ts';
+import {
+  entitlementFromNotification,
+  isEntitlementAffecting,
+  notificationEnvironmentFromJws,
+  type AppleNotificationEnvelope,
+  type AppleRenewalInfo,
+} from './lib.ts';
+
+function jsonResponse(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const rootCerts: Buffer[] = APPLE_ROOT_CERTS_B64.map((b64) => Buffer.from(b64, 'base64'));
+
+function verifierFor(environment: 'Sandbox' | 'Production', bundleId: string, appAppleId?: number) {
+  return new SignedDataVerifier(
+    rootCerts,
+    true,
+    environment === 'Sandbox' ? Environment.SANDBOX : Environment.PRODUCTION,
+    bundleId,
+    environment === 'Sandbox' ? undefined : appAppleId,
+  );
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method !== 'POST') {
+    return jsonResponse({ error: 'bad_request' }, 400);
+  }
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const bundleId = Deno.env.get('APP_STORE_BUNDLE_ID');
+  const appAppleIdRaw = Deno.env.get('APP_STORE_APP_APPLE_ID');
+  if (!supabaseUrl || !serviceRoleKey || !bundleId) {
+    console.error('app_store_notifications: env mancanti');
+    return jsonResponse({ error: 'server' }, 500);
+  }
+  const appAppleId = appAppleIdRaw ? Number(appAppleIdRaw) : undefined;
+
+  let signedPayload: unknown;
+  try {
+    const body: unknown = await req.json();
+    signedPayload = (body as Record<string, unknown> | null)?.signedPayload;
+  } catch (e) {
+    console.error('app_store_notifications: body non JSON', e);
+    return jsonResponse({ error: 'bad_request' }, 400);
+  }
+  if (typeof signedPayload !== 'string' || signedPayload.length < 20 || signedPayload.length > 200000) {
+    return jsonResponse({ error: 'bad_request' }, 400);
+  }
+
+  const environment = notificationEnvironmentFromJws(signedPayload);
+  const verifier = verifierFor(environment, bundleId, appAppleId);
+
+  let payload: ResponseBodyV2DecodedPayload;
+  try {
+    payload = await verifier.verifyAndDecodeNotification(signedPayload);
+  } catch (e) {
+    console.error('app_store_notifications: notifica rifiutata', {
+      environment,
+      error: String(e),
+    });
+    return jsonResponse({ error: 'invalid_signature' }, 401);
+  }
+
+  const envelope: AppleNotificationEnvelope = {
+    notificationType: payload.notificationType ?? '',
+    subtype: payload.subtype,
+    notificationUUID: payload.notificationUUID ?? '',
+    signedDate: payload.signedDate,
+    environment: payload.data?.environment,
+    bundleId: payload.data?.bundleId,
+  };
+  if (!envelope.notificationUUID) {
+    console.error('app_store_notifications: notifica senza notificationUUID');
+    return jsonResponse({ error: 'bad_request' }, 400);
+  }
+
+  const admin = createClient(supabaseUrl, serviceRoleKey);
+
+  // Decodifichiamo la transazione (se c'è) prima del claim: serve
+  // `originalTransactionId` per il log, ed è comunque una verifica di firma
+  // che deve fallire in 401, non in 500.
+  const signedTx = payload.data?.signedTransactionInfo;
+  const signedRenewal = payload.data?.signedRenewalInfo;
+  let decodedTx: JWSTransactionDecodedPayload | null = null;
+  let decodedRenewal: JWSRenewalInfoDecodedPayload | null = null;
+  try {
+    if (typeof signedTx === 'string') {
+      decodedTx = await verifier.verifyAndDecodeTransaction(signedTx);
+    }
+    if (typeof signedRenewal === 'string') {
+      decodedRenewal = await verifier.verifyAndDecodeRenewalInfo(signedRenewal);
+    }
+  } catch (e) {
+    console.error('app_store_notifications: payload interno rifiutato', {
+      notificationType: envelope.notificationType,
+      error: String(e),
+    });
+    return jsonResponse({ error: 'invalid_signature' }, 401);
+  }
+
+  const originalTransactionId =
+    decodedTx?.originalTransactionId ?? decodedRenewal?.originalTransactionId ?? null;
+
+  const { data: claimed, error: claimError } = await admin.rpc('claim_app_store_notification', {
+    p_notification_uuid: envelope.notificationUUID,
+    p_notification_type: envelope.notificationType,
+    p_subtype: envelope.subtype ?? null,
+    p_original_transaction_id: originalTransactionId,
+    p_signed_date: typeof envelope.signedDate === 'number'
+      ? new Date(envelope.signedDate).toISOString()
+      : null,
+  });
+  if (claimError) {
+    console.error('app_store_notifications: claim fallito', claimError);
+    return jsonResponse({ error: 'server' }, 500);
+  }
+  if (claimed !== true) {
+    // Già applicata: Apple sta solo riconsegnando. 200, altrimenti riproverà
+    // per tre giorni una notifica di cui abbiamo già tenuto conto.
+    return jsonResponse({ status: 'duplicate', notificationType: envelope.notificationType }, 200);
+  }
+
+  async function markApplied(): Promise<void> {
+    const { error } = await admin.rpc('mark_app_store_notification_applied', {
+      p_notification_uuid: envelope.notificationUUID,
+    });
+    if (error) {
+      // Non è fatale: l'aggiornamento dell'entitlement è già andato a buon
+      // fine e riapplicarlo è idempotente. Va però visto nei log, perché
+      // significa che quella notifica verrà rielaborata a ogni riconsegna.
+      console.error('app_store_notifications: mark_applied fallito', error);
+    }
+  }
+
+  if (!isEntitlementAffecting(envelope.notificationType) || decodedTx === null) {
+    console.error('app_store_notifications: notifica registrata e ignorata', {
+      notificationType: envelope.notificationType,
+      subtype: envelope.subtype,
+      hasTransaction: decodedTx !== null,
+    });
+    await markApplied();
+    return jsonResponse({ status: 'ignored', notificationType: envelope.notificationType }, 200);
+  }
+
+  if (originalTransactionId === null) {
+    console.error('app_store_notifications: transazione senza originalTransactionId');
+    await markApplied();
+    return jsonResponse({ status: 'ignored', notificationType: envelope.notificationType }, 200);
+  }
+
+  const { data: ownerId, error: ownerError } = await admin.rpc('entitlement_owner', {
+    p_original_transaction_id: originalTransactionId,
+  });
+  if (ownerError) {
+    console.error('app_store_notifications: entitlement_owner fallito', ownerError);
+    return jsonResponse({ error: 'server' }, 500);
+  }
+  if (typeof ownerId !== 'string' || ownerId.length === 0) {
+    // Nessun account Kite ha ancora verificato questo abbonamento: quasi
+    // sempre la notifica SUBSCRIBED che arriva prima della chiamata del
+    // client a `verify_purchase`. Rispondiamo 503 senza marcarla applicata,
+    // così Apple la riconsegna e al prossimo tentativo la troviamo.
+    console.error('app_store_notifications: abbonamento non ancora attribuito', {
+      originalTransactionId,
+      notificationType: envelope.notificationType,
+    });
+    return jsonResponse({ error: 'unknown_subscription' }, 503);
+  }
+
+  const transaction: AppleTransaction = {
+    transactionId: decodedTx.transactionId ?? '',
+    originalTransactionId: decodedTx.originalTransactionId ?? '',
+    productId: decodedTx.productId ?? '',
+    bundleId: decodedTx.bundleId,
+    environment: typeof decodedTx.environment === 'string' ? decodedTx.environment : undefined,
+    purchaseDate: decodedTx.purchaseDate,
+    expiresDate: decodedTx.expiresDate,
+    revocationDate: decodedTx.revocationDate,
+    revocationReason:
+      typeof decodedTx.revocationReason === 'number' ? decodedTx.revocationReason : undefined,
+    signedDate: decodedTx.signedDate,
+    appAccountToken: decodedTx.appAccountToken,
+  };
+  const renewal: AppleRenewalInfo | null = decodedRenewal === null ? null : {
+    autoRenewStatus:
+      typeof decodedRenewal.autoRenewStatus === 'number' ? decodedRenewal.autoRenewStatus : undefined,
+    autoRenewProductId: decodedRenewal.autoRenewProductId,
+    gracePeriodExpiresDate: decodedRenewal.gracePeriodExpiresDate,
+    expirationIntent:
+      typeof decodedRenewal.expirationIntent === 'number' ? decodedRenewal.expirationIntent : undefined,
+    originalTransactionId: decodedRenewal.originalTransactionId,
+  };
+
+  const mapped = entitlementFromNotification({
+    envelope,
+    transaction,
+    renewal,
+    userId: ownerId,
+    nowMs: Date.now(),
+  });
+  if (!mapped.ok) {
+    // Prodotto non nostro o transazione malformata: registrata, ignorata,
+    // niente retry (riprovare non cambierebbe l'esito).
+    console.error('app_store_notifications: notifica scartata', {
+      reason: mapped.error,
+      notificationType: envelope.notificationType,
+      productId: transaction.productId,
+    });
+    await markApplied();
+    return jsonResponse({ status: 'ignored', notificationType: envelope.notificationType }, 200);
+  }
+
+  const e = mapped.value;
+  const { error: rpcError } = await admin.rpc('upsert_entitlement', {
+    p_original_transaction_id: e.originalTransactionId,
+    p_user_id: e.userId,
+    p_product_id: e.productId,
+    p_environment: e.environment,
+    p_purchased_at: e.purchasedAt,
+    p_expires_at: e.expiresAt,
+    p_revoked_at: e.revokedAt,
+    p_auto_renew: e.autoRenew,
+    p_latest_transaction_id: e.latestTransactionId,
+    p_latest_signed_date: e.latestSignedDate,
+  });
+  if (rpcError) {
+    console.error('app_store_notifications: upsert fallito', rpcError);
+    return jsonResponse({ error: 'server' }, 500);
+  }
+
+  await markApplied();
+  return jsonResponse({ status: 'applied', notificationType: envelope.notificationType }, 200);
+});

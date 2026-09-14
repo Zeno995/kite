@@ -447,3 +447,10 @@ verify_jwt = false
 # `x-push-secret`, mai dai client.
 [functions.wind_alerts]
 verify_jwt = false
+
+# Endpoint delle App Store Server Notifications V2 (E10.13). verify_jwt OFF
+# perché a chiamare è Apple: non esiste alcun JWT Supabase da mandare.
+# L'autenticità non viene dall'header ma dalla firma del payload, verificata
+# contro le root CA Apple — un POST non firmato riceve 401.
+[functions.app_store_notifications]
+verify_jwt = false
