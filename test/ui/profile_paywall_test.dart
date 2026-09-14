@@ -1657,6 +1657,31 @@ void main() {
       expect(find.textContaining('Apple'), findsNothing);
       await _settle(tester);
     });
+
+    testWidgets(
+        'account collegato senza email: l\'etichetta non nomina più un provider (N214)',
+        (tester) async {
+      // A differenza del test sopra (utente sloggato: `authUserProvider`
+      // resta `null` e la riga mostra `profileGuestCaption`, "GUEST" — mai
+      // il ramo `user!.email ?? l10n.profileAccountLinked`), qui l'utente è
+      // firmato ma senza email (`_fakeUser` non ne imposta una, come i
+      // signed-in seam usati altrove in questo file), esattamente la
+      // condizione che raggiunge `l10n.profileAccountLinked` in
+      // `_AccountRow` (profile_screen.dart). Da E12.4 il provider può essere
+      // Google: l'etichetta non deve nominare Apple né qui né su iOS.
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      await tester.pumpWidget(_profileApp(prefs, db, extraOverrides: [
+        authUserProvider.overrideWith((ref) => Stream<User?>.value(_fakeUser('u1'))),
+      ]));
+      await tester.pumpAndSettle();
+
+      expect(find.text(_en.profileAccountLinked), findsOneWidget,
+          reason: 'senza questa asserzione il ramo che il fix ARB tocca '
+              'non verrebbe mai eseguito');
+      expect(find.textContaining('Apple'), findsNothing);
+      await _settle(tester);
+    });
   });
 
   group('Elimina account (N140/N237)', () {
