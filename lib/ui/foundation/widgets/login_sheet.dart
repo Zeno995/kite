@@ -121,11 +121,51 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
       if (!mounted) return;
       Navigator.of(context).pop(true);
       return;
+    } on GoogleSignInUnavailableException catch (e, st) {
+      // Gemello esatto del ramo Apple (A92): client id non configurati o
+      // piattaforma senza `authenticate()`. Non è transitorio, quindi mai un
+      // RIPROVA che non può riuscire.
+      KiteLog.w(
+        'auth',
+        'Google Sign-In non disponibile',
+        error: e,
+        stackTrace: st,
+      );
+      if (mounted) {
+        _showSnackBar(AppLocalizations.of(context).loginGoogleUnavailable);
+      }
     } on GoogleSignInException catch (error, st) {
-      // Annullato dall'utente = silenzio, come per Apple.
-      if (error.code != GoogleSignInExceptionCode.canceled) {
-        KiteLog.w('auth', 'Google Sign-In fallito', error: error, stackTrace: st);
-        _showRetry();
+      switch (error.code) {
+        // Annullato dall'utente = silenzio, come per Apple.
+        case GoogleSignInExceptionCode.canceled:
+          break;
+        // Terminali anche questi: il Credential Manager di questo dispositivo
+        // non può servire il login (Android senza Google Play Services —
+        // Huawei senza GMS, Amazon Fire) oppure i client id OAuth sono
+        // sbagliati. È la stessa classe di difetto di A92: RIPROVA non
+        // potrebbe mai riuscire, quindi si dice che qui non si può e basta.
+        case GoogleSignInExceptionCode.providerConfigurationError:
+        case GoogleSignInExceptionCode.clientConfigurationError:
+          KiteLog.w(
+            'auth',
+            'Google Sign-In non utilizzabile su questo dispositivo',
+            error: error,
+            stackTrace: st,
+          );
+          if (mounted) {
+            _showSnackBar(AppLocalizations.of(context).loginGoogleUnavailable);
+          }
+        // `interrupted`, `uiUnavailable`, `userMismatch`, `unknownError` e
+        // ogni codice futuro: il plugin dichiara l'enum non esaustivo, e
+        // questi sono i casi in cui un secondo tentativo ha senso.
+        default:
+          KiteLog.w(
+            'auth',
+            'Google Sign-In fallito',
+            error: error,
+            stackTrace: st,
+          );
+          _showRetry();
       }
     } catch (e, st) {
       KiteLog.w('auth', 'Google Sign-In fallito', error: e, stackTrace: st);

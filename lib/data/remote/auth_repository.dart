@@ -238,14 +238,112 @@ class GoogleSignInUnavailableException implements Exception {
   String toString() => 'GoogleSignInUnavailableException: $reason';
 }
 
+/// Stato di processo del login Google, speculare al singleton
+/// `GoogleSignIn.instance` che governa.
+///
+/// Esiste per un vincolo del plugin 7.2.0: `initialize()` è documentata come
+/// chiamabile **una volta sola** («Clients must call this method exactly
+/// once … calling this method more than once, will result in undefined
+/// behavior»), e nel 7.2.0 una seconda chiamata aggancia davvero un secondo
+/// listener a `authenticationEvents`, duplicando ogni evento di sign-in. Ma
+/// il `nonce` è un parametro di `initialize`, non di `authenticate`: non
+/// esiste modo di ruotarlo a ogni tentativo.
+///
+/// La scelta è quindi **un nonce per esecuzione dell'app**: generato alla
+/// prima richiesta e riusato dai login successivi della stessa sessione
+/// (secondo tentativo dopo un annullamento, logout → login). `initialize`
+/// resta chiamata una volta sola — contratto del plugin rispettato — e il
+/// legame nonce ↔ id token che Supabase verifica resta in piedi. È una
+/// garanzia per-sessione invece che per-tentativo: un id token catturato in
+/// un'altra esecuzione dell'app resta inutilizzabile qui, che è ciò che il
+/// nonce deve impedire. L'unica alternativa sarebbe `initialize` senza nonce,
+/// e con essa sparirebbe anche la verifica lato Supabase.
+class GoogleSignInSession {
+  GoogleSignInSession();
+
+  String? _rawNonce;
+  Future<void>? _initialized;
+  String? _initializedNonce;
+  int _initializeCalls = 0;
+
+  /// Nonce grezzo di questa esecuzione dell'app: il suo hash è ciò che Google
+  /// incorpora nell'id token, questo valore è ciò che va a Supabase.
+  String get rawNonce => _rawNonce ??= generateRawNonce();
+
+  /// Quante volte `initialize` è stata davvero eseguita: 1 dopo il primo
+  /// login, e resta 1 per tutti i successivi.
+  @visibleForTesting
+  int get initializeCalls => _initializeCalls;
+
+  /// Esegue [initialize] alla prima chiamata e mai più: le successive
+  /// aspettano lo stesso future. Un fallimento **non** viene memorizzato,
+  /// così un secondo tentativo dell'utente può davvero riprovare invece di
+  /// riricevere per sempre lo stesso errore.
+  Future<void> ensureInitialized({
+    required String hashedNonce,
+    required Future<void> Function() initialize,
+  }) async {
+    final Future<void>? done = _initialized;
+    if (done != null) {
+      if (_initializedNonce != hashedNonce) {
+        // Non ruotabile: `initialize` è già avvenuta e il plugin non espone
+        // il nonce altrove. Si logga invece di fingere, perché con un nonce
+        // diverso Supabase rifiuterebbe l'id token.
+        KiteLog.w(
+          'auth',
+          'nonce Google diverso da quello di initialize: non è ruotabile '
+          'dentro la stessa esecuzione dell app',
+        );
+      }
+      return done;
+    }
+    _initializeCalls++;
+    final Future<void> started = initialize();
+    _initialized = started;
+    _initializedNonce = hashedNonce;
+    try {
+      await started;
+    } catch (e, st) {
+      KiteLog.w(
+        'auth',
+        'initialize di Google Sign-In fallita',
+        error: e,
+        stackTrace: st,
+      );
+      _initialized = null;
+      _initializedNonce = null;
+      rethrow;
+    }
+  }
+
+  /// Riporta la sessione allo stato iniziale. Solo per i test: in produzione
+  /// `GoogleSignIn.instance` non si può de-inizializzare.
+  @visibleForTesting
+  void resetForTest() {
+    _rawNonce = null;
+    _initialized = null;
+    _initializedNonce = null;
+    _initializeCalls = 0;
+  }
+}
+
+/// Unica istanza per processo, come il `GoogleSignIn.instance` che governa.
+/// [AuthRepository.signInWithGoogle] ne legge il nonce e
+/// [googleCredentialGetterFor] ci passa `initialize`: devono essere lo stesso
+/// oggetto, altrimenti il nonce dell'id token e quello mandato a Supabase
+/// divergono.
+final GoogleSignInSession googleSignInSession = GoogleSignInSession();
+
 /// Il nonce passato a `initialize` è quello **hashato** (Google incorpora
 /// quel valore nell'id token); il raw va a Supabase, esattamente come per
-/// Apple. `initialize` viene richiamata a ogni tentativo perché il nonce
-/// cambia a ogni login.
+/// Apple. `initialize` passa da [GoogleSignInSession]: una volta sola per
+/// esecuzione dell'app, come il plugin pretende.
 GoogleCredentialGetter googleCredentialGetterFor({
   required KiteHostPlatform host,
   required GoogleAuthConfig config,
+  GoogleSignInSession? session,
 }) {
+  final GoogleSignInSession state = session ?? googleSignInSession;
   return ({required String hashedNonce}) async {
     if (!config.configuredFor(host)) {
       throw const GoogleSignInUnavailableException(
@@ -259,10 +357,13 @@ GoogleCredentialGetter googleCredentialGetterFor({
         'authenticate() non supportata su questa piattaforma.',
       );
     }
-    await google.initialize(
-      clientId: config.iosClientId.isEmpty ? null : config.iosClientId,
-      serverClientId: config.serverClientId,
-      nonce: hashedNonce,
+    await state.ensureInitialized(
+      hashedNonce: hashedNonce,
+      initialize: () => google.initialize(
+        clientId: config.iosClientId.isEmpty ? null : config.iosClientId,
+        serverClientId: config.serverClientId,
+        nonce: hashedNonce,
+      ),
     );
     final GoogleSignInAccount account = await google.authenticate(
       scopeHint: const <String>['email', 'profile'],
@@ -417,9 +518,14 @@ class AuthRepository {
   }
 
   /// Google Sign-In → Supabase. Stessa coreografia di [signInWithApple]:
-  /// nonce grezzo generato qui, hash a Google, raw a Supabase insieme
-  /// all'id token; il nome del provider finisce in prefs **prima** della
-  /// chiamata che fa emettere `authUserProvider`.
+  /// hash del nonce a Google, raw a Supabase insieme all'id token; il nome
+  /// del provider finisce in prefs **prima** della chiamata che fa emettere
+  /// `authUserProvider`.
+  ///
+  /// Unica differenza da Apple: il nonce **non** è generato qui a ogni
+  /// tentativo ma letto da [googleSignInSession], perché per Google è un
+  /// parametro di `initialize()` — chiamabile una volta sola per processo.
+  /// Il perché sta tutto in [GoogleSignInSession].
   ///
   /// Propaga `GoogleSignInException` (con `code ==
   /// GoogleSignInExceptionCode.canceled` quando l'utente annulla),
@@ -431,7 +537,7 @@ class AuthRepository {
         'Nessun getter Google configurato.',
       );
     }
-    final String rawNonce = generateRawNonce();
+    final String rawNonce = googleSignInSession.rawNonce;
     final GoogleCredential credential = await getter(
       hashedNonce: hashNonce(rawNonce),
     );

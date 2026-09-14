@@ -17,6 +17,7 @@
   "loginRetryMessage": "Accesso non riuscito. Riprova.",
   "loginAppleUnavailable": "Su questo dispositivo l'accesso con Apple non è disponibile. Accedi dall'iPhone, oppure usa un altro provider.",
   "loginGoogleButton": "Accedi con Google",
+  "loginGoogleUnavailable": "Su questo dispositivo l'accesso con Google non è disponibile. Prova un altro modo di accedere, oppure accedi da un altro dispositivo.",
   "loginNoProviderAvailable": "Su questo dispositivo non c'è nessun modo di accedere. Accedi dall'iPhone per pubblicare e seguire.",
   "errorSaveFailedRetry": "Salvataggio non riuscito. Riprova.",
   "profileSettingsLanguage": "Lingua",

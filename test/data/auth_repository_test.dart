@@ -426,6 +426,119 @@ void main() {
       await expectLater(getter(hashedNonce: 'abc'), throwsA(isA<GoogleSignInUnavailableException>()));
     });
   });
+
+  // Fix round 1: il plugin 7.2.0 documenta `initialize()` come chiamabile
+  // "exactly once" — un secondo login nella stessa esecuzione dell'app (utente
+  // che annulla e ritenta, logout → login) non deve richiamarla.
+  group('Google Sign-In: initialize una volta sola (fix round 1)', () {
+    test('due login nella stessa sessione → una sola initialize', () async {
+      final GoogleSignInSession session = GoogleSignInSession();
+      int calls = 0;
+      Future<void> initialize() async => calls++;
+
+      await session.ensureInitialized(
+        hashedNonce: 'hash',
+        initialize: initialize,
+      );
+      await session.ensureInitialized(
+        hashedNonce: 'hash',
+        initialize: initialize,
+      );
+      await session.ensureInitialized(
+        hashedNonce: 'hash',
+        initialize: initialize,
+      );
+
+      expect(calls, 1);
+      expect(session.initializeCalls, 1);
+    });
+
+    test('due login concorrenti aspettano la stessa initialize', () async {
+      final GoogleSignInSession session = GoogleSignInSession();
+      final Completer<void> gate = Completer<void>();
+      int calls = 0;
+      Future<void> initialize() {
+        calls++;
+        return gate.future;
+      }
+
+      final Future<void> first = session.ensureInitialized(
+        hashedNonce: 'hash',
+        initialize: initialize,
+      );
+      final Future<void> second = session.ensureInitialized(
+        hashedNonce: 'hash',
+        initialize: initialize,
+      );
+      gate.complete();
+      await Future.wait(<Future<void>>[first, second]);
+
+      expect(calls, 1);
+    });
+
+    test('una initialize fallita non resta memorizzata: si riprova davvero', () async {
+      final GoogleSignInSession session = GoogleSignInSession();
+      int calls = 0;
+      Future<void> initialize() async {
+        calls++;
+        if (calls == 1) throw StateError('primo tentativo fallito');
+      }
+
+      await expectLater(
+        session.ensureInitialized(hashedNonce: 'hash', initialize: initialize),
+        throwsA(isA<StateError>()),
+      );
+      await session.ensureInitialized(
+        hashedNonce: 'hash',
+        initialize: initialize,
+      );
+
+      expect(calls, 2);
+      expect(session.initializeCalls, 2);
+    });
+
+    test('un nonce diverso non provoca una seconda initialize', () async {
+      final GoogleSignInSession session = GoogleSignInSession();
+      int calls = 0;
+      Future<void> initialize() async => calls++;
+
+      await session.ensureInitialized(
+        hashedNonce: 'hash-1',
+        initialize: initialize,
+      );
+      await session.ensureInitialized(
+        hashedNonce: 'hash-2',
+        initialize: initialize,
+      );
+
+      expect(calls, 1);
+    });
+
+    test('il nonce della sessione è stabile: due login mandano lo stesso raw a Supabase', () async {
+      final _OrderingAuthClient client = _OrderingAuthClient([]);
+      final List<String> hashesSeenByGoogle = <String>[];
+      final AuthRepository repo = AuthRepository.withAuthClient(
+        client,
+        getGoogleCredential: ({required String hashedNonce}) async {
+          hashesSeenByGoogle.add(hashedNonce);
+          return const GoogleCredential(
+            idToken: 'g-id-token',
+            accessToken: 'g-access-token',
+            displayName: null,
+          );
+        },
+      );
+
+      await repo.signInWithGoogle();
+      await repo.signInWithGoogle();
+
+      // Stesso nonce: è quello con cui `initialize` è avvenuta, e non può
+      // ruotare senza una seconda initialize che il plugin vieta.
+      expect(client.nonces[0], client.nonces[1]);
+      expect(hashesSeenByGoogle[0], hashesSeenByGoogle[1]);
+      expect(hashNonce(client.nonces[0]!), hashesSeenByGoogle[0]);
+    });
+  });
 }
 
 /// Come `_RecordingAuthClient` ma annota anche *quando* è stata chiamata,

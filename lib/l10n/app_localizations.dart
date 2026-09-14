@@ -200,6 +200,12 @@ abstract class AppLocalizations {
   /// **'Sign in with Google'**
   String get loginGoogleButton;
 
+  /// Shown when the Google flow can't complete here: OAuth client ids missing, or the device has no working Google sign-in provider (Android without Play Services). Non-retryable, so no retry wording. N46.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with Google isn\'t available on this device. Try another sign-in option, or sign in from another device.'**
+  String get loginGoogleUnavailable;
+
   /// Shown when neither Apple nor Google sign-in can work here. N46/A92.
   ///
   /// In en, this message translates to:

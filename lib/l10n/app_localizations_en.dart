@@ -63,6 +63,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loginGoogleButton => 'Sign in with Google';
 
   @override
+  String get loginGoogleUnavailable =>
+      'Sign in with Google isn\'t available on this device. Try another sign-in option, or sign in from another device.';
+
+  @override
   String get loginNoProviderAvailable =>
       'No sign-in provider is available on this device. Sign in from your iPhone to publish and follow.';
 

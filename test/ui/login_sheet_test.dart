@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
@@ -745,6 +746,91 @@ void main() {
       expect(find.byType(SignInWithAppleButton), findsNothing);
       expect(find.byType(KiteOutlineButton), findsNothing);
       expect(find.text(l10n.loginNoProviderAvailable), findsOneWidget);
+    });
+
+    // Fix round 1: un Google che non può funzionare su questo dispositivo non
+    // deve mai finire nel RIPROVA generico (stessa classe di difetto di A92).
+    Future<void> pumpAndTapGoogle(
+      WidgetTester tester,
+      Object error,
+    ) async {
+      final AuthRepository repo = AuthRepository.withAuthClient(
+        _FakeAuthClient(),
+        getGoogleCredential: ({required String hashedNonce}) async =>
+            throw error,
+      );
+      await pumpLocalized(
+        tester,
+        home: const Scaffold(body: SingleChildScrollView(child: LoginSheet())),
+        overrides: [
+          preferencesProvider.overrideWithValue(returning),
+          authRepositoryProvider.overrideWithValue(repo),
+          hostPlatformProvider.overrideWithValue(KiteHostPlatform.android),
+          appleSignInAvailableProvider.overrideWithValue(false),
+          googleSignInAvailableProvider.overrideWithValue(true),
+        ],
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(KiteOutlineButton));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'GoogleSignInUnavailableException → copy dedicata, mai RIPROVA',
+      (tester) async {
+        await pumpAndTapGoogle(
+          tester,
+          const GoogleSignInUnavailableException('client id mancanti'),
+        );
+
+        final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+        expect(find.text(l10n.loginGoogleUnavailable), findsOneWidget);
+        expect(find.text(l10n.loginRetryMessage), findsNothing);
+        expect(find.byType(SnackBarAction), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Android senza Google Play Services (providerConfigurationError) → copy '
+      'dedicata, mai RIPROVA',
+      (tester) async {
+        await pumpAndTapGoogle(
+          tester,
+          const GoogleSignInException(
+            code: GoogleSignInExceptionCode.providerConfigurationError,
+            description: 'no GMS on this device',
+          ),
+        );
+
+        final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+        expect(find.text(l10n.loginGoogleUnavailable), findsOneWidget);
+        expect(find.text(l10n.loginRetryMessage), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'errore transitorio (interrupted) → RIPROVA, che qui può riuscire',
+      (tester) async {
+        await pumpAndTapGoogle(
+          tester,
+          const GoogleSignInException(
+            code: GoogleSignInExceptionCode.interrupted,
+          ),
+        );
+
+        final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+        expect(find.text(l10n.loginRetryMessage), findsOneWidget);
+        expect(find.text(l10n.loginGoogleUnavailable), findsNothing);
+      },
+    );
+
+    testWidgets('annullato dall utente → nessuna SnackBar', (tester) async {
+      await pumpAndTapGoogle(
+        tester,
+        const GoogleSignInException(code: GoogleSignInExceptionCode.canceled),
+      );
+
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('iOS con entrambi: Apple sopra, Google sotto', (tester) async {

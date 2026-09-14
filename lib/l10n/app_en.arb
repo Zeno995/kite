@@ -32,6 +32,10 @@
   "@loginGoogleButton": {
     "description": "Google sign-in button label. Wording fixed by Google Identity brand guidelines. N46."
   },
+  "loginGoogleUnavailable": "Sign in with Google isn't available on this device. Try another sign-in option, or sign in from another device.",
+  "@loginGoogleUnavailable": {
+    "description": "Shown when the Google flow can't complete here: OAuth client ids missing, or the device has no working Google sign-in provider (Android without Play Services). Non-retryable, so no retry wording. N46."
+  },
   "loginNoProviderAvailable": "No sign-in provider is available on this device. Sign in from your iPhone to publish and follow.",
   "@loginNoProviderAvailable": {
     "description": "Shown when neither Apple nor Google sign-in can work here. N46/A92."
