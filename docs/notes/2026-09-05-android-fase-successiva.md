@@ -30,8 +30,9 @@ Il telefono registra la sessione: GPS continuo in foreground service, IMU
 dai sensori, riuso integrale di `analyzeSession` (il motore metriche è Dart
 puro e non sa da dove arrivano i punti).
 
-- Pacchetti: `geolocator` 14.0.3, `sensors_plus` 7.1.0 (versioni verificate
-  su pub.dev il 2026-09-05, compatibili Dart ^3.11.5 / Flutter 3.41.7).
+- Pacchetti: `geolocator`, `sensors_plus` (versioni indicative 14.0.3 e
+  7.1.0, **non** verificate su pub.dev: da riverificare, insieme alla
+  compatibilità con il Dart/Flutter in uso, quando l'opzione viene scelta).
 - Permessi nuovi: `ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`,
   `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`
   (la notifica persistente del foreground service è obbligatoria).
