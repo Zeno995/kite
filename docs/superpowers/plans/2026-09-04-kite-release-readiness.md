@@ -315,12 +315,12 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 
 ### E12 — Android: base sana per la fase successiva  ·  [`E12-android.md`](2026-09-04-kite-release-readiness/E12-android.md)
 
-- [ ] E12.1 — Decisione di prodotto sulla sorgente sessioni Android + build onesta **[UTENTE]** (chiude: N209)
-- [ ] E12.2 — Il nome che Apple restituisce una volta sola viene davvero usato (chiude: A91)
-- [ ] E12.3 — Sign in with Apple fuori da iOS — `webAuthenticationOptions` o niente bottone **[UTENTE]** (chiude: A92)
-- [ ] E12.4 — Google Sign-In (spec §4.3) come secondo provider **[UTENTE]** (chiude: N46)
-- [ ] E12.5 — Nome dell'app Android e Auto Backup che oggi manda il refresh token su Google Drive (chiude: N213, N215)
-- [ ] E12.6 — La build Android non promette Apple Health, un Apple Watch e un tracking che non ha (chiude: N214)
+- [x] E12.1 — Decisione di prodotto sulla sorgente sessioni Android + build onesta **[UTENTE]** (chiude: N209) · 2263be0
+- [x] E12.2 · 6abc1e4 — Il nome che Apple restituisce una volta sola viene davvero usato (chiude: A91)
+- [x] E12.3 — Sign in with Apple fuori da iOS — `webAuthenticationOptions` o niente bottone **[UTENTE]** (chiude: A92) · 721b5d4
+- [x] E12.4 — Google Sign-In (spec §4.3) come secondo provider **[UTENTE]** (chiude: N46) · 6938e52
+- [x] E12.5 — Nome dell'app Android e Auto Backup che oggi manda il refresh token su Google Drive (chiude: N213, N215) · 2d0fef5
+- [x] E12.6 — La build Android non promette Apple Health, un Apple Watch e un tracking che non ha (chiude: N214) · 27d7449
 
 ### E13 — Protocollo di field test (Watch Ultra) e prerequisiti utente  ·  [`E13-field-test.md`](2026-09-04-kite-release-readiness/E13-field-test.md)
 
