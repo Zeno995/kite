@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  N215 — cosa può uscire dal dispositivo.
+
+  Cloud backup (Auto Backup su Google Drive): spento del tutto dal
+  android:allowBackup="false" del manifest. Le esclusioni qui sotto valgono
+  comunque, perché descrivono l'intenzione e restano corrette se un domani
+  qualcuno riaccende il backup.
+
+  Trasferimento device-to-device (Android 12+): resta attivo anche con
+  allowBackup="false", quindi è qui che si decide davvero. Le sessioni
+  (app_flutter/kite.sqlite, drift_flutter) passano al telefono nuovo — è un
+  trasferimento locale, iniziato dall'utente, che non tocca alcun server.
+  Le credenziali no: shared_prefs/FlutterSharedPreferences.xml contiene
+  "sb-<host>-auth-token", cioè il refresh token Supabase in chiaro
+  (supabase_flutter 2.16 -> SharedPreferencesLocalStorage), e
+  files/datastore/ è lo stesso archivio nel backend DataStore del plugin.
+  Sul telefono nuovo si rifà l'accesso: una sessione auth non si clona.
+
+  Nota: FlutterSharedPreferences.xml contiene anche le KitePreferences
+  (onboarding fatto, sport, unità, home spot, nome). Escluderlo significa
+  rifare l'onboarding dopo un trasferimento; è il prezzo dell'unica
+  granularità che Auto Backup offre, che è il file.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="FlutterSharedPreferences.xml"/>
+        <exclude domain="file" path="datastore"/>
+        <exclude domain="root" path="app_flutter"/>
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="FlutterSharedPreferences.xml"/>
+        <exclude domain="file" path="datastore"/>
+    </device-transfer>
+</data-extraction-rules>

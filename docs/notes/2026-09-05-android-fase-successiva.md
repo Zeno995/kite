@@ -109,3 +109,19 @@ del codice a metà.
       via Service ID (E12.3). Entrambi hanno prerequisiti [UTENTE].
 
 Decisione: _(da compilare — A | B | C, con data)_
+
+## Dati locali e backup — deciso (N215)
+
+- Auto Backup su Google Drive: **disattivato** (`android:allowBackup="false"`).
+  Motivo doppio: il refresh token Supabase vive in chiaro in
+  `shared_prefs/FlutterSharedPreferences.xml` e un ripristino lo clonerebbe su
+  un dispositivo diverso senza login; e `app_flutter/kite.sqlite` contiene i
+  `trackJson` di ogni sessione, che superata la quota di 25 MB per app farebbe
+  smettere ad Android di fare backup, in silenzio.
+- Trasferimento device-to-device: **attivo per il database, non per le
+  credenziali** (`res/xml/data_extraction_rules.xml`). Sul telefono nuovo le
+  sessioni ci sono, l'accesso va rifatto.
+- Da valutare nella fase Android, non prima: spostare la sessione auth su
+  `flutter_secure_storage` come `localStorage` in `FlutterAuthClientOptions`.
+  Tocca anche iOS e richiede una migrazione delle sessioni già persistite:
+  è un task suo, non una riga di manifest.

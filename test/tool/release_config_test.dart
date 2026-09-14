@@ -599,4 +599,107 @@ void main() {
               'legge nel prompt di sistema');
     });
   });
+
+  group('Nome app Android (N213)', () {
+    final String manifest =
+        File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+
+    test('il manifest non dichiara più un label letterale', () {
+      expect(manifest.contains('android:label="kite"'), isFalse,
+          reason: 'launcher e Recenti mostravano "kite" minuscolo contro '
+              'il "Kite" di CFBundleDisplayName su iOS');
+      expect(RegExp(r'android:label="(?!@string/)').hasMatch(manifest), isFalse,
+          reason: 'il nome dell\'app vive in res/values/strings.xml');
+    });
+
+    test('il manifest punta a @string/app_name', () {
+      expect(manifest, contains('android:label="@string/app_name"'));
+    });
+
+    test('app_name è "Kite", identico al display name iOS', () {
+      final String strings =
+          File('android/app/src/main/res/values/strings.xml').readAsStringSync();
+      final RegExpMatch? match =
+          RegExp(r'<string name="app_name">([^<]*)</string>').firstMatch(strings);
+      expect(match, isNotNull, reason: 'manca la risorsa app_name');
+      expect(match!.group(1), 'Kite');
+
+      // Stesso nome su entrambe le piattaforme: un marchio non si traduce,
+      // quindi nessun values-it/strings.xml (IT ed EN direbbero "Kite").
+      final String infoPlist = File('ios/Runner/Info.plist').readAsStringSync();
+      expect(
+        RegExp(r'<key>CFBundleDisplayName</key>\s*<string>Kite</string>')
+            .hasMatch(infoPlist),
+        isTrue,
+      );
+    });
+  });
+
+  group('Auto Backup Android (N215)', () {
+    final String manifest =
+        File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    const String rulesPath =
+        'android/app/src/main/res/xml/data_extraction_rules.xml';
+
+    test('il backup su Google Drive è spento esplicitamente', () {
+      expect(manifest, contains('android:allowBackup="false"'),
+          reason: 'il default è true: senza questa riga il refresh token '
+              'Supabase in shared_prefs e kite.sqlite finiscono su Drive');
+    });
+
+    test('il manifest dichiara le regole di estrazione dati', () {
+      expect(manifest,
+          contains('android:dataExtractionRules="@xml/data_extraction_rules"'),
+          reason: 'su Android 12+ il trasferimento device-to-device avviene '
+              'anche con allowBackup="false": va governato qui');
+      expect(File(rulesPath).existsSync(), isTrue);
+    });
+
+    test('cloud-backup e device-transfer escludono le credenziali', () {
+      final String rules = File(rulesPath).readAsStringSync();
+      for (final String section in <String>['cloud-backup', 'device-transfer']) {
+        final String? body = RegExp('<$section>(.*?)</$section>', dotAll: true)
+            .firstMatch(rules)
+            ?.group(1);
+        expect(body, isNotNull, reason: 'manca la sezione <$section>');
+        // shared_prefs/FlutterSharedPreferences.xml — dove
+        // SharedPreferencesLocalStorage scrive "sb-<host>-auth-token"
+        // (supabase_flutter 2.16, supabase.dart:126-131).
+        expect(body, contains('domain="sharedpref" path="FlutterSharedPreferences.xml"'),
+            reason: '$section deve escludere il refresh token');
+        // files/datastore/ — backend DataStore dello stesso plugin, usato
+        // dal ramo SharedPreferencesAsync.
+        expect(body, contains('domain="file" path="datastore"'),
+            reason: '$section deve escludere anche il backend DataStore');
+      }
+    });
+
+    test('il DB Drift non va nel cloud ma segue un trasferimento diretto', () {
+      final String rules = File(rulesPath).readAsStringSync();
+      final String cloud = RegExp('<cloud-backup>(.*?)</cloud-backup>', dotAll: true)
+          .firstMatch(rules)!
+          .group(1)!;
+      final String transfer =
+          RegExp('<device-transfer>(.*?)</device-transfer>', dotAll: true)
+              .firstMatch(rules)!
+              .group(1)!;
+      // getApplicationDocumentsDirectory() su Android è
+      // context.getDir("flutter", MODE_PRIVATE) -> app_flutter/, dove
+      // drift_flutter mette kite.sqlite (trackJson compresi: quota 25 MB).
+      expect(cloud, contains('domain="root" path="app_flutter"'));
+      expect(transfer.contains('app_flutter'), isFalse,
+          reason: 'le sessioni devono poter seguire l\'utente sul telefono '
+              'nuovo: il trasferimento diretto non passa da un server');
+    });
+
+    test('nessuna variante di build riaccende il backup', () {
+      for (final String path in <String>[
+        'android/app/src/debug/AndroidManifest.xml',
+        'android/app/src/profile/AndroidManifest.xml',
+      ]) {
+        expect(File(path).readAsStringSync().contains('allowBackup'), isFalse,
+            reason: '$path non deve sovrascrivere la policy di main/');
+      }
+    });
+  });
 }

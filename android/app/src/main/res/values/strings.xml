@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  N213 — il nome mostrato da launcher, Recenti e impostazioni di sistema.
+  "Kite" con la maiuscola, identico a CFBundleDisplayName su iOS e al nome
+  di listing sugli store. Nessun values-it/: un marchio non si traduce, e
+  duplicare la stringa per locale significherebbe solo poterla sbagliare in
+  una delle due.
+-->
+<resources>
+    <string name="app_name">Kite</string>
+</resources>
