@@ -194,6 +194,18 @@ abstract class AppLocalizations {
   /// **'Sign in with Apple isn\'t available on this device. Sign in from your iPhone, or use another provider.'**
   String get loginAppleUnavailable;
 
+  /// Google sign-in button label. Wording fixed by Google Identity brand guidelines. N46.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with Google'**
+  String get loginGoogleButton;
+
+  /// Shown when neither Apple nor Google sign-in can work here. N46/A92.
+  ///
+  /// In en, this message translates to:
+  /// **'No sign-in provider is available on this device. Sign in from your iPhone to publish and follow.'**
+  String get loginNoProviderAvailable;
+
   /// Whole SnackBar sentence after a failed write of a preference — the invitation to retry is part of the message, never concatenated in code.
   ///
   /// In en, this message translates to:

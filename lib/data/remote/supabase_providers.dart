@@ -11,6 +11,7 @@ import '../sync/sync_api.dart';
 import '../sync/sync_service.dart';
 import 'apple_auth_config.dart';
 import 'auth_repository.dart';
+import 'google_auth_config.dart';
 import 'supabase_env.dart';
 
 /// Credenziali del backend. Di default quelle compilate nel binario; un
@@ -41,6 +42,10 @@ final authRepositoryProvider = Provider<AuthRepository?>((ref) {
       host: ref.watch(hostPlatformProvider),
       config: ref.watch(appleAuthConfigProvider),
     ),
+    getGoogleCredential: googleCredentialGetterFor(
+      host: ref.watch(hostPlatformProvider),
+      config: ref.watch(googleAuthConfigProvider),
+    ),
     onProviderFullName: (String fullName) =>
         storeProviderDisplayName(prefs, fullName),
   );
@@ -63,6 +68,20 @@ final appleSignInAvailableProvider = Provider<bool>((ref) {
     KiteHostPlatform.android => ref.watch(appleAuthConfigProvider).configured,
     KiteHostPlatform.other => false,
   };
+});
+
+/// Client id OAuth di Google, compilati nel binario via `--dart-define`
+/// (N46). Senza define resta vuota, e [googleSignInAvailableProvider] è
+/// `false` ovunque.
+final googleAuthConfigProvider = Provider<GoogleAuthConfig>(
+  (ref) => GoogleAuthConfig.fromDefines,
+);
+
+/// `true` solo dove il flusso può davvero completarsi. Stessa regola del
+/// gemello Apple: nessun bottone che non può funzionare.
+final googleSignInAvailableProvider = Provider<bool>((ref) {
+  final KiteHostPlatform host = ref.watch(hostPlatformProvider);
+  return ref.watch(googleAuthConfigProvider).configuredFor(host);
 });
 
 /// Utente autenticato corrente, `null` se sloggato **o** se il backend non è

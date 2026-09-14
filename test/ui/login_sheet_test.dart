@@ -9,6 +9,8 @@ import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/platform/host_platform.dart';
+import 'package:kite/ui/foundation/typography.dart';
+import 'package:kite/ui/foundation/widgets/kite_buttons.dart';
 import 'package:kite/ui/foundation/widgets/login_sheet.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -87,6 +89,7 @@ class _InFlightAuthClient implements AuthClient {
   Future<AuthResponse> signInWithIdToken({
     required OAuthProvider provider,
     required String idToken,
+    String? accessToken,
     String? nonce,
   }) async {
     final AuthResponse response = await signIn.future;
@@ -113,6 +116,7 @@ class _FakeAuthClient implements AuthClient {
   Future<AuthResponse> signInWithIdToken({
     required OAuthProvider provider,
     required String idToken,
+    String? accessToken,
     String? nonce,
   }) async => AuthResponse();
 
@@ -628,7 +632,12 @@ void main() {
   });
 
   group('Bottone Apple gatato per piattaforma (A92)', () {
-    testWidgets('Android senza APPLE_SERVICE_ID: nessun bottone Apple, spiegazione al posto suo', (tester) async {
+    // N46: da quando esiste anche Google, la riga sotto al posto del bottone
+    // non parla più di Apple — compare solo quando NESSUN provider è
+    // utilizzabile, ed è quella che lo dice (`loginNoProviderAvailable`).
+    // `loginAppleUnavailable` resta la copy della SnackBar di
+    // AppleSignInUnavailableException, coperta dal gruppo qui sopra.
+    testWidgets('Android senza APPLE_SERVICE_ID né client id Google: nessun bottone Apple, spiegazione al posto suo', (tester) async {
       await pumpLocalized(
         tester,
         // In produzione il foglio vive dentro `showModalBottomSheet`, che gli
@@ -646,13 +655,14 @@ void main() {
           ),
           hostPlatformProvider.overrideWithValue(KiteHostPlatform.android),
           appleSignInAvailableProvider.overrideWithValue(false),
+          googleSignInAvailableProvider.overrideWithValue(false),
         ],
       );
       await tester.pumpAndSettle();
 
       final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
       expect(find.byType(SignInWithAppleButton), findsNothing);
-      expect(find.text(l10n.loginAppleUnavailable), findsOneWidget);
+      expect(find.text(l10n.loginNoProviderAvailable), findsOneWidget);
     });
 
     testWidgets('iOS: il bottone Apple resta', (tester) async {
@@ -681,6 +691,74 @@ void main() {
         find.text(lookupAppLocalizations(const Locale('en')).loginAppleUnavailable),
         findsNothing,
       );
+    });
+  });
+
+  group('Bottone Google (N46)', () {
+    // Stesso montaggio del gruppo A92: in produzione il foglio vive dentro
+    // `showModalBottomSheet`, che gli dà un `Material` e un'altezza
+    // illimitata.
+    Future<void> pumpSheet(
+      WidgetTester tester, {
+      required KiteHostPlatform host,
+      required bool appleAvailable,
+      required bool googleAvailable,
+    }) => pumpLocalized(
+      tester,
+      home: const Scaffold(body: SingleChildScrollView(child: LoginSheet())),
+      overrides: [
+        preferencesProvider.overrideWithValue(returning),
+        authRepositoryProvider.overrideWithValue(
+          AuthRepository.withAuthClient(_FakeAuthClient()),
+        ),
+        hostPlatformProvider.overrideWithValue(host),
+        appleSignInAvailableProvider.overrideWithValue(appleAvailable),
+        googleSignInAvailableProvider.overrideWithValue(googleAvailable),
+      ],
+    );
+
+    testWidgets('Android con Google configurato e Apple no: un solo bottone, quello Google', (tester) async {
+      await pumpSheet(
+        tester,
+        host: KiteHostPlatform.android,
+        appleAvailable: false,
+        googleAvailable: true,
+      );
+      await tester.pumpAndSettle();
+
+      final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+      expect(find.byType(SignInWithAppleButton), findsNothing);
+      expect(find.text(KiteText.uppercase(l10n.loginGoogleButton)), findsOneWidget);
+      expect(find.text(l10n.loginNoProviderAvailable), findsNothing);
+    });
+
+    testWidgets('nessun provider disponibile: nessun bottone, una riga che lo dice', (tester) async {
+      await pumpSheet(
+        tester,
+        host: KiteHostPlatform.android,
+        appleAvailable: false,
+        googleAvailable: false,
+      );
+      await tester.pumpAndSettle();
+
+      final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+      expect(find.byType(SignInWithAppleButton), findsNothing);
+      expect(find.byType(KiteOutlineButton), findsNothing);
+      expect(find.text(l10n.loginNoProviderAvailable), findsOneWidget);
+    });
+
+    testWidgets('iOS con entrambi: Apple sopra, Google sotto', (tester) async {
+      await pumpSheet(
+        tester,
+        host: KiteHostPlatform.ios,
+        appleAvailable: true,
+        googleAvailable: true,
+      );
+      await tester.pumpAndSettle();
+
+      final Offset apple = tester.getTopLeft(find.byType(SignInWithAppleButton));
+      final Offset google = tester.getTopLeft(find.byType(KiteOutlineButton));
+      expect(apple.dy, lessThan(google.dy));
     });
   });
 }

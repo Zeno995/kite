@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/apple_auth_config.dart';
 import 'package:kite/data/remote/auth_repository.dart';
+import 'package:kite/data/remote/google_auth_config.dart';
 import 'package:kite/platform/host_platform.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
@@ -49,6 +50,7 @@ class _FakeAuthClient implements AuthClient {
   Future<AuthResponse> signInWithIdToken({
     required OAuthProvider provider,
     required String idToken,
+    String? accessToken,
     String? nonce,
   }) => throw UnimplementedError('not exercised by these tests');
 
@@ -73,6 +75,7 @@ class _RecordingAuthClient implements AuthClient {
   Future<AuthResponse> signInWithIdToken({
     required OAuthProvider provider,
     required String idToken,
+    String? accessToken,
     String? nonce,
   }) async {
     idTokens.add(idToken);
@@ -373,6 +376,56 @@ void main() {
       await expectLater(getter(nonce: 'abc'), throwsA(isA<AppleSignInUnavailableException>()));
     });
   });
+
+  group('Google Sign-In (N46)', () {
+    test('idToken e accessToken vanno a Supabase, il nonce grezzo con loro e quello hashato a Google', () async {
+      final List<String> order = [];
+      final _OrderingAuthClient client = _OrderingAuthClient(order);
+      String? hashedSeenByGoogle;
+      final AuthRepository repo = AuthRepository.withAuthClient(
+        client,
+        getGoogleCredential: ({required String hashedNonce}) async {
+          hashedSeenByGoogle = hashedNonce;
+          return const GoogleCredential(
+            idToken: 'g-id-token',
+            accessToken: 'g-access-token',
+            displayName: 'Enzo Corsiero',
+          );
+        },
+        onProviderFullName: (String name) async => order.add('sink:$name'),
+      );
+
+      await repo.signInWithGoogle();
+
+      expect(client.providers, [OAuthProvider.google]);
+      expect(client.idTokens, ['g-id-token']);
+      expect(client.accessTokens, ['g-access-token']);
+      expect(client.nonces.single, isNotNull);
+      expect(hashNonce(client.nonces.single!), hashedSeenByGoogle);
+      // Stesso ordine di A91: il nome è in prefs prima che authUserProvider emetta.
+      expect(order, ['sink:Enzo Corsiero', 'signInWithIdToken']);
+    });
+
+    test('nessun idToken da Google → AuthRepositoryException, nessuna chiamata a Supabase', () async {
+      final _OrderingAuthClient client = _OrderingAuthClient([]);
+      final AuthRepository repo = AuthRepository.withAuthClient(
+        client,
+        getGoogleCredential: ({required String hashedNonce}) async =>
+            const GoogleCredential(idToken: null, accessToken: 'a', displayName: null),
+      );
+
+      await expectLater(repo.signInWithGoogle(), throwsA(isA<AuthRepositoryException>()));
+      expect(client.idTokens, isEmpty);
+    });
+
+    test('senza configurazione il getter rifiuta con GoogleSignInUnavailableException', () async {
+      final GoogleCredentialGetter getter = googleCredentialGetterFor(
+        host: KiteHostPlatform.android,
+        config: const GoogleAuthConfig(iosClientId: '', serverClientId: ''),
+      );
+      await expectLater(getter(hashedNonce: 'abc'), throwsA(isA<GoogleSignInUnavailableException>()));
+    });
+  });
 }
 
 /// Come `_RecordingAuthClient` ma annota anche *quando* è stata chiamata,
@@ -381,7 +434,10 @@ class _OrderingAuthClient implements AuthClient {
   _OrderingAuthClient(this.order);
 
   final List<String> order;
+  final List<OAuthProvider> providers = [];
   final List<String> idTokens = [];
+  final List<String?> accessTokens = [];
+  final List<String?> nonces = [];
 
   @override
   User? get currentUser => null;
@@ -393,10 +449,14 @@ class _OrderingAuthClient implements AuthClient {
   Future<AuthResponse> signInWithIdToken({
     required OAuthProvider provider,
     required String idToken,
+    String? accessToken,
     String? nonce,
   }) async {
     order.add('signInWithIdToken');
+    providers.add(provider);
     idTokens.add(idToken);
+    accessTokens.add(accessToken);
+    nonces.add(nonce);
     return AuthResponse();
   }
 

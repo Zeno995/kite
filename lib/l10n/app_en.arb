@@ -28,6 +28,14 @@
   "@loginAppleUnavailable": {
     "description": "Shown instead of the Apple button where the Apple flow can't work (Android without a configured Services ID). A92."
   },
+  "loginGoogleButton": "Sign in with Google",
+  "@loginGoogleButton": {
+    "description": "Google sign-in button label. Wording fixed by Google Identity brand guidelines. N46."
+  },
+  "loginNoProviderAvailable": "No sign-in provider is available on this device. Sign in from your iPhone to publish and follow.",
+  "@loginNoProviderAvailable": {
+    "description": "Shown when neither Apple nor Google sign-in can work here. N46/A92."
+  },
   "errorSaveFailedRetry": "Couldn’t save. Try again.",
   "@errorSaveFailedRetry": {
     "description": "Whole SnackBar sentence after a failed write of a preference — the invitation to retry is part of the message, never concatenated in code."

@@ -31,7 +31,7 @@ class _FakeAuthClient implements AuthClient {
     AuthState(AuthChangeEvent.signedIn, Session(accessToken: 't', tokenType: 'bearer', user: _user)),
   );
   @override
-  Future<AuthResponse> signInWithIdToken({required OAuthProvider provider, required String idToken, String? nonce}) =>
+  Future<AuthResponse> signInWithIdToken({required OAuthProvider provider, required String idToken, String? accessToken, String? nonce}) =>
       throw UnimplementedError();
   @override
   Future<void> signOut() async {}

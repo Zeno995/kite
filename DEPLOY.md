@@ -87,6 +87,35 @@ supabase functions deploy delete-account
 Senza di essi la cancellazione funziona comunque (dati e file spariscono) ma
 la risposta riporta `appleRevoked: false` e l'app lo dice all'utente.
 
+## Google Sign-In (secondo provider, N46)
+
+Il bottone "Accedi con Google" compare **solo** dove i due client id sono
+compilati nel binario: senza, l'app resta con il solo Sign in with Apple e
+nessun test fallisce. I passi, una volta sola:
+
+1. **Google Cloud Console** → progetto → *OAuth consent screen* (External;
+   nome app, email di supporto, dominio della privacy policy pubblicata).
+2. *Credentials* → OAuth client ID **Web application**: è il `serverClientId`,
+   cioè l'`aud` degli id token che Supabase verifica.
+3. *Credentials* → OAuth client ID **iOS**, bundle id `com.enzocorsiero.kite`:
+   è il client id iOS.
+4. *Credentials* → OAuth client ID **Android**, package
+   `com.enzocorsiero.kite` + SHA-1 della keystore di release **e** di quella
+   di debug (per provare in locale).
+5. **Supabase Dashboard** → *Authentication → Providers → Google*: abilitare,
+   `Client ID` = web client id, `Client Secret` = il suo secret, e in
+   *Authorized Client IDs* elencare web + iOS + Android. Senza,
+   `signInWithIdToken` risponde `invalid audience`.
+6. In `.env`: `GOOGLE_SERVER_CLIENT_ID=<web client id>` e
+   `GOOGLE_IOS_CLIENT_ID=<ios client id>`, poi `tool/gen_env_app.sh` per
+   riscrivere `.env.app`.
+7. **iOS**: in `ios/Runner/Info.plist`, un `CFBundleURLTypes` con lo schema
+   inverso dell'iOS client id (`com.googleusercontent.apps.<numero>`). Da
+   fare insieme al punto 3: senza, il flusso su iPhone non torna indietro.
+
+Su Android non serve toccare il manifest: `google_sign_in_android` 7.x passa
+da Credential Manager, senza activity né intent-filter da dichiarare.
+
 ## Prima del field test
 
 La build debug (`flutter run`) usa il DB `kite-dev` con 4 sessioni finte
@@ -170,10 +199,12 @@ Prima di ogni build, in ordine:
 - **`.env.app` con `SUPABASE_URL` e `SUPABASE_ANON_KEY`** — senza, l'app si
   installa e si apre lo stesso ma resta offline-only: niente login, niente
   feed, niente sync, e nessun errore visibile. Il file porta anche i define
-  facoltativi `SENTRY_DSN` (crash reporting) e `APPLE_SERVICE_ID` (Services ID
-  del flusso web di Sign in with Apple, A92): il primo spegne il reporting se
-  manca, il secondo serve solo fuori da iOS — senza, il bottone Apple non
-  compare affatto su Android invece di lanciare a ogni tap
+  facoltativi `SENTRY_DSN` (crash reporting), `APPLE_SERVICE_ID` (Services ID
+  del flusso web di Sign in with Apple, A92) e `GOOGLE_SERVER_CLIENT_ID` /
+  `GOOGLE_IOS_CLIENT_ID` (N46): il primo spegne il reporting se manca, il
+  secondo serve solo fuori da iOS — senza, il bottone Apple non compare
+  affatto su Android invece di lanciare a ogni tap — e gli ultimi due
+  decidono se il bottone Google compare (vedi la sezione dedicata sopra)
 - **config di deploy** leggibile, e da essa la sola chiave `KITE_WATCH_UDID`:
   le `IPA_STORE_*` si leggono più tardi, nella sezione di upload, e si
   cancellano subito dopo il login. Caricarle qui terrebbe

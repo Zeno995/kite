@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 import '../../../core/kite_log.dart';
@@ -17,6 +18,7 @@ import '../../../data/remote/supabase_providers.dart';
 import '../../../l10n/app_localizations.dart';
 import '../tokens.dart';
 import '../typography.dart';
+import 'kite_buttons.dart';
 import 'kite_context.dart';
 import 'kite_toggle.dart';
 import 'legal_links.dart';
@@ -106,6 +108,32 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
     if (mounted) setState(() => _submitting = false);
   }
 
+  /// Gemello di [_signInWithApple] per Google (N46): stesso ordine
+  /// (consenso registrato prima di parlare col provider), stesso contratto
+  /// "annullato = silenzio, fallito = SnackBar".
+  Future<void> _signInWithGoogle(AuthRepository repo) async {
+    if (!mounted) return;
+    setState(() => _submitting = true);
+    await _prefs.setConsentAccepted(DateTime.now());
+    await _prefs.setShareOnboardingProfile(_share);
+    try {
+      await repo.signInWithGoogle();
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+      return;
+    } on GoogleSignInException catch (error, st) {
+      // Annullato dall'utente = silenzio, come per Apple.
+      if (error.code != GoogleSignInExceptionCode.canceled) {
+        KiteLog.w('auth', 'Google Sign-In fallito', error: error, stackTrace: st);
+        _showRetry();
+      }
+    } catch (e, st) {
+      KiteLog.w('auth', 'Google Sign-In fallito', error: e, stackTrace: st);
+      _showRetry();
+    }
+    if (mounted) setState(() => _submitting = false);
+  }
+
   /// Nessuna azione sulla SnackBar: il bottone Apple resta nel foglio, quindi
   /// "riprova" è un secondo tap lì — un'azione sulla SnackBar (che vive nello
   /// Scaffold sottostante) sopravviverebbe alla chiusura del foglio e
@@ -144,6 +172,7 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
     final AuthRepository? repo = ref.watch(authRepositoryProvider);
     final bool backendMissing = repo == null;
     final bool appleAvailable = ref.watch(appleSignInAvailableProvider);
+    final bool googleAvailable = ref.watch(googleSignInAvailableProvider);
 
     // A55: finché la richiesta è in volo il foglio non è scartabile
     // (barriera, swipe-down, back di sistema). `Navigator.pop(true)` dal
@@ -227,13 +256,31 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
                     ),
                   ),
                 ],
+                if (googleAvailable) ...[
+                  const SizedBox(height: KiteSpacing.s3),
+                  // Bottone custom con i token dell'app invece dell'asset
+                  // ufficiale Google: le Google Identity brand guidelines lo
+                  // consentono se il testo resta "Sign in with Google". Se la
+                  // review Play dovesse contestarlo, si sostituisce con
+                  // l'asset ufficiale senza toccare il resto del flusso.
+                  KiteOutlineButton(
+                    colors: colors,
+                    label: l10n.loginGoogleButton,
+                    // Stesso gate del bottone Apple: senza consenso non si
+                    // accede (N243), e mai due richieste in volo.
+                    onPressed: (_submitting || !_consent)
+                        ? null
+                        : () => _signInWithGoogle(repo),
+                  ),
+                ],
                 // Nessun provider utilizzabile su questa piattaforma: si dice
                 // perché, invece di mostrare un bottone che lancerebbe sempre
-                // (A92).
-                if (!appleAvailable) ...[
+                // (A92/N46). Con Google disponibile non serve spiegare nulla:
+                // il percorso esiste.
+                if (!appleAvailable && !googleAvailable) ...[
                   const SizedBox(height: KiteSpacing.s4),
                   Text(
-                    l10n.loginAppleUnavailable,
+                    l10n.loginNoProviderAvailable,
                     // `textMuted`, non `textTertiary`: qui il fondo è
                     // `bgRaised` e la regola N274 vale anche per questa riga
                     // (test/ui/tokens_test.dart la rende eseguibile).

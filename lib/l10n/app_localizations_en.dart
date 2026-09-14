@@ -60,6 +60,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Sign in with Apple isn\'t available on this device. Sign in from your iPhone, or use another provider.';
 
   @override
+  String get loginGoogleButton => 'Sign in with Google';
+
+  @override
+  String get loginNoProviderAvailable =>
+      'No sign-in provider is available on this device. Sign in from your iPhone to publish and follow.';
+
+  @override
   String get errorSaveFailedRetry => 'Couldn’t save. Try again.';
 
   @override

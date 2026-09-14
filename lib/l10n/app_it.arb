@@ -16,6 +16,8 @@
   "loginOfflineExplainer": "Accesso non disponibile: questa build è stata compilata senza backend. Il tracking resta libero.",
   "loginRetryMessage": "Accesso non riuscito. Riprova.",
   "loginAppleUnavailable": "Su questo dispositivo l'accesso con Apple non è disponibile. Accedi dall'iPhone, oppure usa un altro provider.",
+  "loginGoogleButton": "Accedi con Google",
+  "loginNoProviderAvailable": "Su questo dispositivo non c'è nessun modo di accedere. Accedi dall'iPhone per pubblicare e seguire.",
   "errorSaveFailedRetry": "Salvataggio non riuscito. Riprova.",
   "profileSettingsLanguage": "Lingua",
   "languageSheetTitle": "LINGUA",

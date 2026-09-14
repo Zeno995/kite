@@ -47,6 +47,11 @@ load_env
   # come l'anon key, finisce comunque nel binario. Vuoto = fuori da iOS il
   # bottone Apple non compare affatto.
   echo "APPLE_SERVICE_ID=${APPLE_SERVICE_ID:-}"
+  # Client id OAuth di Google (N46): il Web client è l'audience che Supabase
+  # verifica, quello iOS serve al flusso nativo su iPhone. Pubblici come
+  # l'anon key. Vuoti = il bottone Google non compare.
+  echo "GOOGLE_IOS_CLIENT_ID=${GOOGLE_IOS_CLIENT_ID:-}"
+  echo "GOOGLE_SERVER_CLIENT_ID=${GOOGLE_SERVER_CLIENT_ID:-}"
   # Opzionale: senza SENTRY_DSN l'app parte con il crash reporting spento.
   [[ -n "${SENTRY_DSN:-}" ]] && echo "SENTRY_DSN=${SENTRY_DSN}"
 } > "$out_file"

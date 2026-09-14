@@ -200,6 +200,7 @@ class _FakeAuthClient implements AuthClient {
   Future<AuthResponse> signInWithIdToken({
     required OAuthProvider provider,
     required String idToken,
+    String? accessToken,
     String? nonce,
   }) => throw UnimplementedError('not exercised by these tests');
 

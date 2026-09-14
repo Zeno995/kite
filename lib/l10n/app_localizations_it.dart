@@ -60,6 +60,13 @@ class AppLocalizationsIt extends AppLocalizations {
       'Su questo dispositivo l\'accesso con Apple non è disponibile. Accedi dall\'iPhone, oppure usa un altro provider.';
 
   @override
+  String get loginGoogleButton => 'Accedi con Google';
+
+  @override
+  String get loginNoProviderAvailable =>
+      'Su questo dispositivo non c\'è nessun modo di accedere. Accedi dall\'iPhone per pubblicare e seguire.';
+
+  @override
   String get errorSaveFailedRetry => 'Salvataggio non riuscito. Riprova.';
 
   @override
