@@ -26,6 +26,26 @@ export interface AppleNotificationEnvelope {
   bundleId?: string;
 }
 
+/// `EntitlementUpsert` più l'unica cosa che una notifica sa e una transazione
+/// da sola no: se questo evento ha titolo per **togliere** una revoca già in
+/// tabella.
+///
+/// Serve perché la revoca vive sulla riga, non sulla singola transazione
+/// firmata. Un REVOKE (condivisione famiglia) o un REFUND scrivono
+/// `revoked_at`; la notifica successiva sulla stessa catena
+/// (DID_CHANGE_RENEWAL_STATUS, DID_RENEW, RENEWAL_EXTENDED, OFFER_REDEEMED…)
+/// porta una transazione **senza** `revocationDate`, quindi `revokedAt = null`.
+/// Se l'upsert scrivesse quel null, il premium tornerebbe a un utente
+/// rimborsato. Con `preserveRevocation = true` il database tiene la revoca già
+/// registrata (`p_preserve_revoked` di
+/// `20260916090000_entitlement_revocation_sticky.sql`); solo gli eventi che
+/// davvero ripartono da zero — REFUND_REVERSED (Apple annulla il rimborso) e
+/// SUBSCRIBED (acquisto o riabbonamento nuovo sulla stessa catena) — la
+/// mettono a `false`.
+export interface NotificationEntitlementUpsert extends EntitlementUpsert {
+  preserveRevocation: boolean;
+}
+
 /// Campi di `JWSRenewalInfoDecodedPayload` che usiamo.
 export interface AppleRenewalInfo {
   autoRenewStatus?: number;
@@ -91,7 +111,7 @@ export function entitlementFromNotification(args: {
   renewal: AppleRenewalInfo | null;
   userId: string;
   nowMs: number;
-}): { ok: true; value: EntitlementUpsert } | { ok: false; error: string } {
+}): { ok: true; value: NotificationEntitlementUpsert } | { ok: false; error: string } {
   const { envelope, transaction, renewal, userId, nowMs } = args;
 
   if (!isEntitlementAffecting(envelope.notificationType)) {
@@ -105,7 +125,10 @@ export function entitlementFromNotification(args: {
 
   const base = entitlementFromTransaction(transaction, userId, nowMs);
   if (!base.ok) return base;
-  const value: EntitlementUpsert = { ...base.value };
+  // `preserveRevocation` parte a true: la regola di default è "una notifica
+  // non toglie mai una revoca che non ha mai discusso". Solo i due rami che
+  // ripartono davvero da zero la abbassano.
+  const value: NotificationEntitlementUpsert = { ...base.value, preserveRevocation: true };
 
   // Ordine dei messaggi: conta la firma della NOTIFICA, non quella della
   // transazione. Un rimborso arriva con la stessa transaction signedDate del
@@ -129,8 +152,19 @@ export function entitlementFromNotification(args: {
       break;
 
     case 'REFUND_REVERSED':
-      // Apple ha annullato il rimborso: l'abbonamento torna valido.
+      // Apple ha annullato il rimborso: l'abbonamento torna valido. È uno dei
+      // due soli eventi autorizzati ad azzerare `revoked_at` in tabella.
       value.revokedAt = null;
+      value.preserveRevocation = false;
+      break;
+
+    case 'SUBSCRIBED':
+      // Acquisto iniziale o riabbonamento: Apple riusa lo stesso
+      // `originalTransactionId` quando un utente si riabbona dopo una
+      // scadenza o un rimborso. Qui la transazione firmata è nuova e vale
+      // come stato completo: se la vecchia revoca restasse appiccicata, chi
+      // ripaga non riavrebbe mai il premium.
+      value.preserveRevocation = false;
       break;
 
     case 'DID_FAIL_TO_RENEW':
@@ -158,10 +192,13 @@ export function entitlementFromNotification(args: {
       break;
 
     default:
-      // SUBSCRIBED, DID_RENEW, DID_CHANGE_RENEWAL_PREF,
-      // DID_CHANGE_RENEWAL_STATUS, RENEWAL_EXTENDED, OFFER_REDEEMED,
-      // PRICE_INCREASE: la transazione firmata contiene già lo stato
-      // corretto (prodotto e scadenza), il renewalInfo l'auto-rinnovo.
+      // DID_RENEW, DID_CHANGE_RENEWAL_PREF, DID_CHANGE_RENEWAL_STATUS,
+      // RENEWAL_EXTENDED, OFFER_REDEEMED, PRICE_INCREASE: la transazione
+      // firmata contiene già lo stato corretto (prodotto e scadenza), il
+      // renewalInfo l'auto-rinnovo. `revokedAt` resta quello della
+      // transazione (quasi sempre null) ma con `preserveRevocation = true`
+      // non cancella una revoca precedente: nessuno di questi eventi dice
+      // che il rimborso è stato annullato.
       break;
   }
 

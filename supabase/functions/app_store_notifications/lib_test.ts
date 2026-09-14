@@ -293,3 +293,124 @@ Deno.test('notifica senza notificationUUID → invalid_notification (niente idem
   });
   assertEquals(result, { ok: false, error: 'invalid_notification' });
 });
+
+// ============================================================
+// Revoca appiccicata: due notifiche in fila sulla stessa catena.
+//
+// Il difetto che questi test chiudono non si vedeva su una notifica isolata.
+// REVOKE scrive `revoked_at`; la notifica successiva (auto-rinnovo,
+// estensione, rinnovo) porta una transazione SENZA `revocationDate`, quindi
+// `revokedAt = null`, e l'upsert lo scriveva sopra la revoca: premium
+// restituito a un utente revocato.
+// ============================================================
+
+/// Riproduce la sola regola di `revoked_at` di
+/// `20260916090000_entitlement_revocation_sticky.sql`, per poter provare qui
+/// una SEQUENZA di notifiche. La verità sul database resta lo smoke
+/// `tool/sql/smoke_entitlement_revocation_sticky.sql`: questo è il contratto
+/// visto dal lato di chi lo chiama.
+function applyToRow(
+  stored: { revokedAt: string | null },
+  upsert: { revokedAt: string | null; preserveRevocation: boolean },
+): { revokedAt: string | null } {
+  return {
+    revokedAt: upsert.preserveRevocation && upsert.revokedAt === null
+      ? stored.revokedAt
+      : upsert.revokedAt,
+  };
+}
+
+Deno.test('REVOKE poi DID_CHANGE_RENEWAL_STATUS: la revoca resta, il premium no', () => {
+  const revoke = entitlementFromNotification({
+    envelope: envelope({
+      notificationType: 'REVOKE',
+      notificationUUID: '9f1a0e4c-0000-4000-8000-0000000000aa',
+      signedDate: Date.parse('2026-09-11T11:45:00Z'),
+    }),
+    transaction: tx(),
+    renewal: null,
+    userId: 'u-1',
+    nowMs: NOW,
+  });
+  assertEquals(revoke.ok, true);
+  if (!revoke.ok) return;
+
+  // Seconda notifica, stessa catena: la transazione firmata non porta
+  // `revocationDate` (Apple non la ripete su un cambio di auto-rinnovo).
+  const after = entitlementFromNotification({
+    envelope: envelope({
+      notificationType: 'DID_CHANGE_RENEWAL_STATUS',
+      subtype: 'AUTO_RENEW_DISABLED',
+      notificationUUID: '9f1a0e4c-0000-4000-8000-0000000000ab',
+      signedDate: Date.parse('2026-09-11T11:50:00Z'),
+    }),
+    transaction: tx(),
+    renewal: renewal({ autoRenewStatus: 0 }),
+    userId: 'u-1',
+    nowMs: NOW,
+  });
+  assertEquals(after.ok, true);
+  if (!after.ok) return;
+  assertEquals(after.value.revokedAt, null);
+  assertEquals(after.value.preserveRevocation, true);
+
+  const stored = applyToRow(
+    applyToRow({ revokedAt: null }, revoke.value),
+    after.value,
+  );
+  assertEquals(stored.revokedAt, '2026-09-11T11:45:00.000Z');
+  // Senza `preserveRevocation` qui ci sarebbe `null`, `expires_at` è il 2027
+  // e `has_premium` direbbe di sì a un utente revocato.
+  assertEquals(isActiveAt({ ...after.value, revokedAt: stored.revokedAt }, NOW), false);
+});
+
+Deno.test('nessun evento di rinnovo può togliere una revoca', () => {
+  for (
+    const type of [
+      'DID_RENEW',
+      'DID_CHANGE_RENEWAL_PREF',
+      'DID_CHANGE_RENEWAL_STATUS',
+      'RENEWAL_EXTENDED',
+      'OFFER_REDEEMED',
+      'PRICE_INCREASE',
+      'DID_FAIL_TO_RENEW',
+      'EXPIRED',
+      'GRACE_PERIOD_EXPIRED',
+      'REFUND',
+      'REVOKE',
+    ]
+  ) {
+    const result = entitlementFromNotification({
+      envelope: envelope({ notificationType: type }),
+      transaction: tx(),
+      renewal: renewal(),
+      userId: 'u-1',
+      nowMs: NOW,
+    });
+    assertEquals(result.ok, true, type);
+    if (!result.ok) continue;
+    assertEquals(result.value.preserveRevocation, true, type);
+    const stored = applyToRow({ revokedAt: '2026-09-01T00:00:00.000Z' }, result.value);
+    assertEquals(stored.revokedAt !== null, true, type);
+  }
+});
+
+Deno.test('REFUND_REVERSED e SUBSCRIBED: i due soli eventi che azzerano la revoca', () => {
+  for (const type of ['REFUND_REVERSED', 'SUBSCRIBED']) {
+    const result = entitlementFromNotification({
+      envelope: envelope({ notificationType: type, subtype: 'RESUBSCRIBE' }),
+      transaction: tx(),
+      renewal: renewal(),
+      userId: 'u-1',
+      nowMs: NOW,
+    });
+    assertEquals(result.ok, true, type);
+    if (!result.ok) continue;
+    assertEquals(result.value.preserveRevocation, false, type);
+    // Chi ha ripagato (o a cui Apple ha annullato il rimborso) riprende il
+    // premium: la revoca vecchia non deve restare appiccicata per sempre.
+    const stored = applyToRow({ revokedAt: '2026-09-01T00:00:00.000Z' }, result.value);
+    assertEquals(stored.revokedAt, null, type);
+    assertEquals(isActiveAt({ ...result.value, revokedAt: stored.revokedAt }, NOW), true, type);
+  }
+});

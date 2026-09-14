@@ -63,7 +63,18 @@ Deno.serve(async (req: Request) => {
     console.error('app_store_notifications: env mancanti');
     return jsonResponse({ error: 'server' }, 500);
   }
-  const appAppleId = appAppleIdRaw ? Number(appAppleIdRaw) : undefined;
+  // `APP_STORE_APP_APPLE_ID` è l'id numerico dell'app su App Store Connect.
+  // `Number('abc')` darebbe NaN in silenzio, e NaN arriva fino al costruttore
+  // di SignedDataVerifier come se fosse un id valido: meglio un errore di
+  // configurazione esplicito e loggato.
+  const appAppleIdTrimmed = (appAppleIdRaw ?? '').trim();
+  const appAppleId = appAppleIdTrimmed === '' ? undefined : Number(appAppleIdTrimmed);
+  if (appAppleId !== undefined && !Number.isInteger(appAppleId)) {
+    console.error('app_store_notifications: APP_STORE_APP_APPLE_ID non è un intero', {
+      raw: appAppleIdTrimmed,
+    });
+    return jsonResponse({ error: 'server' }, 500);
+  }
 
   let signedPayload: unknown;
   try {
@@ -78,7 +89,30 @@ Deno.serve(async (req: Request) => {
   }
 
   const environment = notificationEnvironmentFromJws(signedPayload);
-  const verifier = verifierFor(environment, bundleId, appAppleId);
+  // In Production `appAppleId` è obbligatorio: il costruttore di
+  // SignedDataVerifier lancia `appAppleId is required when the environment is
+  // Production` (app-store-server-library@3.1.0). Senza questo guard
+  // l'eccezione sfuggirebbe da `verifierFor` — che sta fuori da ogni try — e
+  // il runtime risponderebbe 500 senza una riga di log, rendendo
+  // irraggiungibile il ramo `401 invalid_signature` del contratto proprio
+  // quando lo si verifica con il curl. Stessa guardia di `verify_purchase`.
+  if (environment === 'Production' && appAppleId === undefined) {
+    console.error('app_store_notifications: APP_STORE_APP_APPLE_ID mancante in Production');
+    return jsonResponse({ error: 'server' }, 500);
+  }
+  let verifier: SignedDataVerifier;
+  try {
+    verifier = verifierFor(environment, bundleId, appAppleId);
+  } catch (e) {
+    // Rete di sicurezza per ogni altro motivo di rifiuto del costruttore
+    // (root certs illeggibili, bundle id vuoto): errore di configurazione
+    // nostro, non firma non valida.
+    console.error('app_store_notifications: verificatore non costruibile', {
+      environment,
+      error: String(e),
+    });
+    return jsonResponse({ error: 'server' }, 500);
+  }
 
   let payload: ResponseBodyV2DecodedPayload;
   try {
@@ -252,6 +286,11 @@ Deno.serve(async (req: Request) => {
     p_auto_renew: e.autoRenew,
     p_latest_transaction_id: e.latestTransactionId,
     p_latest_signed_date: e.latestSignedDate,
+    // Una notifica che non parla di rimborsi non deve cancellare la revoca
+    // già in tabella: la sua transazione firmata non porta `revocationDate`,
+    // e senza questo flag l'upsert scriverebbe `revoked_at = null`
+    // restituendo il premium a un utente rimborsato.
+    p_preserve_revoked: e.preserveRevocation,
   });
   if (rpcError) {
     console.error('app_store_notifications: upsert fallito', rpcError);
