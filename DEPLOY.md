@@ -195,16 +195,23 @@ Dopo la build, sull'IPA prodotta:
 
 Sono tutti difetti che passano la build e si manifestano solo sul device.
 
-## Configurazione del progetto: due punti da non perdere
+## Configurazione del progetto: cosa i generatori ricostruiscono
 
-Vivono nel `project.pbxproj` e sono stati sistemati per rendere possibile
-l'archive. Se un giorno si rigenera il target watch, `tool/add_watch_target.rb`
-li riapplica.
+`tool/add_watch_target.rb` e `tool/add_entitlements.rb` ricreano il target
+`KiteWatch` **per intero** se un conflitto sul `project.pbxproj` obbliga a
+rigenerarlo: tutte le build settings che il progetto ha oggi (icona, team,
+`SKIP_INSTALL`, usage description comprese quelle di Motion), i sorgenti
+anche nelle sottocartelle `Sensors/`, `Views/`, `Transfer/`, e
+`Assets.xcassets` nella Resources phase. Il test
+`test/tool/release_config_test.dart` (gruppo *Generatore del target watch*)
+fallisce se pbxproj e generatori tornano a divergere.
 
-**`SUPPORTED_PLATFORMS = "watchos watchsimulator"` sul target KiteWatch.**
-Le config Profile e Release di progetto impongono `iphoneos` e il target
-watch le ereditava: l'archive non risolveva `WatchKit`. In Debug non si
-eredita nulla, quindi `flutter run` non mostrava mai il problema.
+Due settings meritano comunque una spiegazione, perché non sono ovvie:
+
+**`SUPPORTED_PLATFORMS = "watchos watchsimulator"`.** Le config Profile e
+Release di progetto impongono `iphoneos` e il target watch le ereditava:
+l'archive non risolveva `WatchKit`. In Debug non si eredita nulla, quindi
+`flutter run` non mostrava mai il problema.
 
 **Versione allineata all'host.** `CURRENT_PROJECT_VERSION` e
 `MARKETING_VERSION` del watch prendono `$(FLUTTER_BUILD_NUMBER)` e

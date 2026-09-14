@@ -9,6 +9,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+/// Nome del target watchOS, come in `tool/add_watch_target.rb`.
+const String kWatchName = 'KiteWatch';
+
 void main() {
   group('iPhone-only (N131)', () {
     final String pbxproj =
@@ -475,6 +478,125 @@ void main() {
       final String doc = File('DEPLOY.md').readAsStringSync();
       expect(doc, contains('TestFlight'));
       expect(doc, contains('scripts/deploy_testflight.sh'));
+    });
+  });
+
+  group('Generatore del target watch (N117)', () {
+    final String pbxproj =
+        File('ios/Runner.xcodeproj/project.pbxproj').readAsStringSync();
+    final String addTarget = File('tool/add_watch_target.rb').readAsStringSync();
+    final String addEntitlements =
+        File('tool/add_entitlements.rb').readAsStringSync();
+
+    /// Le build settings della configurazione [configName] del target
+    /// KiteWatch (riconosciuto dal bundle id della watch app).
+    ///
+    /// Il pbxproj non raggruppa le XCBuildConfiguration per target: quelle
+    /// di KiteWatch, KiteWatchTests, Runner e del progetto sono interfogliate
+    /// (lo riordina `xcodeproj` a ogni `proj.save`). Il blocco è quindi
+    /// ancorato al commento univoco `/* configName */ = {` del record, non
+    /// al primo `buildSettings = {` del file: senza l'ancora, un match non
+    /// greedy che partisse da un record diverso scavalcherebbe altri blocchi
+    /// (e i loro `name = ...;`) fino al primo `name = $configName;` di
+    /// *qualunque* target. Il bundle id è confrontato per intero (con il
+    /// `;` finale) per non confondere KiteWatch con KiteWatchTests, il cui
+    /// bundle id lo contiene come prefisso.
+    Map<String, String> watchSettings(String configName) {
+      final RegExp block = RegExp(
+        '/\\* $configName \\*/ = \\{\\s*isa = XCBuildConfiguration;'
+        '(?:\\s*baseConfigurationReference[^;]*;)?\\s*buildSettings = '
+        '\\{(.*?)\\};\\s*name = $configName;',
+        dotAll: true,
+      );
+      for (final RegExpMatch match in block.allMatches(pbxproj)) {
+        final String body = match.group(1)!;
+        if (!body.contains(
+            'PRODUCT_BUNDLE_IDENTIFIER = com.enzocorsiero.kite.watchkitapp;')) {
+          continue;
+        }
+        final Map<String, String> settings = <String, String>{};
+        for (final RegExpMatch line
+            in RegExp(r'^\s*([A-Za-z_0-9]+) = (.*);$', multiLine: true)
+                .allMatches(body)) {
+          settings[line.group(1)!] = line.group(2)!;
+        }
+        return settings;
+      }
+      fail('nessuna config $configName del target KiteWatch nel pbxproj');
+    }
+
+    /// Le chiavi che i due generatori scrivono davvero.
+    Set<String> generatedKeys() {
+      final RegExp assignment = RegExp(r"\['([A-Za-z_0-9]+)'\] =");
+      return <String>{
+        for (final RegExpMatch m in assignment.allMatches(addTarget))
+          m.group(1)!,
+        for (final RegExpMatch m in assignment.allMatches(addEntitlements))
+          m.group(1)!,
+      };
+    }
+
+    // Unica chiave del target che nessuno script scrive per nome: la impone
+    // `new_target(:application, WATCH_NAME, :watchos, DEPLOYMENT)`.
+    const Set<String> derivate = <String>{'WATCHOS_DEPLOYMENT_TARGET'};
+
+    test('i generatori coprono ogni build setting del target watch', () {
+      final Set<String> attese = watchSettings('Release').keys.toSet()
+        ..removeAll(derivate);
+      expect(
+        attese.difference(generatedKeys()),
+        isEmpty,
+        reason: 'rigenerare il target perderebbe queste chiavi: icona, team '
+            'di firma e NSMotionUsageDescription (senza cui il primo Start '
+            'crasha su CMAltimeter)',
+      );
+    });
+
+    test('il deployment target del pbxproj coincide con la costante ruby', () {
+      expect(watchSettings('Release')['WATCHOS_DEPLOYMENT_TARGET'], '10.0');
+      expect(addTarget, contains("DEPLOYMENT = '10.0'"));
+    });
+
+    test('DEVELOPMENT_TEAM e VALIDATE_PRODUCT restano fuori dalla Debug', () {
+      // Il pbxproj le ha solo in Release e Profile: uno script che le
+      // scrivesse su tutte e tre le config farebbe divergere di nuovo.
+      expect(watchSettings('Debug').containsKey('DEVELOPMENT_TEAM'), isFalse);
+      expect(watchSettings('Debug').containsKey('VALIDATE_PRODUCT'), isFalse);
+      expect(addTarget, contains("unless cfg.name == 'Debug'"));
+    });
+
+    test('il glob dei sorgenti è ricorsivo e prende tutti i .swift del watch', () {
+      expect(addTarget.contains('$kWatchName}/*.swift'), isFalse,
+          reason: 'glob non ricorsivo: 7 file su 9 restano fuori dal target');
+      expect(addTarget, contains('**/*.swift'));
+      final List<String> sources = Directory('ios/KiteWatch')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .map((File f) => f.path)
+          .where((String p) => p.endsWith('.swift'))
+          .toList();
+      expect(sources.length, greaterThanOrEqualTo(9));
+      expect(
+        sources.where((String p) => p.split('/').length > 3).length,
+        greaterThan(0),
+        reason: 'Sensors/, Views/, Transfer/ esistono: il glob deve scenderci',
+      );
+    });
+
+    test('Assets.xcassets entra nella Resources phase del watch', () {
+      expect(addTarget, contains('resources_build_phase'));
+      expect(addTarget, contains('Assets.xcassets'));
+      expect(pbxproj, contains('Assets.xcassets in Resources'),
+          reason: 'stato attuale del progetto, che lo script deve riprodurre');
+    });
+
+    test('il testo di NSMotionUsageDescription è identico nei due posti', () {
+      final String plistText = RegExp(
+        r'INFOPLIST_KEY_NSMotionUsageDescription = "([^"]+)";',
+      ).firstMatch(pbxproj)!.group(1)!;
+      expect(addEntitlements, contains(plistText),
+          reason: 'una rigenerazione non deve cambiare il testo che l\'utente '
+              'legge nel prompt di sistema');
     });
   });
 }

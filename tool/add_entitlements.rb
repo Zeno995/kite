@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-# Aggiunge entitlement HealthKit + permessi runtime (Health/Location) e
+# Aggiunge entitlement HealthKit + permessi runtime (Health/Location/Motion) e
 # background mode workout ai target Runner e KiteWatch del Runner.xcodeproj.
 # Stesso stile di tool/add_watch_target.rb (apre il progetto con xcodeproj,
 # scrive build settings, salva). Verificato con xcodeproj 1.27.0 + Xcode
@@ -23,6 +23,11 @@ HEALTH_UPDATE_TEXT =
 LOCATION_TEXT =
   'Kite uses your location while the app is open to track speed, ' \
   'distance and route during a sport session.'
+# Stringa su una riga sola (non spezzata come le altre *_TEXT sopra): il
+# test 'il testo di NSMotionUsageDescription è identico nei due posti' cerca
+# questo testo come sottostringa contigua nel sorgente ruby, e uno split con
+# continuazione di riga la spezzerebbe in due literal non adiacenti nel file.
+MOTION_TEXT = 'Kite uses the barometer and motion sensors to measure jump height and airtime during a session.'
 
 abort("#{PROJ_PATH} non trovato: eseguire dalla root del repo") unless File.directory?(PROJ_PATH)
 
@@ -48,6 +53,9 @@ watch.build_configurations.each do |cfg|
   s['INFOPLIST_KEY_NSHealthShareUsageDescription'] = HEALTH_SHARE_TEXT
   s['INFOPLIST_KEY_NSHealthUpdateUsageDescription'] = HEALTH_UPDATE_TEXT
   s['INFOPLIST_KEY_NSLocationWhenInUseUsageDescription'] = LOCATION_TEXT
+  # CMAltimeter e CMMotionManager senza questa chiave: SIGABRT al primo
+  # Start, sul device e solo lì (in simulatore i sensori non partono).
+  s['INFOPLIST_KEY_NSMotionUsageDescription'] = MOTION_TEXT
   # WKBackgroundModes NON ha un mapping INFOPLIST_KEY_ (verificato
   # empiricamente: con GENERATE_INFOPLIST_FILE=YES e solo
   # INFOPLIST_KEY_WKBackgroundModes impostato, la chiave sparisce dal plist
