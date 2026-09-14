@@ -65,6 +65,30 @@ verificati in CI su un database vergine, non solo a mano. Gli altri file di
 
 Restore e backup settimanale: `DEPLOY.md` § Backup e restore.
 
+### Connessione via connection pooler
+
+Dal 2026-09-14 l'hostname diretto `db.<project-ref>.supabase.co` non risolve
+più (record A senza risposta, AAAA in SERVFAIL): Supabase serve le connessioni
+Postgres solo attraverso il connection pooler. `tool/db.sh` si collega quindi a
+
+```
+postgresql://postgres.<project-ref>@aws-0-<region>.pooler.supabase.com:5432/postgres
+```
+
+- **utente `postgres.<project-ref>`**, non `postgres`: sul pooler il tenant fa
+  parte del nome utente. La password resta `SUPABASE_DB_PASSWORD`, sempre via
+  `PGPASSWORD`.
+- **porta 5432 = session mode**, obbligatoria: la transaction mode (6543) non
+  regge le migration (DDL multi-statement) né `pg_dump`/`pg_restore`.
+- **regione**: `SUPABASE_DB_REGION` in `.env`, default esplicito `eu-west-1`
+  (regione del progetto Kite; si verifica con `supabase projects list`). Per un
+  pooler con prefisso diverso da `aws-0-` si sovrascrive l'host per intero con
+  `SUPABASE_DB_HOST`. Entrambe le variabili sono facoltative.
+
+Da sistemare: `.github/workflows/db-backup.yml` costruisce ancora l'URL sul
+vecchio host diretto, quindi il backup settimanale su CI non può connettersi
+finché non viene portato anch'esso sul pooler.
+
 ## Migrations
 
 `supabase/migrations/<YYYYMMDDHHMMSS>_<nome>.sql`. Mai modificare una

@@ -15,6 +15,17 @@
 # Perché niente `source .env`: un .env manomesso eseguirebbe comandi
 # arbitrari. Il parser sotto è lo stesso contratto di `_loadEnv` in
 # tool/import_spots.dart (chiave=valore, commenti #, virgolette opzionali).
+#
+# Perché il pooler e non `db.<ref>.supabase.co` (E10.0-infra): quell'hostname
+# diretto non risolve più (A senza risposta, AAAA SERVFAIL) — Supabase serve
+# ormai le connessioni Postgres solo via connection pooler. L'host è
+# `aws-0-<region>.pooler.supabase.com`, l'utente diventa `postgres.<ref>` e si
+# usa la SESSION mode sulla porta 5432: la transaction mode (6543) non regge
+# né le migration (DDL multi-statement) né `pg_dump`/`pg_restore`.
+# La regione non si indovina: si legge da SUPABASE_DB_REGION in .env, con
+# default esplicito `eu-west-1` (regione del progetto Kite, verificabile con
+# `supabase projects list`). Se il progetto finisse su un pooler con prefisso
+# diverso da `aws-0-`, SUPABASE_DB_HOST sovrascrive l'host per intero.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -52,7 +63,10 @@ load_env
 : "${SUPABASE_DB_PASSWORD:?SUPABASE_DB_PASSWORD mancante in $env_file}"
 
 export PGPASSWORD="$SUPABASE_DB_PASSWORD"
-DB_URL="postgresql://postgres@db.${SUPABASE_PROJECT_REF}.supabase.co:5432/postgres"
+db_region="${SUPABASE_DB_REGION:-eu-west-1}"
+db_host="${SUPABASE_DB_HOST:-aws-0-${db_region}.pooler.supabase.com}"
+# Porta 5432 = session mode: obbligatoria per DDL, migration, dump e restore.
+DB_URL="postgresql://postgres.${SUPABASE_PROJECT_REF}@${db_host}:5432/postgres"
 
 cmd="${1:-}"
 shift || true

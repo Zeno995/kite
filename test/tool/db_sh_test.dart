@@ -1,7 +1,8 @@
 // Test di contratto per tool/db.sh: gira lo script vero con stub di psql/
 // supabase/pg_dump nel PATH (stessa idea di test/tool/import_spots_test.dart:
 // niente rete, niente DB). Verifica che la password NON compaia in argv
-// (N110: visibile in `ps`/history) e che `.env` non venga eseguito come shell.
+// (N110: visibile in `ps`/history), che `.env` non venga eseguito come shell e
+// che l'URL punti al connection pooler in session mode (E10.0-infra).
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -22,12 +23,13 @@ void main() {
     await tmp.delete(recursive: true);
   });
 
-  Future<ProcessResult> runDbSh(List<String> args) async {
+  Future<ProcessResult> runDbSh(List<String> args, {String extraEnv = ''}) async {
     final File envFile = File('${tmp.path}/.env')
       ..writeAsStringSync(
         '# commento\n'
         'SUPABASE_PROJECT_REF=testref\n'
         'SUPABASE_DB_PASSWORD="s3cret-pw"\n'
+        '$extraEnv'
         'HACK=\$(touch ${tmp.path}/pwned)\n',
       );
     final Directory bin = Directory('${tmp.path}/bin')..createSync();
@@ -51,7 +53,7 @@ void main() {
     final ProcessResult r = await runDbSh(['psql', '-c', 'select 1']);
     expect(r.exitCode, 0, reason: r.stderr.toString());
     final String out = r.stdout.toString();
-    expect(out, contains('ARGV: postgresql://postgres@db.testref.supabase.co:5432/postgres -c select 1'));
+    expect(out, contains('ARGV: postgresql://postgres.testref@aws-0-eu-west-1.pooler.supabase.com:5432/postgres -c select 1'));
     expect(out, contains('PGPASSWORD: s3cret-pw'));
     expect(out, isNot(contains('s3cret-pw@')));
   });
@@ -59,7 +61,7 @@ void main() {
   test('push: --db-url senza password', () async {
     final ProcessResult r = await runDbSh(['push']);
     expect(r.exitCode, 0, reason: r.stderr.toString());
-    expect(r.stdout.toString(), contains('ARGV: db push --db-url postgresql://postgres@db.testref.supabase.co:5432/postgres'));
+    expect(r.stdout.toString(), contains('ARGV: db push --db-url postgresql://postgres.testref@aws-0-eu-west-1.pooler.supabase.com:5432/postgres'));
     expect(r.stdout.toString(), isNot(contains('s3cret-pw@')));
   });
 
@@ -74,7 +76,7 @@ void main() {
     final ProcessResult r = await runDbSh(['dump']);
     expect(r.exitCode, 0, reason: r.stderr.toString());
     final String out = r.stdout.toString();
-    expect(out, contains('ARGV: postgresql://postgres@db.testref.supabase.co:5432/postgres -Fc --no-owner --no-privileges -n public -n auth -f ${tmp.path}/backups/kite_'));
+    expect(out, contains('ARGV: postgresql://postgres.testref@aws-0-eu-west-1.pooler.supabase.com:5432/postgres -Fc --no-owner --no-privileges -n public -n auth -f ${tmp.path}/backups/kite_'));
     expect(out, isNot(contains('s3cret-pw@')));
   });
 
@@ -82,6 +84,30 @@ void main() {
     final ProcessResult r = await runDbSh(['restore', '${tmp.path}/x.dump']);
     expect(r.exitCode, 1);
     expect(r.stderr.toString(), contains('KITE_CONFIRM_RESTORE=yes'));
+  });
+
+  test('SUPABASE_DB_REGION in .env cambia la regione del pooler', () async {
+    final ProcessResult r = await runDbSh(
+      ['psql', '-c', 'select 1'],
+      extraEnv: 'SUPABASE_DB_REGION=us-east-1\n',
+    );
+    expect(r.exitCode, 0, reason: r.stderr.toString());
+    expect(
+      r.stdout.toString(),
+      contains('ARGV: postgresql://postgres.testref@aws-0-us-east-1.pooler.supabase.com:5432/postgres'),
+    );
+  });
+
+  test('SUPABASE_DB_HOST in .env sovrascrive l\'host per intero', () async {
+    final ProcessResult r = await runDbSh(
+      ['psql', '-c', 'select 1'],
+      extraEnv: 'SUPABASE_DB_HOST=aws-1-eu-west-1.pooler.supabase.com\n',
+    );
+    expect(r.exitCode, 0, reason: r.stderr.toString());
+    expect(
+      r.stdout.toString(),
+      contains('ARGV: postgresql://postgres.testref@aws-1-eu-west-1.pooler.supabase.com:5432/postgres'),
+    );
   });
 
   test('comando sconosciuto elenca i comandi disponibili', () async {
