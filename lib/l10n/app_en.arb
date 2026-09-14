@@ -961,14 +961,12 @@
   "coachChatFoilPer15Caption": "FOIL TIME PER 15 MIN",
   "coachChatHint": "Ask about a session…",
   "a11ySendMessage": "Send",
-  "paywallPreviewBanner": "PREVIEW · BILLING COMING SOON",
-  "paywallBillingComingSoon": "Phase 2 — billing coming soon",
   "paywallHeadline": "Pro is for riders who want the why, not just the what.",
   "paywallSubhead": "Four things raw numbers can't give you.",
   "paywallFreeTitle": "Tracking stays free. Forever.",
   "paywallFreeFeaturesSentence": "{features} No trial, no limits, no card.",
   "@paywallFreeFeaturesSentence": {
-    "description": "Free-tier banner body. {features} is the sentence built from paywallFreeFeaturesProvider's own list, so it can never promise a feature that isn't free.",
+    "description": "Free-tier banner body. {features} is the sentence built from the paywallFeature* keys below, so it can never promise a feature that isn't free.",
     "placeholders": {
       "features": {
         "type": "String"
@@ -998,8 +996,53 @@
       }
     }
   },
+  "paywallYearlyPlainCaption": "YEARLY",
+  "@paywallYearlyPlainCaption": {
+    "description": "Yearly plan caption when the saving cannot be computed from the store prices: no invented discount."
+  },
   "paywallGoProCta": "Go Pro",
-  "paywallCancelNote": "Cancel in two taps, in this app.",
+  "paywallRestoreCta": "Restore purchases",
+  "paywallRetryCta": "Try again",
+  "paywallLoadingPrices": "Loading prices…",
+  "paywallActiveTitle": "You’re on Kite Pro.",
+  "paywallManageCta": "Manage subscription",
+  "paywallRenewalDisclosure": "Auto-renewing subscription. It renews unless you cancel at least 24 h before the end of the period. Manage or cancel in the App Store.",
+  "@paywallRenewalDisclosure": {
+    "description": "App Review 3.1.2: duration, auto-renewal and where to cancel, stated explicitly next to the price."
+  },
+  "paywallTermsLink": "Terms",
+  "paywallPrivacyLink": "Privacy",
+  "paywallLegalFallback": "Terms and privacy: {email}",
+  "@paywallLegalFallback": {
+    "description": "Shown instead of the two links when LegalUrls.published is false: an address that works beats two links that 404.",
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "paywallStoreUnsupported": "In-app purchases are not available on this device.",
+  "paywallStoreDisabled": "In-app purchases are turned off on this device. Check Screen Time restrictions, then try again.",
+  "paywallPricesUnavailable": "Prices are not available right now. Try again in a moment.",
+  "paywallEntitlementUnknown": "We could not check your subscription. If you already have Kite Pro, tap Restore purchases.",
+  "@paywallEntitlementUnknown": {
+    "description": "has_premium() unreachable: the status is unknown, never a guessed NOT ACTIVE. Restore is the way back for someone who already pays."
+  },
+  "paywallStatusBuying": "Opening the App Store…",
+  "paywallStatusPending": "Waiting for approval. Nothing has been charged yet.",
+  "paywallStatusVerifying": "Confirming your purchase…",
+  "paywallStatusRestoring": "Looking for previous purchases…",
+  "paywallFailureStoreUnavailable": "The App Store is not available on this device.",
+  "paywallFailureNotSignedIn": "Sign in first: your subscription is tied to your Kite account.",
+  "paywallFailureStoreError": "The App Store could not complete the purchase.",
+  "paywallFailureNetwork": "No connection. Nothing is lost: we finish the purchase as soon as you are back online.",
+  "paywallFailureInvalidTransaction": "We could not confirm this purchase with Apple.",
+  "paywallFailureUnknownProduct": "We cannot confirm this subscription yet. It will be confirmed automatically.",
+  "paywallFailureAlreadyLinked": "This subscription is already linked to another Kite account.",
+  "paywallFailureServer": "We could not reach Kite. The purchase will be confirmed automatically.",
+  "paywallFailureNotActive": "That subscription is no longer active.",
+  "paywallFailureNothingToRestore": "No purchase to restore on this Apple ID.",
+  "paywallFailureUnknown": "Something went wrong.",
   "spotOffline": "You need a connection for this spot.",
   "spotNotFound": "Spot not found.",
   "spotLoadError": "Could not load the spot.",

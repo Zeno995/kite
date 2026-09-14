@@ -1236,12 +1236,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get a11ySendMessage => 'Invia';
 
   @override
-  String get paywallPreviewBanner => 'ANTEPRIMA · BILLING IN ARRIVO';
-
-  @override
-  String get paywallBillingComingSoon => 'Fase 2 — billing in arrivo';
-
-  @override
   String get paywallHeadline =>
       'Pro è per chi vuole il perché, non solo il cosa.';
 
@@ -1311,10 +1305,111 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
+  String get paywallYearlyPlainCaption => 'ANNUALE';
+
+  @override
   String get paywallGoProCta => 'Passa a Pro';
 
   @override
-  String get paywallCancelNote => 'Disdici in due tap, da questa app.';
+  String get paywallRestoreCta => 'Ripristina gli acquisti';
+
+  @override
+  String get paywallRetryCta => 'Riprova';
+
+  @override
+  String get paywallLoadingPrices => 'Carico i prezzi…';
+
+  @override
+  String get paywallActiveTitle => 'Sei su Kite Pro.';
+
+  @override
+  String get paywallManageCta => 'Gestisci l’abbonamento';
+
+  @override
+  String get paywallRenewalDisclosure =>
+      'Abbonamento con rinnovo automatico. Si rinnova se non disdici almeno 24 h prima della fine del periodo. Lo gestisci e lo disdici nell’App Store.';
+
+  @override
+  String get paywallTermsLink => 'Termini';
+
+  @override
+  String get paywallPrivacyLink => 'Privacy';
+
+  @override
+  String paywallLegalFallback(String email) {
+    return 'Termini e privacy: $email';
+  }
+
+  @override
+  String get paywallStoreUnsupported =>
+      'Gli acquisti in-app non sono disponibili su questo dispositivo.';
+
+  @override
+  String get paywallStoreDisabled =>
+      'Gli acquisti in-app sono disattivati su questo dispositivo. Controlla le restrizioni di Tempo di utilizzo, poi riprova.';
+
+  @override
+  String get paywallPricesUnavailable =>
+      'I prezzi non sono disponibili adesso. Riprova tra un momento.';
+
+  @override
+  String get paywallEntitlementUnknown =>
+      'Non siamo riusciti a controllare il tuo abbonamento. Se hai già Kite Pro, tocca Ripristina gli acquisti.';
+
+  @override
+  String get paywallStatusBuying => 'Apro l’App Store…';
+
+  @override
+  String get paywallStatusPending =>
+      'In attesa di approvazione. Non è stato addebitato nulla.';
+
+  @override
+  String get paywallStatusVerifying => 'Confermo l’acquisto…';
+
+  @override
+  String get paywallStatusRestoring => 'Cerco gli acquisti precedenti…';
+
+  @override
+  String get paywallFailureStoreUnavailable =>
+      'L’App Store non è disponibile su questo dispositivo.';
+
+  @override
+  String get paywallFailureNotSignedIn =>
+      'Accedi prima: l’abbonamento è legato al tuo account Kite.';
+
+  @override
+  String get paywallFailureStoreError =>
+      'L’App Store non è riuscito a completare l’acquisto.';
+
+  @override
+  String get paywallFailureNetwork =>
+      'Nessuna connessione. Non si perde nulla: completiamo l’acquisto appena torni online.';
+
+  @override
+  String get paywallFailureInvalidTransaction =>
+      'Non siamo riusciti a confermare questo acquisto con Apple.';
+
+  @override
+  String get paywallFailureUnknownProduct =>
+      'Non possiamo ancora confermare questo abbonamento. Sarà confermato automaticamente.';
+
+  @override
+  String get paywallFailureAlreadyLinked =>
+      'Questo abbonamento è già collegato a un altro account Kite.';
+
+  @override
+  String get paywallFailureServer =>
+      'Non siamo riusciti a raggiungere Kite. L’acquisto sarà confermato automaticamente.';
+
+  @override
+  String get paywallFailureNotActive => 'Quell’abbonamento non è più attivo.';
+
+  @override
+  String get paywallFailureNothingToRestore =>
+      'Nessun acquisto da ripristinare su questo ID Apple.';
+
+  @override
+  String get paywallFailureUnknown => 'Qualcosa è andato storto.';
 
   @override
   String get spotOffline => 'Serve una connessione per questo spot.';

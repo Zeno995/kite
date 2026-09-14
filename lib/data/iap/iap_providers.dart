@@ -59,10 +59,19 @@ final entitlementApiProvider = Provider<EntitlementApi?>((ref) {
 /// scrivono `verify_purchase` (E10.12) e le notifiche Apple (E10.13). Il
 /// client non ha nessun modo di dirsi premium da solo.
 ///
-/// `false` — non un errore — per l'utente sloggato, senza backend e quando la
-/// chiamata fallisce: il premium è un di più, la sua indisponibilità non deve
-/// mai far esplodere una schermata. Ogni fallimento resta però nei log, così
-/// un backend rotto non passa inosservato.
+/// `false` — non un errore — per l'utente sloggato e senza backend: lì non
+/// esiste proprio un entitlement da leggere, e dirlo non è un'ipotesi.
+///
+/// Fix round 1 (rilievo 3 della review di E10.15): quando la chiamata
+/// **fallisce** lo stato è invece *ignoto*, e prima veniva appiattito a
+/// `false`. Un abbonato offline si vedeva così dire che non è abbonato — la
+/// card del Profilo leggeva `NOT ACTIVE` e il paywall gli riproponeva
+/// l'acquisto. Ora l'eccezione arriva all'`AsyncValue` come errore: chi deve
+/// *mostrare* lo stato distingue i tre casi (`ACTIVE` / `NOT ACTIVE` / `—`),
+/// mentre i gate premium restano chiusi da soli perché leggono
+/// `valueOrNull ?? false` — un errore non apre nulla e non fa esplodere
+/// nessuna schermata. Il fallimento resta anche nei log, così un backend
+/// rotto non passa inosservato.
 final premiumEntitlementProvider = FutureProvider<bool>((ref) async {
   final EntitlementApi? api = ref.watch(entitlementApiProvider);
   final User? user = ref.watch(authUserProvider).valueOrNull;
@@ -72,11 +81,11 @@ final premiumEntitlementProvider = FutureProvider<bool>((ref) async {
   } catch (e, st) {
     KiteLog.w(
       'iap',
-      'has_premium() non raggiungibile: premium considerato assente',
+      'has_premium() non raggiungibile: stato dell\'abbonamento ignoto',
       error: e,
       stackTrace: st,
     );
-    return false;
+    rethrow;
   }
 });
 

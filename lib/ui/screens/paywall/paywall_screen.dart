@@ -8,8 +8,9 @@
 /// prezzo nel codice — 4,99 €/mese e 34,99 €/anno sono valori configurati in
 /// App Store Connect, non qui. Anche lo sconto dell'annuale è calcolato dai
 /// due `rawPrice` ([yearlySavingPct]) invece di essere scritto a mano. Se il
-/// catalogo non arriva, questa schermata mostra il perché e **nessun prezzo**:
-/// mai una cifra di ripiego.
+/// catalogo non arriva, questa schermata mostra il perché, **nessun prezzo**
+/// e un «Riprova» che rilegge davvero lo store: mai una cifra di ripiego, mai
+/// un vicolo cieco.
 ///
 /// Cosa serve ad App Review, e sta qui perché senza rifiuterebbero la build:
 /// acquisto reale (3.1.1), **ripristino acquisti** (3.1.1: chi cambia iPhone
@@ -17,11 +18,14 @@
 /// Termini e Privacy (3.1.2). Nessuna promessa di trial: non esiste alcuna
 /// introductory offer configurata.
 ///
-/// La copy dei benefici, della fascia gratuita e di ogni stato vive qui sotto
-/// come costante: è testo, non dato, e non ha più senso che stia in
-/// `data/mock/` — quel blocco è stato cancellato con questo task. Come le
-/// altre schermate riscritte in E10 (Coach, trend, spot, alert) le stringhe
-/// nascono qui e non nell'ARB: sarà E7 a localizzarle in blocco.
+/// Fix round 1, rilievo 1: **tutta la copy sta in `lib/l10n/app_*.arb`.** Il
+/// brief di E10.15 prescriveva stringhe inglesi nel file assumendo E7 (l10n)
+/// *dopo* E10; su questo branch E7 è già in HEAD, quindi quelle costanti
+/// facevano regredire in inglese l'unica schermata d'acquisto dell'app per
+/// l'utente italiano. Le chiavi `paywall*` esistenti sono tornate in uso e le
+/// stringhe nuove di questo task (ripristino, stati d'acquisto, errori dello
+/// store, dichiarazione di rinnovo) sono state aggiunte all'ARB in entrambe
+/// le lingue.
 library;
 
 import 'package:flutter/material.dart';
@@ -34,6 +38,7 @@ import '../../../core/kite_log.dart';
 import '../../../data/iap/iap_providers.dart';
 import '../../../data/iap/iap_store.dart';
 import '../../../data/iap/purchase_controller.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
@@ -50,60 +55,35 @@ import '../../shell/router.dart';
 /// non è mai esistita (N128).
 final Uri _kManageSubscriptions = Uri.parse('https://apps.apple.com/account/subscriptions');
 
-// ── Copy ────────────────────────────────────────────────────────────────
-//
-// Ogni etichetta passata a un widget sta in una costante e non inline: è la
-// stessa convenzione delle altre schermate di E10 (`coach_consent_sheet.
-// dart`), e tiene la copy in un blocco solo invece che sparsa nel layout.
-
-const String _kCloseA11yLabel = 'Close';
-const String _kFreeTitle = 'Tracking stays free. Forever.';
-const String _kFreeTail = 'No trial, no limits, no card.';
-const String _kHeadline = 'Pro is for riders who want the why, not just the what.';
-const String _kSubhead = "Four things raw numbers can't give you.";
-const String _kMonthlyLabel = 'MONTHLY';
-const String _kYearlyLabel = 'YEARLY';
-const String _kLoadingPrices = 'Loading prices…';
-const String _kGoProLabel = 'Go Pro';
-const String _kRestoreLabel = 'Restore purchases';
-const String _kActiveTitle = 'You’re on Kite Pro.';
-const String _kManageLabel = 'Manage subscription';
-const String _kTermsLabel = 'Terms';
-const String _kPrivacyLabel = 'Privacy';
-
-/// Requisito App Review 3.1.2: durata, rinnovo automatico e dove si disdice,
-/// detti esplicitamente.
-const String _kRenewalDisclosure =
-    'Auto-renewing subscription. It renews unless you cancel at least 24 h before the '
-    'end of the period. Manage or cancel in the App Store.';
-
 /// Ciò che resta gratis per sempre (spec §3/§9). GPX export NON è qui: è un
 /// beneficio Pro.
-const List<String> _kFreeFeatures = <String>[
-  'Jumps',
-  'Height',
-  'Airtime',
-  'Foil time',
-  'Speed',
-  'Full history',
+List<String> _freeFeatures(AppLocalizations l10n) => <String>[
+  l10n.paywallFeatureJumps,
+  l10n.paywallFeatureHeight,
+  l10n.paywallFeatureAirtime,
+  l10n.paywallFeatureFoilTime,
+  l10n.paywallFeatureSpeed,
+  l10n.paywallFeatureFullHistory,
 ];
 
-class _Benefit {
-  const _Benefit(this.title, this.body);
+/// Identità del beneficio, separata dal titolo: l'icona e il colore del bordo
+/// si scelgono da qui e non dal testo, che cambia con la lingua.
+enum _BenefitKind { coach, trends, spot, export }
 
+class _Benefit {
+  const _Benefit(this.kind, this.title, this.body);
+
+  final _BenefitKind kind;
   final String title;
   final String body;
 }
 
 /// Griglia 2×2, allineata a spec §9 (coach, trend, spot intelligence, GPX).
-const List<_Benefit> _kBenefits = <_Benefit>[
-  _Benefit('AI Coach', 'Patterns and progression pulled from your own sessions.'),
-  _Benefit('Deep trends', 'Season-long charts beyond the free 30-day window.'),
-  _Benefit(
-    'Spot intelligence',
-    'Best periods at your spots, from your history and the community.',
-  ),
-  _Benefit('GPX export', 'Take any track with you, in the format every tool reads.'),
+List<_Benefit> _benefits(AppLocalizations l10n) => <_Benefit>[
+  _Benefit(_BenefitKind.coach, l10n.paywallBenefitCoachTitle, l10n.paywallBenefitCoachBody),
+  _Benefit(_BenefitKind.trends, l10n.paywallBenefitTrendsTitle, l10n.paywallBenefitTrendsBody),
+  _Benefit(_BenefitKind.spot, l10n.paywallBenefitSpotTitle, l10n.paywallBenefitSpotBody),
+  _Benefit(_BenefitKind.export, l10n.paywallBenefitExportTitle, l10n.paywallBenefitExportBody),
 ];
 
 /// Sconto dell'annuale rispetto a dodici mensilità, **calcolato dai prezzi
@@ -132,43 +112,45 @@ void _goBack(BuildContext context) {
 }
 
 /// Perché non ci sono prezzi. Nessuno di questi rami produce una cifra.
-String _storeErrorMessage(Object error) {
+String _storeErrorMessage(AppLocalizations l10n, Object error) {
   if (error is StoreUnavailableException) {
     return switch (error.reason) {
-      StoreUnavailableReason.unsupportedPlatform =>
-        'In-app purchases are not available on this device.',
-      StoreUnavailableReason.storeDisabled =>
-        'In-app purchases are turned off on this device. Check Screen Time restrictions, then try again.',
-      StoreUnavailableReason.productsMissing =>
-        'Prices are not available right now. Try again in a moment.',
+      StoreUnavailableReason.unsupportedPlatform => l10n.paywallStoreUnsupported,
+      StoreUnavailableReason.storeDisabled => l10n.paywallStoreDisabled,
+      StoreUnavailableReason.productsMissing => l10n.paywallPricesUnavailable,
     };
   }
-  return 'Prices are not available right now. Try again in a moment.';
+  return l10n.paywallPricesUnavailable;
 }
 
-/// La copy dei fallimenti vive qui e non nel controller (E10.14): il
+/// Fix round 1, rilievo 2: un catalogo mancante è quasi sempre transitorio
+/// (rete assente all'apertura, StoreKit lento) e `iapCatalogProvider` non è
+/// `autoDispose`: senza un «Riprova» esplicito la schermata resterebbe
+/// congelata sull'errore per tutta la vita del processo, anche uscendo e
+/// rientrando. L'unica eccezione è la piattaforma non supportata: lì non c'è
+/// niente da riprovare e un pulsante sarebbe una presa in giro.
+bool _storeErrorIsRetryable(Object error) =>
+    error is! StoreUnavailableException ||
+    error.reason != StoreUnavailableReason.unsupportedPlatform;
+
+/// La copy dei fallimenti vive nell'ARB e non nel controller (E10.14): il
 /// controller espone una condizione, la schermata sceglie come raccontarla.
-String _failureMessage(PurchaseState state) {
+String _failureMessage(AppLocalizations l10n, PurchaseState state) {
   final String base = switch (state.failure) {
-    PurchaseFailure.storeUnavailable => 'The App Store is not available on this device.',
-    PurchaseFailure.notSignedIn =>
-      'Sign in first: your subscription is tied to your Kite account.',
-    PurchaseFailure.storeError => 'The App Store could not complete the purchase.',
-    PurchaseFailure.network =>
-      'No connection. Nothing is lost: we finish the purchase as soon as you are back online.',
-    PurchaseFailure.invalidTransaction => 'We could not confirm this purchase with Apple.',
+    PurchaseFailure.storeUnavailable => l10n.paywallFailureStoreUnavailable,
+    PurchaseFailure.notSignedIn => l10n.paywallFailureNotSignedIn,
+    PurchaseFailure.storeError => l10n.paywallFailureStoreError,
+    PurchaseFailure.network => l10n.paywallFailureNetwork,
+    PurchaseFailure.invalidTransaction => l10n.paywallFailureInvalidTransaction,
     // Temporaneo lato nostro (allowlist di `verify_purchase` da aggiornare):
     // la transazione resta aperta, quindi non si dice all'utente che ha
     // perso l'acquisto.
-    PurchaseFailure.unknownProduct =>
-      'We cannot confirm this subscription yet. It will be confirmed automatically.',
-    PurchaseFailure.alreadyLinked =>
-      'This subscription is already linked to another Kite account.',
-    PurchaseFailure.server =>
-      'We could not reach Kite. The purchase will be confirmed automatically.',
-    PurchaseFailure.notActive => 'That subscription is no longer active.',
-    PurchaseFailure.nothingToRestore => 'No purchase to restore on this Apple ID.',
-    null => 'Something went wrong.',
+    PurchaseFailure.unknownProduct => l10n.paywallFailureUnknownProduct,
+    PurchaseFailure.alreadyLinked => l10n.paywallFailureAlreadyLinked,
+    PurchaseFailure.server => l10n.paywallFailureServer,
+    PurchaseFailure.notActive => l10n.paywallFailureNotActive,
+    PurchaseFailure.nothingToRestore => l10n.paywallFailureNothingToRestore,
+    null => l10n.paywallFailureUnknown,
   };
   final String? store = state.storeMessage;
   return store == null || store.isEmpty ? base : '$base $store';
@@ -176,14 +158,14 @@ String _failureMessage(PurchaseState state) {
 
 /// `null` quando non c'è niente da dire (idle, o annullato dall'utente:
 /// chiudere il foglio di pagamento non è un errore e non merita un messaggio).
-String? _statusMessage(PurchaseState state) => switch (state.phase) {
+String? _statusMessage(AppLocalizations l10n, PurchaseState state) => switch (state.phase) {
   PurchasePhase.idle || PurchasePhase.cancelled => null,
-  PurchasePhase.buying => 'Opening the App Store…',
-  PurchasePhase.pending => 'Waiting for approval. Nothing has been charged yet.',
-  PurchasePhase.verifying => 'Confirming your purchase…',
-  PurchasePhase.restoring => 'Looking for previous purchases…',
-  PurchasePhase.success => _kActiveTitle,
-  PurchasePhase.failed => _failureMessage(state),
+  PurchasePhase.buying => l10n.paywallStatusBuying,
+  PurchasePhase.pending => l10n.paywallStatusPending,
+  PurchasePhase.verifying => l10n.paywallStatusVerifying,
+  PurchasePhase.restoring => l10n.paywallStatusRestoring,
+  PurchasePhase.success => l10n.paywallActiveTitle,
+  PurchasePhase.failed => _failureMessage(l10n, state),
 };
 
 final class PaywallScreen extends ConsumerStatefulWidget {
@@ -237,9 +219,19 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
   @override
   Widget build(BuildContext context) {
     final KiteColors colors = context.kiteColors;
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<IapCatalog> catalog = ref.watch(iapCatalogProvider);
-    final bool premium = ref.watch(premiumEntitlementProvider).valueOrNull ?? false;
+    final AsyncValue<bool> entitlement = ref.watch(premiumEntitlementProvider);
     final PurchaseState purchase = ref.watch(purchaseControllerProvider);
+
+    // Fix round 1, rilievo 3: `hasError` è lo stato *ignoto* (has_premium()
+    // irraggiungibile), che non è un `false`. Un abbonato offline non deve
+    // vedersi riproporre il blocco d'acquisto come se non pagasse nulla: il
+    // blocco resta — potrebbe davvero non essere abbonato — ma accanto c'è
+    // detto che lo stato non è stato verificato, e «Ripristina gli acquisti»
+    // è la via di ritorno.
+    final bool premium = entitlement.valueOrNull ?? false;
+    final bool entitlementUnknown = entitlement.hasError;
 
     return Scaffold(
       backgroundColor: colors.bgInk,
@@ -265,10 +257,10 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _FreeBanner(colors: colors, features: _kFreeFeatures),
+                    _FreeBanner(colors: colors, features: _freeFeatures(l10n)),
                     const SizedBox(height: 22),
                     Text(
-                      _kHeadline,
+                      l10n.paywallHeadline,
                       style: TextStyle(
                         fontFamily: 'Archivo',
                         fontWeight: FontWeight.w700,
@@ -280,7 +272,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      _kSubhead,
+                      l10n.paywallSubhead,
                       style: TextStyle(
                         fontFamily: 'Archivo',
                         fontWeight: FontWeight.w400,
@@ -290,7 +282,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
                       ),
                     ),
                     const SizedBox(height: 18),
-                    _BenefitGrid(colors: colors, benefits: _kBenefits),
+                    _BenefitGrid(colors: colors, benefits: _benefits(l10n)),
                   ],
                 ),
               ),
@@ -299,11 +291,13 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
               colors: colors,
               catalog: catalog,
               premium: premium,
+              entitlementUnknown: entitlementUnknown,
               purchase: purchase,
               selectedId: _selectedId,
               onSelect: (String id) => setState(() => _selectedId = id),
               onGoPro: _goPro,
               onRestore: _restore,
+              onRetryCatalog: () => ref.invalidate(iapCatalogProvider),
               onOpen: _open,
             ),
           ],
@@ -325,7 +319,7 @@ class _CloseButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: _kCloseA11yLabel,
+      label: AppLocalizations.of(context).a11yClose,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -380,6 +374,7 @@ class _FreeBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
@@ -406,7 +401,7 @@ class _FreeBanner extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  _kFreeTitle,
+                  l10n.paywallFreeTitle,
                   style: TextStyle(
                     fontFamily: 'Archivo',
                     fontWeight: FontWeight.w600,
@@ -417,7 +412,7 @@ class _FreeBanner extends StatelessWidget {
                 ),
                 const SizedBox(height: 7),
                 Text(
-                  '${_freeFeaturesSentence(features)} $_kFreeTail',
+                  l10n.paywallFreeFeaturesSentence(_freeFeaturesSentence(features)),
                   style: TextStyle(
                     fontFamily: 'Archivo',
                     fontWeight: FontWeight.w400,
@@ -445,27 +440,26 @@ class _BenefitVisual {
 }
 
 /// Amber resta riservato al solo CTA (ui-spec §1.3 "one signal"): le icone dei
-/// benefici sono violet (Coach) o cyan.
-_BenefitVisual _benefitVisual(String title, KiteColors colors) {
-  switch (title) {
-    case 'AI Coach':
-      return _BenefitVisual(
-        KiteIcon.coach(color: colors.coach, size: 19),
-        colors.coach.withValues(alpha: 0.35),
-      );
-    case 'Deep trends':
-      return _BenefitVisual(KiteIcon.trends(color: colors.measure, size: 19), colors.hairline);
-    case 'Spot intelligence':
-      return _BenefitVisual(KiteIcon.wind(color: colors.measure, size: 19), colors.hairline);
-    case 'GPX export':
-      return _BenefitVisual(KiteIcon.jump(color: colors.measure, size: 19), colors.hairline);
-    default:
-      return _BenefitVisual(
-        KiteIcon.coach(color: colors.textSecondary, size: 19),
-        colors.hairline,
-      );
-  }
-}
+/// benefici sono violet (Coach) o cyan. Si sceglie sul [_BenefitKind] e non
+/// sul titolo: il titolo è copy e cambia con la lingua.
+_BenefitVisual _benefitVisual(_BenefitKind kind, KiteColors colors) => switch (kind) {
+  _BenefitKind.coach => _BenefitVisual(
+    KiteIcon.coach(color: colors.coach, size: 19),
+    colors.coach.withValues(alpha: 0.35),
+  ),
+  _BenefitKind.trends => _BenefitVisual(
+    KiteIcon.trends(color: colors.measure, size: 19),
+    colors.hairline,
+  ),
+  _BenefitKind.spot => _BenefitVisual(
+    KiteIcon.wind(color: colors.measure, size: 19),
+    colors.hairline,
+  ),
+  _BenefitKind.export => _BenefitVisual(
+    KiteIcon.jump(color: colors.measure, size: 19),
+    colors.hairline,
+  ),
+};
 
 class _BenefitGrid extends StatelessWidget {
   const _BenefitGrid({required this.colors, required this.benefits});
@@ -505,7 +499,7 @@ class _BenefitCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final _BenefitVisual visual = _benefitVisual(benefit.title, colors);
+    final _BenefitVisual visual = _benefitVisual(benefit.kind, colors);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
       decoration: BoxDecoration(
@@ -552,26 +546,34 @@ class _Footer extends StatelessWidget {
     required this.colors,
     required this.catalog,
     required this.premium,
+    required this.entitlementUnknown,
     required this.purchase,
     required this.selectedId,
     required this.onSelect,
     required this.onGoPro,
     required this.onRestore,
+    required this.onRetryCatalog,
     required this.onOpen,
   });
 
   final KiteColors colors;
   final AsyncValue<IapCatalog> catalog;
   final bool premium;
+
+  /// `has_premium()` non ha risposto: lo stato non è noto, e non è `false`.
+  final bool entitlementUnknown;
+
   final PurchaseState purchase;
   final String selectedId;
   final ValueChanged<String> onSelect;
   final Future<void> Function(IapCatalog catalog) onGoPro;
   final Future<void> Function() onRestore;
+  final VoidCallback onRetryCatalog;
   final Future<void> Function(Uri url) onOpen;
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.bgInk,
@@ -583,7 +585,7 @@ class _Footer extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (premium) ..._activeBlock() else ..._purchaseBlock(),
+            if (premium) ..._activeBlock(l10n) else ..._purchaseBlock(l10n),
             const SizedBox(height: 10),
             _LegalRow(colors: colors, onOpen: onOpen),
           ],
@@ -594,7 +596,7 @@ class _Footer extends StatelessWidget {
 
   /// Abbonamento attivo: qui non c'è niente da vendere. Si dice cosa si ha e
   /// dove si gestisce.
-  List<Widget> _activeBlock() {
+  List<Widget> _activeBlock(AppLocalizations l10n) {
     return [
       Container(
         key: const ValueKey('paywall-active-banner'),
@@ -609,7 +611,7 @@ class _Footer extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              _kActiveTitle,
+              l10n.paywallActiveTitle,
               style: TextStyle(
                 fontFamily: 'Archivo',
                 fontWeight: FontWeight.w600,
@@ -622,7 +624,7 @@ class _Footer extends StatelessWidget {
             _LinkText(
               key: const ValueKey('paywall-manage'),
               colors: colors,
-              label: _kManageLabel,
+              label: l10n.paywallManageCta,
               onTap: () => onOpen(_kManageSubscriptions),
             ),
           ],
@@ -631,8 +633,8 @@ class _Footer extends StatelessWidget {
     ];
   }
 
-  List<Widget> _purchaseBlock() {
-    final String? status = _statusMessage(purchase);
+  List<Widget> _purchaseBlock(AppLocalizations l10n) {
+    final String? status = _statusMessage(l10n, purchase);
     final Widget? statusLine = status == null
         ? null
         : Padding(
@@ -651,14 +653,36 @@ class _Footer extends StatelessWidget {
             ),
           );
 
+    // Stato dell'entitlement ignoto: lo si dichiara invece di far finta che
+    // l'utente non paghi nulla (rilievo 3).
+    final Widget? unknownLine = !entitlementUnknown
+        ? null
+        : Padding(
+            key: const ValueKey('paywall-entitlement-unknown'),
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(
+              l10n.paywallEntitlementUnknown,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'Archivo',
+                fontWeight: FontWeight.w400,
+                fontSize: 11.5,
+                height: 1.45,
+                color: colors.textSecondary,
+              ),
+            ),
+          );
+
     return catalog.when(
       loading: () => [
-        MonoLabel(_kLoadingPrices, color: colors.textTertiary, textAlign: TextAlign.center),
+        ?unknownLine,
+        MonoLabel(l10n.paywallLoadingPrices, color: colors.textTertiary, textAlign: TextAlign.center),
         ?statusLine,
       ],
       error: (Object error, StackTrace _) => [
+        ?unknownLine,
         Text(
-          _storeErrorMessage(error),
+          _storeErrorMessage(l10n, error),
           key: const ValueKey('paywall-store-error'),
           textAlign: TextAlign.center,
           style: TextStyle(
@@ -669,6 +693,18 @@ class _Footer extends StatelessWidget {
             color: colors.textSecondary,
           ),
         ),
+        // Non è un CTA (niente amber, niente bottone): è il link che rende
+        // vera la frase «Riprova tra un momento».
+        if (_storeErrorIsRetryable(error))
+          Align(
+            alignment: Alignment.center,
+            child: _LinkText(
+              key: const ValueKey('paywall-store-retry'),
+              colors: colors,
+              label: l10n.paywallRetryCta,
+              onTap: onRetryCatalog,
+            ),
+          ),
         ?statusLine,
       ],
       data: (IapCatalog value) {
@@ -676,6 +712,7 @@ class _Footer extends StatelessWidget {
         final ProductDetails? monthly = value.monthly;
         final ProductDetails? yearly = value.yearly;
         return [
+          ?unknownLine,
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -683,7 +720,7 @@ class _Footer extends StatelessWidget {
                 child: _PriceCard(
                   cardKey: const ValueKey('paywall-monthly-card'),
                   colors: colors,
-                  label: _kMonthlyLabel,
+                  label: l10n.paywallMonthlyCaption,
                   // Mai `null`: `iapCatalogProvider` fallisce se un piano
                   // manca, quindi qui entrambi ci sono.
                   price: monthly!.price,
@@ -697,7 +734,9 @@ class _Footer extends StatelessWidget {
                 child: _PriceCard(
                   cardKey: const ValueKey('paywall-yearly-card'),
                   colors: colors,
-                  label: saving == null ? _kYearlyLabel : '$_kYearlyLabel · −$saving%',
+                  label: saving == null
+                      ? l10n.paywallYearlyPlainCaption
+                      : l10n.paywallYearlyCaption(saving),
                   price: yearly!.price,
                   selected: selectedId == KiteProducts.yearlyId,
                   recommended: true,
@@ -711,20 +750,20 @@ class _Footer extends StatelessWidget {
           KitePrimaryButton(
             key: const ValueKey('paywall-cta'),
             colors: colors,
-            label: _kGoProLabel,
+            label: l10n.paywallGoProCta,
             onPressed: purchase.isBusy ? null : () => onGoPro(value),
           ),
           const SizedBox(height: 8),
           KiteOutlineButton(
             key: const ValueKey('paywall-restore'),
             colors: colors,
-            label: _kRestoreLabel,
+            label: l10n.paywallRestoreCta,
             onPressed: purchase.isBusy ? null : onRestore,
           ),
           ?statusLine,
           const SizedBox(height: 10),
           Text(
-            _kRenewalDisclosure,
+            l10n.paywallRenewalDisclosure,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontFamily: 'IBMPlexMono',
@@ -751,9 +790,10 @@ class _LegalRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     if (!LegalUrls.published) {
       return MonoLabel(
-        'Terms and privacy: ${LegalUrls.supportEmail}',
+        l10n.paywallLegalFallback(LegalUrls.supportEmail),
         color: colors.textTertiary,
         textAlign: TextAlign.center,
       );
@@ -764,7 +804,7 @@ class _LegalRow extends StatelessWidget {
         _LinkText(
           key: const ValueKey('paywall-terms'),
           colors: colors,
-          label: _kTermsLabel,
+          label: l10n.paywallTermsLink,
           onTap: () => onOpen(LegalUrls.terms),
         ),
         Padding(
@@ -781,7 +821,7 @@ class _LegalRow extends StatelessWidget {
         _LinkText(
           key: const ValueKey('paywall-privacy'),
           colors: colors,
-          label: _kPrivacyLabel,
+          label: l10n.paywallPrivacyLink,
           onTap: () => onOpen(LegalUrls.privacy),
         ),
       ],

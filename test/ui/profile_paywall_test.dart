@@ -13,6 +13,7 @@ import 'package:go_router/go_router.dart';
 import 'package:kite/config/legal_urls.dart';
 import 'package:kite/data/community/profile_repository.dart';
 import 'package:kite/data/community/spot_repository.dart';
+import 'package:kite/data/iap/iap_providers.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/account_deletion.dart';
@@ -40,6 +41,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../support/fake_entitlement_api.dart';
 import '../support/pump_localized.dart';
 
 final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
@@ -554,13 +556,55 @@ void main() {
         expect(find.textContaining('RENEWS'), findsNothing);
         expect(find.textContaining('€/YR'), findsNothing);
         expect(find.textContaining('ANTEPRIMA'), findsNothing);
-        // In locale `en` la stessa riga è "PREVIEW · BILLING COMING SOON":
-        // la si cerca dall'ARB, altrimenti la guardia passerebbe da sola.
-        expect(find.text(_en.paywallPreviewBanner), findsNothing);
+        // In locale `en` la stessa riga era "PREVIEW · BILLING COMING SOON":
+        // si cercano entrambe, altrimenti la guardia passerebbe da sola. Le
+        // chiavi `paywallPreviewBanner`/`paywallBillingComingSoon` non
+        // esistono più nell'ARB (fix round 1, rilievo 1).
+        expect(find.textContaining('BILLING'), findsNothing);
+        expect(find.textContaining('PREVIEW'), findsNothing);
 
         await _settle(tester);
       },
     );
+
+    // Fix round 1, rilievo 3 — `has_premium()` irraggiungibile (abbonato
+    // offline): lo stato è ignoto, non "non abbonato". La card deve dire `—`.
+    // Prima `premiumEntitlementProvider` inghiottiva l'eccezione e ritornava
+    // `false`, quindi un abbonato offline leggeva NOT ACTIVE.
+    testWidgets('subscription card: has_premium() irraggiungibile → "—", mai NOT ACTIVE', (
+      tester,
+    ) async {
+      _useTallSurface(tester);
+      final KitePreferences prefs = await _prefsWith({});
+      final FakeEntitlementApi api = FakeEntitlementApi(
+        hasPremiumError: Exception('network down'),
+      );
+
+      await tester.pumpWidget(
+        _profileApp(
+          prefs,
+          db,
+          extraOverrides: [
+            entitlementApiProvider.overrideWithValue(api),
+            authUserProvider.overrideWith((ref) => Stream<User?>.value(_fakeUser('u1'))),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(api.hasPremiumCalls, 1);
+      expect(find.text('Kite Pro'), findsOneWidget);
+      expect(find.text('NOT ACTIVE'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('profile-subscription-card')),
+          matching: find.text('—'),
+        ),
+        findsOneWidget,
+      );
+
+      await _settle(tester);
+    });
 
     testWidgets('Watch app row reflects the real WCSession state (A103)', (tester) async {
       _useTallSurface(tester);

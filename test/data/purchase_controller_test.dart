@@ -70,7 +70,11 @@ void main() {
       expect(api.hasPremiumCalls, 1);
     });
 
-    test('offline: false, non un errore (il premium non deve rompere schermate)', () async {
+    // Fix round 1 (rilievo 3 della review di E10.15): offline lo stato è
+    // *ignoto*, non `false`. Prima l'eccezione veniva inghiottita e un
+    // abbonato offline leggeva "NOT ACTIVE" nel Profilo e si vedeva
+    // riproporre l'acquisto nel paywall.
+    test('offline: errore (stato ignoto), mai un false indovinato', () async {
       final FakeIapStore store = FakeIapStore();
       addTearDown(store.dispose);
       final FakeEntitlementApi api =
@@ -78,7 +82,14 @@ void main() {
       final ProviderContainer container =
           await _container(store: store, api: api, user: _fakeUser('u1'));
 
-      expect(await container.read(premiumEntitlementProvider.future), isFalse);
+      await expectLater(
+        container.read(premiumEntitlementProvider.future),
+        throwsA(isA<Exception>()),
+      );
+      // I gate premium leggono `valueOrNull ?? false`: un errore non apre
+      // niente e non fa esplodere nessuna schermata.
+      expect(container.read(premiumEntitlementProvider).hasError, isTrue);
+      expect(container.read(premiumEntitlementProvider).valueOrNull ?? false, isFalse);
     });
 
     test('senza backend configurato (entitlementApiProvider null) → false', () async {

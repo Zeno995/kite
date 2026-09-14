@@ -8,6 +8,7 @@ import 'package:kite/data/iap/iap_providers.dart';
 import 'package:kite/data/iap/iap_store.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/ui/foundation/icons.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/foundation/tokens.dart';
 import 'package:kite/ui/foundation/widgets/legal_links.dart';
@@ -16,6 +17,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../support/fake_entitlement_api.dart';
 import '../support/fake_iap_store.dart';
+import '../support/pump_localized.dart';
 
 User _fakeUser(String id) => User(
   id: id,
@@ -97,7 +99,16 @@ void main() {
 
     tearDown(() => store.dispose());
 
-    Widget wrap({User? user, List<Override> extra = const []}) {
+    /// Fix round 1, rilievo 1: il paywall è tornato interamente
+    /// su `AppLocalizations`, quindi il test lo monta con i delegate veri
+    /// (`localizedHome`) invece che con una `MaterialApp` nuda. Le stringhe
+    /// attese restano quelle inglesi perché la locale di default qui è `en`;
+    /// il test `it` più sotto prova che in italiano non lo sono.
+    Widget wrap({
+      User? user,
+      List<Override> extra = const [],
+      Locale locale = const Locale('en'),
+    }) {
       return ProviderScope(
         overrides: [
           iapStoreProvider.overrideWithValue(store),
@@ -107,7 +118,11 @@ void main() {
           urlOpenerProvider.overrideWithValue(opener.call),
           ...extra,
         ],
-        child: MaterialApp(theme: kiteDarkTheme, home: const PaywallScreen()),
+        child: localizedHome(
+          home: const PaywallScreen(),
+          locale: locale,
+          theme: kiteDarkTheme,
+        ),
       );
     }
 
@@ -283,6 +298,116 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    // ── Fix round 1 ──────────────────────────────────────────────────────
+
+    // Rilievo 1: la schermata era tornata inglese hardcoded. È l'unica
+    // superficie d'acquisto dell'app: in locale `it` deve parlare italiano.
+    testWidgets('in italiano ogni riga del paywall è italiana (rilievo 1)', (tester) async {
+      _useTallSurface(tester);
+      await tester.pumpWidget(wrap(locale: const Locale('it')));
+      await tester.pumpAndSettle();
+
+      final AppLocalizations it = lookupAppLocalizations(const Locale('it'));
+      expect(find.text(it.paywallHeadline), findsOneWidget);
+      expect(find.text(it.paywallFreeTitle), findsOneWidget);
+      expect(find.text(it.paywallBenefitTrendsTitle), findsOneWidget);
+      // I bottoni rendono la label in maiuscolo (ui-spec §2), la copy no.
+      expect(find.text(it.paywallGoProCta.toUpperCase()), findsOneWidget);
+      expect(find.text(it.paywallRestoreCta.toUpperCase()), findsOneWidget);
+      expect(find.text(it.paywallMonthlyCaption), findsOneWidget);
+      expect(find.text(it.paywallRenewalDisclosure), findsOneWidget);
+
+      // …e nessuna delle stringhe inglesi che il brief aveva congelato nel
+      // file resta a vista.
+      expect(find.text('Pro is for riders who want the why, not just the what.'), findsNothing);
+      expect(find.text('Tracking stays free. Forever.'), findsNothing);
+      expect(find.text('GO PRO'), findsNothing);
+      expect(find.text('RESTORE PURCHASES'), findsNothing);
+      expect(find.textContaining('Auto-renewing subscription'), findsNothing);
+
+      // I prezzi restano quelli dello store, non tradotti da noi.
+      expect(find.text('4,99 €'), findsOneWidget);
+      expect(find.text('34,99 €'), findsOneWidget);
+    });
+
+    // Rilievo 2: `iapCatalogProvider` non è autoDispose e nessuno lo
+    // invalidava, quindi un errore transitorio congelava il paywall per
+    // tutta la vita del processo — con una copy che diceva di riprovare.
+    testWidgets('catalogo in errore: «Try again» rilegge davvero lo store (rilievo 2)', (
+      tester,
+    ) async {
+      store.products = <ProductDetails>[fakeMonthly()];
+      store.notFoundIds = <String>{KiteProducts.yearlyId};
+      _useTallSurface(tester);
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('paywall-store-error')), findsOneWidget);
+      expect(find.byKey(const ValueKey('paywall-store-retry')), findsOneWidget);
+      // Non è un CTA: il test del brief pretende che in questo stato non ce
+      // ne sia alcuno, e l'amber resta di nessuno.
+      expect(find.byKey(const ValueKey('paywall-cta')), findsNothing);
+      expect(find.byType(ElevatedButton), findsNothing);
+      expect(store.queryCalls, 1);
+
+      // Lo store si riprende (rete tornata): il tap rilegge il catalogo.
+      store.products = <ProductDetails>[fakeMonthly(), fakeYearly()];
+      store.notFoundIds = <String>{};
+      await tester.tap(find.byKey(const ValueKey('paywall-store-retry')));
+      await tester.pumpAndSettle();
+
+      expect(store.queryCalls, 2);
+      expect(find.byKey(const ValueKey('paywall-store-error')), findsNothing);
+      expect(find.text('4,99 €'), findsOneWidget);
+      expect(find.text('34,99 €'), findsOneWidget);
+      expect(find.byKey(const ValueKey('paywall-cta')), findsOneWidget);
+    });
+
+    testWidgets('piattaforma non supportata: nessun «Try again» da riprovare', (tester) async {
+      _useTallSurface(tester);
+      await tester.pumpWidget(wrap(extra: [iapStoreProvider.overrideWithValue(null)]));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('In-app purchases are not available on this device.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('paywall-store-retry')), findsNothing);
+    });
+
+    // Rilievo 3: `has_premium()` irraggiungibile è uno stato *ignoto*, non un
+    // `false`. Un abbonato offline non deve vedersi riproporre l'acquisto
+    // senza che gli si dica che lo stato non è stato verificato.
+    testWidgets('entitlement non verificabile: lo si dichiara, il ripristino resta (rilievo 3)', (
+      tester,
+    ) async {
+      api.hasPremiumError = Exception('network down');
+      _useTallSurface(tester);
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('paywall-entitlement-unknown')), findsOneWidget);
+      expect(
+        find.text(
+          'We could not check your subscription. '
+          'If you already have Kite Pro, tap Restore purchases.',
+        ),
+        findsOneWidget,
+      );
+      // La via di ritorno per chi paga già.
+      expect(find.byKey(const ValueKey('paywall-restore')), findsOneWidget);
+      // …e non si afferma il contrario: nessun banner "sei su Kite Pro".
+      expect(find.byKey(const ValueKey('paywall-active-banner')), findsNothing);
+    });
+
+    testWidgets('entitlement letto senza errori: nessuna riga di stato ignoto', (tester) async {
+      _useTallSurface(tester);
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('paywall-entitlement-unknown')), findsNothing);
     });
   });
 }

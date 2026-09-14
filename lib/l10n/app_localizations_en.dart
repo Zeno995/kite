@@ -1220,12 +1220,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get a11ySendMessage => 'Send';
 
   @override
-  String get paywallPreviewBanner => 'PREVIEW · BILLING COMING SOON';
-
-  @override
-  String get paywallBillingComingSoon => 'Phase 2 — billing coming soon';
-
-  @override
   String get paywallHeadline =>
       'Pro is for riders who want the why, not just the what.';
 
@@ -1295,10 +1289,112 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get paywallYearlyPlainCaption => 'YEARLY';
+
+  @override
   String get paywallGoProCta => 'Go Pro';
 
   @override
-  String get paywallCancelNote => 'Cancel in two taps, in this app.';
+  String get paywallRestoreCta => 'Restore purchases';
+
+  @override
+  String get paywallRetryCta => 'Try again';
+
+  @override
+  String get paywallLoadingPrices => 'Loading prices…';
+
+  @override
+  String get paywallActiveTitle => 'You’re on Kite Pro.';
+
+  @override
+  String get paywallManageCta => 'Manage subscription';
+
+  @override
+  String get paywallRenewalDisclosure =>
+      'Auto-renewing subscription. It renews unless you cancel at least 24 h before the end of the period. Manage or cancel in the App Store.';
+
+  @override
+  String get paywallTermsLink => 'Terms';
+
+  @override
+  String get paywallPrivacyLink => 'Privacy';
+
+  @override
+  String paywallLegalFallback(String email) {
+    return 'Terms and privacy: $email';
+  }
+
+  @override
+  String get paywallStoreUnsupported =>
+      'In-app purchases are not available on this device.';
+
+  @override
+  String get paywallStoreDisabled =>
+      'In-app purchases are turned off on this device. Check Screen Time restrictions, then try again.';
+
+  @override
+  String get paywallPricesUnavailable =>
+      'Prices are not available right now. Try again in a moment.';
+
+  @override
+  String get paywallEntitlementUnknown =>
+      'We could not check your subscription. If you already have Kite Pro, tap Restore purchases.';
+
+  @override
+  String get paywallStatusBuying => 'Opening the App Store…';
+
+  @override
+  String get paywallStatusPending =>
+      'Waiting for approval. Nothing has been charged yet.';
+
+  @override
+  String get paywallStatusVerifying => 'Confirming your purchase…';
+
+  @override
+  String get paywallStatusRestoring => 'Looking for previous purchases…';
+
+  @override
+  String get paywallFailureStoreUnavailable =>
+      'The App Store is not available on this device.';
+
+  @override
+  String get paywallFailureNotSignedIn =>
+      'Sign in first: your subscription is tied to your Kite account.';
+
+  @override
+  String get paywallFailureStoreError =>
+      'The App Store could not complete the purchase.';
+
+  @override
+  String get paywallFailureNetwork =>
+      'No connection. Nothing is lost: we finish the purchase as soon as you are back online.';
+
+  @override
+  String get paywallFailureInvalidTransaction =>
+      'We could not confirm this purchase with Apple.';
+
+  @override
+  String get paywallFailureUnknownProduct =>
+      'We cannot confirm this subscription yet. It will be confirmed automatically.';
+
+  @override
+  String get paywallFailureAlreadyLinked =>
+      'This subscription is already linked to another Kite account.';
+
+  @override
+  String get paywallFailureServer =>
+      'We could not reach Kite. The purchase will be confirmed automatically.';
+
+  @override
+  String get paywallFailureNotActive =>
+      'That subscription is no longer active.';
+
+  @override
+  String get paywallFailureNothingToRestore =>
+      'No purchase to restore on this Apple ID.';
+
+  @override
+  String get paywallFailureUnknown => 'Something went wrong.';
 
   @override
   String get spotOffline => 'You need a connection for this spot.';

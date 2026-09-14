@@ -1831,9 +1831,17 @@ void _showWatchHelpSheet(BuildContext context, KiteColors colors, WatchPairing p
 // ── Subscription card (stato reale — links to Paywall) ──────────────────
 
 /// Stato reale dell'abbonamento (E10.15): `premiumEntitlementProvider` è la
-/// RPC `public.has_premium()`. Finché non ha risposto la riga è `—`, mai un
-/// "NOT ACTIVE" indovinato — un abbonato che apre il Profilo offline non deve
-/// leggere che non è abbonato.
+/// RPC `public.has_premium()`. Finché non ha risposto — e quando non è
+/// raggiungibile — la riga è `—`, mai un "NOT ACTIVE" indovinato: un abbonato
+/// che apre il Profilo offline non deve leggere che non è abbonato.
+///
+/// Fix round 1 (rilievo 3): l'affermazione qui sopra era falsa, perché
+/// `premiumEntitlementProvider` inghiottiva ogni eccezione e ritornava
+/// `false`, rendendo il ramo `null` raggiungibile solo nel frame di
+/// caricamento. Ora il fallimento della RPC è un errore dell'`AsyncValue`,
+/// quindi `valueOrNull` è `null` ed è davvero `—`. `NOT ACTIVE` resta per i
+/// due casi in cui l'assenza di entitlement è un fatto e non un'ipotesi:
+/// utente sloggato e build senza backend.
 class _SubscriptionCard extends ConsumerWidget {
   const _SubscriptionCard({required this.colors});
 

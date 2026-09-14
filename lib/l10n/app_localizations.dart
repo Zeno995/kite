@@ -2052,18 +2052,6 @@ abstract class AppLocalizations {
   /// **'Send'**
   String get a11ySendMessage;
 
-  /// No description provided for @paywallPreviewBanner.
-  ///
-  /// In en, this message translates to:
-  /// **'PREVIEW · BILLING COMING SOON'**
-  String get paywallPreviewBanner;
-
-  /// No description provided for @paywallBillingComingSoon.
-  ///
-  /// In en, this message translates to:
-  /// **'Phase 2 — billing coming soon'**
-  String get paywallBillingComingSoon;
-
   /// No description provided for @paywallHeadline.
   ///
   /// In en, this message translates to:
@@ -2082,7 +2070,7 @@ abstract class AppLocalizations {
   /// **'Tracking stays free. Forever.'**
   String get paywallFreeTitle;
 
-  /// Free-tier banner body. {features} is the sentence built from paywallFreeFeaturesProvider's own list, so it can never promise a feature that isn't free.
+  /// Free-tier banner body. {features} is the sentence built from the paywallFeature* keys below, so it can never promise a feature that isn't free.
   ///
   /// In en, this message translates to:
   /// **'{features} No trial, no limits, no card.'**
@@ -2184,17 +2172,185 @@ abstract class AppLocalizations {
   /// **'YEARLY · −{pct}%'**
   String paywallYearlyCaption(int pct);
 
+  /// Yearly plan caption when the saving cannot be computed from the store prices: no invented discount.
+  ///
+  /// In en, this message translates to:
+  /// **'YEARLY'**
+  String get paywallYearlyPlainCaption;
+
   /// No description provided for @paywallGoProCta.
   ///
   /// In en, this message translates to:
   /// **'Go Pro'**
   String get paywallGoProCta;
 
-  /// No description provided for @paywallCancelNote.
+  /// No description provided for @paywallRestoreCta.
   ///
   /// In en, this message translates to:
-  /// **'Cancel in two taps, in this app.'**
-  String get paywallCancelNote;
+  /// **'Restore purchases'**
+  String get paywallRestoreCta;
+
+  /// No description provided for @paywallRetryCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get paywallRetryCta;
+
+  /// No description provided for @paywallLoadingPrices.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading prices…'**
+  String get paywallLoadingPrices;
+
+  /// No description provided for @paywallActiveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'You’re on Kite Pro.'**
+  String get paywallActiveTitle;
+
+  /// No description provided for @paywallManageCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage subscription'**
+  String get paywallManageCta;
+
+  /// App Review 3.1.2: duration, auto-renewal and where to cancel, stated explicitly next to the price.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-renewing subscription. It renews unless you cancel at least 24 h before the end of the period. Manage or cancel in the App Store.'**
+  String get paywallRenewalDisclosure;
+
+  /// No description provided for @paywallTermsLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Terms'**
+  String get paywallTermsLink;
+
+  /// No description provided for @paywallPrivacyLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy'**
+  String get paywallPrivacyLink;
+
+  /// Shown instead of the two links when LegalUrls.published is false: an address that works beats two links that 404.
+  ///
+  /// In en, this message translates to:
+  /// **'Terms and privacy: {email}'**
+  String paywallLegalFallback(String email);
+
+  /// No description provided for @paywallStoreUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'In-app purchases are not available on this device.'**
+  String get paywallStoreUnsupported;
+
+  /// No description provided for @paywallStoreDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'In-app purchases are turned off on this device. Check Screen Time restrictions, then try again.'**
+  String get paywallStoreDisabled;
+
+  /// No description provided for @paywallPricesUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Prices are not available right now. Try again in a moment.'**
+  String get paywallPricesUnavailable;
+
+  /// has_premium() unreachable: the status is unknown, never a guessed NOT ACTIVE. Restore is the way back for someone who already pays.
+  ///
+  /// In en, this message translates to:
+  /// **'We could not check your subscription. If you already have Kite Pro, tap Restore purchases.'**
+  String get paywallEntitlementUnknown;
+
+  /// No description provided for @paywallStatusBuying.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening the App Store…'**
+  String get paywallStatusBuying;
+
+  /// No description provided for @paywallStatusPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for approval. Nothing has been charged yet.'**
+  String get paywallStatusPending;
+
+  /// No description provided for @paywallStatusVerifying.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirming your purchase…'**
+  String get paywallStatusVerifying;
+
+  /// No description provided for @paywallStatusRestoring.
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for previous purchases…'**
+  String get paywallStatusRestoring;
+
+  /// No description provided for @paywallFailureStoreUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The App Store is not available on this device.'**
+  String get paywallFailureStoreUnavailable;
+
+  /// No description provided for @paywallFailureNotSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in first: your subscription is tied to your Kite account.'**
+  String get paywallFailureNotSignedIn;
+
+  /// No description provided for @paywallFailureStoreError.
+  ///
+  /// In en, this message translates to:
+  /// **'The App Store could not complete the purchase.'**
+  String get paywallFailureStoreError;
+
+  /// No description provided for @paywallFailureNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'No connection. Nothing is lost: we finish the purchase as soon as you are back online.'**
+  String get paywallFailureNetwork;
+
+  /// No description provided for @paywallFailureInvalidTransaction.
+  ///
+  /// In en, this message translates to:
+  /// **'We could not confirm this purchase with Apple.'**
+  String get paywallFailureInvalidTransaction;
+
+  /// No description provided for @paywallFailureUnknownProduct.
+  ///
+  /// In en, this message translates to:
+  /// **'We cannot confirm this subscription yet. It will be confirmed automatically.'**
+  String get paywallFailureUnknownProduct;
+
+  /// No description provided for @paywallFailureAlreadyLinked.
+  ///
+  /// In en, this message translates to:
+  /// **'This subscription is already linked to another Kite account.'**
+  String get paywallFailureAlreadyLinked;
+
+  /// No description provided for @paywallFailureServer.
+  ///
+  /// In en, this message translates to:
+  /// **'We could not reach Kite. The purchase will be confirmed automatically.'**
+  String get paywallFailureServer;
+
+  /// No description provided for @paywallFailureNotActive.
+  ///
+  /// In en, this message translates to:
+  /// **'That subscription is no longer active.'**
+  String get paywallFailureNotActive;
+
+  /// No description provided for @paywallFailureNothingToRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'No purchase to restore on this Apple ID.'**
+  String get paywallFailureNothingToRestore;
+
+  /// No description provided for @paywallFailureUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong.'**
+  String get paywallFailureUnknown;
 
   /// No description provided for @spotOffline.
   ///
