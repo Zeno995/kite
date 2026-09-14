@@ -194,4 +194,64 @@ void main() {
       expect(doc, contains('key.properties'));
     });
   });
+
+  group('Provider Apple (N130)', () {
+    final String config = File('supabase/config.toml').readAsStringSync();
+
+    /// Il blocco `[auth.external.apple]` fino all'intestazione successiva.
+    String appleSection() {
+      final int start = config.indexOf('[auth.external.apple]');
+      expect(start, isNot(-1), reason: 'sezione apple sparita da config.toml');
+      final int next = config.indexOf('\n[', start + 1);
+      return config.substring(start, next == -1 ? config.length : next);
+    }
+
+    test('il provider è abilitato nella config locale', () {
+      expect(
+        RegExp(r'^enabled = true$', multiLine: true).hasMatch(appleSection()),
+        isTrue,
+        reason: 'con enabled = false un supabase config push spegnerebbe il '
+            'provider anche dopo averlo attivato a mano sul dashboard',
+      );
+    });
+
+    test('il client id è il bundle id dell\'app host', () {
+      expect(
+        appleSection(),
+        contains('client_id = "com.enzocorsiero.kite"'),
+        reason: 'signInWithIdToken valida aud contro gli Authorized Client IDs',
+      );
+    });
+
+    test('il secret resta una env(), mai in chiaro', () {
+      expect(appleSection(),
+          contains('secret = "env(SUPABASE_AUTH_EXTERNAL_APPLE_SECRET)"'));
+      expect(RegExp(r'^secret = "(?!env\()').hasMatch(appleSection()), isFalse);
+    });
+
+    test('.env.example documenta la variabile richiesta da supabase start', () {
+      final String example = File('.env.example').readAsStringSync();
+      expect(example, contains('SUPABASE_AUTH_EXTERNAL_APPLE_SECRET='));
+    });
+
+    test('lo script di verifica esiste, è eseguibile e non contiene chiavi', () {
+      final File script = File('scripts/check_apple_provider.sh');
+      expect(script.existsSync(), isTrue);
+      final String body = script.readAsStringSync();
+      expect(body, contains('/auth/v1/settings'));
+      expect(body, contains('external.apple'));
+      expect(RegExp(r'eyJ[A-Za-z0-9_-]{20,}').hasMatch(body), isFalse,
+          reason: 'la anon key si legge da .env.app, non si scrive nello script');
+      expect(Process.runSync('test', <String>['-x', script.path]).exitCode, 0,
+          reason: 'chmod +x mancante');
+    });
+
+    test('la nota operativa elenca i passi del dashboard', () {
+      final String doc =
+          File('docs/notes/apple-signin-setup.md').readAsStringSync();
+      expect(doc, contains('Authorized Client IDs'));
+      expect(doc, contains('com.enzocorsiero.kite'));
+      expect(doc, contains('scripts/check_apple_provider.sh'));
+    });
+  });
 }
