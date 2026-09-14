@@ -302,16 +302,16 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 
 ### E11 — Release engineering e preparazione App Store  ·  [`E11-release.md`](2026-09-04-kite-release-readiness/E11-release.md)
 
-- [ ] E11.1 — iPhone-only — `TARGETED_DEVICE_FAMILY = 1` e orientazioni iPad rimosse (chiude: N131)
-- [ ] E11.2 — Marchio Kite vettoriale e generatore delle icone (iOS, watchOS, Android) (chiude: N33, N212)
-- [ ] E11.3 — Launch screen e splash coerenti col tema (iOS + Android 12+) (chiude: N135)
-- [ ] E11.4 — Firma di release Android con keystore reale (script + istruzioni, keystore fuori dal repo) **[UTENTE]** (chiude: A28, A86)
-- [ ] E11.5 — Provider Apple — `config.toml` allineato, verifica scriptata sul progetto live, procedura dashboard **[UTENTE]** (chiude: N130)
-- [ ] E11.6 — `scripts/lib/deploy_lib.sh` — preflight che guarda scadenza e device dei profili, host privato fuori dal repo **[UTENTE]** (chiude: N123, N205, N206)
-- [ ] E11.7 — Credenziali senza heredoc, bump del build number onesto, commit del bump path-limited (chiude: N119, N120, N204)
-- [ ] E11.8 — Pipeline TestFlight/App Store — `ExportOptions-AppStore.plist`, gate `analyze`+`test`, simboli caricati **[UTENTE]** (chiude: N197)
-- [ ] E11.9 — `tool/add_watch_target.rb` riallineato al pbxproj (sorgenti ricorsive, Assets, team, motion) (chiude: N117)
-- [ ] E11.10 — `docs/store` — scheda IT/EN, review notes, piano screenshot, checklist pre-submit **[UTENTE]** (chiude: N136)
+- [x] E11.1 — iPhone-only — `TARGETED_DEVICE_FAMILY = 1` e orientazioni iPad rimosse (chiude: N131) · b6d7d2f
+- [x] E11.2 — Marchio Kite vettoriale e generatore delle icone (iOS, watchOS, Android) (chiude: N33, N212) · 9b3e697
+- [x] E11.3 — Launch screen e splash coerenti col tema (iOS + Android 12+) (chiude: N135) · 2fdcca5
+- [x] E11.4 — Firma di release Android con keystore reale (script + istruzioni, keystore fuori dal repo) **[UTENTE]** (chiude: A28, A86) · bb001c8
+- [x] E11.5 — Provider Apple — `config.toml` allineato, verifica scriptata sul progetto live, procedura dashboard **[UTENTE]** (chiude: N130) · bfb5ec5
+- [x] E11.6 — `scripts/lib/deploy_lib.sh` — preflight che guarda scadenza e device dei profili, host privato fuori dal repo **[UTENTE]** (chiude: N123, N205, N206) · ff4a3e3
+- [x] E11.7 — Credenziali senza heredoc, bump del build number onesto, commit del bump path-limited (chiude: N119, N120, N204) · 30cccbb
+- [x] E11.8 — Pipeline TestFlight/App Store — `ExportOptions-AppStore.plist`, gate `analyze`+`test`, simboli caricati **[UTENTE]** (chiude: N197) · 57cf935
+- [x] E11.9 — `tool/add_watch_target.rb` riallineato al pbxproj (sorgenti ricorsive, Assets, team, motion) (chiude: N117) · 3f41be0
+- [x] E11.10 — `docs/store` — scheda IT/EN, review notes, piano screenshot, checklist pre-submit **[UTENTE]** (chiude: N136) · 67ca4c8
 
 ### E12 — Android: base sana per la fase successiva  ·  [`E12-android.md`](2026-09-04-kite-release-readiness/E12-android.md)
 
