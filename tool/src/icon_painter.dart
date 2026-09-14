@@ -17,11 +17,10 @@ import 'package:image/image.dart' as img;
 /// icone di app: il marchio vive sempre su fondo scuro.
 const int kSignalDark = 0xFFC24B;
 
-/// Amber del marchio su fondo chiaro. Non usato dalle icone di app; il
-/// token `signal` light è oggi più scuro (`0xFF8A5800`, tokens.dart:176,
-/// ritarato per il contrasto sul testo), qui il marchio resta leggibile
-/// senza scendere fin lì.
-const int kSignalLight = 0xB87500;
+/// `signal` light — tokens.dart:176 (marchio su fondo chiaro, per E11.3).
+/// Ricopiato dal token senza ritocchi: un amber «solo per le icone» sarebbe
+/// un colore fuori dal design system (ui-spec §4, colori solo da token).
+const int kSignalLight = 0x8A5800;
 
 /// `bg.ink` dark — tokens.dart:145.
 const int kInkDark = 0x0B0F12;

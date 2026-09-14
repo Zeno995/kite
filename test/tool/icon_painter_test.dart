@@ -90,8 +90,10 @@ void main() {
       expect(icon.getPixel(0, 0).r.round(), 0xF2);
       final double c = (64 - 1) / 2;
       final double r = 0.62 * 64 / 2;
+      // Banda stretta intorno al canale rosso del token `signal` light
+      // (0x8A5800, tokens.dart:176): tolleranza solo per l'antialias.
       expect(icon.getPixel((c + r).round(), c.round()).r.round(),
-          inInclusiveRange(0x90, 0xC8));
+          inInclusiveRange(0x80, 0x94));
     });
 
     test('taglie piccole restano leggibili: il tratto è almeno 1 px', () {
@@ -118,6 +120,11 @@ void main() {
       expect(svg, contains('M14 2 L14 26 M3 14 L25 14'));
       expect(svg, contains('#FFC24B'));
       expect(kSignalDark, 0xFFC24B);
+      // I colori vengono solo dai token (ui-spec §4): nessuna variante
+      // inventata per le icone.
+      expect(kSignalLight, 0x8A5800, reason: 'tokens.dart:176 signal light');
+      expect(kInkDark, 0x0B0F12, reason: 'tokens.dart:145 bgInk dark');
+      expect(kInkLight, 0xF2F5F4, reason: 'tokens.dart:167 bgInk light');
     });
   });
 }

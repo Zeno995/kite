@@ -9,11 +9,15 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
+import '../../tool/src/icon_painter.dart';
+
 /// md5 dei placeholder del template Flutter, misurati sul repo il 2026-09-05.
 const String kFlutterIosTemplateMd5 = 'c785f8932297af4acd5f5ccb7630f01c';
 const String kFlutterAndroidXxxhdpiTemplateMd5 = '57838d52c318faff743130c3fcfae0c6';
 
 String _md5(String path) => md5.convert(File(path).readAsBytesSync()).toString();
+
+String _md5Bytes(List<int> bytes) => md5.convert(bytes).toString();
 
 img.Image _decode(String path) {
   final img.Image? decoded = img.decodePng(File(path).readAsBytesSync());
@@ -64,6 +68,24 @@ void main() {
           isNot(kFlutterIosTemplateMd5));
     });
 
+    // Senza questo, un\'icona piatta o rimasta indietro di una modifica al
+    // painter passerebbe tutti i controlli di taglia e md5-≠-placeholder.
+    test('ogni PNG su disco è byte per byte quello che il generatore produce '
+        'oggi (rieseguire dart run tool/gen_app_icons.dart)', () {
+      for (final dynamic entry in images) {
+        final Map<String, dynamic> e = entry as Map<String, dynamic>;
+        final String filename = e['filename'] as String;
+        final double base = double.parse((e['size'] as String).split('x').first);
+        final int scale = int.parse((e['scale'] as String).replaceAll('x', ''));
+        final int px = (base * scale).round();
+        expect(
+          _md5('$dir/$filename'),
+          _md5Bytes(kiteMarkPngBytes(size: px, fg: kSignalDark, bg: kInkDark)),
+          reason: filename,
+        );
+      }
+    });
+
     test('l\'icona 1024 non ha canale alpha (ITMS-90717)', () {
       expect(_decode('$dir/Icon-App-1024x1024@1x.png').numChannels, 3);
     });
@@ -79,6 +101,13 @@ void main() {
       expect(icon.height, 1024);
       expect(icon.numChannels, 3);
       expect(_md5(path), isNot(kFlutterIosTemplateMd5));
+    });
+
+    test('è byte per byte quella che il generatore produce oggi', () {
+      expect(
+        _md5(path),
+        _md5Bytes(kiteMarkPngBytes(size: 1024, fg: kSignalDark, bg: kInkDark)),
+      );
     });
   });
 
@@ -101,6 +130,23 @@ void main() {
       });
       expect(_md5('$res/mipmap-xxxhdpi/ic_launcher.png'),
           isNot(kFlutterAndroidXxxhdpiTemplateMd5));
+    });
+
+    test('ogni mipmap è byte per byte quello che il generatore produce oggi',
+        () {
+      densities.forEach((String density, int px) {
+        expect(
+          _md5('$res/mipmap-$density/ic_launcher.png'),
+          _md5Bytes(kiteMarkPngBytes(
+            size: px,
+            fg: kSignalDark,
+            bg: kInkDark,
+            circleBackground: true,
+            markFraction: 0.52,
+          )),
+          reason: density,
+        );
+      });
     });
 
     test('esiste l\'adaptive icon con foreground, background e monochrome', () {
