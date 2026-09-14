@@ -3,7 +3,9 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -238,4 +240,118 @@ void main() {
       expect(client.idTokens, isEmpty);
     });
   });
+
+  group('Nome Apple al primo login (A91)', () {
+    AuthorizationCredentialAppleID credentialWith({
+      String? givenName,
+      String? familyName,
+    }) => AuthorizationCredentialAppleID(
+      userIdentifier: 'apple-uid',
+      givenName: givenName,
+      familyName: familyName,
+      email: null,
+      authorizationCode: 'code',
+      identityToken: 'id-token',
+      state: null,
+    );
+
+    test('appleDisplayName compone, normalizza e collassa gli spazi', () {
+      expect(appleDisplayName(credentialWith(givenName: 'Enzo', familyName: 'Corsiero')), 'Enzo Corsiero');
+      expect(appleDisplayName(credentialWith(givenName: '  Enzo  ', familyName: null)), 'Enzo');
+      expect(appleDisplayName(credentialWith(givenName: null, familyName: 'Corsiero')), 'Corsiero');
+      expect(appleDisplayName(credentialWith(givenName: '', familyName: '   ')), isNull);
+      expect(appleDisplayName(credentialWith(givenName: null, familyName: null)), isNull);
+    });
+
+    test('storeProviderDisplayName scrive solo se il nome locale è vuoto', () async {
+      SharedPreferences.setMockInitialValues({});
+      final KitePreferences empty = KitePreferences(await SharedPreferences.getInstance());
+      await storeProviderDisplayName(empty, 'Enzo Corsiero');
+      expect(empty.displayName, 'Enzo Corsiero');
+
+      SharedPreferences.setMockInitialValues({'pref_display_name': 'Zeno'});
+      final KitePreferences chosen = KitePreferences(await SharedPreferences.getInstance());
+      await storeProviderDisplayName(chosen, 'Enzo Corsiero');
+      expect(chosen.displayName, 'Zeno', reason: 'il nome scelto dall\'utente vince su quello di Apple');
+
+      SharedPreferences.setMockInitialValues({'pref_display_name': '   '});
+      final KitePreferences blank = KitePreferences(await SharedPreferences.getInstance());
+      await storeProviderDisplayName(blank, 'Enzo Corsiero');
+      expect(blank.displayName, 'Enzo Corsiero', reason: 'un nome fatto di spazi non è un nome');
+    });
+
+    test('signInWithApple invoca il sink PRIMA di signInWithIdToken', () async {
+      final List<String> order = [];
+      final _OrderingAuthClient client = _OrderingAuthClient(order);
+      final AuthRepository repo = AuthRepository.withAuthClient(
+        client,
+        getAppleCredential: ({required String nonce}) async =>
+            credentialWith(givenName: 'Enzo', familyName: 'Corsiero'),
+        onProviderFullName: (String name) async => order.add('sink:$name'),
+      );
+
+      await repo.signInWithApple();
+
+      // L'ordine è il punto del difetto: profileBootstrapProvider legge
+      // prefs.displayName appena authUserProvider emette, cioè dentro
+      // signInWithIdToken. Scrivere dopo sarebbe scrivere troppo tardi.
+      expect(order, ['sink:Enzo Corsiero', 'signInWithIdToken']);
+    });
+
+    test('signInWithApple non invoca il sink quando Apple non dà il nome', () async {
+      final List<String> order = [];
+      final _OrderingAuthClient client = _OrderingAuthClient(order);
+      final AuthRepository repo = AuthRepository.withAuthClient(
+        client,
+        getAppleCredential: ({required String nonce}) async => credentialWith(),
+        onProviderFullName: (String name) async => order.add('sink:$name'),
+      );
+
+      await repo.signInWithApple();
+
+      expect(order, ['signInWithIdToken']);
+    });
+
+    test('un sink che fallisce non fa fallire il login', () async {
+      final _OrderingAuthClient client = _OrderingAuthClient([]);
+      final AuthRepository repo = AuthRepository.withAuthClient(
+        client,
+        getAppleCredential: ({required String nonce}) async =>
+            credentialWith(givenName: 'Enzo', familyName: null),
+        onProviderFullName: (String name) async => throw StateError('disco pieno'),
+      );
+
+      await expectLater(repo.signInWithApple(), completes);
+      expect(client.idTokens, ['id-token']);
+    });
+  });
+}
+
+/// Come `_RecordingAuthClient` ma annota anche *quando* è stata chiamata,
+/// così un test può asserire l'ordine relativo fra sink e Supabase.
+class _OrderingAuthClient implements AuthClient {
+  _OrderingAuthClient(this.order);
+
+  final List<String> order;
+  final List<String> idTokens = [];
+
+  @override
+  User? get currentUser => null;
+
+  @override
+  Stream<AuthState> get onAuthStateChange => const Stream<AuthState>.empty();
+
+  @override
+  Future<AuthResponse> signInWithIdToken({
+    required OAuthProvider provider,
+    required String idToken,
+    String? nonce,
+  }) async {
+    order.add('signInWithIdToken');
+    idTokens.add(idToken);
+    return AuthResponse();
+  }
+
+  @override
+  Future<void> signOut() async {}
 }

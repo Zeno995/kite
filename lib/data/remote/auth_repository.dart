@@ -25,6 +25,9 @@ import 'package:flutter/foundation.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/kite_log.dart';
+import '../providers.dart';
+
 /// Minimal auth surface [AuthRepository] needs — see the library doc comment
 /// for why this exists instead of depending on `GoTrueClient` directly.
 abstract interface class AuthClient {
@@ -132,17 +135,65 @@ Future<AuthorizationCredentialAppleID> _nativeAppleCredential({
   nonce: nonce,
 );
 
+/// Nome completo così come Apple lo restituisce, normalizzato, o `null` se
+/// Apple non l'ha dato (A91).
+///
+/// Apple consegna `givenName`/`familyName` **solo alla primissima
+/// autorizzazione** di questa app per quell'Apple ID: se lo buttiamo via
+/// non torna più, nemmeno con logout/login, e all'utente sembra di averlo
+/// già fornito. Vale la pena leggerlo anche quando è parziale (solo nome,
+/// solo cognome).
+@visibleForTesting
+String? appleDisplayName(AuthorizationCredentialAppleID credential) {
+  final String joined = <String?>[credential.givenName, credential.familyName]
+      .whereType<String>()
+      .map((String part) => part.trim())
+      .where((String part) => part.isNotEmpty)
+      .join(' ');
+  final String collapsed = joined.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return collapsed.isEmpty ? null : collapsed;
+}
+
+/// Dove finisce il nome che un provider d'identità restituisce al primo
+/// login (Apple una volta sola, Google a ogni accesso — E12.4 riusa questo
+/// stesso sink). Iniettato invece che letto qui dentro perché
+/// `AuthRepository` vive in `data/remote` e non deve conoscere
+/// `SharedPreferences`; il cablaggio reale è in `authRepositoryProvider`.
+typedef ProviderNameSink = Future<void> Function(String fullName);
+
+/// Regola "il provider riempie il vuoto, non sovrascrive una scelta": se
+/// l'utente ha già digitato un nome (onboarding step 4 o Profilo → identità)
+/// quello vince. Funzione a sé, non un `if` dentro una closure, così ha un
+/// test suo.
+Future<void> storeProviderDisplayName(
+  KitePreferences prefs,
+  String fullName,
+) async {
+  final String current = prefs.displayName?.trim() ?? '';
+  if (current.isNotEmpty) return;
+  await prefs.setDisplayName(fullName);
+}
+
 class AuthRepository {
-  AuthRepository(SupabaseClient client, {AppleCredentialGetter? getAppleCredential})
-    : _auth = _GoTrueAuthClient(client.auth),
-      _getAppleCredential = getAppleCredential ?? _nativeAppleCredential;
+  AuthRepository(
+    SupabaseClient client, {
+    AppleCredentialGetter? getAppleCredential,
+    ProviderNameSink? onProviderFullName,
+  }) : _auth = _GoTrueAuthClient(client.auth),
+       _getAppleCredential = getAppleCredential ?? _nativeAppleCredential,
+       _onProviderFullName = onProviderFullName;
 
   @visibleForTesting
-  AuthRepository.withAuthClient(this._auth, {AppleCredentialGetter? getAppleCredential})
-    : _getAppleCredential = getAppleCredential ?? _nativeAppleCredential;
+  AuthRepository.withAuthClient(
+    this._auth, {
+    AppleCredentialGetter? getAppleCredential,
+    ProviderNameSink? onProviderFullName,
+  }) : _getAppleCredential = getAppleCredential ?? _nativeAppleCredential,
+       _onProviderFullName = onProviderFullName;
 
   final AuthClient _auth;
   final AppleCredentialGetter _getAppleCredential;
+  final ProviderNameSink? _onProviderFullName;
 
   /// Signed-in user, `null` when signed out — re-derived from
   /// [AuthClient.onAuthStateChange] (a `BehaviorSubject` on the real
@@ -182,6 +233,26 @@ class AuthRepository {
     final String? idToken = credential.identityToken;
     if (idToken == null) {
       throw const AuthRepositoryException(AuthErrorCode.noIdentityToken);
+    }
+
+    // PRIMA di signInWithIdToken: è quella chiamata a far emettere
+    // authUserProvider, e profileBootstrapProvider legge prefs.displayName
+    // in quell'istante (profile_repository.dart, pushOnboardingProfileIfNeeded).
+    // Scrivere dopo l'await significherebbe scrivere troppo tardi.
+    final String? fullName = appleDisplayName(credential);
+    final ProviderNameSink? sink = _onProviderFullName;
+    if (fullName != null && sink != null) {
+      try {
+        await sink(fullName);
+      } catch (e, st) {
+        // Un nome non salvato è un fastidio; un login fallito è un muro.
+        KiteLog.w(
+          'auth',
+          'Nome Apple non salvato nelle preferenze',
+          error: e,
+          stackTrace: st,
+        );
+      }
     }
 
     await _auth.signInWithIdToken(

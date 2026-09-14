@@ -31,7 +31,13 @@ final supabaseClientProvider = Provider<SupabaseClient?>((ref) {
 /// mano, sempre attraverso questo provider.
 final authRepositoryProvider = Provider<AuthRepository?>((ref) {
   final SupabaseClient? client = ref.watch(supabaseClientProvider);
-  return client == null ? null : AuthRepository(client);
+  if (client == null) return null;
+  final KitePreferences prefs = ref.watch(preferencesProvider);
+  return AuthRepository(
+    client,
+    onProviderFullName: (String fullName) =>
+        storeProviderDisplayName(prefs, fullName),
+  );
 });
 
 /// Utente autenticato corrente, `null` se sloggato **o** se il backend non è

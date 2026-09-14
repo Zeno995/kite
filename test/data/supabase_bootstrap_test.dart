@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/supabase_env.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -50,6 +51,12 @@ void main() {
       overrides: [
         supabaseEnvProvider.overrideWithValue(
           const SupabaseEnv(url: 'http://localhost:54321', anonKey: 'test-anon'),
+        ),
+        // authRepositoryProvider ora cabla il sink del nome Apple (A91) e
+        // per farlo legge preferencesProvider, che di default lancia
+        // apposta se non sovrascritto (N18) — qui serve un'istanza vera.
+        preferencesProvider.overrideWithValue(
+          KitePreferences(await SharedPreferences.getInstance()),
         ),
       ],
     );
