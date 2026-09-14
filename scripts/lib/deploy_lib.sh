@@ -169,9 +169,59 @@ commit_bump() { # $1 = build number
   git commit -q -m "bump: build $1" -- pubspec.yaml
 }
 
+# ------------------------------------------------ Info.plist della watch app
+# Unica implementazione delle due guardie sull'Info.plist del watch. La usano
+# tool/check_watch_plist.sh (sul sorgente, prima ancora di buildare) e
+# verify_bundle_plists (sul plist dentro l'IPA), quindi valgono identiche sul
+# percorso Ad Hoc e su quello App Store.
+#
+# 1) UIBackgroundModes DEVE contenere `location`. CoreLocation, non WatchKit,
+#    decide se l'app può tenere su il GPS: il setter di
+#    allowsBackgroundLocationUpdates fa un assert su CLClientIsBackgroundable,
+#    che legge UIBackgroundModes. WKBackgroundModes non lo soddisfa: senza
+#    questa chiave l'app abortisce (SIGABRT) al primo Start, sul device e solo
+#    lì.
+# 2) WKBackgroundModes deve contenere SOLO valori documentati da Apple
+#    (developer.apple.com/documentation/bundleresources/information-property-list/
+#    wkbackgroundmodes). `location` non è tra questi: nel caso peggiore è un
+#    "Invalid Info.plist value" alla validazione di App Store Connect, cioè
+#    proprio sul percorso TestFlight (N118).
+# Diagnosi su stderr, niente su stdout: il chiamante può catturare il proprio.
+verify_watch_plist() { # $1 = percorso dell'Info.plist della watch app
+  local plist="$1" modes mode allowed found
+  local -a allowed_modes=(workout-processing self-care mindfulness
+    physical-therapy alarm underwater-depth)
+
+  [[ -f "$plist" ]] || { echo "✗ Info.plist del watch non trovato: $plist" >&2; return 1; }
+
+  if ! /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$plist" 2>/dev/null \
+       | grep -q 'location'; then
+    echo "✗ UIBackgroundModes:location assente da $plist: al tap su Start l'app crasha (assert CoreLocation: \"Application must support the location background mode\")" >&2
+    return 1
+  fi
+
+  # Chiave assente = nessun valore da validare, non un errore: `|| modes=''`
+  # e non `|| true`, così sotto `set -euo pipefail` il caso è esplicito.
+  modes=$(/usr/libexec/PlistBuddy -c 'Print :WKBackgroundModes' "$plist" 2>/dev/null \
+    | sed -e '1d' -e '$d' -e 's/^[[:space:]]*//' -e '/^$/d') || modes=''
+
+  while IFS= read -r mode; do
+    [[ -n "$mode" ]] || continue
+    found=0
+    for allowed in "${allowed_modes[@]}"; do
+      [[ "$mode" == "$allowed" ]] && { found=1; break; }
+    done
+    (( found )) || {
+      echo "✗ WKBackgroundModes contiene '$mode', non documentato da Apple ($plist): App Store Connect può rifiutare l'upload con \"Invalid Info.plist value\"" >&2
+      return 1
+    }
+  done <<< "$modes"
+}
+
 # --------------------------------------------------- verifica del pacchetto
-# Tre difetti passano build e firma e si manifestano solo sul device: watch
-# app assente dall'IPA, background mode del watch mancante, versioni
+# Difetti che passano build e firma e si manifestano solo dopo: watch app
+# assente dall'IPA, Info.plist del watch non conforme (verify_watch_plist:
+# background mode mancante, WKBackgroundModes non documentati), versioni
 # disallineate. Valgono identici per l'IPA Ad Hoc e per quella App Store,
 # quindi vivono qui e non in uno dei due script.
 # Stampa su stdout il CFBundleVersion verificato; diagnosi su stderr.
@@ -181,16 +231,7 @@ verify_bundle_plists() { # $1 = percorso di Payload/Runner.app
     echo "✗ La watch app non è dentro l'IPA ($watch): sul polso non arriverebbe nulla, e nessun errore lo direbbe" >&2
     return 1
   fi
-  # CoreLocation, non WatchKit, decide se l'app può tenere su il GPS: il
-  # setter di allowsBackgroundLocationUpdates fa un assert su
-  # CLClientIsBackgroundable, che legge UIBackgroundModes. WKBackgroundModes
-  # non lo soddisfa: senza questa chiave l'app abortisce (SIGABRT) al primo
-  # Start, sul device e solo lì.
-  if ! /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$watch/Info.plist" 2>/dev/null \
-       | grep -q 'location'; then
-    echo "✗ UIBackgroundModes:location assente dall'Info.plist del watch: al tap su Start l'app crasha (assert CoreLocation: \"Application must support the location background mode\")" >&2
-    return 1
-  fi
+  verify_watch_plist "$watch/Info.plist" || return 1
   host_v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist" 2>/dev/null) \
     || { echo "✗ CFBundleVersion illeggibile in $app/Info.plist" >&2; return 1; }
   watch_v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$watch/Info.plist" 2>/dev/null) \

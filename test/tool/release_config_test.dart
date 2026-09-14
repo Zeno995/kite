@@ -409,18 +409,33 @@ void main() {
 
     test('il gate analyze+test precede l\'archive e non è aggirabile in silenzio', () {
       final String body = File('scripts/deploy_testflight.sh').readAsStringSync();
-      final int analyze = body.indexOf('flutter analyze');
-      final int tests = body.indexOf('flutter test');
-      final int build = body.indexOf('flutter build ipa');
-      expect(analyze, isNot(-1));
+      // Le righe di commento non contano: l'intestazione dello script nomina
+      // sia il gate sia l'archive, e cercare i letterali nel testo intero
+      // resterebbe verde anche spostando il gate dopo `flutter build ipa`.
+      final List<String> lines = body.split('\n');
+      final List<String> commands = lines
+          .where((String l) => !l.trimLeft().startsWith('#'))
+          .toList(growable: false);
+      int commandIndex(String cmd) =>
+          commands.indexWhere((String l) => l.contains(cmd));
+
+      final int analyze = commandIndex('flutter analyze');
+      final int tests = commandIndex('flutter test');
+      final int build = commandIndex('flutter build ipa');
+      expect(analyze, isNot(-1), reason: 'nessun `flutter analyze` eseguito');
+      expect(tests, isNot(-1), reason: 'nessun `flutter test` eseguito');
+      expect(build, isNot(-1), reason: 'nessun `flutter build ipa` eseguito');
       expect(tests, greaterThan(analyze));
       expect(build, greaterThan(tests),
           reason: 'un build number caricato su App Store Connect non si riusa: '
               'il gate deve stare prima dell\'archive');
-      final Iterable<String> gateLines = body
-          .split('\n')
-          .where((String l) => l.contains('flutter analyze') || l.contains('flutter test'));
+      // Il gate deve fermare lo script: `|| die`, mai `|| true` e mai un
+      // comando lasciato senza conseguenze.
+      final Iterable<String> gateLines = commands.where(
+          (String l) => l.contains('flutter analyze') || l.contains('flutter test'));
       expect(gateLines.where((String l) => l.contains('|| true')), isEmpty);
+      expect(gateLines.where((String l) => !l.contains('|| die')), isEmpty,
+          reason: 'senza `|| die` il gate stampa e prosegue');
     });
 
     test('i due script condividono la verifica del pacchetto', () {
@@ -435,6 +450,25 @@ void main() {
         expect(body, contains('verify_bundle_plists'), reason: path);
         expect(body, contains('verify_bundle_entitlements'), reason: path);
       }
+    });
+
+    test('la guardia WKBackgroundModes (N118) vale anche sul percorso App Store',
+        () {
+      final String lib = File('scripts/lib/deploy_lib.sh').readAsStringSync();
+      final String tool = File('tool/check_watch_plist.sh').readAsStringSync();
+      // Una sola implementazione: la libreria. Il tool e verify_bundle_plists
+      // la chiamano, quindi l'allow-list gira su entrambi i percorsi di deploy
+      // — e proprio su quello App Store, dove un valore non documentato
+      // diventa un "Invalid Info.plist value" alla validazione.
+      expect(lib, contains('verify_watch_plist'));
+      expect(lib, contains('WKBackgroundModes'));
+      expect(tool, contains('verify_watch_plist'));
+      expect(
+        RegExp('Print :UIBackgroundModes').allMatches(lib + tool).length,
+        1,
+        reason: 'il controllo su UIBackgroundModes:location era duplicato '
+            'verbatim fra libreria e tool',
+      );
     });
 
     test('DEPLOY.md documenta entrambi i percorsi', () {

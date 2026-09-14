@@ -455,6 +455,14 @@ Cosa fa in più rispetto all'Ad Hoc:
 3. **`xcrun altool --validate-app` prima dell'upload**, che intercetta subito
    ciò che altrimenti arriva via mail ore dopo.
 
+In comune con l'Ad Hoc c'è la verifica del pacchetto (`verify_bundle_plists` e
+`verify_bundle_entitlements` in `scripts/lib/deploy_lib.sh`): watch app dentro
+l'IPA, `UIBackgroundModes:location`, `WKBackgroundModes` con soli valori
+documentati da Apple (altrimenti `Invalid Info.plist value` proprio qui, alla
+validazione), versioni host/watch allineate, entitlements leggibili. Le stesse
+due guardie sull'Info.plist del watch si eseguono sul sorgente con
+`tool/check_watch_plist.sh`, che chiama la medesima funzione.
+
 Serve nel file credenziali: `ASC_KEY_ID`, `ASC_ISSUER_ID`, più il `.p8` in
 `~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8` (scaricabile una sola
 volta). Il record dell'app su App Store Connect deve esistere prima del

@@ -218,10 +218,32 @@ B4=$(mktemp -d); fake_bundle "$B4" 8 7 location
 verify_bundle_plists "$B4/Payload/Runner.app" >/dev/null 2>&1
 check 'versioni disallineate host/watch: fallisce' '1' "$?"
 
+echo 'verify_watch_plist (N118)'
+WP=$(mktemp -d); WPL="$WP/Info.plist"
+/usr/libexec/PlistBuddy \
+  -c 'Add :UIBackgroundModes array' -c 'Add :UIBackgroundModes:0 string location' \
+  -c 'Add :WKBackgroundModes array' -c 'Add :WKBackgroundModes:0 string workout-processing' \
+  "$WPL" >/dev/null
+verify_watch_plist "$WPL" >/dev/null 2>&1
+check 'WKBackgroundModes con soli valori documentati: passa' '0' "$?"
+/usr/libexec/PlistBuddy -c 'Add :WKBackgroundModes:1 string location' "$WPL" >/dev/null
+verify_watch_plist "$WPL" >/dev/null 2>&1
+check 'WKBackgroundModes con un valore non documentato: fallisce' '1' "$?"
+rm -rf "$WP"
+
+# La stessa guardia deve valere sul pacchetto, cioè su entrambi i percorsi di
+# deploy: prima girava solo in deploy_adhoc.sh, dove il difetto non si vede.
+B5=$(mktemp -d); fake_bundle "$B5" 7 7 location
+/usr/libexec/PlistBuddy -c 'Add :WKBackgroundModes array' \
+  -c 'Add :WKBackgroundModes:0 string location' \
+  "$B5/Payload/Runner.app/Watch/KiteWatch.app/Info.plist" >/dev/null
+verify_bundle_plists "$B5/Payload/Runner.app" >/dev/null 2>&1
+check 'WKBackgroundModes non documentato dentro l'"'"'IPA: fallisce' '1' "$?"
+
 echo 'verify_bundle_entitlements'
 verify_bundle_entitlements "$B1/Payload/Runner.app" >/dev/null 2>&1
 check 'bundle non firmato: fallisce invece di passare in silenzio' '1' "$?"
-rm -rf "$B1" "$B2" "$B3" "$B4"
+rm -rf "$B1" "$B2" "$B3" "$B4" "$B5"
 
 printf '\n%s passati, %s falliti\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

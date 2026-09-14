@@ -246,9 +246,9 @@ else
 fi
 
 # ------------------------------------------------------- verifica dell'IPA
-# Le tre guardie (watch app dentro l'IPA, background mode del watch,
-# versioni allineate) e le entitlements vivono in deploy_lib.sh: identiche
-# qui e in scripts/deploy_testflight.sh.
+# Le guardie (watch app dentro l'IPA, Info.plist del watch conforme — incluso
+# WKBackgroundModes, N118 — versioni allineate) e le entitlements vivono in
+# deploy_lib.sh: identiche qui e in scripts/deploy_testflight.sh.
 say "Verifica del pacchetto"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -256,16 +256,9 @@ unzip -q "$IPA_PATH" -d "$WORK"
 APP="$WORK/Payload/Runner.app"
 
 BUNDLE_V=$(verify_bundle_plists "$APP") || die "Verifica del pacchetto fallita (motivo qui sopra)"
-ok "watch app presente, background mode location, versioni allineate: $BUNDLE_V"
+ok "watch app presente, background modes conformi, versioni allineate: $BUNDLE_V"
 verify_bundle_entitlements "$APP" || die "Verifica delle entitlements fallita (motivo qui sopra)"
 ok "entitlements: applesignin + healthkit (host), healthkit (watch)"
-
-# In più, sul solo Info.plist del watch: WKBackgroundModes con soli valori
-# documentati da Apple (N118). Non è nella libreria perché non riguarda il
-# pacchetto ma quella chiave sola, ed è invocabile anche sul sorgente.
-"$ROOT/tool/check_watch_plist.sh" "$APP/Watch/KiteWatch.app/Info.plist" \
-  || die "Info.plist del watch non conforme (vedi sopra)"
-ok "background modes del watch verificati"
 
 if ! $DO_UPLOAD; then
   # La IPA appena prodotta porta CFBundleVersion = NEW_BUILD. Se pubspec

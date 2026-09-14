@@ -76,7 +76,13 @@ grep -q 'ITSAppUsesNonExemptEncryption' ios/Runner/Info.plist \
 
 # La chiave serve anche con --validate-only: altool la richiede per
 # entrambe le operazioni.
-load_deploy_env || die "Config di deploy non trovata in $(deploy_env_path)"
+# Solo le tre chiavi che servono qui: load_deploy_env senza argomenti
+# caricherebbe tutto il file credenziali (IPA_STORE_PASSWORD compresa) nella
+# shell per i venti minuti della build, e con `set -euo pipefail` e le
+# readonly di cui sopra una chiave omonima farebbe abortire lo script o
+# sovrascriverebbe DO_UPLOAD/DO_COMMIT.
+load_deploy_env ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH \
+  || die "Config di deploy non trovata in $(deploy_env_path)"
 [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" ]] \
   || die "ASC_KEY_ID / ASC_ISSUER_ID mancanti in $(deploy_env_path).
    Si creano su App Store Connect → Users and Access → Integrations → App Store Connect API."
@@ -111,7 +117,7 @@ unzip -q "$IPA_PATH" -d "$WORK"
 APP="$WORK/Payload/Runner.app"
 
 BUNDLE_V=$(verify_bundle_plists "$APP") || die "Verifica del pacchetto fallita (motivo qui sopra)"
-ok "watch app presente, background mode location, versioni allineate: $BUNDLE_V"
+ok "watch app presente, background modes conformi, versioni allineate: $BUNDLE_V"
 verify_bundle_entitlements "$APP" || die "Verifica delle entitlements fallita (motivo qui sopra)"
 ok "entitlements: applesignin + healthkit (host), healthkit (watch)"
 
