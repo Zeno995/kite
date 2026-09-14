@@ -12,6 +12,23 @@
 // abbonamento non ancora noto risponde 503 e non 200: è quasi sempre la
 // corsa fra la notifica SUBSCRIBED e la chiamata del client a
 // `verify_purchase`, e al tentativo successivo la riga esisterà.
+//
+// ORDINE DI DEPLOY — vincolo duro, in entrambe le direzioni.
+// Questa function chiama `public.upsert_entitlement` con **undici** argomenti:
+// i dieci di E10.11 più `p_preserve_revoked`, aggiunto dalla migration
+// `20260916090000_entitlement_revocation_sticky.sql` (che fa `drop` + `create`,
+// quindi sul DB esiste una sola firma, quella a undici).
+//   1. Non deployare questa function su un database che non ha quella
+//      migration: PostgREST non risolverebbe l'RPC (PGRST202) e OGNI notifica
+//      diventerebbe `500 server`. Per Apple è un retry, quindi non si perde
+//      nulla per tre giorni — ma dopo l'ultimo tentativo la notifica è persa e
+//      l'entitlement resta indietro per sempre.
+//   2. Non tornare indietro con la migration lasciando su questa function: è
+//      lo stesso guasto visto dall'altro lato. Un rollback dello schema
+//      richiede il rollback contestuale della function (o almeno il ripristino
+//      dell'overload a dieci argomenti).
+// `tool/app_store_notifications_preflight.sh` verifica proprio questa firma —
+// va lanciato prima di ogni deploy, e il suo esito è la condizione del deploy.
 import { createClient } from '@supabase/supabase-js';
 import { Buffer } from 'node:buffer';
 import {
@@ -118,8 +135,14 @@ Deno.serve(async (req: Request) => {
   try {
     payload = await verifier.verifyAndDecodeNotification(signedPayload);
   } catch (e) {
+    // `String(e)` su una VerificationException dà solo "Error": il motivo vero
+    // sta in `status` (VerificationStatus), l'unico campo che distingue una
+    // firma falsa da un bundle id sbagliato o da un OCSP Apple irraggiungibile.
+    // È il log che si legge quando il *Request a Test Notification* di App
+    // Store Connect non va a buon fine; stessa forma di `verify_purchase`.
     console.error('app_store_notifications: notifica rifiutata', {
       environment,
+      status: (e as { status?: unknown } | null)?.status,
       error: String(e),
     });
     return jsonResponse({ error: 'invalid_signature' }, 401);
@@ -157,6 +180,7 @@ Deno.serve(async (req: Request) => {
   } catch (e) {
     console.error('app_store_notifications: payload interno rifiutato', {
       notificationType: envelope.notificationType,
+      status: (e as { status?: unknown } | null)?.status,
       error: String(e),
     });
     return jsonResponse({ error: 'invalid_signature' }, 401);

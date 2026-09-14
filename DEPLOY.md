@@ -328,3 +328,90 @@ ciò che impedisce a due richieste identiche simultanee di pagare due volte lo
 stesso insight. Fanno parte dei controlli del preflight, quindi se una
 migration coach venisse dimenticata su un altro ambiente lo script se ne
 accorge prima del deploy, non dopo.
+
+### `app_store_notifications` — la migration prima della function, sempre
+
+Endpoint delle App Store Server Notifications V2 (E10.13): è ciò che tiene
+aggiornato `public.entitlements` dopo l'acquisto — rinnovo, disdetta, scadenza,
+rimborso, revoca, cambio piano, grace period. Senza, `has_premium()` resta
+fermo alla prima transazione.
+
+**Vincolo d'ordine, duro, in entrambe le direzioni.** La function chiama
+`public.upsert_entitlement` con **undici** argomenti: i dieci di E10.11 più
+`p_preserve_revoked`, aggiunto da
+`supabase/migrations/20260916090000_entitlement_revocation_sticky.sql`. Quella
+migration fa `drop` + `create`, quindi sul database esiste **una sola firma**,
+quella a undici.
+
+- **Mai la function prima della migration.** PostgREST non risolverebbe l'RPC
+  (`PGRST202`) e **ogni** notifica Apple diventerebbe `500 server`. Per Apple un
+  5xx è un retry — cinque tentativi in tre giorni — dopodiché la notifica è
+  persa: un rimborso non toglierebbe mai il premium, un rinnovo non
+  arriverebbe mai in tabella.
+- **Mai un rollback della migration senza il rollback contestuale della
+  function.** È lo stesso guasto visto dall'altro lato. Se serve tornare
+  indietro sullo schema, si torna indietro anche sulla function (o si
+  ripristina l'overload a dieci argomenti *prima* di toccare la migration).
+
+Oggi lo stato è: **migration applicata sul DB live, function non ancora
+deployata** — cioè la direzione sicura delle due.
+
+Il vincolo non è solo scritto qui: è un comando.
+
+```bash
+tool/app_store_notifications_preflight.sh
+```
+
+Controlla la tabella di log `app_store_notifications` e `entitlements` con RLS
+attiva, le tre funzioni SQL consumate (`claim_app_store_notification`,
+`mark_app_store_notification_applied`, `entitlement_owner`) con `EXECUTE` per
+`service_role`, **la firma a undici argomenti di `upsert_entitlement`** e i due
+secret del progetto. Esce diverso da zero elencando ciò che manca.
+
+**Prerequisito: i due secret.** `APP_STORE_BUNDLE_ID` è il bundle id dell'app;
+`APP_STORE_APP_APPLE_ID` è l'**id numerico** che App Store Connect assegna alla
+scheda dell'app — non esiste finché la scheda non è stata creata. Senza il
+primo la function risponde 500 a tutto; senza il secondo risponde 500 a tutto
+ciò che arriva da Production, perché `SignedDataVerifier` lo pretende in quel
+ramo.
+
+Runbook completo, nell'ordine:
+
+```bash
+# 1. secret (APP_STORE_APP_APPLE_ID si legge su App Store Connect)
+supabase secrets set APP_STORE_BUNDLE_ID=com.enzocorsiero.kite \
+  APP_STORE_APP_APPLE_ID=<id numerico> --project-ref "$SUPABASE_PROJECT_REF"
+
+# 2. preflight verde = migration già su DB e secret a posto
+tool/app_store_notifications_preflight.sh
+
+# 3. deploy
+supabase functions deploy app_store_notifications --project-ref "$SUPABASE_PROJECT_REF"
+
+# 4. il contratto di sicurezza: un POST non firmato da Apple deve fare 401
+curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+  "$SUPABASE_URL/functions/v1/app_store_notifications" \
+  -H 'Content-Type: application/json' \
+  -d '{"signedPayload":"aaaa.bbbb.cccc-non-firmato-da-apple"}'
+```
+
+Il punto 4 deve stampare **401**. Se stampasse `200`, la firma non verrebbe
+verificata e chiunque potrebbe regalarsi il premium con un POST. Se stampasse
+`500`, manca un secret (il log della function dice quale) — e in quello stato
+non si passa al punto 5.
+
+5. App Store Connect → *App → General → App Information → App Store Server
+   Notifications*: **Version 2**, e lo stesso indirizzo
+   `https://<SUPABASE_PROJECT_REF>.supabase.co/functions/v1/app_store_notifications`
+   sia in *Production Server URL* sia in *Sandbox Server URL*. Poi *Request a
+   Test Notification*: nel log della function deve comparire
+   `notificationType=TEST` e la risposta deve essere `200 {"status":"ignored"}`.
+
+Se il test fallisce, la riga di log da leggere è
+`app_store_notifications: notifica rifiutata`: il campo `status` è il
+`VerificationStatus` della libreria Apple ed è l'unico che distingue una firma
+non valida da un bundle id sbagliato o da un OCSP Apple irraggiungibile.
+
+`verify_jwt = false` in `supabase/config.toml` è voluto e non va cambiato: a
+chiamare è Apple, che non ha alcun JWT Supabase. L'autenticità viene dalla
+firma del payload, verificata contro le root CA Apple.
