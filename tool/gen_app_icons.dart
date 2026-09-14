@@ -110,5 +110,43 @@ void main() {
     );
   });
 
+  stdout.writeln('iOS LaunchImage (marchio ritagliato, fondo dal colorset)');
+  const String launchDir = 'ios/Runner/Assets.xcassets/LaunchImage.imageset';
+  final List<Map<String, dynamic>> launchEntries = <Map<String, dynamic>>[];
+  for (final int scale in <int>[1, 2, 3]) {
+    final String suffix = scale == 1 ? '' : '@${scale}x';
+    // Chiaro: amber scuro (signal light) — leggibile su #F2F5F4.
+    _write('$launchDir/LaunchImage$suffix.png',
+        kiteMarkPngBytes(size: 96 * scale, fg: kSignalLight));
+    launchEntries.add(<String, dynamic>{
+      'idiom': 'universal',
+      'filename': 'LaunchImage$suffix.png',
+      'scale': '${scale}x',
+    });
+    // Scuro: signal amber, lo stesso della UI.
+    _write('$launchDir/LaunchImage-Dark$suffix.png',
+        kiteMarkPngBytes(size: 96 * scale, fg: kSignalDark));
+    launchEntries.add(<String, dynamic>{
+      'idiom': 'universal',
+      'appearances': <Map<String, String>>[
+        <String, String>{'appearance': 'luminosity', 'value': 'dark'},
+      ],
+      'filename': 'LaunchImage-Dark$suffix.png',
+      'scale': '${scale}x',
+    });
+  }
+  _write(
+    '$launchDir/Contents.json',
+    utf8.encode('${const JsonEncoder.withIndent('  ').convert(<String, dynamic>{
+          'images': launchEntries,
+          'info': <String, dynamic>{'version': 1, 'author': 'kite'},
+        })}\n'),
+  );
+  final File launchReadme = File('$launchDir/README.md');
+  if (launchReadme.existsSync()) {
+    launchReadme.deleteSync();
+    stdout.writeln('  rimosso (residuo del template): ${launchReadme.path}');
+  }
+
   stdout.writeln('Fatto.');
 }

@@ -182,4 +182,42 @@ void main() {
       expect(colors, contains('#0B0F12'));
     });
   });
+
+  group('LaunchImage (N135)', () {
+    const String dir = 'ios/Runner/Assets.xcassets/LaunchImage.imageset';
+    final Map<String, dynamic> contents =
+        jsonDecode(File('$dir/Contents.json').readAsStringSync())
+            as Map<String, dynamic>;
+    final List<dynamic> images = contents['images'] as List<dynamic>;
+
+    test('sei voci: tre scale × due apparenze', () {
+      expect(images, hasLength(6));
+      final int dark = images
+          .where((dynamic e) =>
+              ((e as Map<String, dynamic>)['appearances'] as List<dynamic>?) != null)
+          .length;
+      expect(dark, 3);
+    });
+
+    test('ogni file esiste, ha il canale alpha e la taglia della sua scala', () {
+      for (final dynamic entry in images) {
+        final Map<String, dynamic> e = entry as Map<String, dynamic>;
+        final String filename = e['filename'] as String;
+        final int scale = int.parse((e['scale'] as String).replaceAll('x', ''));
+        final img.Image image = _decode('$dir/$filename');
+        expect(image.width, 96 * scale, reason: filename);
+        expect(image.numChannels, 4, reason: '$filename: il marchio è ritagliato');
+        expect(image.getPixel(0, 0).a.round(), 0, reason: filename);
+      }
+    });
+
+    test('non sono più i placeholder 1×1 da 68 byte', () {
+      for (final dynamic entry in images) {
+        final String filename =
+            (entry as Map<String, dynamic>)['filename'] as String;
+        expect(File('$dir/$filename').lengthSync(), greaterThan(200),
+            reason: filename);
+      }
+    });
+  });
 }
