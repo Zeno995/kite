@@ -18,4 +18,5 @@ exclude:
   - design
   - notes
   - ops
+  - store
   - superpowers

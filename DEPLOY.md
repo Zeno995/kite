@@ -474,3 +474,7 @@ Serve nel file credenziali: `ASC_KEY_ID`, `ASC_ISSUER_ID`, più il `.p8` in
 `~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8` (scaricabile una sola
 volta). Il record dell'app su App Store Connect deve esistere prima del
 primo upload.
+
+Il materiale di submission (scheda IT/EN, review notes, piano screenshot,
+checklist) vive in `docs/store/`. La checklist è l'ultima cosa da
+percorrere prima di *Add for Review*.
