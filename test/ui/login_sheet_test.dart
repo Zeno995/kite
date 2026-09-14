@@ -332,6 +332,40 @@ void main() {
       // un secondo tap sul bottone Apple, che resta nel foglio.
       expect(find.byType(SnackBarAction), findsNothing);
     });
+
+    testWidgets(
+      'fix round 1: Apple non disponibile → SnackBar loginAppleUnavailable '
+      '(stessa costruzione di _showRetry, solo il messaggio cambia)',
+      (tester) async {
+        final AuthRepository repo = AuthRepository.withAuthClient(
+          _FakeAuthClient(),
+          getAppleCredential: ({required String nonce}) async =>
+              throw const AppleSignInUnavailableException('no provider'),
+        );
+
+        await tester.pumpWidget(
+          _harness(
+            overrides: [
+              preferencesProvider.overrideWithValue(returning),
+              authRepositoryProvider.overrideWithValue(repo),
+            ],
+            onResult: (_) {},
+          ),
+        );
+
+        await tester.tap(find.text('trigger'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(SignInWithAppleButton));
+        await tester.pumpAndSettle();
+
+        final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+        expect(find.text(l10n.loginAppleUnavailable), findsOneWidget);
+        expect(find.text(l10n.loginRetryMessage), findsNothing);
+        // A92: non è transitorio, quindi niente azione RIPROVA — come per
+        // l'altro ramo, la SnackBar è sola copy.
+        expect(find.byType(SnackBarAction), findsNothing);
+      },
+    );
   });
 
   group('LoginSheet — A55/A95/A96', () {

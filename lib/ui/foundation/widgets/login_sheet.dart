@@ -94,17 +94,7 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
         stackTrace: st,
       );
       if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(
-                AppLocalizations.of(context).loginAppleUnavailable,
-                style: KiteText.note(color: context.kiteColors.textPrimary),
-              ),
-              backgroundColor: context.kiteColors.bgRaised,
-            ),
-          );
+        _showSnackBar(AppLocalizations.of(context).loginAppleUnavailable);
       }
     } catch (e, st) {
       // Covers AuthException (Supabase-side rejection) and
@@ -121,15 +111,24 @@ class _LoginSheetState extends ConsumerState<LoginSheet> {
   /// Scaffold sottostante) sopravviverebbe alla chiusura del foglio e
   /// finirebbe in un `setState` su uno State smontato (A95/A96).
   void _showRetry() {
+    // `mounted` prima di toccare il context: `AppLocalizations.of` fa un
+    // lookup di InheritedWidget, illegale su uno State smontato (A95/A96).
+    if (!mounted) return;
+    _showSnackBar(AppLocalizations.of(context).loginRetryMessage);
+  }
+
+  /// Unico punto in cui il foglio costruisce una SnackBar: stessa struttura
+  /// (clear + show, `KiteText.note` su `bgRaised`) per il fallimento
+  /// riprovabile e per Apple non disponibile — cambia solo il messaggio.
+  void _showSnackBar(String message) {
     if (!mounted) return;
     final KiteColors colors = context.kiteColors;
-    final AppLocalizations l10n = AppLocalizations.of(context);
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(
         SnackBar(
           content: Text(
-            l10n.loginRetryMessage,
+            message,
             style: KiteText.note(color: colors.textPrimary),
           ),
           backgroundColor: colors.bgRaised,
