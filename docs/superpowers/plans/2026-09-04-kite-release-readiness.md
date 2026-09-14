@@ -283,21 +283,22 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 
 ### E10 — Fase 3 premium: Coach AI, paywall StoreKit, trend, spot intelligence, alert vento  ·  [`E10-premium.md`](2026-09-04-kite-release-readiness/E10-premium.md)
 
-- [ ] E10.1 — Schema Coach — cache insight, quota giornaliera, consenso esplicito (chiude: N94)
-- [ ] E10.2 — Edge Function `coach` — proxy DeepSeek con prompt pseudonimizzato, cache e quota **[UTENTE]** (chiude: N40)
-- [ ] E10.3 — Consenso esplicito al Coach + strato dati client (disclosure DeepSeek/Cina) (chiude: N253)
-- [ ] E10.10 — `in_app_purchase` (StoreKit 2), contratto `IapStore` e catalogo prodotti (chiude: —)
-- [ ] E10.11 — schema `entitlements` — fonte di verità server del premium **[UTENTE]** (chiude: N95)
-- [ ] E10.12 — Edge Function `verify_purchase` — verifica della firma JWS StoreKit 2 **[UTENTE]** (chiude: —)
-- [ ] E10.4 — Coach reale — insight dal backend, stati onesti, badge PRO solo con entitlement (chiude: N175)
-- [ ] E10.5 — Trend avanzati dentro History — metriche, medie mobili, breakdown per spot, timeline dei PB (chiude: N50)
-- [ ] E10.6 — Spot intelligence — RPC `spot_stats`/`spot_sessions_today` con soglia di privacy, sezione premium su Spot (chiude: N51)
-- [ ] E10.7 — Infrastruttura notifiche — capability APNs, token dispositivo, outbox e Edge Function `push` **[UTENTE]** (chiude: N47)
-- [ ] E10.8 — Alert vento — soglia per spot, job orario e consegna push **[UTENTE]** (chiude: N49)
-- [ ] E10.9 — Gruppi spot — decisione di rinvio documentata e UI allineata a ciò che esiste (chiude: N52)
-- [ ] E10.13 — App Store Server Notifications V2 — rinnovi, scadenze, rimborsi e grace period sull'entitlement **[UTENTE]** (chiude: —)
-- [ ] E10.14 — client IAP — acquisto, ripristino acquisti, verifica server e `premiumEntitlementProvider` **[UTENTE]** (chiude: —)
-- [ ] E10.15 — paywall reale — prezzi dallo store, ripristino acquisti, link legali, niente ANTEPRIMA **[UTENTE]** (chiude: N128)
+- [x] E10.1 — Schema Coach — cache insight, quota giornaliera, consenso esplicito (chiude: N94) · d8237e7
+- [x] E10.2 — Edge Function `coach` — proxy DeepSeek con prompt pseudonimizzato, cache e quota **[UTENTE]** (chiude: N40) · 40d12d2
+- [x] E10.3 — Consenso esplicito al Coach + strato dati client (disclosure DeepSeek/Cina) (chiude: N253) · cde5bff
+- [x] E10.10 — `in_app_purchase` (StoreKit 2), contratto `IapStore` e catalogo prodotti (chiude: —) · 30e72b2
+- [x] E10.11 — schema `entitlements` — fonte di verità server del premium **[UTENTE]** (chiude: N95) · 7fea327
+- [x] E10.12 — Edge Function `verify_purchase` — verifica della firma JWS StoreKit 2 **[UTENTE]** (chiude: —) · 64002cd
+- [x] E10.4 — · 439e58f Coach reale — insight dal backend, stati onesti, badge PRO solo con entitlement (chiude: N175)
+- [x] E10.5 — Trend avanzati dentro History — metriche, medie mobili, breakdown per spot, timeline dei PB (chiude: N50) · 122f956
+- [x] E10.6 — Spot intelligence — RPC `spot_stats`/`spot_sessions_today` con soglia di privacy, sezione premium su Spot (chiude: N51) · ea2a199
+- [x] E10.7 — Infrastruttura notifiche — capability APNs, token dispositivo, outbox e Edge Function `push` **[UTENTE]** (chiude: N47) · 46a724f
+- [x] E10.8 — Alert vento — soglia per spot, job orario e consegna push **[UTENTE]** (chiude: N49) · 8b91070
+- [x] E10.9 — Gruppi spot — decisione di rinvio documentata e UI allineata a ciò che esiste (chiude: N52) · 1d0c8e9
+- [x] E10.0-infra — · f3a9da1
+- [x] E10.13 — App Store Server Notifications V2 — rinnovi, scadenze, rimborzi e grace period sull'entitlement **[UTENTE]** (chiude: —) · 9c0df61
+- [x] E10.14 — client IAP — acquisto, ripristino acquisti, verifica server e `premiumEntitlementProvider` **[UTENTE]** (chiude: —) · 07706f2
+- [x] E10.15 — paywall reale — prezzi dallo store, ripristino acquisti, link legali, niente ANTEPRIMA **[UTENTE]** (chiude: N128) · 2146e64
 
 ### E11 — Release engineering e preparazione App Store  ·  [`E11-release.md`](2026-09-04-kite-release-readiness/E11-release.md)
 
