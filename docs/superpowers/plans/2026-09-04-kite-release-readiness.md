@@ -324,6 +324,6 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 
 ### E13 — Protocollo di field test (Watch Ultra) e prerequisiti utente  ·  [`E13-field-test.md`](2026-09-04-kite-release-readiness/E13-field-test.md)
 
-- [ ] E13.1 — Elenco dei prerequisiti utente (`docs/notes/prerequisiti-utente.md`) + checker di copertura (chiude: N130, C2, A76, N33, N212, N136, N93, N140, N237, N128)
+- [x] E13.1 — Elenco dei prerequisiti utente (`docs/notes/prerequisiti-utente.md`) + checker di copertura (chiude: N130, C2, A76, N33, N212, N136, N93, N140, N237, N128) · aa254e4
 - [ ] E13.2 — Protocollo di field test — scenari watch F1-F8 + checker della struttura (chiude: A5, A6, A29, A30, A32, A87, N36, N151, N152, N154, N155, N156, N157, N167, N168, N169, N177, N230, N231, N232, N268, N317)
 - [ ] E13.3 — Scenari account, backend e premium F9-F14 (chiude: N130, N143, A12, N141, N142, N100, N93, N140, N237, A82, A18, A33, N128, C0)
