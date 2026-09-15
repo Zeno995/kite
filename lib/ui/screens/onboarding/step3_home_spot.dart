@@ -13,8 +13,6 @@
 /// che l'ha prodotta e decade appena l'utente ricomincia a digitare (A69).
 library;
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -26,6 +24,7 @@ import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/spot_search_status.dart';
 import 'onboarding_common.dart';
 
@@ -57,30 +56,17 @@ class HomeSpotStep extends ConsumerStatefulWidget {
 }
 
 class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
-  final TextEditingController _controller = TextEditingController();
-  Timer? _debounce;
-
-  /// The debounced query — only this (never the raw controller text) drives
+  /// The debounced query — only this (never the raw field text) drives
   /// [spotSearchProvider], so a fast typist never fires a request per
-  /// keystroke.
+  /// keystroke. Il debounce vive in [SpotSearchField], condiviso con la
+  /// sheet: qui arriva solo la query già ripulita.
   String _query = '';
 
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _onChanged(String value) {
-    // A69 — la selezione decade *subito*, prima del debounce: fra il tasto
-    // premuto e i nuovi risultati la CTA non deve mai promettere di salvare
-    // uno spot che non è più a schermo.
+  /// A69 — la selezione decade *subito*, prima del debounce: fra il tasto
+  /// premuto e i nuovi risultati la CTA non deve mai promettere di salvare
+  /// uno spot che non è più a schermo.
+  void _onTyping() {
     if (widget.selectedSpotId != null) widget.onSelect(null);
-    _debounce?.cancel();
-    _debounce = Timer(kSpotSearchDebounce, () {
-      if (mounted) setState(() => _query = value.trim());
-    });
   }
 
   @override
@@ -128,7 +114,16 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
             style: onboardingBody(color: widget.colors.textMuted),
           ),
           const SizedBox(height: KiteSpacing.s6),
-          _SearchField(colors: widget.colors, controller: _controller, onChanged: _onChanged),
+          // Stesso campo della sheet (E4.17): il confine e il placeholder
+          // restano le tinte storiche dell'onboarding — deduplicare non
+          // doveva cambiare a vista lo step.
+          SpotSearchField(
+            colors: widget.colors,
+            borderColor: widget.colors.hairline,
+            placeholderColor: widget.colors.textTertiary,
+            onTyping: _onTyping,
+            onQueryChanged: (String query) => setState(() => _query = query),
+          ),
           const SizedBox(height: KiteSpacing.s6 - 2),
           if (statusMessage.isNotEmpty)
             Text(
@@ -167,54 +162,6 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
         // Senza uno spot visibile la CTA prosegue *scartando* (onSkip azzera
         // la selezione nel parent), non salva silenziosamente.
         onPressed: canSetHome ? widget.onContinue : widget.onSkip,
-      ),
-    );
-  }
-}
-
-class _SearchField extends StatelessWidget {
-  const _SearchField({required this.colors, required this.controller, required this.onChanged});
-
-  final KiteColors colors;
-  final TextEditingController controller;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.hairline),
-        borderRadius: BorderRadius.circular(KiteRadii.r2),
-      ),
-      child: Row(
-        children: [
-          KiteIcon.search(color: colors.textTertiary, size: 18),
-          const SizedBox(width: KiteSpacing.s3),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              onChanged: onChanged,
-              style: TextStyle(
-                fontFamily: 'Archivo',
-                fontWeight: FontWeight.w400,
-                fontSize: 13.5,
-                color: colors.textPrimary,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                hintText: AppLocalizations.of(context).spotSearchHint,
-                hintStyle: TextStyle(
-                  fontFamily: 'Archivo',
-                  fontWeight: FontWeight.w400,
-                  fontSize: 13.5,
-                  color: colors.textTertiary,
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

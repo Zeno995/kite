@@ -1,7 +1,12 @@
-/// Sheet di ricerca spot — stessa ricerca debounced di
-/// `onboarding/step3_home_spot.dart`, estratta perché ora la usano anche
-/// Profilo (riga "Home spot") e Home (CTA "Set your home spot"), oltre alla
-/// Leaderboard.
+/// Sheet di ricerca spot — la usano Profilo (riga "Home spot"), Home (CTA
+/// "Set your home spot") e Leaderboard.
+///
+/// Qui vive anche [SpotSearchField], il campo di ricerca condiviso con
+/// l'onboarding step 3 (`onboarding/step3_home_spot.dart`): la sheet è nata
+/// copiando quel campo e la copia è divergita subito (E4.17). Con la scala
+/// di stato in `spot_search_status.dart`, di duplicato non resta che la riga
+/// risultato, che sulle due superfici è deliberatamente diversa — card
+/// selezionabile nell'onboarding, riga da 48 pt che chiude la sheet qui.
 library;
 
 import 'dart:async';
@@ -48,23 +53,9 @@ class SpotPickerSheet extends ConsumerStatefulWidget {
 }
 
 class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
-  final TextEditingController _controller = TextEditingController();
-  Timer? _debounce;
+  /// Il campo (e con lui il debounce) è [SpotSearchField]: qui resta solo la
+  /// query già ripulita, che è l'unica cosa di cui la sheet ha bisogno.
   String _query = '';
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _onChanged(String value) {
-    _debounce?.cancel();
-    _debounce = Timer(kSpotSearchDebounce, () {
-      if (mounted) setState(() => _query = value.trim());
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -103,41 +94,12 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
               style: KiteText.titleSm(color: colors.textPrimary),
             ),
             const SizedBox(height: KiteSpacing.s4),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
-                // Campo di ricerca: confine di controllo (WCAG 1.4.11, ≥3:1).
-                border: Border.all(color: colors.hairlineStrong),
-                borderRadius: BorderRadius.circular(KiteRadii.r2),
-              ),
-              child: Row(
-                children: [
-                  KiteIcon.search(color: colors.textMuted, size: 18),
-                  const SizedBox(width: KiteSpacing.s3),
-                  Expanded(
-                    child: TextField(
-                      controller: _controller,
-                      autofocus: true,
-                      onChanged: _onChanged,
-                      style: TextStyle(
-                        fontFamily: 'Archivo',
-                        fontSize: 13.5,
-                        color: colors.textPrimary,
-                      ),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        border: InputBorder.none,
-                        hintText: l10n.spotSearchHint,
-                        hintStyle: TextStyle(
-                          fontFamily: 'Archivo',
-                          fontSize: 13.5,
-                          color: colors.textMuted,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            // Campo di ricerca: confine di controllo a `hairlineStrong`
+            // (WCAG 1.4.11, ≥3:1) — il default di [SpotSearchField].
+            SpotSearchField(
+              colors: colors,
+              autofocus: true,
+              onQueryChanged: (String query) => setState(() => _query = query),
             ),
             const SizedBox(height: KiteSpacing.s4),
             if (statusMessage.isNotEmpty) ...[
@@ -214,6 +176,107 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Campo di ricerca spot — uno solo in tutta l'app: lo montano questa sheet
+/// (Profilo, Home, Leaderboard) e l'onboarding step 3, che fino a E4.17 ne
+/// teneva una copia privata (`_SearchField`) con il proprio `Timer`. Il
+/// debounce vive qui insieme al campo: chi lo monta riceve la query già
+/// ripulita, mai una battuta, e nessuno può più sbagliarne la pausa da una
+/// parte sola.
+class SpotSearchField extends StatefulWidget {
+  const SpotSearchField({
+    super.key,
+    required this.colors,
+    required this.onQueryChanged,
+    this.onTyping,
+    this.autofocus = false,
+    this.borderColor,
+    this.placeholderColor,
+  });
+
+  final KiteColors colors;
+
+  /// La query trimmata, emessa una volta per pausa di [kSpotSearchDebounce].
+  final ValueChanged<String> onQueryChanged;
+
+  /// Ogni battuta, *prima* del debounce: l'onboarding ci fa decadere la
+  /// selezione corrente (A69) nell'istante in cui la query cambia, senza
+  /// aspettare i nuovi risultati.
+  final VoidCallback? onTyping;
+
+  final bool autofocus;
+
+  /// Confine del campo. Default [KiteColors.hairlineStrong]: è un controllo
+  /// interattivo (WCAG 1.4.11, ≥3:1). L'onboarding passa
+  /// [KiteColors.hairline] — la tinta che aveva prima — perché E4.17 è un
+  /// refactor e non deve cambiare a vista lo step.
+  final Color? borderColor;
+
+  /// Icona e placeholder. Default [KiteColors.textMuted]; l'onboarding passa
+  /// [KiteColors.textTertiary], stesso motivo.
+  final Color? placeholderColor;
+
+  @override
+  State<SpotSearchField> createState() => _SpotSearchFieldState();
+}
+
+class _SpotSearchFieldState extends State<SpotSearchField> {
+  final TextEditingController _controller = TextEditingController();
+  Timer? _debounce;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String value) {
+    widget.onTyping?.call();
+    _debounce?.cancel();
+    _debounce = Timer(kSpotSearchDebounce, () {
+      if (mounted) widget.onQueryChanged(value.trim());
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final KiteColors colors = widget.colors;
+    final Color placeholder = widget.placeholderColor ?? colors.textMuted;
+    const TextStyle fieldText = TextStyle(
+      fontFamily: 'Archivo',
+      fontWeight: FontWeight.w400,
+      fontSize: 13.5,
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        border: Border.all(color: widget.borderColor ?? colors.hairlineStrong),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+      ),
+      child: Row(
+        children: [
+          KiteIcon.search(color: placeholder, size: 18),
+          const SizedBox(width: KiteSpacing.s3),
+          Expanded(
+            child: TextField(
+              controller: _controller,
+              autofocus: widget.autofocus,
+              onChanged: _onChanged,
+              style: fieldText.copyWith(color: colors.textPrimary),
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                hintText: AppLocalizations.of(context).spotSearchHint,
+                hintStyle: fieldText.copyWith(color: placeholder),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
