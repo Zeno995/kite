@@ -46,3 +46,7 @@ NW
 NNW
 # Attribuzione ODbL richiesta da OpenStreetMap: va riprodotta verbatim.
 Spot data © OpenStreetMap contributors (ODbL)
+MIN
+# Codici locale dello switch lingua: valori di protocollo, non copy.
+it
+en
