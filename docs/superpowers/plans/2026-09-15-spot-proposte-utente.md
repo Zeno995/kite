@@ -210,7 +210,7 @@ git commit -m "feat(db): colonne di visibilita' su spots (status, created_by, ki
 
 - [ ] **Step 1: Estendi il test pgTAP**
 
-In `supabase/tests/database/40_rls_spots_test.sql` cambia `select plan(6);` in `select plan(18);` e inserisci, **prima** di `select finish();`:
+In `supabase/tests/database/40_rls_spots_test.sql` cambia `select plan(6);` in `select plan(21);` (6 asserzioni del Task 1 + 15 aggiunte qui) e inserisci, **prima** di `select finish();`:
 
 ```sql
 -- ── Dati di scena ────────────────────────────────────────────────────
@@ -404,14 +404,20 @@ grant execute on function public.nearby_spots to authenticated, anon;
 -- security definer per poter leggere `created_by` in modo uniforme; i due
 -- predicati di visibilità sono ripetuti qui per lo stesso motivo di
 -- nearby_spots.
+-- `rejected_reason` fa parte del returns perché la spec §7.4 pretende che uno
+-- spot rifiutato mostri il motivo a chi l'ha proposto: senza il motivo in
+-- lista, l'utente lo ripropone identico la settimana dopo. Per la RLS, una
+-- riga non-public che arriva fin qui è per costruzione sua.
 create or replace function public.spots_search(p_q text, p_limit integer default 20)
 returns table (id uuid, name text, lat double precision, lon double precision,
-               country text, admin_area text, status text, match_rank integer)
+               country text, admin_area text, status text,
+               rejected_reason text, match_rank integer)
 language sql stable security definer set search_path = public as $$
   with q as (
     select lower(public.immutable_unaccent(btrim(p_q))) as needle
   )
   select s.id, s.name, s.lat, s.lon, s.country, s.admin_area, s.status,
+         s.rejected_reason,
          case
            when s.name_norm = q.needle then 0            -- esatto
            when s.name_norm like q.needle || '%' then 1  -- prefisso
@@ -652,7 +658,7 @@ Expected: tutte le colonne booleane a `t`. In particolare `un_solo_gruppo`, `mem
 
 - [ ] **Step 5: Verifica che `authenticated` non possa chiamarle**
 
-Aggiungi in `supabase/tests/database/40_rls_spots_test.sql` (porta il plan da 18 a 19), nella sezione dell'utente A:
+Aggiungi in `supabase/tests/database/40_rls_spots_test.sql` (porta il plan da 21 a 22), nella sezione dell'utente A:
 
 ```sql
 select throws_ok(
@@ -1229,7 +1235,7 @@ git commit -m "feat(tool): import OSM allargato a sport~kite, classificazione sc
 
 **Interfaces:**
 - Consumes: RPC `spots_search` (Task 2)
-- Produces: `SpotInfo.status` (`String`, default `'public'`), `SpotInfo.adminArea` (`String?`); `SpotApi.searchByName` che passa dalla RPC; `SpotInfo.isPending` (getter, `status == 'pending'`)
+- Produces: `SpotInfo.status` (`String`, default `'public'`), `SpotInfo.adminArea` (`String?`), `SpotInfo.rejectedReason` (`String?`); `SpotApi.searchByName` che passa dalla RPC; i getter `SpotInfo.isPending` (`status == 'pending'`) e `SpotInfo.isRejected` (`status == 'rejected'`)
 
 - [ ] **Step 1: Scrivi i test che falliscono**
 
@@ -1295,9 +1301,23 @@ Aggiungi in `test/data/spot_repository_test.dart`:
       final _FakeSpotApi api = _FakeSpotApi(searchRows: <Map<String, dynamic>>[
         {'id': 'a1b2c3d4-0000-4000-8000-000000000005', 'name': 'Mio Spot',
          'lat': 1.0, 'lon': 1.0, 'country': 'IT', 'admin_area': null,
-         'status': 'pending', 'match_rank': 0},
+         'status': 'pending', 'rejected_reason': null, 'match_rank': 0},
       ]);
-      expect((await SpotRepository(api).searchByName('mio')).single.isPending, isTrue);
+      final SpotInfo out = (await SpotRepository(api).searchByName('mio')).single;
+      expect(out.isPending, isTrue);
+      expect(out.isRejected, isFalse);
+    });
+
+    test('uno spot rifiutato porta con se il motivo', () async {
+      final _FakeSpotApi api = _FakeSpotApi(searchRows: <Map<String, dynamic>>[
+        {'id': 'a1b2c3d4-0000-4000-8000-000000000006', 'name': 'Mio Spot',
+         'lat': 1.0, 'lon': 1.0, 'country': 'IT', 'admin_area': null,
+         'status': 'rejected', 'rejected_reason': 'esiste gia come Talamone',
+         'match_rank': 0},
+      ]);
+      final SpotInfo out = (await SpotRepository(api).searchByName('mio')).single;
+      expect(out.isRejected, isTrue);
+      expect(out.rejectedReason, 'esiste gia come Talamone');
     });
   });
 ```
@@ -1323,6 +1343,11 @@ In `lib/domain/community_models.dart`, dentro `class SpotInfo`, aggiungi al cost
   /// distingue in lista due spot omonimi: `country` da solo mostrava `—` su
   /// 278 righe su 290.
   final String? adminArea;
+
+  /// Motivo del rifiuto (`spots.rejected_reason`), quando lo stato e'
+  /// `'rejected'`. La spec §7.4 lo pretende in lista: senza motivo l'utente
+  /// ripropone lo stesso spot identico la settimana dopo.
+  final String? rejectedReason;
 
   bool get isPending => status == 'pending';
   bool get isRejected => status == 'rejected';
@@ -1371,6 +1396,7 @@ E in `_parse`, sostituisci il calcolo di `cityRegion`:
       cityRegion: region,
       adminArea: adminArea,
       status: (row['status'] as String?) ?? 'public',
+      rejectedReason: row['rejected_reason'] as String?,
       isHomeSpot: homeSpotId != null && homeSpotId == id,
     );
   }
@@ -1379,7 +1405,7 @@ E in `_parse`, sostituisci il calcolo di `cityRegion`:
 Aggiungi `admin_area,status` a `_kSpotSelect` (serve a `fetchById` e `nearby`, che restano select dirette):
 
 ```dart
-const String _kSpotSelect = 'id,name,lat,lon,country,admin_area,status';
+const String _kSpotSelect = 'id,name,lat,lon,country,admin_area,status,rejected_reason';
 ```
 
 - [ ] **Step 5: Esegui i test**
@@ -1636,6 +1662,7 @@ class SpotProposalRepository {
     required double lat,
     required double lon,
     String? adminArea,
+    String? country,
   }) async {
     final String userId = _userId ??
         (throw StateError('propose richiede un utente autenticato'));
@@ -1647,7 +1674,11 @@ class SpotProposalRepository {
       'name': trimmed,
       'lat': lat,
       'lon': lon,
-      'country': 'IT',
+      // Non si hardcoda 'IT': lo spot di un utente straniero verrebbe
+      // etichettato italiano, e la policy non impone nulla su questa colonna.
+      // Arriva da Nominatim quando c'e', altrimenti resta null e lo valorizzo
+      // io in approvazione.
+      'country': country,
       'admin_area': adminArea,
       'source': 'community',
       'kind': 'spot',
@@ -1921,7 +1952,7 @@ Expected: FAIL — `propose_spot_sheet.dart` non esiste.
 
 Crea `lib/ui/screens/spot/propose_spot_sheet.dart`. Struttura obbligata:
 
-1. `showProposeSpotSheet(...)` — stesso `showModalBottomSheet` di `showSpotPickerSheet` (`bgRaised`, `isScrollControlled`, raggio `KiteRadii.r3`).
+1. `showProposeSpotSheet(...)` — stesso `showModalBottomSheet` di `showSpotPickerSheet` (`bgRaised`, `isScrollControlled`, raggio `KiteRadii.r3`). Titolo: `spotSessionUnknownTitle` quando arrivano `lat`/`lon` (percorso dalla sessione: il posto e' gia' noto, manca solo il nome), altrimenti `spotProposeTitle`.
 2. Stato interno a tre fasi:
    - `_Phase.where` — solo se `lat`/`lon` sono `null`: `SpotSearchField` che alimenta `geocodeSearchProvider`, lista dei `GeocodeResult`. Errore → `l10n.spotProposeGeocodeError`; lista vuota a caricamento finito → `l10n.spotProposeGeocodeEmpty`. **Mai confondere i due rami.**
    - `_Phase.duplicate` — chiama `candidatesNear`; se la lista non è vuota mostra `spotProposeDuplicateQuestion` per ciascun candidato con `KiteOutlineButton` `spotProposeDuplicateUse` che fa `Navigator.pop(candidato.info)`. Se è vuota passa dritta alla fase successiva.
@@ -2028,6 +2059,16 @@ Nella riga risultato, sotto `Text(spot.cityRegion.toUpperCase(), ...)`, aggiungi
                                       if (spot.isPending)
                                         Text(
                                           l10n.spotProposePendingBadge,
+                                          style: KiteText.note(color: colors.textTertiary),
+                                        ),
+                                      // Spec §7.4: il motivo del rifiuto va
+                                      // mostrato, altrimenti l'utente
+                                      // ripropone lo stesso spot.
+                                      if (spot.isRejected)
+                                        Text(
+                                          l10n.spotProposeRejectedBadge(
+                                            spot.rejectedReason ?? '—',
+                                          ),
                                           style: KiteText.note(color: colors.textTertiary),
                                         ),
 ```
