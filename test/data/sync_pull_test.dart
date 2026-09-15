@@ -369,22 +369,30 @@ void main() {
     expect([for (final SessionRow r in rows) r.id], ['s2']);
   });
 
-  test('un drain che completa DURANTE la fetch del pull non fa rientrare la sessione', () async {
-    // Il terzo termine del filtro, come per il gear: l'intero ciclo
-    // drain → DELETE → remove sta dentro la finestra della fetch, quindi
-    // nessuno dei due snapshot dell'outbox vede l'entry, ma la lista già in
-    // mano al pull è stale e contiene ancora la sessione.
+  test("l'INTERO ciclo enqueue → drain → remove dentro la finestra della fetch "
+      'non fa rientrare la sessione', () async {
+    // Il terzo termine del filtro, come per il gear (review finale round 1,
+    // rilievo 1: prima l'enqueue stava *fuori* dalla finestra, quindi il
+    // primo snapshot la vedeva e il test copriva il primo termine, non il
+    // terzo). Qui l'entry nasce e muore tutta dentro `onFetchOwnSessions`:
+    // quando il pull prende lo snapshot pre-ciclo non esiste ancora, quando
+    // prende quello post-pagina è già stata rimossa dal drain — eppure la
+    // lista, catturata dal server *prima* della DELETE, contiene ancora la
+    // sessione. Senza `_sessionsDeletedDuringPull` il pull la reinserisce e
+    // la cancellazione si annulla da sola.
     final FakeSyncApi api = FakeSyncApi()
       ..ownSessions.add(_ownSession(id: 's1', startedAt: DateTime.utc(2026, 8, 20, 10)));
-    await OutboxDao(db).enqueue(
-      kind: 'delete_session_remote',
-      refId: 's1',
-      now: DateTime.utc(2026, 9, 5, 12),
-      userId: 'me',
-    );
     final SyncService svc = service(api);
     api.onFetchOwnSessions = () async {
       api.onFetchOwnSessions = null;
+      // Niente delete accodata prima del pull: enqueue e drain stanno
+      // entrambi qui dentro, mentre la pagina è già stata catturata.
+      await OutboxDao(db).enqueue(
+        kind: 'delete_session_remote',
+        refId: 's1',
+        now: DateTime.utc(2026, 9, 5, 12),
+        userId: 'me',
+      );
       await svc.drainOnce();
       expect(api.deletedSessions, ['s1']);
       expect(await OutboxDao(db).refIdsOfKind('delete_session_remote'), isEmpty);
