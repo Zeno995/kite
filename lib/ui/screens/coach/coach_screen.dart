@@ -19,9 +19,11 @@
 /// label della card "Prossimo traguardo" (target di PB), stessa eccezione
 /// documentata prima di questa riscrittura.
 ///
-/// Copy: costanti italiane in questo file, non chiavi ARB — stessa
-/// convenzione di `coach_consent_sheet.dart` (E10.3) per le stringhe nuove
-/// del piano; E7 le sposterà nell'ARB tutte insieme.
+/// Copy: chiavi ARB (`coachState*`, `coachHeader*Caption`, `coach*Cta`),
+/// non costanti italiane in questo file. Review finale, rilievo 3: le
+/// costanti erano invisibili alla guardia anti-hardcoded — guardava solo i
+/// letterali inline — e la schermata restava in italiano con l'app in
+/// inglese. Ora la guardia vede anche le `const` di primo livello.
 library;
 
 import 'package:flutter/material.dart';
@@ -32,6 +34,7 @@ import '../../../data/coach/coach_providers.dart';
 import '../../../data/coach/coach_repository.dart';
 import '../../../data/iap/iap_providers.dart';
 import '../../../domain/coach_models.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/kite_buttons.dart';
@@ -43,38 +46,12 @@ import '../../foundation/widgets/mono_label.dart';
 import '../../shell/router.dart';
 import 'coach_consent_sheet.dart';
 
-/// Copy degli stati, una costante per messaggio così i test puntano a
-/// queste e non a stringhe duplicate.
-const String kCoachTitleText = 'Coach';
-const String kCoachProBadgeText = 'PRO';
-const String kCoachOfflineText = 'Il Coach ha bisogno di una connessione.';
-const String kCoachSignedOutText = 'Accedi per far leggere al Coach le tue sessioni.';
-const String kCoachPremiumText = 'Il Coach è parte di Kite Pro.';
-const String kCoachConsentText =
-    'Il Coach analizza le tue metriche con un modello esterno. Serve il tuo consenso esplicito.';
-const String kCoachEmptyText = 'Nessun insight per gli ultimi 30 giorni.';
-const String kCoachErrorText = 'Il Coach non risponde. Riprova tra poco.';
-const String kCoachQuotaText = 'Hai raggiunto il limite di richieste di oggi.';
-const String kCoachAskCtaText = 'Chiedi al Coach';
-
-const String _kSignInLabel = 'ACCEDI';
-const String _kPaywallLabel = 'SCOPRI KITE PRO';
-const String _kConsentLabel = 'ATTIVA IL COACH';
-const String _kRetryLabel = 'RIPROVA';
-
-String kCoachNotEnoughText(int have) =>
-    'Servono almeno $kCoachMinSessions sessioni negli ultimi 30 giorni. Ne hai $have.';
-
-String kCoachHeaderCaption({required int? insightCount, required int sessionCount}) =>
-    insightCount == null
-    ? '$sessionCount SESSIONI (30 GIORNI)'
-    : '$insightCount INSIGHT · $sessionCount SESSIONI (30 GIORNI)';
-
 final class CoachScreen extends ConsumerWidget {
   const CoachScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     final CoachGate gate = ref.watch(coachGateProvider);
     final int sessionCount = ref.watch(coachSessionCountProvider);
@@ -111,7 +88,7 @@ final class CoachScreen extends ConsumerWidget {
                 showProBadge: showProBadge,
               ),
               const SizedBox(height: KiteSpacing.s5),
-              ..._bodyFor(context, ref, colors, gate, sessionCount, insightsAsync),
+              ..._bodyFor(context, ref, l10n, colors, gate, sessionCount, insightsAsync),
             ],
           ),
         ),
@@ -131,6 +108,7 @@ final class CoachScreen extends ConsumerWidget {
   List<Widget> _bodyFor(
     BuildContext context,
     WidgetRef ref,
+    AppLocalizations l10n,
     KiteColors colors,
     CoachGate gate,
     int sessionCount,
@@ -138,13 +116,13 @@ final class CoachScreen extends ConsumerWidget {
   ) {
     switch (gate) {
       case CoachGate.offline:
-        return [CoachStateCard(colors: colors, message: kCoachOfflineText)];
+        return [CoachStateCard(colors: colors, message: l10n.coachStateOffline)];
       case CoachGate.signedOut:
         return [
           CoachStateCard(
             colors: colors,
-            message: kCoachSignedOutText,
-            actionLabel: _kSignInLabel,
+            message: l10n.coachStateSignedOut,
+            actionLabel: l10n.coachSignInCta,
             onAction: () => ensureSignedIn(context, ref),
           ),
         ];
@@ -152,8 +130,8 @@ final class CoachScreen extends ConsumerWidget {
         return [
           CoachStateCard(
             colors: colors,
-            message: kCoachPremiumText,
-            actionLabel: _kPaywallLabel,
+            message: l10n.coachStatePremium,
+            actionLabel: l10n.coachPaywallCta,
             onAction: () => context.push(KiteRoutes.paywall),
           ),
         ];
@@ -161,13 +139,18 @@ final class CoachScreen extends ConsumerWidget {
         return [
           CoachStateCard(
             colors: colors,
-            message: kCoachConsentText,
-            actionLabel: _kConsentLabel,
+            message: l10n.coachStateConsent,
+            actionLabel: l10n.coachConsentCta,
             onAction: () => showCoachConsentSheet(context, ref),
           ),
         ];
       case CoachGate.notEnoughSessions:
-        return [CoachStateCard(colors: colors, message: kCoachNotEnoughText(sessionCount))];
+        return [
+          CoachStateCard(
+            colors: colors,
+            message: l10n.coachStateNotEnough(kCoachMinSessions, sessionCount),
+          ),
+        ];
       case CoachGate.ready:
         final AsyncValue<CoachResult> async = insightsAsync!;
         return async.when(
@@ -180,8 +163,10 @@ final class CoachScreen extends ConsumerWidget {
           error: (Object error, StackTrace stack) => [
             CoachStateCard(
               colors: colors,
-              message: error is CoachQuotaExceededException ? kCoachQuotaText : kCoachErrorText,
-              actionLabel: error is CoachQuotaExceededException ? null : _kRetryLabel,
+              message: error is CoachQuotaExceededException
+                  ? l10n.coachStateQuota
+                  : l10n.coachStateError,
+              actionLabel: error is CoachQuotaExceededException ? null : l10n.commonRetryCaption,
               onAction: error is CoachQuotaExceededException
                   ? null
                   : () => ref.invalidate(coachInsightsProvider),
@@ -193,7 +178,7 @@ final class CoachScreen extends ConsumerWidget {
             // lista è sempre piena. Se quel contratto si allentasse, la
             // schermata direbbe comunque la verità invece di restare vuota.
             if (result.insights.isEmpty) {
-              return [CoachStateCard(colors: colors, message: kCoachEmptyText)];
+              return [CoachStateCard(colors: colors, message: l10n.coachStateEmpty)];
             }
             return [
               for (int i = 0; i < result.insights.length; i++) ...[
@@ -227,6 +212,7 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -240,15 +226,17 @@ class _Header extends StatelessWidget {
                 children: [
                   KiteIcon.coach(color: colors.coach, size: 19),
                   const SizedBox(width: 9),
-                  KiteScreenTitle(kCoachTitleText, color: colors.textPrimary),
+                  KiteScreenTitle(l10n.coachTitle, color: colors.textPrimary),
                 ],
               ),
               const SizedBox(height: 9),
               Text(
-                kCoachHeaderCaption(
-                  insightCount: insightCount,
-                  sessionCount: sessionCount,
-                ),
+                // Finché gli insight non sono caricati la caption conta
+                // solo le sessioni: un numero di insight ancora ignoto non
+                // si stampa.
+                insightCount == null
+                    ? l10n.coachHeaderSessionsCaption(sessionCount)
+                    : l10n.coachHeaderInsightsCaption(insightCount!, sessionCount),
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,
@@ -279,7 +267,7 @@ class _ProBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(KiteRadii.r1),
       ),
       child: Text(
-        kCoachProBadgeText,
+        AppLocalizations.of(context).coachProBadge,
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontWeight: FontWeight.w600,
@@ -378,6 +366,7 @@ class _InsightCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final bool isPattern = insight.kind == CoachInsightKind.pattern;
     final Color labelColor = switch (insight.kind) {
       CoachInsightKind.pattern => colors.coach,
@@ -388,16 +377,17 @@ class _InsightCard extends StatelessWidget {
       CoachInsightKind.answer => colors.coach,
     };
     final String label = switch (insight.kind) {
-      CoachInsightKind.pattern => 'PATTERN RILEVATO',
-      CoachInsightKind.progression => 'PROGRESSIONE · 30 GIORNI',
-      CoachInsightKind.milestone => 'PROSSIMO TRAGUARDO',
-      CoachInsightKind.answer => 'COACH',
+      CoachInsightKind.pattern => l10n.coachDetectedPatternCaption,
+      CoachInsightKind.progression => l10n.coachProgressionCaption,
+      CoachInsightKind.milestone => l10n.coachNextMilestoneCaption,
+      CoachInsightKind.answer => l10n.coachAnswerCaption,
     };
 
     final Widget content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        MonoLabel(label, color: labelColor),
+        // `uppercase: false`: la forma caption la porta già l'ARB (E7).
+        MonoLabel(label, color: labelColor, uppercase: false),
         const SizedBox(height: 12),
         Text(
           insight.headline,
@@ -464,7 +454,7 @@ class _StickyAskCoach extends StatelessWidget {
       ),
       child: KiteCoachButton(
         colors: colors,
-        label: kCoachAskCtaText,
+        label: AppLocalizations.of(context).coachAskCta,
         onPressed: onTap,
       ),
     );

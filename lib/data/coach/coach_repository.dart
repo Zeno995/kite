@@ -32,23 +32,6 @@ import '../session_providers.dart';
 /// reale, mai un'analisi generica.
 const int kCoachMinSessions = 3;
 
-const String kCoachDisclosureTitle = 'Il Coach usa un fornitore esterno';
-
-const String kCoachDisclosureBody =
-    'Per generare gli insight, Kite invia le tue metriche a DeepSeek, un '
-    'fornitore con server in Cina. Escono dal telefono solo numeri — '
-    'sessioni, altezza dei salti, velocità, foil time, pump, vento medio — '
-    'e un identificativo casuale che non è il tuo account.';
-
-const String kCoachDisclosureNever =
-    'Non escono mai nome, email, username, posizione, nome dello spot, '
-    'tracciato GPS, foto.';
-
-/// Footnote breve, mostrata sotto la chat e nella riga Coach del profilo.
-const String kCoachDisclosureShort =
-    'Il Coach invia a DeepSeek (Cina) solo metriche pseudonimizzate: mai '
-    'nome, email o posizione precisa. Puoi revocare il consenso dal profilo.';
-
 /// Errore HTTP tipizzato del contratto della Edge Function — permette ai
 /// test di simulare 402/403/429/502 senza costruire una `FunctionException`.
 class CoachHttpStatus implements Exception {

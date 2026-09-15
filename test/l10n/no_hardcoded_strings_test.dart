@@ -23,6 +23,26 @@ final RegExp _copyNamedArg = RegExp(
 );
 final RegExp _fontFamily = RegExp(r"fontFamily:\s*'[A-Za-z]+'");
 
+/// Review finale, rilievo 3 — la copy che si nasconde in una costante.
+/// `const String kCoachOfflineText = 'Il Coach ha bisogno di una
+/// connessione.'` non ha la forma di una chiamata UI: né [_copyCall] né
+/// [_copyNamedArg] la vedono, e così sei schermate scritte dopo E7 (Coach,
+/// chat del Coach, sheet del consenso, /alerts, sheet dell'alert vento, riga
+/// dell'alert su S8) sono rimaste in italiano *con il test verde*. Questa
+/// guardia guarda la dichiarazione, non il punto d'uso.
+///
+/// Solo primo livello (colonna 0): una `static const` dentro una classe è
+/// un'altra forma — rotte (`'/coach/chat'`), famiglie di font — e qui
+/// produrrebbe solo rumore.
+final RegExp _topLevelConstDecl = RegExp(
+  r'^const\s+(?:String|List<String>)\s+\w+\s*=',
+);
+
+/// Un letterale Dart fra apici singoli o doppi. Su una stringa con un apice
+/// escapato (`'l\'alert'`) si ferma all'escape: basta così, il frammento
+/// resta copy-shaped e la dichiarazione viene segnalata comunque.
+final RegExp _stringLiteral = RegExp(r'''(['"])((?:(?!\1).)*)\1''');
+
 /// Interpolazioni (`$name`, `${expr}`) ed escape (`\n`): non sono copy, sono
 /// il valore già localizzato che il letterale incornicia. Si tolgono prima di
 /// decidere se restano parole. `'$spot · $x'` → nessuna parola, passa;
@@ -65,6 +85,42 @@ void main() {
       }
     }
     expect(offenders, isEmpty, reason: 'Move to lib/l10n/app_*.arb:\n${offenders.join('\n')}');
+  });
+
+  // Review finale, rilievo 3 — la stessa regola, ma sulla dichiarazione.
+  // Senza questa guardia la prossima schermata rifà il giro delle costanti
+  // italiane e il test resta verde.
+  test('lib/ui declares no copy inside top-level string constants', () {
+    final Set<String> allowed = _allowlist();
+    final List<String> offenders = [];
+    final Iterable<File> files = Directory('lib/ui')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'));
+    for (final File file in files) {
+      final List<String> lines = file.readAsLinesSync();
+      for (int i = 0; i < lines.length; i++) {
+        if (!_topLevelConstDecl.hasMatch(lines[i])) continue;
+        // La dichiarazione continua fino al `;` che la chiude.
+        for (int j = i; j < lines.length; j++) {
+          final String line = lines[j];
+          if (!line.trimLeft().startsWith('//')) {
+            for (final RegExpMatch m in _stringLiteral.allMatches(line)) {
+              final String literal = m.group(2)!;
+              if (allowed.contains(literal)) continue;
+              if (!_isCopy(literal)) continue;
+              offenders.add('${file.path}:${j + 1}: $literal');
+            }
+          }
+          if (line.contains(';')) break;
+        }
+      }
+    }
+    expect(
+      offenders,
+      isEmpty,
+      reason: 'Move to lib/l10n/app_*.arb:\n${offenders.join('\n')}',
+    );
   });
 
   // Review E10.6 — una tabella di nomi di mese/giorno in una `const` dentro
@@ -128,5 +184,27 @@ void main() {
     expect(_isCopy(r'$resolvedHeadline\n'), isFalse);
     expect(_isCopy(r'$spot · $x'), isFalse);
     expect(_isCopy(r'Wind at $spot'), isTrue);
+  });
+
+  // Review finale, rilievo 3 — anche la guardia nuova sotto test: deve
+  // riconoscere la dichiarazione di primo livello e lasciar stare la
+  // `static const` di una classe (rotte, famiglie di font).
+  test('the constant guard sees a top-level const and skips a static one', () {
+    expect(
+      _topLevelConstDecl.hasMatch("const String kOffline = 'Il Coach…';"),
+      isTrue,
+    );
+    expect(
+      _topLevelConstDecl.hasMatch('const List<String> kPrompts = ['),
+      isTrue,
+    );
+    expect(
+      _topLevelConstDecl.hasMatch("  static const String coach = '/coach';"),
+      isFalse,
+    );
+    expect(
+      _stringLiteral.firstMatch("const String k = 'Il Coach è offline';")?.group(2),
+      'Il Coach è offline',
+    );
   });
 }

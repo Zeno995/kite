@@ -11,22 +11,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/kite_log.dart';
 import '../../../data/coach/coach_repository.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/mono_label.dart';
-
-// Copy di chrome della sheet. Costanti, non letterali inline, per la stessa
-// ragione delle `kCoachDisclosure*` di `coach_repository.dart`: la copy di
-// questa superficie nasce in italiano qui e la guardia di `lib/ui` resta
-// vera (nessun letterale copy-shaped fra gli argomenti). E7 la sposterà
-// nell'ARB insieme al resto delle stringhe nuove del piano.
-const String _kConsentEyebrow = 'COACH · CONSENSO';
-const String _kConsentGrantLabel = 'ATTIVA IL COACH';
-const String _kConsentDismissLabel = 'NON ORA';
-const String _kConsentRevokeHint =
-    'Puoi revocare il consenso quando vuoi da Profilo → Coach.';
 
 /// `true` solo se l'utente ha acconsentito **e** la scrittura è andata a
 /// buon fine: un consenso non persistito non è un consenso.
@@ -57,6 +47,7 @@ class _CoachConsentSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     return SafeArea(
       top: false,
@@ -72,25 +63,25 @@ class _CoachConsentSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            MonoLabel(_kConsentEyebrow, color: colors.coach),
+            MonoLabel(l10n.coachConsentEyebrow, color: colors.coach, uppercase: false),
             const SizedBox(height: KiteSpacing.s3),
             Text(
-              kCoachDisclosureTitle,
+              l10n.coachDisclosureTitle,
               style: KiteText.titleSm(color: colors.textPrimary),
             ),
             const SizedBox(height: KiteSpacing.s3),
             Text(
-              kCoachDisclosureBody,
+              l10n.coachDisclosureBody,
               style: KiteText.body(color: colors.textSecondary),
             ),
             const SizedBox(height: KiteSpacing.s3),
             Text(
-              kCoachDisclosureNever,
+              l10n.coachDisclosureNever,
               style: KiteText.body(color: colors.textSecondary),
             ),
             const SizedBox(height: KiteSpacing.s3),
             Text(
-              _kConsentRevokeHint,
+              l10n.coachConsentRevokeHint,
               // N274: dentro una sheet `bgRaised` il tier più basso
               // leggibile è `textMuted`, non `textTertiary`.
               style: KiteText.note(color: colors.textMuted),
@@ -98,7 +89,7 @@ class _CoachConsentSheet extends StatelessWidget {
             const SizedBox(height: KiteSpacing.s5),
             KitePrimaryButton(
               colors: colors,
-              label: _kConsentGrantLabel,
+              label: l10n.coachConsentCta,
               onPressed: () => Navigator.of(context).pop(true),
             ),
             const SizedBox(height: KiteSpacing.s2),
@@ -107,7 +98,7 @@ class _CoachConsentSheet extends StatelessWidget {
               child: TextButton(
                 onPressed: () => Navigator.of(context).pop(false),
                 child: Text(
-                  _kConsentDismissLabel,
+                  l10n.coachConsentDismissCta,
                   style: KiteText.label(color: colors.textMuted),
                 ),
               ),

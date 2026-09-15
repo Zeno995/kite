@@ -10,7 +10,7 @@
 /// Uscendo dalla schermata la conversazione sparisce — comportamento
 /// invariato e dichiarato in UI dall'empty state.
 ///
-/// La nota privacy è [kCoachDisclosureShort] (E10.3), l'unica formulazione
+/// La nota privacy è `coachDisclosureShort` (E10.3), l'unica formulazione
 /// che nomina il trasferimento delle metriche pseudonimizzate al fornitore
 /// del modello.
 ///
@@ -40,20 +40,15 @@ import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
 import 'coach_screen.dart';
 
-/// Domande suggerite: sono *prompt*, non contenuti — restano costanti e
+/// Domande suggerite: sono *prompt*, non contenuti — restano fisse e
 /// oneste (nessuna promette una feature che non c'è: niente "mostra le mie
-/// clip", che richiederebbe un video che non registriamo).
-const List<String> kCoachSuggestedPrompts = [
-  'Come sto progredendo nell\'ultimo mese?',
-  'Qual è il mio punto debole più evidente?',
-  'Che cosa provo nella prossima sessione?',
+/// clip", che richiederebbe un video che non registriamo). Vivono nell'ARB
+/// come tutto il resto della copy (review finale, rilievo 3).
+List<String> coachSuggestedPrompts(AppLocalizations l10n) => [
+  l10n.coachPromptProgress,
+  l10n.coachPromptWeakness,
+  l10n.coachPromptNextSession,
 ];
-
-const String kCoachChatEmptyText = 'Chiedi qualcosa sulle tue sessioni.';
-const String kCoachChatThinkingText = 'IL COACH STA LEGGENDO…';
-
-String kCoachChatReadingCaption(int sessionCount) =>
-    'LEGGE LE TUE ULTIME $sessionCount SESSIONI';
 
 enum _BubbleRole { user, coach, error }
 
@@ -114,16 +109,16 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
   /// Traduce le eccezioni del repository in copy leggibile. Mai un
   /// `catch (_)` muto: ogni ramo inatteso finisce in `KiteLog.w` con
   /// stacktrace prima di diventare una bolla d'errore.
-  String _errorTextFor(Object error, StackTrace stack) {
-    if (error is CoachQuotaExceededException) return kCoachQuotaText;
-    if (error is CoachConsentRequiredException) return kCoachConsentText;
-    if (error is CoachPremiumRequiredException) return kCoachPremiumText;
-    if (error is CoachUnavailableException) return kCoachErrorText;
+  String _errorTextFor(AppLocalizations l10n, Object error, StackTrace stack) {
+    if (error is CoachQuotaExceededException) return l10n.coachStateQuota;
+    if (error is CoachConsentRequiredException) return l10n.coachStateConsent;
+    if (error is CoachPremiumRequiredException) return l10n.coachStatePremium;
+    if (error is CoachUnavailableException) return l10n.coachStateError;
     KiteLog.w('coach.chat', 'errore inatteso dalla richiesta Coach', error: error, stackTrace: stack);
-    return kCoachErrorText;
+    return l10n.coachStateError;
   }
 
-  Future<void> _send(String raw) async {
+  Future<void> _send(AppLocalizations l10n, String raw) async {
     final String question = raw.trim();
     if (question.isEmpty || _sending) return;
     setState(() {
@@ -142,7 +137,9 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     } catch (e, st) {
       if (!mounted) return;
       setState(() {
-        _messages.add(_ChatBubble(role: _BubbleRole.error, text: _errorTextFor(e, st)));
+        _messages.add(
+          _ChatBubble(role: _BubbleRole.error, text: _errorTextFor(l10n, e, st)),
+        );
       });
     } finally {
       if (mounted) {
@@ -152,15 +149,16 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     }
   }
 
-  void _handleSend() {
+  void _handleSend(AppLocalizations l10n) {
     final String text = _inputController.text;
     _inputController.clear();
     FocusScope.of(context).unfocus();
-    unawaited(_send(text));
+    unawaited(_send(l10n, text));
   }
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     final int sessionCount = ref.watch(coachSessionCountProvider);
     final CoachGate gate = ref.watch(coachGateProvider);
@@ -191,18 +189,21 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
                       CoachStateCard(
                         colors: colors,
                         message: switch (gate) {
-                          CoachGate.offline => kCoachOfflineText,
-                          CoachGate.signedOut => kCoachSignedOutText,
-                          CoachGate.notPremium => kCoachPremiumText,
-                          CoachGate.noConsent => kCoachConsentText,
-                          CoachGate.notEnoughSessions => kCoachNotEnoughText(sessionCount),
-                          CoachGate.ready => kCoachChatEmptyText,
+                          CoachGate.offline => l10n.coachStateOffline,
+                          CoachGate.signedOut => l10n.coachStateSignedOut,
+                          CoachGate.notPremium => l10n.coachStatePremium,
+                          CoachGate.noConsent => l10n.coachStateConsent,
+                          CoachGate.notEnoughSessions => l10n.coachStateNotEnough(
+                            kCoachMinSessions,
+                            sessionCount,
+                          ),
+                          CoachGate.ready => l10n.coachChatEmpty,
                         },
                       )
                     else ...[
                       if (_messages.isEmpty)
                         Text(
-                          kCoachChatEmptyText,
+                          l10n.coachChatEmpty,
                           style: TextStyle(
                             fontFamily: 'Archivo',
                             fontWeight: FontWeight.w400,
@@ -216,17 +217,25 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
                       ],
                       if (_sending) ...[
                         const SizedBox(height: 14),
-                        MonoLabel(kCoachChatThinkingText, color: colors.textTertiary),
+                        MonoLabel(
+                          l10n.coachChatThinking,
+                          color: colors.textTertiary,
+                          uppercase: false,
+                        ),
                       ],
                       const SizedBox(height: 14),
                       _SuggestedChips(
                         colors: colors,
-                        labels: kCoachSuggestedPrompts,
-                        onTap: (String label) => unawaited(_send(label)),
+                        labels: coachSuggestedPrompts(l10n),
+                        onTap: (String label) => unawaited(_send(l10n, label)),
                       ),
                     ],
                     const SizedBox(height: KiteSpacing.s5),
-                    ToleranceNote(colors: colors, headline: null, body: kCoachDisclosureShort),
+                    ToleranceNote(
+                      colors: colors,
+                      headline: null,
+                      body: l10n.coachDisclosureShort,
+                    ),
                   ],
                 ),
               ),
@@ -239,7 +248,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
               _InputBar(
                 colors: colors,
                 controller: _inputController,
-                onSend: _handleSend,
+                onSend: () => _handleSend(l10n),
               ),
           ],
         ),
@@ -263,6 +272,7 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(
         KiteSpacing.s5,
@@ -284,7 +294,7 @@ class _Header extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                kCoachTitleText,
+                l10n.coachTitle,
                 style: TextStyle(
                   fontFamily: 'Archivo',
                   fontWeight: FontWeight.w600,
@@ -294,7 +304,7 @@ class _Header extends StatelessWidget {
               ),
               const SizedBox(height: 5),
               MonoLabel(
-                kCoachChatReadingCaption(sessionCount),
+                l10n.coachChatReadingCaption(sessionCount),
                 color: colors.textTertiary,
                 uppercase: false,
               ),

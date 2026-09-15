@@ -5,6 +5,7 @@ import 'package:kite/data/alerts/wind_alert_repository.dart';
 import 'package:kite/data/push/push_repository.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/platform/push_notifications.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/spot/wind_alert_sheet.dart';
@@ -77,10 +78,14 @@ class _FakeAuthClient implements AuthClient {
 /// il primo evento. Il `ref.watch(authUserProvider)` nel builder lo tiene
 /// vivo dal primo frame, così al momento del tap lo stato auth è già quello
 /// reale (stesso espediente di `test/ui/coach_consent_test.dart`).
-Widget _host(List<Override> overrides) => ProviderScope(
+Widget _host(List<Override> overrides, {Locale locale = const Locale('en')}) => ProviderScope(
   overrides: overrides,
   child: MaterialApp(
     theme: kiteDarkTheme,
+    // Delegate veri: da questa review lo sheet legge la sua copy dall'ARB.
+    locale: locale,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
     home: Consumer(
       builder: (BuildContext context, WidgetRef ref, Widget? child) {
         ref.watch(authUserProvider);
@@ -126,7 +131,7 @@ void main() {
     await tester.tap(find.text('apri'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Avvisami a Lo Stagnone'), findsOneWidget);
+    expect(find.text('Alert me at Lo Stagnone'), findsOneWidget);
     expect(find.text('18 KT'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('wind-alert-plus')));
@@ -136,9 +141,9 @@ void main() {
     // Lo sheet è più alto della superficie di test (16 chip di direzione a
     // 48px): scorre, quindi il bottone va portato in vista come farebbe un
     // dito su un telefono piccolo.
-    await tester.ensureVisible(find.text('ATTIVA'));
+    await tester.ensureVisible(find.text('TURN ON'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ATTIVA'));
+    await tester.tap(find.text('TURN ON'));
     await tester.pumpAndSettle();
 
     expect(push.requestCount, 1);
@@ -168,15 +173,50 @@ void main() {
 
     await tester.tap(find.text('apri'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('ATTIVA'));
+    await tester.ensureVisible(find.text('TURN ON'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ATTIVA'));
+    await tester.tap(find.text('TURN ON'));
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Le notifiche sono disattivate per Kite in Impostazioni iOS.'),
+      find.text('Notifications are turned off for Kite in iOS Settings.'),
       findsOneWidget,
     );
     expect(api.upserts, isEmpty);
+  });
+
+  // Review finale, rilievo 3: titolo, soglia, direzioni e i due bottoni
+  // stavano in costanti italiane dentro il file e restavano italiani con
+  // l'app in inglese. Ora vengono dall'ARB: lo sheet si fa dire entrambe le
+  // lingue.
+  testWidgets('con l\'app in italiano lo sheet parla italiano', (tester) async {
+    await tester.pumpWidget(
+      _host(
+        [
+          authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(_FakeAuthClient())),
+          windAlertApiProvider.overrideWithValue(_FakeWindAlertApi()),
+          pushNotificationsProvider.overrideWithValue(
+            FakePushNotifications(
+              registration: const PushRegistration(
+                permission: PushPermission.granted,
+                token: 'abc',
+                environment: 'sandbox',
+              ),
+            ),
+          ),
+          deviceTokenApiProvider.overrideWithValue(_FakeDeviceTokenApi()),
+        ],
+        locale: const Locale('it'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('apri'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Avvisami a Lo Stagnone'), findsOneWidget);
+    expect(find.text('SOGLIA'), findsOneWidget);
+    expect(find.text('DIREZIONI (VUOTO = TUTTE)'), findsOneWidget);
+    expect(find.text('ATTIVA'), findsOneWidget);
   });
 }

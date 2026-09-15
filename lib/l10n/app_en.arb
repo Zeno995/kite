@@ -968,9 +968,9 @@
     "description": "Self-identification banner over the Coach mock surfaces (global constraints: mock only behind a preview banner)."
   },
   "coachProBadge": "PRO",
-  "coachDetectedPatternCaption": "DETECTED PATTERN · 6 SESSIONS",
+  "coachDetectedPatternCaption": "PATTERN SPOTTED",
   "@coachDetectedPatternCaption": {
-    "description": "Caption of the Coach pattern card. Mock content behind the preview banner."
+    "description": "Mono caption over a Coach insight of kind `pattern`. Caption form, already uppercase. No session count: the card carries one insight, not a sample."
   },
   "coachSeeTheClipsCta": "SEE THE CLIPS",
   "coachDismissCta": "DISMISS",
@@ -992,9 +992,12 @@
       }
     }
   },
-  "coachAskCta": "Ask the coach",
-  "coachChatThinking": "Coach is thinking… (coming in phase 3)",
-  "coachChatReadingCaption": "READING YOUR LAST {n} SESSIONS",
+  "coachAskCta": "Ask the Coach",
+  "coachChatThinking": "THE COACH IS READING…",
+  "@coachChatThinking": {
+    "description": "Mono caption while an answer is in flight. Caption form, already uppercase."
+  },
+  "coachChatReadingCaption": "{n, plural, =1{READING YOUR LAST SESSION} other{READING YOUR LAST {n} SESSIONS}}",
   "@coachChatReadingCaption": {
     "placeholders": {
       "n": {
@@ -1004,6 +1007,50 @@
   },
   "coachChatFoilPer15Caption": "FOIL TIME PER 15 MIN",
   "coachChatHint": "Ask about a session…",
+  "coachAnswerCaption": "COACH",
+  "@coachAnswerCaption": { "description": "Mono caption over a Coach insight of kind `answer` (a reply in the chat). Caption form, already uppercase." },
+  "coachHeaderSessionsCaption": "{sessions, plural, =1{1 SESSION (30 DAYS)} other{{sessions} SESSIONS (30 DAYS)}}",
+  "@coachHeaderSessionsCaption": {
+    "description": "Coach header caption while the insights are still loading: it counts only what is already known, the sessions. Caption form, already uppercase.",
+    "placeholders": { "sessions": { "type": "int" } }
+  },
+  "coachHeaderInsightsCaption": "{insights, plural, =1{1 INSIGHT} other{{insights} INSIGHTS}} · {sessions, plural, =1{1 SESSION (30 DAYS)} other{{sessions} SESSIONS (30 DAYS)}}",
+  "@coachHeaderInsightsCaption": {
+    "description": "Coach header caption once the insights are in. Caption form, already uppercase.",
+    "placeholders": { "insights": { "type": "int" }, "sessions": { "type": "int" } }
+  },
+  "coachStateOffline": "The Coach needs a connection.",
+  "@coachStateOffline": { "description": "Coach gate: no backend reachable. States the missing ingredient, never a sample insight." },
+  "coachStateSignedOut": "Sign in to let the Coach read your sessions.",
+  "coachStatePremium": "The Coach is part of Kite Pro.",
+  "coachStateConsent": "The Coach analyses your metrics with an external model. It needs your explicit consent.",
+  "coachStateEmpty": "No insights for the last 30 days.",
+  "coachStateError": "The Coach isn't answering. Try again shortly.",
+  "coachStateQuota": "You've reached today's request limit.",
+  "coachStateNotEnough": "You need at least {min} sessions in the last 30 days. You have {have}.",
+  "@coachStateNotEnough": {
+    "description": "Coach gate: too few sessions to say anything true. Both numbers are real — the threshold and the count the rider actually has.",
+    "placeholders": { "min": { "type": "int" }, "have": { "type": "int" } }
+  },
+  "coachSignInCta": "SIGN IN",
+  "@coachSignInCta": { "description": "Action on the signed-out Coach state card. Caption form, already uppercase." },
+  "coachPaywallCta": "DISCOVER KITE PRO",
+  "coachConsentCta": "TURN ON THE COACH",
+  "coachConsentEyebrow": "COACH · CONSENT",
+  "coachConsentDismissCta": "NOT NOW",
+  "coachConsentRevokeHint": "You can withdraw your consent any time from Profile → Coach.",
+  "coachDisclosureTitle": "The Coach uses an external provider",
+  "@coachDisclosureTitle": { "description": "Title of the GDPR consent sheet (art. 13(1)(f)/44: transfer outside the EU)." },
+  "coachDisclosureBody": "To generate insights, Kite sends your metrics to DeepSeek, a provider with servers in China. Only numbers leave your phone — sessions, jump height, speed, foil time, pump, average wind — plus a random id that is not your account.",
+  "coachDisclosureNever": "Name, email, username, location, spot name, GPS track and photos never leave.",
+  "coachDisclosureShort": "The Coach sends DeepSeek (China) pseudonymised metrics only: never your name, email or precise location. You can withdraw consent from your profile.",
+  "@coachDisclosureShort": { "description": "Short footnote under the chat: the one wording that names the transfer of pseudonymised metrics to the model provider." },
+  "coachPromptProgress": "How am I progressing over the last month?",
+  "@coachPromptProgress": { "description": "Suggested chat prompt. It must not promise a feature that does not exist (no clips: Kite records no video)." },
+  "coachPromptWeakness": "What is my most obvious weak point?",
+  "coachPromptNextSession": "What should I try in my next session?",
+  "coachChatEmpty": "Ask something about your sessions.",
+  "@coachChatEmpty": { "description": "Empty state of the Coach chat: the conversation is ephemeral, nothing is restored when the screen reopens." },
   "a11ySendMessage": "Send",
   "paywallHeadline": "Pro is for riders who want the why, not just the what.",
   "paywallSubhead": "Four things raw numbers can't give you.",
@@ -1862,5 +1909,44 @@
   "spotIntelligenceUpsellTitle": "Spot intelligence with Kite Pro",
   "@spotIntelligenceUpsellTitle": { "description": "Title of the upsell card shown to a free rider in place of the spot statistics." },
   "spotIntelligenceUpsellBody": "The hours and the month people actually go out here, and the spot's own records.",
-  "@spotIntelligenceUpsellBody": { "description": "Body of the spot-intelligence upsell card: what the premium section actually adds." }
+  "@spotIntelligenceUpsellBody": { "description": "Body of the spot-intelligence upsell card: what the premium section actually adds." },
+  "windAlertsTitle": "Wind alerts",
+  "@windAlertsTitle": { "description": "Title of the /alerts screen and label of the row that leads there from the profile: one definition for both surfaces." },
+  "windAlertsSubtitle": "When the wind picks up at your spots",
+  "windAlertsEmpty": "No alerts yet. Create one from a spot page.",
+  "windAlertRowCaption": "FROM {minKn} KT · {dirs}",
+  "@windAlertRowCaption": {
+    "description": "Caption of a saved alert: threshold and the directions it watches. Caption form, already uppercase.",
+    "placeholders": { "minKn": { "type": "int" }, "dirs": { "type": "String" } }
+  },
+  "windAlertAllDirections": "ALL DIRECTIONS",
+  "@windAlertAllDirections": { "description": "The {dirs} part of windAlertRowCaption when the alert watches every direction." },
+  "windAlertDeleteCta": "DELETE",
+  "windAlertDeleteError": "The alert could not be deleted. Try again.",
+  "a11yDeleteWindAlert": "Delete alert",
+  "windAlertRowLabel": "Tell me when it's windy",
+  "@windAlertRowLabel": { "description": "Row on the spot screen that opens the alert sheet, and its screen-reader label." },
+  "windAlertSheetTitle": "Alert me at {spot}",
+  "@windAlertSheetTitle": { "placeholders": { "spot": { "type": "String" } } },
+  "windAlertSheetExplainer": "One notification when the forecast gives at least two hours above your threshold, and at most one every 6 hours. Never between 10pm and 7am.",
+  "@windAlertSheetExplainer": { "description": "Exactly what the alert promises: the rate limit and the quiet hours are part of the promise, so they are part of the sentence." },
+  "windAlertThresholdCaption": "THRESHOLD",
+  "windAlertDirectionsCaption": "DIRECTIONS (EMPTY = ALL)",
+  "windAlertActivateCta": "Turn on",
+  "windAlertActivatingCta": "Turning on…",
+  "windAlertDeactivateCta": "Turn off",
+  "windAlertSaveError": "The alert could not be saved. Try again.",
+  "windAlertDeactivateError": "The alert could not be turned off. Try again.",
+  "@windAlertDeactivateError": { "description": "Failure of the Turn off button inside the sheet: the alert is still on, so the wording says exactly that, not «deleted»." },
+  "windAlertOnCaption": "FROM {minKn} KT",
+  "@windAlertOnCaption": {
+    "description": "Trailing caption of the spot row when an alert is already active. Caption form, already uppercase.",
+    "placeholders": { "minKn": { "type": "int" } }
+  },
+  "windAlertOffCaption": "TURN ON",
+  "pushDenied": "Notifications are turned off for Kite in iOS Settings.",
+  "@pushDenied": { "description": "Shown instead of saving when the system permission was denied: an alert with no delivery channel would be a promise we cannot keep." },
+  "pushUnsupported": "Notifications are not available on this device.",
+  "a11yIncreaseThreshold": "Increase threshold",
+  "a11yDecreaseThreshold": "Decrease threshold"
 }

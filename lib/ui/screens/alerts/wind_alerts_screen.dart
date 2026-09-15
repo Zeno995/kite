@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/kite_log.dart';
 import '../../../data/alerts/wind_alert_repository.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
@@ -16,21 +17,12 @@ import '../../foundation/widgets/kite_context.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../shell/router.dart';
 
-/// Titolo della schermata e copy della riga che ci porta dalle impostazioni
-/// del profilo: una sola definizione per le due superfici.
-const String kWindAlertsTitle = 'Alert vento';
-const String kWindAlertsSubtitle = 'Quando il vento sale ai tuoi spot';
-
-const String _kEmptyText = 'Nessun alert. Aprine uno dalla pagina di uno spot.';
-const String _kDeleteLabel = 'ELIMINA';
-const String _kDeleteSemantics = 'Elimina alert';
-const String _kDeleteErrorText = 'Non è stato possibile eliminare l\'alert. Riprova.';
-
 final class WindAlertsScreen extends ConsumerWidget {
   const WindAlertsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     final List<WindAlert> alerts = ref.watch(windAlertsProvider).valueOrNull ?? const [];
 
@@ -49,7 +41,10 @@ final class WindAlertsScreen extends ConsumerWidget {
                     onTap: () => context.canPop() ? context.pop() : context.go(KiteRoutes.profile),
                   ),
                   const SizedBox(width: 12),
-                  Text(kWindAlertsTitle, style: KiteText.titleLg(color: colors.textPrimary)),
+                  Text(
+                    l10n.windAlertsTitle,
+                    style: KiteText.titleLg(color: colors.textPrimary),
+                  ),
                 ],
               ),
               const SizedBox(height: KiteSpacing.s5),
@@ -57,7 +52,7 @@ final class WindAlertsScreen extends ConsumerWidget {
                 Expanded(
                   child: Center(
                     child: Text(
-                      _kEmptyText,
+                      l10n.windAlertsEmpty,
                       textAlign: TextAlign.center,
                       style: KiteText.note(color: colors.textTertiary),
                     ),
@@ -88,14 +83,19 @@ class _AlertRow extends ConsumerWidget {
 
   /// La cancellazione parte da un `onTap` sincrono: se fallisce nessuno
   /// raccoglierebbe l'errore e la riga resterebbe li' senza spiegazione.
-  Future<void> _delete(BuildContext context, WidgetRef ref, String id) async {
+  Future<void> _delete(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n,
+    String id,
+  ) async {
     try {
       await deleteWindAlertAction(ref, id);
     } catch (e, st) {
       KiteLog.w('alerts', 'cancellazione wind alert fallita', error: e, stackTrace: st);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_kDeleteErrorText)),
+          SnackBar(content: Text(l10n.windAlertDeleteError)),
         );
       }
     }
@@ -103,8 +103,11 @@ class _AlertRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final String dirs = alert.dirs.isEmpty ? 'tutte le direzioni' : alert.dirs.join(' · ');
-    final String caption = 'DA ${alert.minKn} KT · $dirs';
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String dirs = alert.dirs.isEmpty
+        ? l10n.windAlertAllDirections
+        : alert.dirs.join(' · ');
+    final String caption = l10n.windAlertRowCaption(alert.minKn, dirs);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       decoration: BoxDecoration(
@@ -128,22 +131,23 @@ class _AlertRow extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                MonoLabel(caption.toUpperCase(), color: colors.textTertiary),
+                // `uppercase: false`: la forma caption la porta già l'ARB (E7).
+                MonoLabel(caption, color: colors.textTertiary, uppercase: false),
               ],
             ),
           ),
           const SizedBox(width: 10),
           Semantics(
             button: true,
-            label: _kDeleteSemantics,
+            label: l10n.a11yDeleteWindAlert,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: alert.id == null ? null : () => _delete(context, ref, alert.id!),
+              onTap: alert.id == null ? null : () => _delete(context, ref, l10n, alert.id!),
               child: Container(
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 alignment: Alignment.center,
                 child: Text(
-                  _kDeleteLabel,
+                  l10n.windAlertDeleteCta,
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w600,

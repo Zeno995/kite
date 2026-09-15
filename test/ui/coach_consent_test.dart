@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/core/kite_log.dart';
 import 'package:kite/data/coach/coach_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/coach/coach_consent_sheet.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -56,6 +57,7 @@ Widget _app(
   void Function(bool) onResult, {
   bool signedIn = true,
   void Function(WidgetRef)? onRef,
+  Locale locale = const Locale('en'),
 }) {
   return ProviderScope(
     overrides: [
@@ -68,6 +70,11 @@ Widget _app(
     ],
     child: MaterialApp(
       theme: kiteDarkTheme,
+      // Delegate veri: da questa review la sheet legge la sua copy
+      // dall'ARB, quindi senza `AppLocalizations` non si costruisce.
+      locale: locale,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: Consumer(
         builder: (BuildContext context, WidgetRef ref, Widget? _) {
           // Come nelle schermate reali, che mostrano il Coach solo da
@@ -101,21 +108,41 @@ void main() {
     await tester.tap(find.text('apri'));
     await tester.pumpAndSettle();
 
-    expect(find.text(kCoachDisclosureTitle), findsOneWidget);
+    expect(find.text('The Coach uses an external provider'), findsOneWidget);
     expect(find.textContaining('DeepSeek'), findsWidgets);
-    expect(find.textContaining('Cina'), findsWidgets);
-    expect(find.textContaining('mai nome, email'), findsWidgets);
-    expect(find.text('ATTIVA IL COACH'), findsOneWidget);
-    expect(find.text('NON ORA'), findsOneWidget);
+    expect(find.textContaining('China'), findsWidgets);
+    expect(find.textContaining('Name, email'), findsWidgets);
+    expect(find.text('TURN ON THE COACH'), findsOneWidget);
+    expect(find.text('NOT NOW'), findsOneWidget);
 
-    await tester.tap(find.text('ATTIVA IL COACH'));
+    await tester.tap(find.text('TURN ON THE COACH'));
     await tester.pumpAndSettle();
 
     expect(api.writes, [true]);
     expect(granted, isTrue);
   });
 
-  testWidgets('NON ORA non scrive alcun consenso', (tester) async {
+  // Review finale, rilievo 3: la superficie di consenso GDPR era scritta in
+  // italiano nel codice e restava italiana con l'app in inglese. Le due
+  // lingue ora vengono dall'ARB: il test le chiede entrambe.
+  testWidgets('con l\'app in italiano la sheet parla italiano', (tester) async {
+    final _FakeCoachApi api = _FakeCoachApi();
+
+    await tester.pumpWidget(
+      _app(api, (_) {}, locale: const Locale('it')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('apri'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Il Coach usa un fornitore esterno'), findsOneWidget);
+    expect(find.textContaining('Cina'), findsWidgets);
+    expect(find.text('ATTIVA IL COACH'), findsOneWidget);
+    expect(find.text('NON ORA'), findsOneWidget);
+  });
+
+  testWidgets('NOT NOW non scrive alcun consenso', (tester) async {
     final _FakeCoachApi api = _FakeCoachApi();
     late bool granted;
 
@@ -124,7 +151,7 @@ void main() {
 
     await tester.tap(find.text('apri'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('NON ORA'));
+    await tester.tap(find.text('NOT NOW'));
     await tester.pumpAndSettle();
 
     expect(api.writes, isEmpty);
@@ -154,7 +181,7 @@ void main() {
 
       await tester.tap(find.text('apri'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('ATTIVA IL COACH'));
+      await tester.tap(find.text('TURN ON THE COACH'));
       await tester.pumpAndSettle();
 
       // Il tentativo c'è stato...
@@ -185,7 +212,7 @@ void main() {
 
     await tester.tap(find.text('apri'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ATTIVA IL COACH'));
+    await tester.tap(find.text('TURN ON THE COACH'));
     await tester.pumpAndSettle();
 
     // `coach_consent.user_id` non è nullable: non c'è riga da scrivere.
@@ -202,7 +229,7 @@ void main() {
 
     await tester.tap(find.text('apri'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ATTIVA IL COACH'));
+    await tester.tap(find.text('TURN ON THE COACH'));
     await tester.pumpAndSettle();
 
     expect(granted, isFalse);

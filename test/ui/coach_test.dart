@@ -133,6 +133,7 @@ Widget _wrap(
   CoachApi? api,
   bool signedIn = true,
   bool premium = true,
+  Locale locale = const Locale('en'),
 }) {
   return ProviderScope(
     overrides: [
@@ -146,7 +147,7 @@ Widget _wrap(
     ],
     // `localizedHome` e non una `MaterialApp` nuda: la barra di input della
     // chat legge hint e label di accessibilità dall'ARB.
-    child: localizedHome(home: child),
+    child: localizedHome(home: child, locale: locale),
   );
 }
 
@@ -168,7 +169,7 @@ void main() {
       await tester.pumpWidget(_wrap(const CoachScreen(), db: db, prefs: prefs, api: null));
       await tester.pumpAndSettle();
 
-      expect(find.text('Il Coach ha bisogno di una connessione.'), findsOneWidget);
+      expect(find.text('The Coach needs a connection.'), findsOneWidget);
       expect(find.text('PRO'), findsNothing);
       expect(find.textContaining('ANTEPRIMA'), findsNothing);
       expect(find.textContaining('14 SESSIONI'), findsNothing);
@@ -183,8 +184,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Il Coach è parte di Kite Pro.'), findsOneWidget);
-      expect(find.text('SCOPRI KITE PRO'), findsOneWidget);
+      expect(find.text('The Coach is part of Kite Pro.'), findsOneWidget);
+      expect(find.text('DISCOVER KITE PRO'), findsOneWidget);
       expect(find.text('PRO'), findsNothing);
       expect(find.text('Atterri più duro in toeside'), findsNothing);
       await _settle(tester);
@@ -197,7 +198,7 @@ void main() {
       await tester.pumpWidget(_wrap(const CoachScreen(), db: db, prefs: prefs, api: api));
       await tester.pumpAndSettle();
 
-      expect(find.text('ATTIVA IL COACH'), findsOneWidget);
+      expect(find.text('TURN ON THE COACH'), findsOneWidget);
       expect(api.requests, isEmpty);
       await _settle(tester);
     });
@@ -211,8 +212,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Accedi per far leggere al Coach le tue sessioni.'), findsOneWidget);
-      expect(find.text('ACCEDI'), findsOneWidget);
+      expect(find.text('Sign in to let the Coach read your sessions.'), findsOneWidget);
+      expect(find.text('SIGN IN'), findsOneWidget);
       expect(api.requests, isEmpty);
       await _settle(tester);
     });
@@ -224,7 +225,10 @@ void main() {
       await tester.pumpWidget(_wrap(const CoachScreen(), db: db, prefs: prefs, api: api));
       await tester.pumpAndSettle();
 
-      expect(find.text('Servono almeno 3 sessioni negli ultimi 30 giorni. Ne hai 2.'), findsOneWidget);
+      expect(
+        find.text('You need at least 3 sessions in the last 30 days. You have 2.'),
+        findsOneWidget,
+      );
       expect(api.requests, isEmpty);
       await _settle(tester);
     });
@@ -238,12 +242,12 @@ void main() {
       await tester.pumpWidget(_wrap(const CoachScreen(), db: db, prefs: prefs, api: api));
       await tester.pumpAndSettle();
 
-      expect(find.text('2 INSIGHT · 4 SESSIONI (30 GIORNI)'), findsOneWidget);
+      expect(find.text('2 INSIGHTS · 4 SESSIONS (30 DAYS)'), findsOneWidget);
       expect(find.text('PRO'), findsOneWidget);
       expect(find.text('Atterri più duro in toeside'), findsOneWidget);
       expect(find.text('Corpo del pattern.'), findsOneWidget);
-      expect(find.text('PATTERN RILEVATO'), findsOneWidget);
-      expect(find.text('PROGRESSIONE · 30 GIORNI'), findsOneWidget);
+      expect(find.text('PATTERN SPOTTED'), findsOneWidget);
+      expect(find.text('PROGRESSION · 30 DAYS'), findsOneWidget);
 
       // Nessuna affordance morta ereditata dal mock.
       expect(find.textContaining('SEE THE'), findsNothing);
@@ -272,9 +276,34 @@ void main() {
       await tester.pumpWidget(_wrap(const CoachScreen(), db: db, prefs: prefs, api: api));
       await tester.pumpAndSettle();
 
-      expect(find.text('Il Coach non risponde. Riprova tra poco.'), findsOneWidget);
-      expect(find.text('RIPROVA'), findsOneWidget);
+      expect(find.text("The Coach isn't answering. Try again shortly."), findsOneWidget);
+      expect(find.text('RETRY'), findsOneWidget);
       expect(find.text('Atterri più duro in toeside'), findsNothing);
+      await _settle(tester);
+    });
+
+    // Review finale, rilievo 3: la copy della schermata stava in costanti
+    // italiane dentro il file, invisibili alla guardia anti-hardcoded — con
+    // l'app in inglese il Coach restava in italiano. Le due lingue ora
+    // vengono dall'ARB, e il test chiede la stessa schermata in italiano.
+    testWidgets('con l\'app in italiano la schermata parla italiano', (tester) async {
+      final KitePreferences prefs = await _prefs();
+      await _seed(db, 4);
+      final _FakeCoachApi api = _FakeCoachApi();
+      await tester.pumpWidget(
+        _wrap(
+          const CoachScreen(),
+          db: db,
+          prefs: prefs,
+          api: api,
+          locale: const Locale('it'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('2 INSIGHT · 4 SESSIONI (30 GIORNI)'), findsOneWidget);
+      expect(find.text('PATTERN RILEVATO'), findsOneWidget);
+      expect(find.text('✦ CHIEDI AL COACH'), findsOneWidget);
       await _settle(tester);
     });
 
@@ -285,7 +314,7 @@ void main() {
       await tester.pumpWidget(_wrap(const CoachScreen(), db: db, prefs: prefs, api: api));
       await tester.pumpAndSettle();
 
-      expect(find.text('Hai raggiunto il limite di richieste di oggi.'), findsOneWidget);
+      expect(find.text("You've reached today's request limit."), findsOneWidget);
       await _settle(tester);
     });
   });
@@ -299,10 +328,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('LEGGE LE TUE ULTIME 4 SESSIONI'), findsOneWidget);
+      expect(find.text('READING YOUR LAST 4 SESSIONS'), findsOneWidget);
       expect(find.textContaining('ANTEPRIMA'), findsNothing);
       expect(find.textContaining('Perché ieri il foil time'), findsNothing);
-      expect(find.text('Chiedi qualcosa sulle tue sessioni.'), findsOneWidget);
+      expect(find.text('Ask something about your sessions.'), findsOneWidget);
       await _settle(tester);
     });
 
@@ -350,7 +379,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Domanda'), findsOneWidget);
-      expect(find.text('Il Coach non risponde. Riprova tra poco.'), findsOneWidget);
+      expect(find.text("The Coach isn't answering. Try again shortly."), findsOneWidget);
       await _settle(tester);
     });
 
@@ -363,7 +392,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Il Coach è parte di Kite Pro.'), findsOneWidget);
+      expect(find.text('The Coach is part of Kite Pro.'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
       expect(api.requests, isEmpty);
       await _settle(tester);

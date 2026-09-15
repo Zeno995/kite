@@ -1212,10 +1212,16 @@ class _WindAlertRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String trailing = active ? 'DA $minKn KT' : 'ATTIVA';
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    // `active` implica una soglia: `minKn` arriva da `WindAlert.minKn`, che
+    // non è nullable. Il controllo serve solo al type system.
+    final int? knots = minKn;
+    final String trailing = active && knots != null
+        ? l10n.windAlertOnCaption(knots)
+        : l10n.windAlertOffCaption;
     return Semantics(
       button: true,
-      label: kWindAlertRowLabel,
+      label: l10n.windAlertRowLabel,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -1230,7 +1236,7 @@ class _WindAlertRow extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  kWindAlertRowLabel,
+                  l10n.windAlertRowLabel,
                   style: TextStyle(
                     fontFamily: 'Archivo',
                     fontWeight: FontWeight.w500,
@@ -1239,7 +1245,12 @@ class _WindAlertRow extends StatelessWidget {
                   ),
                 ),
               ),
-              MonoLabel(trailing, color: active ? colors.signal : colors.textTertiary),
+              // `uppercase: false`: la forma caption la porta già l'ARB (E7).
+              MonoLabel(
+                trailing,
+                color: active ? colors.signal : colors.textTertiary,
+                uppercase: false,
+              ),
             ],
           ),
         ),

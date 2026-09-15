@@ -1216,7 +1216,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get coachProBadge => 'PRO';
 
   @override
-  String get coachDetectedPatternCaption => 'DETECTED PATTERN · 6 SESSIONS';
+  String get coachDetectedPatternCaption => 'PATTERN SPOTTED';
 
   @override
   String get coachSeeTheClipsCta => 'SEE THE CLIPS';
@@ -1241,14 +1241,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get coachAskCta => 'Ask the coach';
+  String get coachAskCta => 'Ask the Coach';
 
   @override
-  String get coachChatThinking => 'Coach is thinking… (coming in phase 3)';
+  String get coachChatThinking => 'THE COACH IS READING…';
 
   @override
   String coachChatReadingCaption(int n) {
-    return 'READING YOUR LAST $n SESSIONS';
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'READING YOUR LAST $n SESSIONS',
+      one: 'READING YOUR LAST SESSION',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -1256,6 +1262,112 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get coachChatHint => 'Ask about a session…';
+
+  @override
+  String get coachAnswerCaption => 'COACH';
+
+  @override
+  String coachHeaderSessionsCaption(int sessions) {
+    String _temp0 = intl.Intl.pluralLogic(
+      sessions,
+      locale: localeName,
+      other: '$sessions SESSIONS (30 DAYS)',
+      one: '1 SESSION (30 DAYS)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String coachHeaderInsightsCaption(int insights, int sessions) {
+    String _temp0 = intl.Intl.pluralLogic(
+      insights,
+      locale: localeName,
+      other: '$insights INSIGHTS',
+      one: '1 INSIGHT',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      sessions,
+      locale: localeName,
+      other: '$sessions SESSIONS (30 DAYS)',
+      one: '1 SESSION (30 DAYS)',
+    );
+    return '$_temp0 · $_temp1';
+  }
+
+  @override
+  String get coachStateOffline => 'The Coach needs a connection.';
+
+  @override
+  String get coachStateSignedOut =>
+      'Sign in to let the Coach read your sessions.';
+
+  @override
+  String get coachStatePremium => 'The Coach is part of Kite Pro.';
+
+  @override
+  String get coachStateConsent =>
+      'The Coach analyses your metrics with an external model. It needs your explicit consent.';
+
+  @override
+  String get coachStateEmpty => 'No insights for the last 30 days.';
+
+  @override
+  String get coachStateError =>
+      'The Coach isn\'t answering. Try again shortly.';
+
+  @override
+  String get coachStateQuota => 'You\'ve reached today\'s request limit.';
+
+  @override
+  String coachStateNotEnough(int min, int have) {
+    return 'You need at least $min sessions in the last 30 days. You have $have.';
+  }
+
+  @override
+  String get coachSignInCta => 'SIGN IN';
+
+  @override
+  String get coachPaywallCta => 'DISCOVER KITE PRO';
+
+  @override
+  String get coachConsentCta => 'TURN ON THE COACH';
+
+  @override
+  String get coachConsentEyebrow => 'COACH · CONSENT';
+
+  @override
+  String get coachConsentDismissCta => 'NOT NOW';
+
+  @override
+  String get coachConsentRevokeHint =>
+      'You can withdraw your consent any time from Profile → Coach.';
+
+  @override
+  String get coachDisclosureTitle => 'The Coach uses an external provider';
+
+  @override
+  String get coachDisclosureBody =>
+      'To generate insights, Kite sends your metrics to DeepSeek, a provider with servers in China. Only numbers leave your phone — sessions, jump height, speed, foil time, pump, average wind — plus a random id that is not your account.';
+
+  @override
+  String get coachDisclosureNever =>
+      'Name, email, username, location, spot name, GPS track and photos never leave.';
+
+  @override
+  String get coachDisclosureShort =>
+      'The Coach sends DeepSeek (China) pseudonymised metrics only: never your name, email or precise location. You can withdraw consent from your profile.';
+
+  @override
+  String get coachPromptProgress => 'How am I progressing over the last month?';
+
+  @override
+  String get coachPromptWeakness => 'What is my most obvious weak point?';
+
+  @override
+  String get coachPromptNextSession => 'What should I try in my next session?';
+
+  @override
+  String get coachChatEmpty => 'Ask something about your sessions.';
 
   @override
   String get a11ySendMessage => 'Send';
@@ -2552,4 +2664,87 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get spotIntelligenceUpsellBody =>
       'The hours and the month people actually go out here, and the spot\'s own records.';
+
+  @override
+  String get windAlertsTitle => 'Wind alerts';
+
+  @override
+  String get windAlertsSubtitle => 'When the wind picks up at your spots';
+
+  @override
+  String get windAlertsEmpty => 'No alerts yet. Create one from a spot page.';
+
+  @override
+  String windAlertRowCaption(int minKn, String dirs) {
+    return 'FROM $minKn KT · $dirs';
+  }
+
+  @override
+  String get windAlertAllDirections => 'ALL DIRECTIONS';
+
+  @override
+  String get windAlertDeleteCta => 'DELETE';
+
+  @override
+  String get windAlertDeleteError =>
+      'The alert could not be deleted. Try again.';
+
+  @override
+  String get a11yDeleteWindAlert => 'Delete alert';
+
+  @override
+  String get windAlertRowLabel => 'Tell me when it\'s windy';
+
+  @override
+  String windAlertSheetTitle(String spot) {
+    return 'Alert me at $spot';
+  }
+
+  @override
+  String get windAlertSheetExplainer =>
+      'One notification when the forecast gives at least two hours above your threshold, and at most one every 6 hours. Never between 10pm and 7am.';
+
+  @override
+  String get windAlertThresholdCaption => 'THRESHOLD';
+
+  @override
+  String get windAlertDirectionsCaption => 'DIRECTIONS (EMPTY = ALL)';
+
+  @override
+  String get windAlertActivateCta => 'Turn on';
+
+  @override
+  String get windAlertActivatingCta => 'Turning on…';
+
+  @override
+  String get windAlertDeactivateCta => 'Turn off';
+
+  @override
+  String get windAlertSaveError => 'The alert could not be saved. Try again.';
+
+  @override
+  String get windAlertDeactivateError =>
+      'The alert could not be turned off. Try again.';
+
+  @override
+  String windAlertOnCaption(int minKn) {
+    return 'FROM $minKn KT';
+  }
+
+  @override
+  String get windAlertOffCaption => 'TURN ON';
+
+  @override
+  String get pushDenied =>
+      'Notifications are turned off for Kite in iOS Settings.';
+
+  @override
+  String get pushUnsupported =>
+      'Notifications are not available on this device.';
+
+  @override
+  String get a11yIncreaseThreshold => 'Increase threshold';
+
+  @override
+  String get a11yDecreaseThreshold => 'Decrease threshold';
 }

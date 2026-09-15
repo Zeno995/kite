@@ -95,7 +95,6 @@ import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
-import '../alerts/wind_alerts_screen.dart' show kWindAlertsSubtitle, kWindAlertsTitle;
 import 'delete_account_sheet.dart';
 import 'sync_status_sheet.dart';
 
@@ -1493,8 +1492,8 @@ class _SettingsCard extends ConsumerWidget {
       _SettingsRow(
         key: const ValueKey('profile-alerts-row'),
         colors: colors,
-        label: kWindAlertsTitle,
-        subtitle: kWindAlertsSubtitle,
+        label: l10n.windAlertsTitle,
+        subtitle: l10n.windAlertsSubtitle,
         onTap: () => context.push(KiteRoutes.alerts),
       ),
       _SettingsRow(

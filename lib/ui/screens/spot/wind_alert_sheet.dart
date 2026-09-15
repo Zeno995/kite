@@ -12,6 +12,7 @@ import '../../../core/kite_log.dart';
 import '../../../data/alerts/wind_alert_repository.dart';
 import '../../../data/push/push_repository.dart';
 import '../../../data/remote/supabase_providers.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/kite_buttons.dart';
@@ -23,21 +24,6 @@ const List<String> kWindAlertDirections = [
   'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
   'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW',
 ];
-
-/// Copy della riga d'accesso su S8 (`spot_screen.dart`) e del titolo dello
-/// sheet: una sola definizione, così le due superfici non divergono.
-const String kWindAlertRowLabel = 'Avvisami quando c\'è vento';
-
-const String _kThresholdLabel = 'SOGLIA';
-const String _kDirectionsLabel = 'DIREZIONI (VUOTO = TUTTE)';
-const String _kActivateLabel = 'Attiva';
-const String _kActivatingLabel = 'Attivo…';
-const String _kDeactivateLabel = 'Disattiva';
-
-const String kPushDeniedText = 'Le notifiche sono disattivate per Kite in Impostazioni iOS.';
-const String kPushUnsupportedText = 'Le notifiche non sono disponibili su questo dispositivo.';
-const String kWindAlertSaveErrorText = 'Non è stato possibile salvare l\'alert. Riprova.';
-const String kWindAlertDeleteErrorText = 'Non è stato possibile disattivare l\'alert. Riprova.';
 
 /// `true` = un alert è stato salvato.
 Future<bool> showWindAlertSheet(
@@ -79,6 +65,7 @@ class _WindAlertSheetState extends ConsumerState<_WindAlertSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     final WindAlert? existing = ref.watch(windAlertForSpotProvider(widget.spotId)).valueOrNull;
     if (!_seeded && existing != null) {
@@ -100,16 +87,16 @@ class _WindAlertSheetState extends ConsumerState<_WindAlertSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Avvisami a ${widget.spotName}',
+              l10n.windAlertSheetTitle(widget.spotName),
               style: KiteText.titleLg(color: colors.textPrimary),
             ),
             const SizedBox(height: 8),
             Text(
-              'Una notifica quando la previsione dà almeno due ore sopra la tua soglia, al massimo una ogni 6 ore. Mai fra le 22 e le 7.',
+              l10n.windAlertSheetExplainer,
               style: KiteText.note(color: colors.textMuted),
             ),
             const SizedBox(height: KiteSpacing.s5),
-            MonoLabel(_kThresholdLabel, color: colors.textMuted),
+            MonoLabel(l10n.windAlertThresholdCaption, color: colors.textMuted, uppercase: false),
             const SizedBox(height: 10),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -118,6 +105,7 @@ class _WindAlertSheetState extends ConsumerState<_WindAlertSheet> {
                   key: const ValueKey('wind-alert-minus'),
                   colors: colors,
                   label: '−',
+                  semanticsLabel: l10n.a11yDecreaseThreshold,
                   onTap: _minKn <= kWindAlertMinKn ? null : () => setState(() => _minKn--),
                 ),
                 Text(
@@ -133,12 +121,13 @@ class _WindAlertSheetState extends ConsumerState<_WindAlertSheet> {
                   key: const ValueKey('wind-alert-plus'),
                   colors: colors,
                   label: '+',
+                  semanticsLabel: l10n.a11yIncreaseThreshold,
                   onTap: _minKn >= kWindAlertMaxKn ? null : () => setState(() => _minKn++),
                 ),
               ],
             ),
             const SizedBox(height: KiteSpacing.s5),
-            MonoLabel(_kDirectionsLabel, color: colors.textMuted),
+            MonoLabel(l10n.windAlertDirectionsCaption, color: colors.textMuted, uppercase: false),
             const SizedBox(height: 10),
             Wrap(
               spacing: 6,
@@ -162,15 +151,15 @@ class _WindAlertSheetState extends ConsumerState<_WindAlertSheet> {
             const SizedBox(height: KiteSpacing.s5),
             KitePrimaryButton(
               colors: colors,
-              label: _busy ? _kActivatingLabel : _kActivateLabel,
-              onPressed: _busy ? null : _save,
+              label: _busy ? l10n.windAlertActivatingCta : l10n.windAlertActivateCta,
+              onPressed: _busy ? null : () => _save(l10n),
             ),
             if (existing?.id != null) ...[
               const SizedBox(height: KiteSpacing.s3),
               KiteOutlineButton(
                 colors: colors,
-                label: _kDeactivateLabel,
-                onPressed: _busy ? null : () => _delete(existing!.id!),
+                label: l10n.windAlertDeactivateCta,
+                onPressed: _busy ? null : () => _delete(l10n, existing!.id!),
               ),
             ],
           ],
@@ -179,7 +168,7 @@ class _WindAlertSheetState extends ConsumerState<_WindAlertSheet> {
     );
   }
 
-  Future<void> _save() async {
+  Future<void> _save(AppLocalizations l10n) async {
     setState(() {
       _busy = true;
       _error = null;
@@ -192,13 +181,13 @@ class _WindAlertSheetState extends ConsumerState<_WindAlertSheet> {
       if (!mounted) return;
       switch (result.outcome) {
         case PushEnableOutcome.unavailable:
-          setState(() => _error = kPushUnsupportedText);
+          setState(() => _error = l10n.pushUnsupported);
           return;
         case PushEnableOutcome.denied:
-          setState(() => _error = kPushDeniedText);
+          setState(() => _error = l10n.pushDenied);
           return;
         case PushEnableOutcome.failed:
-          setState(() => _error = kWindAlertSaveErrorText);
+          setState(() => _error = l10n.windAlertSaveError);
           return;
         case PushEnableOutcome.registered:
           break;
@@ -207,7 +196,7 @@ class _WindAlertSheetState extends ConsumerState<_WindAlertSheet> {
       if (userId == null) {
         // `ensureSignedIn` e' passato ma la sessione non c'e' piu': dirlo,
         // non chiudere lo sheet fingendo di aver salvato.
-        setState(() => _error = kWindAlertSaveErrorText);
+        setState(() => _error = l10n.windAlertSaveError);
         return;
       }
       await saveWindAlertAction(
@@ -229,20 +218,20 @@ class _WindAlertSheetState extends ConsumerState<_WindAlertSheet> {
       if (mounted) Navigator.of(context).pop(true);
     } catch (e, st) {
       KiteLog.w('alerts', 'salvataggio wind alert fallito', error: e, stackTrace: st);
-      if (mounted) setState(() => _error = kWindAlertSaveErrorText);
+      if (mounted) setState(() => _error = l10n.windAlertSaveError);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _delete(String id) async {
+  Future<void> _delete(AppLocalizations l10n, String id) async {
     setState(() => _busy = true);
     try {
       await deleteWindAlertAction(ref, id);
       if (mounted) Navigator.of(context).pop(false);
     } catch (e, st) {
       KiteLog.w('alerts', 'cancellazione wind alert fallita', error: e, stackTrace: st);
-      if (mounted) setState(() => _error = kWindAlertDeleteErrorText);
+      if (mounted) setState(() => _error = l10n.windAlertDeactivateError);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -250,17 +239,28 @@ class _WindAlertSheetState extends ConsumerState<_WindAlertSheet> {
 }
 
 class _StepperButton extends StatelessWidget {
-  const _StepperButton({super.key, required this.colors, required this.label, required this.onTap});
+  const _StepperButton({
+    super.key,
+    required this.colors,
+    required this.label,
+    required this.semanticsLabel,
+    required this.onTap,
+  });
 
   final KiteColors colors;
+
+  /// Il glifo disegnato (`+` / `−`): un simbolo, non copy.
   final String label;
+
+  /// Quello che legge VoiceOver: «Aumenta soglia» / «Diminuisci soglia».
+  final String semanticsLabel;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: label == '+' ? 'Aumenta soglia' : 'Diminuisci soglia',
+      label: semanticsLabel,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,

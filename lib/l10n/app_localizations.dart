@@ -2040,10 +2040,10 @@ abstract class AppLocalizations {
   /// **'PRO'**
   String get coachProBadge;
 
-  /// Caption of the Coach pattern card. Mock content behind the preview banner.
+  /// Mono caption over a Coach insight of kind `pattern`. Caption form, already uppercase. No session count: the card carries one insight, not a sample.
   ///
   /// In en, this message translates to:
-  /// **'DETECTED PATTERN · 6 SESSIONS'**
+  /// **'PATTERN SPOTTED'**
   String get coachDetectedPatternCaption;
 
   /// No description provided for @coachSeeTheClipsCta.
@@ -2085,19 +2085,19 @@ abstract class AppLocalizations {
   /// No description provided for @coachAskCta.
   ///
   /// In en, this message translates to:
-  /// **'Ask the coach'**
+  /// **'Ask the Coach'**
   String get coachAskCta;
 
-  /// No description provided for @coachChatThinking.
+  /// Mono caption while an answer is in flight. Caption form, already uppercase.
   ///
   /// In en, this message translates to:
-  /// **'Coach is thinking… (coming in phase 3)'**
+  /// **'THE COACH IS READING…'**
   String get coachChatThinking;
 
   /// No description provided for @coachChatReadingCaption.
   ///
   /// In en, this message translates to:
-  /// **'READING YOUR LAST {n} SESSIONS'**
+  /// **'{n, plural, =1{READING YOUR LAST SESSION} other{READING YOUR LAST {n} SESSIONS}}'**
   String coachChatReadingCaption(int n);
 
   /// No description provided for @coachChatFoilPer15Caption.
@@ -2111,6 +2111,156 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ask about a session…'**
   String get coachChatHint;
+
+  /// Mono caption over a Coach insight of kind `answer` (a reply in the chat). Caption form, already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'COACH'**
+  String get coachAnswerCaption;
+
+  /// Coach header caption while the insights are still loading: it counts only what is already known, the sessions. Caption form, already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'{sessions, plural, =1{1 SESSION (30 DAYS)} other{{sessions} SESSIONS (30 DAYS)}}'**
+  String coachHeaderSessionsCaption(int sessions);
+
+  /// Coach header caption once the insights are in. Caption form, already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'{insights, plural, =1{1 INSIGHT} other{{insights} INSIGHTS}} · {sessions, plural, =1{1 SESSION (30 DAYS)} other{{sessions} SESSIONS (30 DAYS)}}'**
+  String coachHeaderInsightsCaption(int insights, int sessions);
+
+  /// Coach gate: no backend reachable. States the missing ingredient, never a sample insight.
+  ///
+  /// In en, this message translates to:
+  /// **'The Coach needs a connection.'**
+  String get coachStateOffline;
+
+  /// No description provided for @coachStateSignedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to let the Coach read your sessions.'**
+  String get coachStateSignedOut;
+
+  /// No description provided for @coachStatePremium.
+  ///
+  /// In en, this message translates to:
+  /// **'The Coach is part of Kite Pro.'**
+  String get coachStatePremium;
+
+  /// No description provided for @coachStateConsent.
+  ///
+  /// In en, this message translates to:
+  /// **'The Coach analyses your metrics with an external model. It needs your explicit consent.'**
+  String get coachStateConsent;
+
+  /// No description provided for @coachStateEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No insights for the last 30 days.'**
+  String get coachStateEmpty;
+
+  /// No description provided for @coachStateError.
+  ///
+  /// In en, this message translates to:
+  /// **'The Coach isn\'t answering. Try again shortly.'**
+  String get coachStateError;
+
+  /// No description provided for @coachStateQuota.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'ve reached today\'s request limit.'**
+  String get coachStateQuota;
+
+  /// Coach gate: too few sessions to say anything true. Both numbers are real — the threshold and the count the rider actually has.
+  ///
+  /// In en, this message translates to:
+  /// **'You need at least {min} sessions in the last 30 days. You have {have}.'**
+  String coachStateNotEnough(int min, int have);
+
+  /// Action on the signed-out Coach state card. Caption form, already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'SIGN IN'**
+  String get coachSignInCta;
+
+  /// No description provided for @coachPaywallCta.
+  ///
+  /// In en, this message translates to:
+  /// **'DISCOVER KITE PRO'**
+  String get coachPaywallCta;
+
+  /// No description provided for @coachConsentCta.
+  ///
+  /// In en, this message translates to:
+  /// **'TURN ON THE COACH'**
+  String get coachConsentCta;
+
+  /// No description provided for @coachConsentEyebrow.
+  ///
+  /// In en, this message translates to:
+  /// **'COACH · CONSENT'**
+  String get coachConsentEyebrow;
+
+  /// No description provided for @coachConsentDismissCta.
+  ///
+  /// In en, this message translates to:
+  /// **'NOT NOW'**
+  String get coachConsentDismissCta;
+
+  /// No description provided for @coachConsentRevokeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'You can withdraw your consent any time from Profile → Coach.'**
+  String get coachConsentRevokeHint;
+
+  /// Title of the GDPR consent sheet (art. 13(1)(f)/44: transfer outside the EU).
+  ///
+  /// In en, this message translates to:
+  /// **'The Coach uses an external provider'**
+  String get coachDisclosureTitle;
+
+  /// No description provided for @coachDisclosureBody.
+  ///
+  /// In en, this message translates to:
+  /// **'To generate insights, Kite sends your metrics to DeepSeek, a provider with servers in China. Only numbers leave your phone — sessions, jump height, speed, foil time, pump, average wind — plus a random id that is not your account.'**
+  String get coachDisclosureBody;
+
+  /// No description provided for @coachDisclosureNever.
+  ///
+  /// In en, this message translates to:
+  /// **'Name, email, username, location, spot name, GPS track and photos never leave.'**
+  String get coachDisclosureNever;
+
+  /// Short footnote under the chat: the one wording that names the transfer of pseudonymised metrics to the model provider.
+  ///
+  /// In en, this message translates to:
+  /// **'The Coach sends DeepSeek (China) pseudonymised metrics only: never your name, email or precise location. You can withdraw consent from your profile.'**
+  String get coachDisclosureShort;
+
+  /// Suggested chat prompt. It must not promise a feature that does not exist (no clips: Kite records no video).
+  ///
+  /// In en, this message translates to:
+  /// **'How am I progressing over the last month?'**
+  String get coachPromptProgress;
+
+  /// No description provided for @coachPromptWeakness.
+  ///
+  /// In en, this message translates to:
+  /// **'What is my most obvious weak point?'**
+  String get coachPromptWeakness;
+
+  /// No description provided for @coachPromptNextSession.
+  ///
+  /// In en, this message translates to:
+  /// **'What should I try in my next session?'**
+  String get coachPromptNextSession;
+
+  /// Empty state of the Coach chat: the conversation is ephemeral, nothing is restored when the screen reopens.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask something about your sessions.'**
+  String get coachChatEmpty;
 
   /// No description provided for @a11ySendMessage.
   ///
@@ -4283,6 +4433,150 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The hours and the month people actually go out here, and the spot\'s own records.'**
   String get spotIntelligenceUpsellBody;
+
+  /// Title of the /alerts screen and label of the row that leads there from the profile: one definition for both surfaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Wind alerts'**
+  String get windAlertsTitle;
+
+  /// No description provided for @windAlertsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'When the wind picks up at your spots'**
+  String get windAlertsSubtitle;
+
+  /// No description provided for @windAlertsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No alerts yet. Create one from a spot page.'**
+  String get windAlertsEmpty;
+
+  /// Caption of a saved alert: threshold and the directions it watches. Caption form, already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'FROM {minKn} KT · {dirs}'**
+  String windAlertRowCaption(int minKn, String dirs);
+
+  /// The {dirs} part of windAlertRowCaption when the alert watches every direction.
+  ///
+  /// In en, this message translates to:
+  /// **'ALL DIRECTIONS'**
+  String get windAlertAllDirections;
+
+  /// No description provided for @windAlertDeleteCta.
+  ///
+  /// In en, this message translates to:
+  /// **'DELETE'**
+  String get windAlertDeleteCta;
+
+  /// No description provided for @windAlertDeleteError.
+  ///
+  /// In en, this message translates to:
+  /// **'The alert could not be deleted. Try again.'**
+  String get windAlertDeleteError;
+
+  /// No description provided for @a11yDeleteWindAlert.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete alert'**
+  String get a11yDeleteWindAlert;
+
+  /// Row on the spot screen that opens the alert sheet, and its screen-reader label.
+  ///
+  /// In en, this message translates to:
+  /// **'Tell me when it\'s windy'**
+  String get windAlertRowLabel;
+
+  /// No description provided for @windAlertSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Alert me at {spot}'**
+  String windAlertSheetTitle(String spot);
+
+  /// Exactly what the alert promises: the rate limit and the quiet hours are part of the promise, so they are part of the sentence.
+  ///
+  /// In en, this message translates to:
+  /// **'One notification when the forecast gives at least two hours above your threshold, and at most one every 6 hours. Never between 10pm and 7am.'**
+  String get windAlertSheetExplainer;
+
+  /// No description provided for @windAlertThresholdCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'THRESHOLD'**
+  String get windAlertThresholdCaption;
+
+  /// No description provided for @windAlertDirectionsCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'DIRECTIONS (EMPTY = ALL)'**
+  String get windAlertDirectionsCaption;
+
+  /// No description provided for @windAlertActivateCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on'**
+  String get windAlertActivateCta;
+
+  /// No description provided for @windAlertActivatingCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Turning on…'**
+  String get windAlertActivatingCta;
+
+  /// No description provided for @windAlertDeactivateCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off'**
+  String get windAlertDeactivateCta;
+
+  /// No description provided for @windAlertSaveError.
+  ///
+  /// In en, this message translates to:
+  /// **'The alert could not be saved. Try again.'**
+  String get windAlertSaveError;
+
+  /// Failure of the Turn off button inside the sheet: the alert is still on, so the wording says exactly that, not «deleted».
+  ///
+  /// In en, this message translates to:
+  /// **'The alert could not be turned off. Try again.'**
+  String get windAlertDeactivateError;
+
+  /// Trailing caption of the spot row when an alert is already active. Caption form, already uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'FROM {minKn} KT'**
+  String windAlertOnCaption(int minKn);
+
+  /// No description provided for @windAlertOffCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'TURN ON'**
+  String get windAlertOffCaption;
+
+  /// Shown instead of saving when the system permission was denied: an alert with no delivery channel would be a promise we cannot keep.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications are turned off for Kite in iOS Settings.'**
+  String get pushDenied;
+
+  /// No description provided for @pushUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications are not available on this device.'**
+  String get pushUnsupported;
+
+  /// No description provided for @a11yIncreaseThreshold.
+  ///
+  /// In en, this message translates to:
+  /// **'Increase threshold'**
+  String get a11yIncreaseThreshold;
+
+  /// No description provided for @a11yDecreaseThreshold.
+  ///
+  /// In en, this message translates to:
+  /// **'Decrease threshold'**
+  String get a11yDecreaseThreshold;
 }
 
 class _AppLocalizationsDelegate
