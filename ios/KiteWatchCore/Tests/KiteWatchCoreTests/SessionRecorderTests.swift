@@ -801,4 +801,87 @@ final class SessionRecorderTests: XCTestCase {
     XCTAssertEqual(lives.last?.distanceM ?? -1, 23.995, accuracy: 0.03)
     _ = try recorder.stop()
   }
+
+  // MARK: (20) review finale, finding 5 — stop in due tempi: i sensori si staccano sul thread che li consegna
+
+  /// `AppModel.stop()` esegue `recorder.stop()` su un `Task.detached` mentre i
+  /// provider reali consegnano i campioni sul main: quelli già in coda lì
+  /// entrerebbero in `handle(_:)` mentre lo stop muta gli stessi array e flusha
+  /// lo stesso file dallo sfondo. `detachSensors()` chiude quella finestra —
+  /// si chiama sul main PRIMA di dispatchare, e da quel momento nessun campione
+  /// raggiunge più il recorder.
+  func testDetachSensorsDropsSamplesDeliveredWhileStopRuns() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let storeURL = tempFile()
+    let recorder = makeRecorder(location, motion, workout, storeURL: storeURL)
+    var jumpsSeen: [Jump] = []
+    recorder.onJump = { jumpsSeen.append($0) }
+
+    try recorder.start(sport: .kite)
+    location.emit(LocationSample(tMs: 0, lat: 43.0, lon: 10.0, speedMs: 8.0, accuracyM: 4.0))
+    motion.emit(MotionSample(tMs: 0, vertG: 1.0, altM: 1.0))
+
+    // Il distacco avviene sul thread dei sensori, prima del dispatch.
+    recorder.detachSensors()
+    XCTAssertNil(location.onSample)
+    XCTAssertNil(motion.onSample)
+    XCTAssertEqual(location.stopCount, 1)
+    XCTAssertEqual(motion.stopCount, 1)
+
+    // Campioni già accodati sul main quando lo stop è partito: un salto intero
+    // sull'IMU a 50 Hz più un fix GPS. Nessuno di questi deve entrare nelle
+    // collezioni, nello store o nelle callback.
+    feedJumpStream(motion, startT: 2000, airtimeMs: 600, peakLanding: 3.0)
+    location.emit(LocationSample(tMs: 5000, lat: 43.01, lon: 10.01, speedMs: 9.0, accuracyM: 4.0))
+
+    let payload = try recorder.stop()
+
+    XCTAssertEqual(payload.track.map { $0.tMs }, [0])
+    XCTAssertEqual(payload.imu.map { $0.tMs }, [0])
+    XCTAssertTrue(payload.jumpsOnDevice.isEmpty)
+    XCTAssertEqual(jumpsSeen.count, 0)
+    XCTAssertEqual(payload.summary.durationS, 0)
+    // `stop()` dopo il distacco non rispegne i provider né li riaggancia.
+    XCTAssertEqual(location.stopCount, 1)
+    XCTAssertEqual(motion.stopCount, 1)
+    XCTAssertTrue(workout.ended)
+
+    let recovered = CrashSafeStore.recover(fileURL: storeURL)
+    let trackTs: [Int] = recovered.compactMap {
+      if case .track(let p) = $0 { return p.tMs } else { return nil }
+    }
+    let imuTs: [Int] = recovered.compactMap {
+      if case .imu(let w) = $0 { return w.tMs } else { return nil }
+    }
+    XCTAssertEqual(trackTs, [0])
+    XCTAssertEqual(imuTs, [0])
+    XCTAssertFalse(recovered.contains { if case .jump = $0 { return true } else { return false } })
+  }
+
+  /// Il distacco è idempotente e `stop()` senza distacco preventivo continua a
+  /// spegnere i provider da solo (percorso usato da recovery e test).
+  func testDetachSensorsIsIdempotentAndStopStillStopsProvidersWhenNotDetached() throws {
+    let location = FakeLocationProvider(); let motion = FakeMotionProvider()
+    let workout = FakeWorkoutController()
+    let recorder = makeRecorder(location, motion, workout, storeURL: tempFile())
+
+    try recorder.start(sport: .kite)
+    recorder.detachSensors()
+    recorder.detachSensors()
+    XCTAssertEqual(location.stopCount, 1)
+    XCTAssertEqual(motion.stopCount, 1)
+    _ = try recorder.stop()
+    XCTAssertEqual(location.stopCount, 1)
+
+    let location2 = FakeLocationProvider(); let motion2 = FakeMotionProvider()
+    let recorder2 = makeRecorder(location2, motion2, FakeWorkoutController(),
+                                 storeURL: tempFile())
+    try recorder2.start(sport: .kite)
+    _ = try recorder2.stop()
+    XCTAssertEqual(location2.stopCount, 1)
+    XCTAssertEqual(motion2.stopCount, 1)
+    XCTAssertNil(location2.onSample)
+    XCTAssertNil(motion2.onSample)
+  }
 }

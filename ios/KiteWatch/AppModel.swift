@@ -494,6 +494,14 @@ public final class AppModel {
     // appartenere alla sessione precedente (bug reale corretto in review:
     // sessione A tenuta, sessione B vuota subito dopo → veniva cancellata A).
     let cycleID = workoutController.currentCycleID
+    // Review finale (finding 5): i sensori si staccano QUI, sul main, cioè sullo stesso thread su
+    // cui i provider consegnano i campioni (`startDeviceMotionUpdates(to:
+    // .main)` a 50 Hz, idem location). Senza questo, i campioni già in coda sul
+    // main entrerebbero in `handle(_:)` mentre il task qui sotto esegue
+    // `recorder.stop()` dallo sfondo: due thread sugli stessi array del
+    // recorder e sullo stesso file crash-safe, a ogni fine sessione. Al task
+    // detached resta solo flush/encode del payload.
+    recorder.detachSensors()
     Task.detached(priority: .userInitiated) { [weak self] in
       // N166: popolata dal ramo `catch` dell'enqueue qui sotto e letta più giù
       // dentro `MainActor.run` — mai scritta né letta fuori da questo stesso

@@ -330,12 +330,34 @@ public final class SessionRecorder {
     sensorsRunning = true
   }
 
+  /// Stacca i sensori: nessun campione entra più nel recorder da qui in poi.
+  ///
+  /// Review finale (finding 5): va chiamata sul thread su cui i provider CONSEGNANO i campioni (il
+  /// main: `startDeviceMotionUpdates(to: .main)` a 50 Hz, idem location) e
+  /// PRIMA di spostare `stop()` su un altro thread. `AppModel.stop()` esegue
+  /// `recorder.stop()` su un `Task.detached` per non congelare la UI durante
+  /// flush ed encode: senza questo distacco preventivo i campioni già in coda
+  /// sul main continuerebbero a entrare in `handle(_:)` mentre lo stop muta
+  /// gli stessi array (`trackPoints`/`imuWindows`/`jumps`) e flusha lo stesso
+  /// `CrashSafeStore` dallo sfondo — accesso esclusivo violato su un Array
+  /// Swift, eventi persi da un `buffer.removeAll()` concorrente, righe JSONL
+  /// interlacciate.
+  ///
+  /// Idempotente: `stop()` la richiama e non rispegne i provider due volte.
+  public func detachSensors() {
+    location.onSample = nil
+    motion.onSample = nil
+    // `workout.onFailure` resta com'è: la sua closure è già inerte a sensori
+    // fermi (`guard self.sensorsRunning`) e HealthKit la invoca da una coda
+    // sua, dove scriverla da qui sarebbe una corsa nuova invece che una tolta.
+    guard sensorsRunning else { return }
+    location.stop()
+    motion.stop()
+    sensorsRunning = false
+  }
+
   public func stop() throws -> WatchPayload {
-    if sensorsRunning {
-      location.stop()
-      motion.stop()
-      sensorsRunning = false
-    }
+    detachSensors()
     workout.end()
 
     // Salto già atterrato ma non ancora emesso: il detector rinvia
