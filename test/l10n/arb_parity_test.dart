@@ -50,6 +50,28 @@ void main() {
     }
   });
 
+  // Round di fix 1, rilievo 1: un ARB con la stessa chiave due volte è JSON
+  // valido — `jsonDecode` e `gen-l10n` tengono l'ultima occorrenza — quindi
+  // una chiave riusata per una nuova stringa riscrive in silenzio il copy di
+  // un call site che nessuno stava guardando. Il controllo va fatto sul
+  // testo, non sulla mappa già deduplicata.
+  test('no ARB declares the same top-level key twice', () {
+    final RegExp topLevelKey = RegExp(r'^  "([^"]+)"\s*:', multiLine: true);
+    for (final String path in ['lib/l10n/app_en.arb', 'lib/l10n/app_it.arb']) {
+      final Map<String, int> seen = <String, int>{};
+      for (final Match m in topLevelKey.allMatches(
+        File(path).readAsStringSync(),
+      )) {
+        seen.update(m.group(1)!, (int n) => n + 1, ifAbsent: () => 1);
+      }
+      final List<String> dupes = [
+        for (final MapEntry<String, int> e in seen.entries)
+          if (e.value > 1) e.key,
+      ];
+      expect(dupes, isEmpty, reason: '$path declares these keys twice');
+    }
+  });
+
   test('no message is empty in either language', () {
     for (final String key in _messageKeys(en)) {
       expect((en[key] as String).trim(), isNotEmpty, reason: 'en.$key');

@@ -244,6 +244,28 @@ class SyncQueueStatus {
   int get total => pending.length + failedSessions.length;
 }
 
+/// Esito di [SyncService.retryQueuedNow] (fix round 1, rilievo 2).
+///
+/// `drainOnce` esce senza segnale quando il worker è in pausa per un 401 o
+/// quando un drain è già in volo: senza questo esito la sola azione della
+/// superficie di sync poteva essere un no-op muto — il bottone passava a
+/// "Riprovo…" e tornava com'era, proprio nel caso (sessione scaduta) che
+/// produce la maggior parte delle entry ferme.
+enum SyncRetryOutcome {
+  /// Il giro di drain è partito ed è finito. Che poi le singole entry siano
+  /// passate o no si legge dalla coda stessa, che la sheet rilegge da sola.
+  drained,
+
+  /// Nessun tentativo: il worker è in pausa dopo un 401 e lo sblocca solo un
+  /// nuovo sign-in ([SyncService.resumeAfterAuth]). Vale anche quando la
+  /// pausa scatta *durante* il giro: le entry rimaste non sono state provate.
+  authPaused,
+
+  /// Nessun tentativo da parte di questa chiamata: un drain era già in corso
+  /// e [SyncService.drainOnce] è rientrante-guardato.
+  busy,
+}
+
 class SyncService {
   SyncService({
     required this.db,
@@ -858,11 +880,24 @@ class SyncService {
   /// ritorno del suo proprietario. Le sessioni in dead-letter non passano di
   /// qui: la loro entry non esiste più, e rimetterle in coda è [retryFailed],
   /// che esige un utente autenticato.
-  Future<void> retryQueuedNow() async {
+  ///
+  /// Restituisce che cosa è successo davvero (fix round 1, rilievo 2):
+  /// [drainOnce] esce in silenzio se il worker è in pausa per un 401 o se un
+  /// drain è già in volo, e la superficie deve poter dire "non ho potuto
+  /// provare" invece di fingere un tentativo. Le entry restano comunque
+  /// marcate esigibili: il prossimo trigger (sign-in, resume, enqueue) le
+  /// prende senza aspettare il backoff.
+  Future<SyncRetryOutcome> retryQueuedNow() async {
     for (final SyncOutboxData e in await _outboxDao.allEntries()) {
       await _outboxDao.markDueNow(e.id);
     }
+    if (_authPaused) return SyncRetryOutcome.authPaused;
+    if (_draining) return SyncRetryOutcome.busy;
     await drainOnce();
+    // La pausa può scattare *dentro* il giro (primo 401 della sessione
+    // scaduta): quello che resta in coda non è stato provato, e dirlo è più
+    // utile di un "fatto" che non spiega perché le righe sono ancora lì.
+    return _authPaused ? SyncRetryOutcome.authPaused : SyncRetryOutcome.drained;
   }
 
   /// Rimuove la sessione dalla community: la riga locale torna

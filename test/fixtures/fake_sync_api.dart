@@ -85,6 +85,11 @@ class FakeSyncApi implements SyncApi {
   /// del round 2 di E4.4.
   Future<void> Function()? onFetchOwnGear;
 
+  /// Come [onUploadTrack], ma dentro [deleteGear]: un test può tenere la
+  /// chiamata remota appesa e osservare che cosa succede *mentre* un
+  /// `drainOnce()` è ancora in volo.
+  Future<void> Function(String gearId)? onDeleteGear;
+
   @override
   Future<List<RemoteGear>> fetchOwnGear() async {
     _maybeThrow('fetchOwnGear');
@@ -118,6 +123,7 @@ class FakeSyncApi implements SyncApi {
   @override
   Future<void> deleteGear(String gearId) async {
     _maybeThrow('deleteGear');
+    if (onDeleteGear != null) await onDeleteGear!(gearId);
     deletedGearIds.add(gearId);
     // Fedele al server: la riga sparisce da `gear` e la FK
     // `on delete cascade` porta via anche i link `session_gear`, quindi le

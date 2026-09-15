@@ -8,6 +8,8 @@
 /// solo dentro il dettaglio di quella sessione.
 library;
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
@@ -171,7 +173,7 @@ void main() {
       await sync.drainOnce();
       expect(api.deletedGearIds, isEmpty);
 
-      await sync.retryQueuedNow();
+      expect(await sync.retryQueuedNow(), SyncRetryOutcome.drained);
 
       expect(api.deletedGearIds, ['g1']);
       expect((await sync.queueStatus()).isEmpty, isTrue);
@@ -192,11 +194,73 @@ void main() {
         'deleteGear',
         const SyncPermanentException('42703', 'column does not exist'),
       );
-      await sync.retryQueuedNow();
+      // Ha provato davvero: l'esito è `drained` anche quando la singola
+      // entry fallisce di nuovo — il motivo nuovo è nella coda, non nell'esito.
+      expect(await sync.retryQueuedNow(), SyncRetryOutcome.drained);
 
       final PendingSyncOp op = (await sync.queueStatus()).pending.single;
       expect(op.lastError, contains('42703'));
       expect(api.deletedGearIds, isEmpty);
+    });
+
+    // Fix round 1, rilievo 2: `drainOnce` esce senza segnale a worker in
+    // pausa, ed è proprio la sessione scaduta a produrre la maggior parte
+    // delle entry ferme. Senza esito la sola azione della sheet era muta.
+    test('worker in pausa per un 401: dice authPaused e non prova niente', () async {
+      final FakeSyncApi api = FakeSyncApi();
+      await seedGear('g1');
+      final SyncService sync = service(api);
+      await sync.deleteGear('g1');
+      api.failNextCall(
+        'deleteGear',
+        const SyncAuthException(SyncErrorCode.unauthorized, 'expired'),
+      );
+      await sync.drainOnce();
+      expect(sync.authPaused, isTrue);
+
+      api.deletedGearIds.clear();
+      expect(await sync.retryQueuedNow(), SyncRetryOutcome.authPaused);
+      expect(api.deletedGearIds, isEmpty);
+
+      // L'entry resta comunque esigibile: al rientro basta il sign-in.
+      sync.resumeAfterAuth();
+      expect(await sync.retryQueuedNow(), SyncRetryOutcome.drained);
+      expect(api.deletedGearIds, ['g1']);
+    });
+
+    test('pausa che scatta dentro il giro: authPaused, non un "fatto"', () async {
+      final FakeSyncApi api = FakeSyncApi();
+      await seedGear('g1');
+      final SyncService sync = service(api);
+      await sync.deleteGear('g1');
+      api.failNextCall(
+        'deleteGear',
+        const SyncAuthException(SyncErrorCode.unauthorized, 'expired'),
+      );
+
+      expect(await sync.retryQueuedNow(), SyncRetryOutcome.authPaused);
+      expect((await sync.queueStatus()).pending.single.kind, 'delete_gear');
+    });
+
+    test('drain già in volo: dice busy invece di fingere un tentativo', () async {
+      final FakeSyncApi api = FakeSyncApi();
+      await seedGear('g1');
+      final SyncService sync = service(api);
+      await sync.deleteGear('g1');
+
+      // `deleteGear` resta appeso: mentre il primo drain è dentro la chiamata
+      // remota, il secondo è un no-op guardato dalla re-entrancy.
+      final Completer<void> hold = Completer<void>();
+      api.onDeleteGear = (_) => hold.future;
+      final Future<void> inFlight = sync.drainOnce();
+      await pumpEventQueue();
+      expect(sync.draining, isTrue);
+
+      expect(await sync.retryQueuedNow(), SyncRetryOutcome.busy);
+
+      hold.complete();
+      await inFlight;
+      expect(api.deletedGearIds, ['g1']);
     });
   });
 

@@ -183,6 +183,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('profile-sync-row')));
       await tester.pumpAndSettle();
 
+      // Le intestazioni della sheet sono le sue (fix round 1, rilievo 1):
+      // `syncStatusQueuedCaption`/`syncStatusFailedCaption` restano il badge
+      // di UNA sessione nel dettaglio e non vanno riusate qui.
+      expect(find.text(_en.syncStatusSheetQueuedCaption), findsOneWidget);
+      expect(find.text(_en.syncStatusQueuedCaption), findsNothing);
+
       // Che cosa è, che cosa resta storto, e il motivo in chiaro.
       expect(find.text('Rimozione di un gear dal quiver'), findsOneWidget);
       expect(
@@ -235,6 +241,53 @@ void main() {
     },
   );
 
+  // Fix round 1, rilievo 2: il caso che *produce* la maggior parte delle
+  // entry ferme è la sessione scaduta, ed è esattamente quello in cui
+  // `drainOnce` non prova niente. Il bottone non può limitarsi a lampeggiare.
+  testWidgets(
+    'worker in pausa per un 401: il riprova lo dice invece di tacere',
+    (tester) async {
+      _useTallSurface(tester);
+      final FakeSyncApi api = FakeSyncApi();
+      final SyncService sync = service(api);
+      await parkGearDelete(api, sync);
+
+      await tester.pumpWidget(await profileApp(sync));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('profile-sync-row')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('sync-retry-notice')), findsNothing);
+
+      // La sessione scade: il tentativo parte e si ferma sul 401.
+      api.failNextCall(
+        'deleteGear',
+        const SyncAuthException(SyncErrorCode.unauthorized, 'expired'),
+      );
+      await tester.tap(find.byKey(const ValueKey('sync-retry-now')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(_en.syncStatusRetryAuthPaused), findsOneWidget);
+      expect(api.deletedGearIds, isEmpty);
+      // Lo stato d'errore tiene il suo retry: il bottone resta premibile.
+      expect(find.byKey(const ValueKey('sync-retry-now')), findsOneWidget);
+
+      // Secondo tap a worker ormai in pausa: nessun tentativo, stesso avviso.
+      await tester.tap(find.byKey(const ValueKey('sync-retry-now')));
+      await tester.pumpAndSettle();
+      expect(find.text(_en.syncStatusRetryAuthPaused), findsOneWidget);
+      expect(api.deletedGearIds, isEmpty);
+
+      // Dopo il nuovo sign-in riparte davvero, e l'avviso sparisce.
+      sync.resumeAfterAuth();
+      await tester.tap(find.byKey(const ValueKey('sync-retry-now')));
+      await tester.pumpAndSettle();
+      expect(api.deletedGearIds, ['g1']);
+      expect(find.byKey(const ValueKey('sync-retry-notice')), findsNothing);
+
+      await _settle(tester);
+    },
+  );
+
   testWidgets(
     'una pubblicazione in dead-letter si vede fuori dal suo dettaglio, e ci porta',
     (tester) async {
@@ -273,6 +326,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('23514'), findsOneWidget);
+      expect(find.text(_en.syncStatusSheetStoppedCaption), findsOneWidget);
+      expect(find.text(_en.syncStatusFailedCaption), findsNothing);
       // Riprovare o riportare a locale resta una scelta per sessione (E1.6):
       // la riga porta al dettaglio invece di duplicarne i comandi.
       expect(find.byKey(const ValueKey('sync-retry-now')), findsNothing);

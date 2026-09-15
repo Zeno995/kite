@@ -1543,16 +1543,16 @@ abstract class AppLocalizations {
   /// **'Removing…'**
   String get sessionRemoving;
 
-  /// Section label above the sessions whose publication is in dead-letter, already uppercase
+  /// No description provided for @syncStatusFailedCaption.
   ///
   /// In en, this message translates to:
-  /// **'STOPPED PUBLICATIONS'**
+  /// **'PUBLISHING FAILED'**
   String get syncStatusFailedCaption;
 
-  /// Section label above the queued operations, already uppercase
+  /// No description provided for @syncStatusQueuedCaption.
   ///
   /// In en, this message translates to:
-  /// **'QUEUED'**
+  /// **'QUEUED…'**
   String get syncStatusQueuedCaption;
 
   /// No description provided for @syncStatusPublishedCaption.
@@ -3906,6 +3906,18 @@ abstract class AppLocalizations {
   /// **'Nothing is left in the queue.'**
   String get syncStatusEmpty;
 
+  /// Sync sheet (E4.18) section label above the queued operations, already uppercase. Deliberately NOT syncStatusQueuedCaption: that one is the badge of a single session in Session Detail and must keep its own wording.
+  ///
+  /// In en, this message translates to:
+  /// **'QUEUED'**
+  String get syncStatusSheetQueuedCaption;
+
+  /// Sync sheet (E4.18) section label above the sessions whose publication is in dead-letter, already uppercase. Plural on purpose: it heads a list, unlike the single-session syncStatusFailedCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'STOPPED PUBLICATIONS'**
+  String get syncStatusSheetStoppedCaption;
+
   /// Button that makes every queued entry due now and runs one drain
   ///
   /// In en, this message translates to:
@@ -3923,6 +3935,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Until it goes through: {consequence}.'**
   String syncStatusConsequence(String consequence);
+
+  /// Shown after Retry now when the sync worker is paused on a 401 and no attempt was made at all
+  ///
+  /// In en, this message translates to:
+  /// **'Could not retry: your session has expired. Sign in again and the queue restarts on its own.'**
+  String get syncStatusRetryAuthPaused;
+
+  /// Shown after Retry now when a drain was already in flight, so this tap changed nothing
+  ///
+  /// In en, this message translates to:
+  /// **'A sync was already running. Nothing was retried — try again in a moment.'**
+  String get syncStatusRetryBusy;
+
+  /// Shown after Retry now when the drain itself threw
+  ///
+  /// In en, this message translates to:
+  /// **'Retry could not run. Try again.'**
+  String get syncStatusRetryFailed;
 
   /// Shown instead of an error for an entry that has never been attempted
   ///

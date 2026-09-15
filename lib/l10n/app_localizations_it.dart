@@ -947,10 +947,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get sessionRemoving => 'Rimozione…';
 
   @override
-  String get syncStatusFailedCaption => 'PUBBLICAZIONI FERME';
+  String get syncStatusFailedCaption => 'PUBBLICAZIONE NON RIUSCITA';
 
   @override
-  String get syncStatusQueuedCaption => 'IN CODA';
+  String get syncStatusQueuedCaption => 'IN CODA…';
 
   @override
   String get syncStatusPublishedCaption => 'PUBBLICATA';
@@ -2334,6 +2334,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get syncStatusEmpty => 'Non è rimasto niente in coda.';
 
   @override
+  String get syncStatusSheetQueuedCaption => 'IN CODA';
+
+  @override
+  String get syncStatusSheetStoppedCaption => 'PUBBLICAZIONI FERME';
+
+  @override
   String get syncStatusRetryNow => 'Riprova adesso';
 
   @override
@@ -2343,6 +2349,17 @@ class AppLocalizationsIt extends AppLocalizations {
   String syncStatusConsequence(String consequence) {
     return 'Finché non passa: $consequence.';
   }
+
+  @override
+  String get syncStatusRetryAuthPaused =>
+      'Non ho potuto riprovare: la sessione è scaduta. Accedi di nuovo e la coda riparte da sola.';
+
+  @override
+  String get syncStatusRetryBusy =>
+      'Una sincronizzazione era già in corso. Non ho ritentato niente — riprova tra un momento.';
+
+  @override
+  String get syncStatusRetryFailed => 'La riprova non è partita. Riprova.';
 
   @override
   String get syncStatusNeverTried => 'In coda, nessun tentativo fallito.';

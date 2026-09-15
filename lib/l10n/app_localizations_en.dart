@@ -929,10 +929,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionRemoving => 'Removing…';
 
   @override
-  String get syncStatusFailedCaption => 'STOPPED PUBLICATIONS';
+  String get syncStatusFailedCaption => 'PUBLISHING FAILED';
 
   @override
-  String get syncStatusQueuedCaption => 'QUEUED';
+  String get syncStatusQueuedCaption => 'QUEUED…';
 
   @override
   String get syncStatusPublishedCaption => 'PUBLISHED';
@@ -2311,6 +2311,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncStatusEmpty => 'Nothing is left in the queue.';
 
   @override
+  String get syncStatusSheetQueuedCaption => 'QUEUED';
+
+  @override
+  String get syncStatusSheetStoppedCaption => 'STOPPED PUBLICATIONS';
+
+  @override
   String get syncStatusRetryNow => 'Retry now';
 
   @override
@@ -2320,6 +2326,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String syncStatusConsequence(String consequence) {
     return 'Until it goes through: $consequence.';
   }
+
+  @override
+  String get syncStatusRetryAuthPaused =>
+      'Could not retry: your session has expired. Sign in again and the queue restarts on its own.';
+
+  @override
+  String get syncStatusRetryBusy =>
+      'A sync was already running. Nothing was retried — try again in a moment.';
+
+  @override
+  String get syncStatusRetryFailed => 'Retry could not run. Try again.';
 
   @override
   String get syncStatusNeverTried => 'Queued, no failed attempt.';

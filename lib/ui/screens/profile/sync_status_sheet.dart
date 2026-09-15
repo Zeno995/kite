@@ -71,6 +71,10 @@ Future<void> showSyncStatusSheet(BuildContext context, KiteColors colors) {
   );
 }
 
+/// Perché "Riprova adesso" non ha provato niente. Nessuna voce per il caso
+/// riuscito: lì non c'è nessun avviso da dare, la coda aggiornata parla da sé.
+enum _RetryNotice { authPaused, busy, failed }
+
 class _SyncStatusSheet extends ConsumerStatefulWidget {
   const _SyncStatusSheet({required this.colors});
 
@@ -83,24 +87,56 @@ class _SyncStatusSheet extends ConsumerStatefulWidget {
 class _SyncStatusSheetState extends ConsumerState<_SyncStatusSheet> {
   bool _retrying = false;
 
+  /// Perché l'ultimo "Riprova adesso" non ha provato niente, `null` se ha
+  /// drenato (o se non è ancora stato premuto). Fix round 1, rilievo 2: senza
+  /// questo il bottone passava a "Riprovo…" e tornava com'era anche quando
+  /// nessun tentativo era partito.
+  _RetryNotice? _notice;
+
   /// "Riprova adesso": `markDueNow` + `drainOnce` dentro [SyncService], mai
   /// una seconda scrittura remota da qui. Un fallimento non va perso —
   /// l'entry resta in coda col motivo nuovo, che questa stessa sheet rilegge
-  /// dallo stream. Un worker in pausa per un 401 non drena: lì il riprova non
-  /// cambia niente e le righe restano com'erano, che è la verità — a
-  /// sbloccarlo è il prossimo sign-in (`resumeAfterAuth`).
+  /// dallo stream.
+  ///
+  /// Quando il drain non parte affatto ([SyncRetryOutcome.authPaused], il
+  /// caso che *produce* la maggior parte delle entry ferme, o
+  /// [SyncRetryOutcome.busy]) la sheet lo dice: le righe restano com'erano
+  /// perché nessuno le ha toccate, non perché il tentativo è fallito. Il
+  /// bottone resta premibile — lo stato d'errore ha sempre il suo retry.
   Future<void> _retryNow() async {
     final SyncService? sync = ref.read(syncServiceProvider);
     if (sync == null) return;
-    setState(() => _retrying = true);
+    setState(() {
+      _retrying = true;
+      _notice = null;
+    });
+    _RetryNotice? notice;
     try {
-      await sync.retryQueuedNow();
+      final SyncRetryOutcome outcome = await sync.retryQueuedNow();
+      notice = switch (outcome) {
+        SyncRetryOutcome.drained => null,
+        SyncRetryOutcome.authPaused => _RetryNotice.authPaused,
+        SyncRetryOutcome.busy => _RetryNotice.busy,
+      };
     } catch (e, st) {
       KiteLog.w('sync', 'riprova della coda fallita', error: e, stackTrace: st);
+      notice = _RetryNotice.failed;
     } finally {
-      if (mounted) setState(() => _retrying = false);
+      if (mounted) {
+        setState(() {
+          _retrying = false;
+          _notice = notice;
+        });
+      }
     }
   }
+
+  String _noticeText(AppLocalizations l10n, _RetryNotice notice) =>
+      switch (notice) {
+        _RetryNotice.authPaused => l10n.syncStatusRetryAuthPaused,
+        _RetryNotice.busy => l10n.syncStatusRetryBusy,
+        _RetryNotice.failed => l10n.syncStatusRetryFailed,
+      };
 
   void _openSession(String sessionId) {
     Navigator.of(context).pop();
@@ -133,7 +169,10 @@ class _SyncStatusSheetState extends ConsumerState<_SyncStatusSheet> {
               ),
               if (status.pending.isNotEmpty) ...[
                 const SizedBox(height: KiteSpacing.s4),
-                MonoLabel(l10n.syncStatusQueuedCaption, color: colors.textMuted),
+                MonoLabel(
+                  l10n.syncStatusSheetQueuedCaption,
+                  color: colors.textMuted,
+                ),
                 for (final PendingSyncOp op in status.pending)
                   _PendingTile(
                     key: ValueKey('sync-pending-${op.id}'),
@@ -149,10 +188,21 @@ class _SyncStatusSheetState extends ConsumerState<_SyncStatusSheet> {
                       : l10n.syncStatusRetryNow,
                   onPressed: _retrying ? null : () => unawaited(_retryNow()),
                 ),
+                if (_notice != null) ...[
+                  const SizedBox(height: KiteSpacing.s3),
+                  Text(
+                    key: const ValueKey('sync-retry-notice'),
+                    _noticeText(l10n, _notice!),
+                    style: KiteText.note(color: colors.alert),
+                  ),
+                ],
               ],
               if (status.failedSessions.isNotEmpty) ...[
                 const SizedBox(height: KiteSpacing.s4),
-                MonoLabel(l10n.syncStatusFailedCaption, color: colors.textMuted),
+                MonoLabel(
+                  l10n.syncStatusSheetStoppedCaption,
+                  color: colors.textMuted,
+                ),
                 for (final FailedPublish failed in status.failedSessions)
                   _FailedTile(
                     key: ValueKey('sync-failed-${failed.sessionId}'),
