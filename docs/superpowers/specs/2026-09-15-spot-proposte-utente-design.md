@@ -294,7 +294,7 @@ approvazione"; se rifiutato, mostra il motivo. Serve a non farglielo riproporre.
 
 ### 8.1 Seed curato
 
-Migration con gli 88 spot italiani dell'Appendice A:
+Migration con gli 89 spot italiani dell'Appendice A:
 `source='curated'`, `status='public'`, `kind='spot'`, `country='IT'`,
 `admin_area=<regione>`, `attribution` valorizzata (le coordinate vengono da
 Nominatim, quindi ODbL).
@@ -435,7 +435,7 @@ Sul DB reale, come gli altri 30 file in `tool/sql/`.
 - `test/tool/import_spots_test.dart`: fixture con valori multipli
   (`sailing;kitesurfing;windsurfing`), classificazione `kind='school'`, chiave
   `remark` trattata come errore.
-- test nuovo sulla lista seed: 88 righe, slug unici, coordinate dentro il bbox
+- test nuovo sulla lista seed: 89 righe, slug unici, coordinate dentro il bbox
   italiano, nessun nome duplicato.
 - `SpotRepository` sulla nuova RPC con un fake, come già fa per `SpotApi`.
 - `SpotProposalRepository`: anti-duplicato, errore di geocoding che si propaga
@@ -456,7 +456,7 @@ anti-hardcoded, già mordente dopo il commit `45461b9`.
 - Indice trigram (`pg_trgm`) sulla ricerca: a ~380 righe non serve. Da
   riconsiderare se si importa il mondo intero.
 
-## Appendice A — Seed, 88 spot italiani
+## Appendice A — Seed, 89 spot italiani
 
 Coordinate da geocoding Nominatim (OSM, ODbL). `V` = match su oggetto geografico
 specifico (spiaggia, capo, frazione, POI nominato). `A` = approssimata (centroide
@@ -595,7 +595,7 @@ nome e per `nearby_spots` con raggio.
 | Lago di Santa Croce (Farra d'Alpago) | 46.1109 | 12.3398 | Veneto | V |
 | Lago di Resia | 46.8017 | 10.5305 | Trentino-Alto Adige | V |
 
-**Totale: 88.** Coperti tutti i grandi assenti rilevati dall'indagine: Lo
+**Totale: 89.** Coperti tutti i grandi assenti rilevati dall'indagine: Lo
 Stagnone, Punta Trettu, Porto Pollo, Talamone, Gizzeria, Campione del Garda,
 Sottomarina/Chioggia, Rosignano/Vada, Bibione, Comacchio (Porto Garibaldi + Lido
 di Spina), Marina di Grosseto, Capo Mannu, Sant'Antioco (Punta Trettu).
@@ -607,7 +607,7 @@ Guaceto, San Nicolò, Pescara, Domaso, Dervio, Stagnone Nord, Marausa.
 ## Appendice B — Fonti dell'indagine
 
 - `https://overpass-api.de/api/interpreter` — conteggi `out count;`
-- `https://nominatim.openstreetmap.org` — geocoding delle 88 coordinate (ODbL)
+- `https://nominatim.openstreetmap.org` — geocoding delle 89 coordinate (ODbL)
 - `https://zenodo.org/records/20668393` — OpenWaterAtlas, CC-BY-4.0: verificato
   derivato OSM per l'Italia, 11 spot kite, gli stessi già in DB
 - `https://github.com/pwittchen/varun.surf` — GPL-3.0, copertura PL/NL/AT/CZ,
