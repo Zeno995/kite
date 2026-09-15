@@ -102,6 +102,14 @@ class OutboxDao extends DatabaseAccessor<KiteDb> with _$OutboxDaoMixin {
     return {for (final SyncOutboxData r in rows) r.refId};
   }
 
+  /// Ogni entry ancora in coda, dalla più vecchia — in attesa, in backoff o
+  /// parcheggiata. È la lettura su cui la superficie di sync (E4.18) risponde
+  /// a "c'è qualcosa che non è ancora passato?": [dueEntries] non basta,
+  /// perché un'entry parcheggiata a +24 h è esattamente quella che l'utente
+  /// deve poter vedere, e [count] dà un numero senza dire di che cosa.
+  Future<List<SyncOutboxData>> allEntries() =>
+      (select(syncOutbox)..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
+
   /// Ack-after-persist: removed only once every remote step for this entry
   /// has completed (mirrors fase 1b's watch-ingest ack contract).
   Future<void> remove(int id) => (delete(syncOutbox)..where((t) => t.id.equals(id))).go();

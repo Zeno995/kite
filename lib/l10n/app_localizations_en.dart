@@ -929,10 +929,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionRemoving => 'Removing…';
 
   @override
-  String get syncStatusFailedCaption => 'PUBLISHING FAILED';
+  String get syncStatusFailedCaption => 'STOPPED PUBLICATIONS';
 
   @override
-  String get syncStatusQueuedCaption => 'QUEUED…';
+  String get syncStatusQueuedCaption => 'QUEUED';
 
   @override
   String get syncStatusPublishedCaption => 'PUBLISHED';
@@ -2290,6 +2290,44 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get profileSupportSubtitle =>
       'Write to us — we reply within 5 working days';
+
+  @override
+  String get syncStatusTitle => 'Sync';
+
+  @override
+  String get syncStatusSubtitle =>
+      'Changes that have not reached the server yet';
+
+  @override
+  String syncStatusPendingCaption(int n) {
+    return '$n OUTSTANDING';
+  }
+
+  @override
+  String get syncStatusIntro =>
+      'These operations have not reached the server yet. They stay queued and are retried on their own.';
+
+  @override
+  String get syncStatusEmpty => 'Nothing is left in the queue.';
+
+  @override
+  String get syncStatusRetryNow => 'Retry now';
+
+  @override
+  String get syncStatusRetrying => 'Retrying…';
+
+  @override
+  String syncStatusConsequence(String consequence) {
+    return 'Until it goes through: $consequence.';
+  }
+
+  @override
+  String get syncStatusNeverTried => 'Queued, no failed attempt.';
+
+  @override
+  String syncStatusFailedPublish(String date) {
+    return 'Publishing failed — $date';
+  }
 
   @override
   String get legalSheetTitle => 'Privacy & terms';

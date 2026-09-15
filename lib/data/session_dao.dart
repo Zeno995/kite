@@ -526,6 +526,21 @@ class SessionDao extends DatabaseAccessor<KiteDb> with _$SessionDaoMixin {
       .watch()
       .map((rows) => rows.map(_metaFromRow).toList());
 
+  /// Sessioni la cui pubblicazione è finita in dead-letter (`syncStatus =
+  /// 'failed'`, A44), dalla più recente. Lettura della superficie di sync
+  /// (E4.18): quello stato esiste dal dead-letter di E1.5 ed è mostrato da
+  /// E1.6, ma solo dentro il dettaglio di quella sessione — chi non lo
+  /// riapre non sa che è ferma.
+  Future<List<SessionMeta>> failedMetas() async {
+    final List<TypedResult> rows =
+        await (selectOnly(sessions)
+              ..addColumns(_metaColumns)
+              ..where(sessions.syncStatus.equals('failed'))
+              ..orderBy([OrderingTerm.desc(sessions.startedAt)]))
+            .get();
+    return [for (final TypedResult r in rows) _metaFromRow(r)];
+  }
+
   /// Metadati di una sessione senza il blob traccia (N267).
   Future<SessionMeta?> metaById(String id) async {
     final TypedResult? r = await (selectOnly(sessions)

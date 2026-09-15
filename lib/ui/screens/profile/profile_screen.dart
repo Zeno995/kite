@@ -73,6 +73,7 @@ import '../../../data/providers.dart';
 import '../../../data/remote/auth_actions.dart';
 import '../../../data/remote/supabase_providers.dart';
 import '../../../data/session_providers.dart';
+import '../../../data/sync/sync_service.dart';
 import '../../../domain/community_models.dart';
 import '../../../domain/units.dart';
 import '../../../export/session_export.dart';
@@ -96,6 +97,7 @@ import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
 import '../alerts/wind_alerts_screen.dart' show kWindAlertsSubtitle, kWindAlertsTitle;
 import 'delete_account_sheet.dart';
+import 'sync_status_sheet.dart';
 
 /// Footer: solo affermazioni vere — le sessioni vivono nel DB locale (nessun
 /// backup iCloud esiste: `Runner.entitlements` non ha ubiquity). La versione
@@ -1379,7 +1381,23 @@ class _SettingsCard extends ConsumerWidget {
       ref.invalidate(preferencesProvider);
     }
 
+    // E4.18 — "qualcosa non è ancora passato al server": la riga esiste solo
+    // quando è vero, e sta in cima perché è l'unica qui che chiede un'azione
+    // invece di offrire una scelta.
+    final SyncQueueStatus queue = syncQueueStatusOf(ref);
+
     final List<Widget> rows = [
+      if (!queue.isEmpty)
+        _SettingsRow(
+          key: const ValueKey('profile-sync-row'),
+          colors: colors,
+          label: l10n.syncStatusTitle,
+          subtitle: l10n.syncStatusSubtitle,
+          trailingText: l10n.syncStatusPendingCaption(queue.total),
+          trailingColor: colors.alert,
+          trailingDotColor: colors.alert,
+          onTap: () => unawaited(showSyncStatusSheet(context, colors)),
+        ),
       _SettingsRow(
         key: const ValueKey('profile-sport-row'),
         colors: colors,

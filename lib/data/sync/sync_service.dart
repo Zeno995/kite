@@ -94,6 +94,19 @@ const Map<String, String> _parkedKindConsequence = <String, String>{
       'i metadati locali restano diversi da quelli sul server',
 };
 
+/// Che cosa sta provando a fare ogni `kind`, in chiaro (E4.18). Il `kind`
+/// grezzo è un identificatore di protocollo (`update_session_meta`), non una
+/// frase: la superficie di sync mostra questa. Un kind sconosciuto —
+/// migration andata storta, riga scritta a mano — resta sé stesso invece di
+/// diventare una descrizione inventata.
+const Map<String, String> _kindLabel = <String, String>{
+  _kKindPublishSession: 'Pubblicazione di una sessione',
+  _kKindUpdateSessionMeta: 'Modifica di una sessione pubblicata',
+  kKindUpdateSessionGear: 'Attrezzatura di una sessione pubblicata',
+  kKindDeleteGear: 'Rimozione di un gear dal quiver',
+  _kKindDeleteSessionRemote: 'Rimozione di una sessione dalla community',
+};
+
 // ---------------------------------------------------------------------------
 // Attese e limiti del worker (review E4.4 round 3, osservazione 5). Stanno
 // tutte qui invece che inline nei rami che le usano: erano tre valori sparsi
@@ -159,6 +172,76 @@ class SyncOwnerMismatchException implements Exception {
   @override
   String toString() =>
       'SyncOwnerMismatchException: pubblicata con un altro account ($owner)';
+}
+
+/// Una operazione ancora in coda, letta per la superficie di sync (E4.18).
+/// Niente di calcolato: sono i campi della riga di outbox più le due frasi
+/// che il worker già conosce ([_kindLabel], [_parkedKindConsequence]).
+class PendingSyncOp {
+  const PendingSyncOp({
+    required this.id,
+    required this.kind,
+    required this.refId,
+    required this.label,
+    required this.consequence,
+    required this.attempts,
+    required this.lastError,
+    required this.nextRetryAt,
+  });
+
+  final int id;
+  final String kind;
+  final String refId;
+
+  /// [kind] in chiaro.
+  final String label;
+
+  /// Che cosa resta storto finché questa non passa, `null` per i kind che
+  /// non vengono parcheggiati: il loro fallimento definitivo marca la riga
+  /// `failed` e finisce fra le [SyncQueueStatus.failedSessions].
+  final String? consequence;
+
+  final int attempts;
+
+  /// Errore dell'ultimo tentativo, verbatim. `null` = mai tentata, che non è
+  /// un fallimento e non va mostrato come tale.
+  final String? lastError;
+
+  /// Prossimo tentativo automatico. `null` = esigibile adesso.
+  final DateTime? nextRetryAt;
+}
+
+/// Sessione la cui pubblicazione è finita in dead-letter (A44): non è più in
+/// coda, è ferma sulla riga locale finché qualcuno non riprova.
+class FailedPublish {
+  const FailedPublish({
+    required this.sessionId,
+    required this.startedAt,
+    required this.error,
+  });
+
+  final String sessionId;
+  final DateTime startedAt;
+
+  /// `sessions.sync_error` verbatim, `null` se la riga non lo porta.
+  final String? error;
+}
+
+/// Tutto ciò che non è ancora arrivato al server, in un colpo solo (E4.18).
+class SyncQueueStatus {
+  const SyncQueueStatus({required this.pending, required this.failedSessions});
+
+  static const SyncQueueStatus empty = SyncQueueStatus(
+    pending: <PendingSyncOp>[],
+    failedSessions: <FailedPublish>[],
+  );
+
+  final List<PendingSyncOp> pending;
+  final List<FailedPublish> failedSessions;
+
+  bool get isEmpty => pending.isEmpty && failedSessions.isEmpty;
+
+  int get total => pending.length + failedSessions.length;
 }
 
 class SyncService {
@@ -697,6 +780,89 @@ class SyncService {
       );
       await _outboxDao.removeByRef(kind: _kKindPublishSession, refId: id);
     });
+  }
+
+  /// Che cosa non è ancora arrivato al server, adesso (E4.18): le entry
+  /// ancora in coda — comprese quelle *parcheggiate* da [_deadLetter], che
+  /// non scadono mai da sole — e le sessioni finite in dead-letter.
+  ///
+  /// Due letture locali, nessuna rete: è lo stato che il worker ha già
+  /// scritto, non una verifica contro il server.
+  Future<SyncQueueStatus> queueStatus() async {
+    final List<SyncOutboxData> entries = await _outboxDao.allEntries();
+    final List<SessionMeta> failed = await db.sessionDao.failedMetas();
+    return SyncQueueStatus(
+      pending: [
+        for (final SyncOutboxData e in entries)
+          PendingSyncOp(
+            id: e.id,
+            kind: e.kind,
+            refId: e.refId,
+            label: _kindLabel[e.kind] ?? e.kind,
+            consequence: _parkedKindConsequence[e.kind],
+            attempts: e.attempts,
+            lastError: e.lastError,
+            nextRetryAt: e.nextRetryAt,
+          ),
+      ],
+      failedSessions: [
+        for (final SessionMeta m in failed)
+          FailedPublish(
+            sessionId: m.id,
+            startedAt: m.startedAt,
+            error: m.syncError,
+          ),
+      ],
+    );
+  }
+
+  /// [queueStatus] che si aggiorna da sé: la superficie di sync deve smettere
+  /// di segnalare l'operazione nell'istante in cui il drain la porta a casa,
+  /// non alla prossima apertura del Profilo.
+  ///
+  /// Le due tabelle sono quelle che [queueStatus] legge. `sessions` cambia
+  /// spesso (ogni ingest dal watch), ma la rilettura è una `SELECT` locale su
+  /// due tabelle piccole e lo stream vive solo mentre la superficie è
+  /// montata.
+  ///
+  /// Perché un `Stream.multi` scritto a mano e non un `async*` con
+  /// `await for`: `tableUpdates` parla solo dei cambiamenti *futuri* (serve
+  /// quindi un primo tick per lo stato corrente) e la cancellazione di un
+  /// generatore sospeso su quello stream non si completa mai — `cancel()`
+  /// resta appeso, e con lui ogni test o `autoDispose` che lo attende.
+  /// Tenendo noi la sottoscrizione, `onCancel` la chiude davvero.
+  Stream<SyncQueueStatus> watchQueueStatus() {
+    final Stream<void> ticks = Stream<void>.multi((
+      MultiStreamController<void> controller,
+    ) {
+      controller.add(null);
+      final StreamSubscription<Set<TableUpdate>> sub = db
+          .tableUpdates(
+            TableUpdateQuery.onAllTables([db.syncOutbox, db.sessions]),
+          )
+          .listen(
+            (_) => controller.add(null),
+            onError: controller.addError,
+            onDone: controller.close,
+          );
+      controller.onCancel = sub.cancel;
+    });
+    return ticks.asyncMap((_) => queueStatus());
+  }
+
+  /// "Riprova adesso" della superficie di sync (E4.18): toglie l'attesa a
+  /// ogni entry ancora in coda e fa un giro di drain.
+  ///
+  /// Nessun secondo percorso di scrittura — `markDueNow` + [drainOnce] sono
+  /// gli stessi due passi con cui [_releaseOwnerParked] sblocca un'entry al
+  /// ritorno del suo proprietario. Le sessioni in dead-letter non passano di
+  /// qui: la loro entry non esiste più, e rimetterle in coda è [retryFailed],
+  /// che esige un utente autenticato.
+  Future<void> retryQueuedNow() async {
+    for (final SyncOutboxData e in await _outboxDao.allEntries()) {
+      await _outboxDao.markDueNow(e.id);
+    }
+    await drainOnce();
   }
 
   /// Rimuove la sessione dalla community: la riga locale torna

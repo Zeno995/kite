@@ -947,10 +947,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get sessionRemoving => 'Rimozione…';
 
   @override
-  String get syncStatusFailedCaption => 'PUBBLICAZIONE NON RIUSCITA';
+  String get syncStatusFailedCaption => 'PUBBLICAZIONI FERME';
 
   @override
-  String get syncStatusQueuedCaption => 'IN CODA…';
+  String get syncStatusQueuedCaption => 'IN CODA';
 
   @override
   String get syncStatusPublishedCaption => 'PUBBLICATA';
@@ -2314,6 +2314,43 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get profileSupportSubtitle =>
       'Scrivici — rispondiamo entro 5 giorni lavorativi';
+
+  @override
+  String get syncStatusTitle => 'Sincronizzazione';
+
+  @override
+  String get syncStatusSubtitle => 'Operazioni non ancora arrivate al server';
+
+  @override
+  String syncStatusPendingCaption(int n) {
+    return '$n IN SOSPESO';
+  }
+
+  @override
+  String get syncStatusIntro =>
+      'Queste operazioni non sono ancora arrivate al server. Restano in coda e vengono ritentate da sole.';
+
+  @override
+  String get syncStatusEmpty => 'Non è rimasto niente in coda.';
+
+  @override
+  String get syncStatusRetryNow => 'Riprova adesso';
+
+  @override
+  String get syncStatusRetrying => 'Riprovo…';
+
+  @override
+  String syncStatusConsequence(String consequence) {
+    return 'Finché non passa: $consequence.';
+  }
+
+  @override
+  String get syncStatusNeverTried => 'In coda, nessun tentativo fallito.';
+
+  @override
+  String syncStatusFailedPublish(String date) {
+    return 'Pubblicazione non riuscita — $date';
+  }
 
   @override
   String get legalSheetTitle => 'Privacy e termini';

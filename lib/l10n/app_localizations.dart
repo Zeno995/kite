@@ -1543,16 +1543,16 @@ abstract class AppLocalizations {
   /// **'Removing…'**
   String get sessionRemoving;
 
-  /// No description provided for @syncStatusFailedCaption.
+  /// Section label above the sessions whose publication is in dead-letter, already uppercase
   ///
   /// In en, this message translates to:
-  /// **'PUBLISHING FAILED'**
+  /// **'STOPPED PUBLICATIONS'**
   String get syncStatusFailedCaption;
 
-  /// No description provided for @syncStatusQueuedCaption.
+  /// Section label above the queued operations, already uppercase
   ///
   /// In en, this message translates to:
-  /// **'QUEUED…'**
+  /// **'QUEUED'**
   String get syncStatusQueuedCaption;
 
   /// No description provided for @syncStatusPublishedCaption.
@@ -3875,6 +3875,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Write to us — we reply within 5 working days'**
   String get profileSupportSubtitle;
+
+  /// Settings row and sheet title for the sync queue surface (E4.18)
+  ///
+  /// In en, this message translates to:
+  /// **'Sync'**
+  String get syncStatusTitle;
+
+  /// Subtitle of the sync settings row
+  ///
+  /// In en, this message translates to:
+  /// **'Changes that have not reached the server yet'**
+  String get syncStatusSubtitle;
+
+  /// Trailing caption of the sync settings row, already uppercase (ui-spec 1.4): how many operations have not reached the server. The row is hidden when the count would be zero.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} OUTSTANDING'**
+  String syncStatusPendingCaption(int n);
+
+  /// Sync sheet explainer shown when something is still queued
+  ///
+  /// In en, this message translates to:
+  /// **'These operations have not reached the server yet. They stay queued and are retried on their own.'**
+  String get syncStatusIntro;
+
+  /// Sync sheet text once the queue has drained
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing is left in the queue.'**
+  String get syncStatusEmpty;
+
+  /// Button that makes every queued entry due now and runs one drain
+  ///
+  /// In en, this message translates to:
+  /// **'Retry now'**
+  String get syncStatusRetryNow;
+
+  /// Label of the retry button while the drain is running
+  ///
+  /// In en, this message translates to:
+  /// **'Retrying…'**
+  String get syncStatusRetrying;
+
+  /// What stays wrong until a queued operation succeeds. The phrase comes from the sync worker (data layer) and is still Italian in both locales until E7 moves it here.
+  ///
+  /// In en, this message translates to:
+  /// **'Until it goes through: {consequence}.'**
+  String syncStatusConsequence(String consequence);
+
+  /// Shown instead of an error for an entry that has never been attempted
+  ///
+  /// In en, this message translates to:
+  /// **'Queued, no failed attempt.'**
+  String get syncStatusNeverTried;
+
+  /// Row for a session whose publication is in dead-letter; tapping it opens that session
+  ///
+  /// In en, this message translates to:
+  /// **'Publishing failed — {date}'**
+  String syncStatusFailedPublish(String date);
 
   /// Title of the legal sheet
   ///
