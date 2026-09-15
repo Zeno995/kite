@@ -635,6 +635,42 @@ void main() {
       expect((await db.sessionDao.sessionById(id))!.syncStatus, 'synced');
     });
 
+    test('un unpublish arrivato mentre il publish è in volo vince sul publish', () async {
+      // Review finale, finding 1: `_publish` scriveva `synced` senza
+      // rileggere la riga. L'unpublish partito durante l'upload aveva già
+      // riportato la riga a `local`/`private` e accodato la delete remota;
+      // la scrittura incondizionata la ricopriva con `synced`, e
+      // `_deleteRemote` — che si rifiuta di cancellare una sessione "di
+      // nuovo pubblicata" — annullava la cancellazione. Risultato: sessione
+      // ancora in feed e classifica dopo che l'utente l'aveva rimossa.
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      final SyncService service = SyncService(
+        db: db,
+        api: fake,
+        currentUserId: () => 'user-1',
+        autoDrain: false,
+      );
+      await service.publishSession(id, 'public');
+
+      // L'utente tocca «Rimuovi dalla community» mentre l'upload della
+      // traccia è ancora in volo.
+      fake.onUploadTrack = (_) async {
+        fake.onUploadTrack = null;
+        await service.unpublishSession(id);
+      };
+      await service.drainOnce();
+
+      final SessionRow? row = await db.sessionDao.sessionById(id);
+      expect(row!.syncStatus, 'local');
+      expect(row.publishedAt, isNull);
+      expect(row.visibility, 'private');
+      // E la copia remota se n'è andata davvero.
+      expect(fake.deletedSessions, [id]);
+      expect(fake.sessions.containsKey(id), isFalse);
+      expect(await OutboxDao(db).allEntries(), isEmpty);
+    });
+
     test('una delete_session_remote su una sessione tornata pubblicata viene scartata al drain', () async {
       // La seconda rete di `_deleteRemote`: un'entry che è in coda comunque
       // — accodata da una versione precedente dell'app, quindi senza
@@ -1315,6 +1351,58 @@ void main() {
       // E niente è andato perso: note, feeling e traccia restano.
       expect(row.notes, 'nota mia');
       expect(row.trackJson, isNotEmpty);
+    });
+
+    test('publish ancora in coda: il meta non scambia "mai pubblicata" per "cancellata altrove"', () async {
+      // Review finale, finding 0. `_pushMeta` leggeva `fetchSessionMeta ==
+      // null` come "un altro dispositivo l'ha cancellata" e chiamava
+      // `_demoteToLocal`, che riporta la riga a privata/locale **e** svuota
+      // l'outbox di quella sessione — `publish_session` compresa. Ma la riga
+      // remota può non esistere semplicemente perché la pubblicazione non è
+      // ancora passata: la sua entry è in backoff e `dueEntries` la salta,
+      // quindi il meta accodato da `saveEnrichment` la scavalca.
+      final String id = await seedSession();
+      final FakeSyncApi fake = FakeSyncApi();
+      DateTime clock = DateTime.utc(2026, 3, 1, 8);
+      final SyncService service = SyncService(
+        db: db,
+        api: fake,
+        now: () => clock,
+        currentUserId: () => 'user-1',
+        autoDrain: false,
+      );
+
+      // L'utente tocca PUBBLICA in spiaggia; il primo drain non arriva in
+      // fondo (rete assente) e l'entry va in backoff.
+      await service.publishSession(id, 'public');
+      fake.failNextCall('uploadTrack', const SocketException('offline'));
+      await service.drainOnce();
+      expect(fake.sessions, isEmpty);
+
+      // `SessionEnricher` finisce e accoda un `update_session_meta`.
+      await service.saveEnrichment(id, spotId: 'spot-1', spotName: 'Talamone');
+
+      // Il drain successivo vede solo il meta: la RPC non trova la riga
+      // remota (non esiste ancora) e risponde 0, come farebbe il server.
+      fake.updateMetaResult = 0;
+      await service.drainOnce();
+
+      final SessionRow? row = await db.sessionDao.sessionById(id);
+      expect(row!.syncStatus, 'queued', reason: 'la pubblicazione richiesta resta in corso');
+      expect(row.publishedAt, isNotNull);
+      expect(row.visibility, 'public');
+      expect(
+        [for (final SyncOutboxData e in await OutboxDao(db).allEntries()) e.kind],
+        contains('publish_session'),
+      );
+
+      // E quando il backoff scade la pubblicazione passa davvero, con lo
+      // spot risolto dall'arricchimento.
+      fake.updateMetaResult = null;
+      clock = clock.add(const Duration(hours: 1));
+      await service.drainOnce();
+      expect(fake.sessions[id]!.spotId, 'spot-1');
+      expect((await db.sessionDao.sessionById(id))!.syncStatus, 'synced');
     });
 
     test('modifica locale arrivata durante il push: l\'allineamento non la sovrascrive', () async {

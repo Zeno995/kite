@@ -343,6 +343,57 @@ void main() {
     expect(await svc.pullOwnSessions(), 0, reason: 'worker in pausa');
   });
 
+  test('una sessione con la delete remota ancora in coda non rientra dal pull', () async {
+    // Review finale, finding 2: per il gear il pull filtrava già le
+    // cancellazioni pendenti, per le sessioni no. L'utente cancella dalla
+    // History una sessione pubblicata mentre è offline (riga locale via
+    // subito, `delete_session_remote` in backoff); al ritorno della rete
+    // `syncResumeProvider` lancia drain e pull in parallelo, il pull vince
+    // la corsa e la sessione cancellata ricompare in Home/History — per di
+    // più marcata `synced`/`publishedAt`.
+    final FakeSyncApi api = FakeSyncApi()
+      ..ownSessions.addAll([
+        _ownSession(id: 's1', startedAt: DateTime.utc(2026, 8, 20, 10)),
+        _ownSession(id: 's2', startedAt: DateTime.utc(2026, 8, 21, 10)),
+      ]);
+    await OutboxDao(db).enqueue(
+      kind: 'delete_session_remote',
+      refId: 's1',
+      now: DateTime.utc(2026, 9, 5, 12),
+      userId: 'me',
+    );
+
+    expect(await service(api).pullOwnSessions(), 1);
+
+    final List<SessionRow> rows = await db.sessionDao.allSessions();
+    expect([for (final SessionRow r in rows) r.id], ['s2']);
+  });
+
+  test('un drain che completa DURANTE la fetch del pull non fa rientrare la sessione', () async {
+    // Il terzo termine del filtro, come per il gear: l'intero ciclo
+    // drain → DELETE → remove sta dentro la finestra della fetch, quindi
+    // nessuno dei due snapshot dell'outbox vede l'entry, ma la lista già in
+    // mano al pull è stale e contiene ancora la sessione.
+    final FakeSyncApi api = FakeSyncApi()
+      ..ownSessions.add(_ownSession(id: 's1', startedAt: DateTime.utc(2026, 8, 20, 10)));
+    await OutboxDao(db).enqueue(
+      kind: 'delete_session_remote',
+      refId: 's1',
+      now: DateTime.utc(2026, 9, 5, 12),
+      userId: 'me',
+    );
+    final SyncService svc = service(api);
+    api.onFetchOwnSessions = () async {
+      api.onFetchOwnSessions = null;
+      await svc.drainOnce();
+      expect(api.deletedSessions, ['s1']);
+      expect(await OutboxDao(db).refIdsOfKind('delete_session_remote'), isEmpty);
+    };
+
+    expect(await svc.pullOwnSessions(), 0);
+    expect(await db.sessionDao.allSessions(), isEmpty);
+  });
+
   test('sloggato: pullOwnSessions è un no-op senza toccare la rete', () async {
     final FakeSyncApi api = FakeSyncApi()
       ..ownSessions.add(_ownSession(id: 's1', startedAt: DateTime.utc(2026, 8, 20, 10)));

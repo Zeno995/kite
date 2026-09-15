@@ -364,6 +364,14 @@ class SyncService {
   /// mai nella lista, perché la riga remota è già sparita.
   final Set<String> _gearDeletedDuringPull = <String>{};
 
+  /// Come [_gearDeletedDuringPull], per le sessioni: gli id la cui
+  /// `delete_session_remote` è passata *mentre* una pagina di
+  /// `fetchOwnSessions` era in volo (review finale, finding 2). La pagina
+  /// già catturata li contiene ancora e nessuno dei due snapshot
+  /// dell'outbox li vede — l'entry non esisteva più al secondo, e il ciclo
+  /// enqueue → drain → remove può essersi chiuso tutto dentro la finestra.
+  final Set<String> _sessionsDeletedDuringPull = <String>{};
+
   /// `true` quando l'ultimo tentativo di scaricare il catalogo gear è fallito
   /// e nessuno è riuscito da allora (review E4.5 round 1, rilievo 1).
   ///
@@ -435,6 +443,7 @@ class SyncService {
     if (userId == null || _authPaused || _pulling) return 0;
     _pulling = true;
     _gearDeletedDuringPull.clear();
+    _sessionsDeletedDuringPull.clear();
     var inserted = 0;
     try {
       // Il catalogo gear è una risorsa *secondaria* del ripristino: se la
@@ -490,6 +499,23 @@ class SyncService {
         );
       }
 
+      // Stesso filtro a tre termini del gear, e per lo stesso motivo
+      // (review finale, finding 2): una sessione con una
+      // `delete_session_remote` ancora in coda è già sparita dalla History —
+      // `deleteSessionAction` cancella la riga locale subito dopo
+      // [unpublishSession] e lascia l'intento solo in outbox. Reinserirla
+      // qui la fa ricomparire ogni volta che il pull vince la corsa contro
+      // il drain (`syncResumeProvider` lancia entrambi `unawaited` sullo
+      // stesso evento auth), e per di più marcata `synced`/`publishedAt`
+      // quando la delete poi passa davvero: la stessa divergenza permanente
+      // che [_demoteToLocal] è stato scritto per evitare.
+      //
+      // Lo snapshot va preso prima e dopo ogni fetch, in unione, con
+      // [_sessionsDeletedDuringPull] come terzo termine — vedi la stessa
+      // dimostrazione sopra per il gear.
+      final Set<String> pendingSessionDeletes = await _outboxDao.refIdsOfKind(
+        _kKindDeleteSessionRemote,
+      );
       DateTime? beforeStartedAt;
       String? beforeId;
       while (true) {
@@ -499,7 +525,18 @@ class SyncService {
           limit: kPullPageSize,
         );
         if (rows.isEmpty) break;
+        pendingSessionDeletes
+          ..addAll(await _outboxDao.refIdsOfKind(_kKindDeleteSessionRemote))
+          ..addAll(_sessionsDeletedDuringPull);
         for (final RemoteOwnSession row in rows) {
+          if (pendingSessionDeletes.contains(row.id)) {
+            KiteLog.w(
+              'sync',
+              'pull: sessione ${row.id} saltata, ha una cancellazione remota '
+                  'ancora in coda',
+            );
+            continue;
+          }
           if (await _insertPulled(row, userId)) inserted++;
         }
         beforeStartedAt = rows.last.startedAt;
@@ -516,6 +553,7 @@ class SyncService {
     } finally {
       _pulling = false;
       _gearDeletedDuringPull.clear();
+      _sessionsDeletedDuringPull.clear();
     }
     return inserted;
   }
@@ -1406,9 +1444,28 @@ class SyncService {
       gearIds: gearIds,
     );
 
-    await (db.update(db.sessions)..where((t) => t.id.equals(row.id))).write(
-      const SessionsCompanion(syncStatus: Value('synced')),
-    );
+    // Condizionale su `queued`, non incondizionata (review finale, finding
+    // 1): fra la lettura in testa a questo metodo e qui ci sono un gzip, un
+    // upload e una RPC — abbastanza perché l'utente apra il ⋯ e scelga
+    // «Rimuovi dalla community». [unpublishSession] ha allora già riportato
+    // la riga a `local`/`private` e accodato la `delete_session_remote`;
+    // riscrivere `synced` sopra quel lavoro faceva poi annullare la delete
+    // dalla guardia di [_deleteRemote] ("la sessione è di nuovo
+    // pubblicata"), e la sessione restava nel feed dopo che l'utente
+    // l'aveva tolta. Chi è arrivato dopo vince: qui non si scrive nulla e
+    // la delete fa il suo corso.
+    final int marked = await (db.update(db.sessions)
+          ..where((t) => t.id.equals(row.id) & t.syncStatus.equals('queued')))
+        .write(const SessionsCompanion(syncStatus: Value('synced')));
+    if (marked == 0) {
+      KiteLog.w(
+        'sync',
+        'publish_session:${row.id} è passata ma la riga non è più in coda '
+            '(unpublish o cancellazione locale durante il push): lo stato '
+            'locale resta quello scritto dopo, la copia remota la porta via '
+            'la delete già accodata',
+      );
+    }
   }
 
   Future<List<String>> _linkedGearIds(String sessionId) async {
@@ -1485,6 +1542,37 @@ class SyncService {
     // vince, punto.
     final RemoteSessionMeta? remote = await api.fetchSessionMeta(row.id);
     if (remote == null) {
+      // "Non c'è riga remota" ha due storie molto diverse (review finale,
+      // finding 0). Quella per cui [_demoteToLocal] è stato scritto è
+      // «un altro dispositivo l'ha cancellata». L'altra è «non è ancora
+      // stata creata»: `publishedAt` viene scritto già all'accodamento del
+      // publish, quindi sia [updateMeta] sia [saveEnrichment] accodano un
+      // `update_session_meta` mentre la pubblicazione è solo in coda — e
+      // `dueEntries` salta le entry in backoff, quindi il meta scavalca
+      // tranquillamente un `publish_session` che ha appena perso la rete.
+      // Demotere lì significa annullare in silenzio la pubblicazione che
+      // l'utente ha chiesto: `removeFor` porta via anche la sua entry.
+      //
+      // Questa entry non ha comunque più niente da fare: `_publish` manda
+      // lo stato locale *corrente* — note, feeling, visibilità, spot e
+      // condizioni comprese — quindi la pubblicazione porta con sé anche
+      // la modifica che stava qui.
+      final bool publishPending =
+          row.syncStatus == 'queued' ||
+          await _outboxDao.pendingFor(
+                kind: _kKindPublishSession,
+                refId: row.id,
+              ) !=
+              null;
+      if (publishPending) {
+        KiteLog.w(
+          'sync',
+          'update_session_meta: la sessione ${row.id} non è ancora sul '
+              'server (pubblicazione in coda); la modifica parte con il '
+              'publish invece di riportare la riga a non pubblicata',
+        );
+        return;
+      }
       await _demoteToLocal(row);
       return;
     }
@@ -1730,6 +1818,11 @@ class SyncService {
       throw SyncOwnerMismatchException(owner);
     }
     await api.deleteSession(sessionId: entry.refId, userId: owner ?? userId);
+    // Da qui in poi la riga remota non c'è più: una `fetchOwnSessions`
+    // partita prima di questo istante sta portando indietro una pagina
+    // stale, e senza questo la sessione rientrerebbe nello storico (vedi
+    // [_sessionsDeletedDuringPull]).
+    if (_pulling) _sessionsDeletedDuringPull.add(entry.refId);
   }
 
   /// Blob condizioni della riga, o `null` se assente **o illeggibile**: un

@@ -55,6 +55,13 @@ class FakeSyncApi implements SyncApi {
   final List<String> downloadedTrackRefs = [];
   int fetchOwnSessionsCalls = 0;
 
+  /// Come [onFetchOwnGear], ma dentro [fetchOwnSessions]: la pagina è già
+  /// stata catturata e non è ancora tornata al chiamante, così un test può
+  /// far succedere qualcosa (tipicamente un `drainOnce()` che porta a
+  /// termine una `delete_session_remote`) mentre la fetch è "in volo" e la
+  /// lista in mano al pull è quindi stale.
+  Future<void> Function()? onFetchOwnSessions;
+
   @override
   Future<List<RemoteOwnSession>> fetchOwnSessions({
     DateTime? beforeStartedAt,
@@ -75,7 +82,9 @@ class FakeSyncApi implements SyncApi {
                 s.startedAt.isBefore(beforeStartedAt) ||
                 (s.startedAt.isAtSameMomentAs(beforeStartedAt) && s.id.compareTo(beforeId ?? '') < 0),
           );
-    return after.take(limit).toList();
+    final List<RemoteOwnSession> page = after.take(limit).toList();
+    await onFetchOwnSessions?.call();
+    return page;
   }
 
   /// Chiamata da [fetchOwnGear] **dopo** che la lista è stata catturata e
@@ -147,6 +156,7 @@ class FakeSyncApi implements SyncApi {
     // `on delete cascade` portano via metriche e link gear; l'oggetto della
     // traccia esce dal bucket `tracks`.
     sessions.remove(sessionId);
+    ownSessions.removeWhere((RemoteOwnSession s) => s.id == sessionId);
     metrics.remove(sessionId);
     sessionGearLinks.remove(sessionId);
     uploadedTracks.remove('$userId/$sessionId.json.gz');
