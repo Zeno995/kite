@@ -15,8 +15,11 @@ deploy_env_path() {
   printf '%s' "${KITE_DEPLOY_ENV:-$HOME/Projects/Personal/ipa-store/credentials/.env}"
 }
 
-# Carica dal file di cui sopra le chiavi richieste (tutte, se non se ne passa
-# nessuna) come variabili di shell del chiamante. Ritorna 1 se il file manca.
+# Carica da un file `chiave=valore` le chiavi richieste (tutte, se non se ne
+# passa nessuna) come variabili di shell del chiamante. Ritorna 1 se il file
+# manca. `load_deploy_env` è questa stessa funzione sul file di credenziali
+# fuori repo; `load_env_file` serve per il .env della repo, dove le SENTRY_*
+# stanno accanto a SUPABASE_SERVICE_ROLE_KEY e SUPABASE_DB_PASSWORD.
 #
 # Due scelte deliberate, entrambe sulla superficie di esposizione dei segreti:
 #
@@ -32,9 +35,9 @@ deploy_env_path() {
 #
 # Corollario per chi chiama: carica le chiavi nel punto in cui servono, non
 # all'inizio, e passa i nomi — `load_deploy_env IPA_STORE_EMAIL IPA_STORE_PASSWORD`.
-load_deploy_env() { # $... = chiavi da caricare (default: tutte)
-  local _dev_file _dev_line _dev_key _dev_val _dev_arg _dev_wanted
-  _dev_file="$(deploy_env_path)"
+load_env_file() { # $1 = percorso del file, $... = chiavi da caricare
+  local _dev_file="$1" _dev_line _dev_key _dev_val _dev_arg _dev_wanted
+  shift
   [[ -f "$_dev_file" ]] || return 1
   while IFS= read -r _dev_line || [[ -n "$_dev_line" ]]; do
     _dev_line="${_dev_line#"${_dev_line%%[![:space:]]*}"}"   # trim a sinistra
@@ -59,6 +62,10 @@ load_deploy_env() { # $... = chiavi da caricare (default: tutte)
     fi
     printf -v "$_dev_key" '%s' "$_dev_val"
   done < "$_dev_file"
+}
+
+load_deploy_env() { # $... = chiavi da caricare (default: tutte)
+  load_env_file "$(deploy_env_path)" "$@"
 }
 
 # Stampa il valore di una sola chiave, senza lasciare nulla nell'ambiente del

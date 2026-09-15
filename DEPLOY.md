@@ -282,8 +282,12 @@ Il free tier Supabase non fa backup. Due livelli:
   (domenica 03:00 UTC) — schema + dati + bucket `tracks`/`avatars`, cifrati
   con `BACKUP_PASSPHRASE`, artifact 90 giorni. Richiede i secret
   `SUPABASE_DB_PASSWORD`, `SUPABASE_ACCESS_TOKEN`, `BACKUP_PASSPHRASE` e le
-  variabili `SUPABASE_PROJECT_REF`, `DB_BACKUP_ENABLED=true`. Vale il vincolo
-  dei 60 giorni senza push dei workflow schedulati (vedi § Keep-alive).
+  variabili `SUPABASE_PROJECT_REF`, `DB_BACKUP_ENABLED=true`. Il dump passa
+  dal connection pooler come `tool/db.sh` (`db.<ref>.supabase.co` risponde
+  solo in IPv6 e i runner GitHub non ce l'hanno): regione `eu-west-1` di
+  default, sovrascrivibile con le variabili `SUPABASE_DB_REGION` o
+  `SUPABASE_DB_HOST`. Vale il vincolo dei 60 giorni senza push dei workflow
+  schedulati (vedi § Keep-alive).
 
 Restore da dump locale (DISTRUTTIVO, ricrea `public` dal dump):
 

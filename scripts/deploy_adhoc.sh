@@ -111,32 +111,6 @@ WATCH_UDID="$(deploy_env_value KITE_WATCH_UDID || true)"
    con l'orologio abbinato all'iPhone collegato. Va in $(deploy_env_path)."
 ok "UDID watch atteso nei profili: $WATCH_UDID"
 
-# SENTRY_* (facoltative) per l'upload dei dSYM: stessa load_env di tool/db.sh
-# (E0.3), senza `source .env` — le credenziali non finiscono nell'ambiente
-# come side-effect di un source qualunque.
-env_file="$ROOT/.env"
-load_env() {
-  local line key value
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    line="${line#"${line%%[![:space:]]*}"}"
-    [[ -z "$line" || "$line" == \#* ]] && continue
-    [[ "$line" == *=* ]] || continue
-    key="${line%%=*}"
-    value="${line#*=}"
-    key="${key%"${key##*[![:space:]]}"}"
-    value="${value#"${value%%[![:space:]]*}"}"
-    value="${value%"${value##*[![:space:]]}"}"
-    if [[ ${#value} -ge 2 && ( "$value" == \"*\" || "$value" == \'*\' ) ]]; then
-      value="${value:1:${#value}-2}"
-    fi
-    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
-    printf -v "$key" '%s' "$value"
-    # shellcheck disable=SC2163  # $key contiene il NOME della variabile da esportare, non un valore letterale: è voluto.
-    export "$key"
-  done < "$env_file"
-}
-[[ -f "$env_file" ]] && load_env
-
 [[ -f "$EXPORT_OPTIONS" ]] || die "$EXPORT_OPTIONS mancante"
 grep -q 'REPLACE_WITH_ADHOC_PROFILE_NAME' "$EXPORT_OPTIONS" \
   && die "$EXPORT_OPTIONS ha ancora i segnaposto dei profili.
@@ -231,6 +205,17 @@ ok "IPA: $IPA_PATH ($(du -h "$IPA_PATH" | cut -f1))"
 
 # dSYM verso Sentry, solo se configurato: senza simboli gli stack nativi
 # (watch bridge, plugin) arrivano come indirizzi.
+#
+# Le tre chiavi si leggono adesso, a build finita, e sono le sole prese dal
+# .env della repo: lì accanto vivono SUPABASE_SERVICE_ROLE_KEY e
+# SUPABASE_DB_PASSWORD, e caricare il file intero — peggio, esportarlo —
+# le metterebbe nell'ambiente di xcodebuild e di ogni build phase. Le fasi
+# "Thin Binary" e "Run Script" non hanno showEnvVarsInLog = 0: stampano
+# l'ambiente in testa alla fase, cioè dentro il .xcactivitylog e a schermo
+# appena la build fallisce. La service role key bypassa ogni RLS.
+# Non esportate nemmeno qui: il token lo vede solo sentry-cli, sulla sua
+# riga di comando.
+load_env_file "$ROOT/.env" SENTRY_AUTH_TOKEN SENTRY_ORG SENTRY_PROJECT || true
 if command -v sentry-cli >/dev/null && [[ -n "${SENTRY_AUTH_TOKEN:-}" && -n "${SENTRY_ORG:-}" && -n "${SENTRY_PROJECT:-}" ]]; then
   ARCHIVE=$(find build/ios/archive -name '*.xcarchive' -maxdepth 1 2>/dev/null | head -1)
   if [[ -z "$ARCHIVE" ]]; then

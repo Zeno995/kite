@@ -298,6 +298,31 @@ void main() {
               'non servono più al resto dello script');
     });
 
+    test('il .env della repo non entra nell\'ambiente della build', () {
+      // Il difetto: lo script leggeva tutto .env e esportava ogni chiave nel
+      // preflight. SUPABASE_SERVICE_ROLE_KEY e SUPABASE_DB_PASSWORD finivano
+      // così nell'ambiente di xcodebuild e di ogni build phase — e le fasi
+      // "Thin Binary"/"Run Script" stampano l'ambiente nel .xcactivitylog.
+      final int build = RegExp(r'^flutter build ipa', multiLine: true)
+          .firstMatch(script)!
+          .start;
+      expect(RegExp(r'^\s*export ', multiLine: true).hasMatch(script), isFalse,
+          reason: 'una variabile esportata la vede ogni processo figlio della '
+              'build; se serve a un comando, gliela si passa solo a lui');
+      final RegExp load = RegExp(
+          r'^load_env_file "\$ROOT/\.env" ([A-Z_ ]+?)( \|\| true)?$',
+          multiLine: true);
+      final Iterable<RegExpMatch> loads = load.allMatches(script);
+      expect(loads.length, 1,
+          reason: 'il .env della repo si legge una volta sola, a chiavi scelte');
+      expect(loads.first.group(1), 'SENTRY_AUTH_TOKEN SENTRY_ORG SENTRY_PROJECT',
+          reason: 'sono le uniche chiavi che servono allo script: le altre nel '
+              'file sono la service role key e la password del database');
+      expect(loads.first.start, greaterThan(build),
+          reason: 'i dSYM si caricano a build finita: prima di allora quelle '
+              'tre chiavi non servono a nessuno');
+    });
+
     test('la libreria è sourcata, non copiata', () {
       expect(script, contains('scripts/lib/deploy_lib.sh'));
       expect(File('scripts/lib/deploy_lib.sh').existsSync(), isTrue);
@@ -342,6 +367,40 @@ void main() {
       );
       expect(res.exitCode, 0, reason: '${res.stdout}\n${res.stderr}');
     }, skip: Platform.isMacOS ? null : 'PlistBuddy e date -j esistono solo su macOS');
+  });
+
+  group('Backup settimanale del database (review finale, finding 7)', () {
+    final String workflow =
+        File('.github/workflows/db-backup.yml').readAsStringSync();
+
+    test('il dump passa dal pooler, non da db.<ref>.supabase.co', () {
+      // `db.<ref>.supabase.co` risponde ormai solo in IPv6 e i runner
+      // ubuntu-latest non hanno IPv6: il job moriva al primo step e l'unico
+      // backup del progetto non è mai esistito. Stesso host di tool/db.sh.
+      expect(workflow.contains('.supabase.co:5432'), isFalse,
+          reason: 'l\'host diretto non è raggiungibile dal runner');
+      expect(workflow, contains('pooler.supabase.com'));
+      expect(workflow, contains(r'postgresql://postgres.${PROJECT_REF}@'),
+          reason: 'sul pooler l\'utente è postgres.<ref>, non postgres');
+      expect(workflow, contains(':5432/postgres'),
+          reason: 'session mode: la transaction mode (6543) non regge pg_dump');
+    });
+
+    test('la password viaggia in PGPASSWORD, non nell\'URL', () {
+      expect(workflow, contains(r'export PGPASSWORD="$SUPABASE_DB_PASSWORD"'));
+      expect(workflow.contains(r'postgres:${SUPABASE_DB_PASSWORD}@'), isFalse,
+          reason: 'nell\'URL un carattere come @ : / # spezza la stringa di '
+              'connessione, e argv è leggibile in `ps`');
+    });
+
+    test('la regione del pooler ha un default esplicito ed è sovrascrivibile', () {
+      expect(workflow, contains(r'${DB_HOST:-aws-0-${DB_REGION:-eu-west-1}.pooler.supabase.com}'),
+          reason: 'la regione non si indovina: default eu-west-1 come '
+              'tool/db.sh, con SUPABASE_DB_REGION/SUPABASE_DB_HOST a scavalco');
+      expect(workflow, contains('manca la variabile di repo SUPABASE_PROJECT_REF'),
+          reason: 'senza project ref l\'URL sarebbe malformato: meglio '
+              'fermarsi con un messaggio che tentare la connessione');
+    });
   });
 
   group('Deploy Ad Hoc — credenziali, bump e commit (N119, N120, N204)', () {

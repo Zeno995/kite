@@ -123,6 +123,47 @@ check 'nessun comando eseguito dal file credenziali' 'no' \
   "$([[ -e "$TMP_ENV.eseguito" ]] && echo si || echo no)"
 rm -f "$TMP_ENV.eseguito"
 
+echo 'load_env_file'
+# Il .env della repo tiene SUPABASE_SERVICE_ROLE_KEY e SUPABASE_DB_PASSWORD
+# accanto alle SENTRY_*: leggerlo intero, o esportarlo, metterebbe quelle due
+# chiavi nell'ambiente di xcodebuild e di ogni build phase.
+REPO_ENV=$(mktemp)
+{
+  printf 'SUPABASE_SERVICE_ROLE_KEY=chiave-che-bypassa-la-RLS\n'
+  printf 'SUPABASE_DB_PASSWORD=password-del-database\n'
+  printf 'SENTRY_AUTH_TOKEN=token-sentry\n'
+  printf 'SENTRY_ORG=kite\n'
+} >"$REPO_ENV"
+check 'carica solo le chiavi richieste dal file indicato' 'token-sentry|kite|assente|assente' \
+  "$(
+    load_env_file "$REPO_ENV" SENTRY_AUTH_TOKEN SENTRY_ORG
+    printf '%s|%s|%s|%s' "${SENTRY_AUTH_TOKEN:-assente}" "${SENTRY_ORG:-assente}" \
+      "${SUPABASE_SERVICE_ROLE_KEY:-assente}" "${SUPABASE_DB_PASSWORD:-assente}"
+  )"
+check 'le chiavi non finiscono nell'"'"'ambiente dei processi figli' 'assente' \
+  "$(
+    load_env_file "$REPO_ENV" SENTRY_AUTH_TOKEN
+    bash -c 'printf "%s" "${SENTRY_AUTH_TOKEN:-assente}"'
+  )"
+printf 'SENTRY_PROJECT=$(touch %s)\n' "$REPO_ENV.eseguito" >>"$REPO_ENV"
+(load_env_file "$REPO_ENV" SENTRY_PROJECT >/dev/null 2>&1)
+check 'nessun comando eseguito dal file' 'no' \
+  "$([[ -e "$REPO_ENV.eseguito" ]] && echo si || echo no)"
+rm -f "$REPO_ENV" "$REPO_ENV.eseguito"
+load_env_file "/tmp/kite-nessun-file-$$" SENTRY_ORG
+check 'file assente: exit 1, nessun crash' '1' "$?"
+
+echo 'deploy_adhoc.sh: segreti fuori dall'"'"'ambiente della build'
+# Il difetto che questi due controlli chiudono: il .env della repo veniva letto
+# intero e ogni chiave esportata prima di `flutter build ipa`, cioè service role
+# key e password del DB nell'ambiente di xcodebuild e delle build phase (due
+# delle quali stampano l'ambiente nel .xcactivitylog).
+check 'nessuna variabile esportata nello script' '' \
+  "$(grep -n '^[[:space:]]*export ' scripts/deploy_adhoc.sh)"
+check 'dal .env della repo legge solo le tre SENTRY_*' \
+  'SENTRY_AUTH_TOKEN SENTRY_ORG SENTRY_PROJECT' \
+  "$(sed -n 's/^load_env_file "\$ROOT\/\.env" //p' scripts/deploy_adhoc.sh | sed 's/ *|| true$//')"
+
 echo 'deploy_env_value'
 check 'stampa il valore della chiave' "$WATCH_UDID" \
   "$(KITE_DEPLOY_ENV="$TMP_ENV" deploy_env_value KITE_WATCH_UDID)"
