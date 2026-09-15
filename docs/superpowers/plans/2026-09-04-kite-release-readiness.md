@@ -234,7 +234,7 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 - [x] E6.8 — Post detail — header/commenti robusti, affordance oneste, mini profilo dai commenti (chiude: N66, N80, N81, N79, N277, N293) · 12d63c1
 - [x] E6.9 — Leaderboard — stati loading/errore/vuoto, "non sei in classifica", righe tappabili, valori con unità (chiude: A68, N77, N78, N314) · 6449f34
 - [x] E6.10 — Session detail — sheet salti scrollabile, publish onesto, righe senza overflow, mappa che non si ridipinge (chiude: A21, A23, N89, A77, A107, N254) · 5c460e4
-- [ ] E6.11 — Jump replay — trasporto onesto (play/pausa, rate, share), stati con uscita, numerale e slider accessibili, Reduce Motion, tick senza rebuild globale (chiude: A104, A105, A106, N70, N279, N289, N283, N255)
+- [x] E6.11 — Jump replay — trasporto onesto (play/pausa, rate, share), stati con uscita, numerale e slider accessibili, Reduce Motion, tick senza rebuild globale (chiude: A104, A105, A106, N70, N279, N289, N283, N255) · dcb959b
 - [x] E6.12 — History — lista pigra a slivers, finestra SEASON senza overflow di mese, righe senza salti leggibili (chiude: A65, A99, N288) · 6c756fc
 - [x] E6.13 — Home, Spot e Gear — meteo in caricamento, ore oneste, affordance morte rimosse, quiver senza empty state prematuro (chiude: N71, N189, N312, N294, N311) · 758738c
 - [x] E6.14 — Profilo — identità con stati reali, foglio Modifica che si aggiorna, avatar limitato e compresso fuori dalla UI, campi etichettati (chiude: A71, A72, N301, N285) · 5888f10
@@ -263,7 +263,7 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 - [x] E8.14 — Rate limit per utente/IP e pulizia fisica di `weather_cache` **[UTENTE]** (chiude: A78, N104) · 07643f0
 - [x] E8.3 — `integrity_hardening` ri-applicabile e smoke che copre davvero i suoi vincoli (chiude: N122, N102) · 1709772
 - [x] E8.4 — Classifica — valori non finiti scartati, enum validati, blocchi rispettati (chiude: A25, N330) · 2ca5b73
-- [ ] E8.5 — Follow e commenti — grafo non più esportabile, follower rimovibile, DELETE consegnate in realtime (chiude: N249, A26, N109)
+- [x] E8.5 — Follow e commenti — grafo non più esportabile, follower rimovibile, DELETE consegnate in realtime (chiude: N249, A26, N109) · f16f981
 - [x] E8.5b — RPC follow_followers e follow_following — paginate, bloccati esclusi (chiude: —) · 74bf555
 - [x] E8.6 — `profiles` — home spot fuori dalla portata di anon, domini validati, avatar rimovibile (chiude: N239, N97, N252) · 47454b4
 - [x] E8.7 — Follower visibili al guest, moderazione a parola intera (IT+EN), report deduplicati e leaderboard che rispetta la visibilità corrente (chiude: A83, A84, N30, A113, N329) · 8f38d92
@@ -325,5 +325,5 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 ### E13 — Protocollo di field test (Watch Ultra) e prerequisiti utente  ·  [`E13-field-test.md`](2026-09-04-kite-release-readiness/E13-field-test.md)
 
 - [x] E13.1 — Elenco dei prerequisiti utente (`docs/notes/prerequisiti-utente.md`) + checker di copertura (chiude: N130, C2, A76, N33, N212, N136, N93, N140, N237, N128) · aa254e4
-- [ ] E13.2 — Protocollo di field test — scenari watch F1-F8 + checker della struttura (chiude: A5, A6, A29, A30, A32, A87, N36, N151, N152, N154, N155, N156, N157, N167, N168, N169, N177, N230, N231, N232, N268, N317)
-- [ ] E13.3 — Scenari account, backend e premium F9-F14 (chiude: N130, N143, A12, N141, N142, N100, N93, N140, N237, A82, A18, A33, N128, C0)
+- [x] E13.2 — Protocollo di field test — scenari watch F1-F8 + checker della struttura (chiude: A5, A6, A29, A30, A32, A87, N36, N151, N152, N154, N155, N156, N157, N167, N168, N169, N177, N230, N231, N232, N268, N317) · 86241f6
+- [x] E13.3 — Scenari account, backend e premium F9-F14 (chiude: N130, N143, A12, N141, N142, N100, N93, N140, N237, A82, A18, A33, N128, C0) · 9337301
