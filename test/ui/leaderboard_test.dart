@@ -81,6 +81,26 @@ class _FakeSpotApi implements SpotApi {
   }) async => const [];
 }
 
+/// Fake [SpotApi] whose `fetchById` always fails — the "spot filter active but
+/// its name is not (yet) resolvable" case (rete giù, riga non leggibile,
+/// primo frame): la riga di scope non deve ripiegare su "Tutti gli spot".
+class _FailingSpotApi implements SpotApi {
+  @override
+  Future<Map<String, dynamic>?> fetchById(String id) async =>
+      throw Exception('spots select failed');
+
+  @override
+  Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async => const [];
+}
+
 const String _kHomeSpotUuid = '550e8400-e29b-41d4-a716-446655440000';
 
 Map<String, dynamic> _row({
@@ -392,6 +412,56 @@ void main() {
       expect(api.callLog.last, endsWith(':-'));
       expect(find.text(_en.leaderboardScopeAllSpots), findsOneWidget); // riga aggiornata
       handle.dispose();
+    });
+
+    testWidgets(
+      'review finale (finding 4): spot in scope ma nome non risolvibile › la riga dice "—", mai "Tutti gli spot"',
+      (tester) async {
+        const String home = _kHomeSpotUuid;
+        SharedPreferences.setMockInitialValues({'pref_sport': 'kite', 'pref_home_spot': home});
+        final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
+        final _FakeLeaderboardApi api = _FakeLeaderboardApi();
+        await tester.pumpWidget(_wrap(
+          prefs,
+          overrides: [
+            leaderboardRepositoryProvider.overrideWithValue(LeaderboardRepository(api)),
+            spotRepositoryProvider.overrideWithValue(SpotRepository(_FailingSpotApi())),
+          ],
+        ));
+        await tester.pumpAndSettle();
+
+        // La query È filtrata sullo spot: la riga non può dichiarare il contrario.
+        expect(api.callLog.last, endsWith(':$home'));
+        expect(find.text(_en.leaderboardScopeAllSpots), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('leaderboard-spot-row')),
+            matching: find.text('—'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('review finale (finding 4): nessuno spot in scope › la riga dice "Tutti gli spot"', (tester) async {
+      final _FakeLeaderboardApi api = _FakeLeaderboardApi();
+      final KitePreferences prefs = await _freshPrefs(sport: 'kite');
+
+      await tester.pumpWidget(wrapOnline(
+        prefs,
+        api,
+        extra: [spotRepositoryProvider.overrideWithValue(SpotRepository(_FailingSpotApi()))],
+      ));
+      await tester.pumpAndSettle();
+
+      expect(api.callLog.last, endsWith(':-'));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('leaderboard-spot-row')),
+          matching: find.text(_en.leaderboardScopeAllSpots),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('pull-to-refresh rifà la fetch (N259)', (tester) async {

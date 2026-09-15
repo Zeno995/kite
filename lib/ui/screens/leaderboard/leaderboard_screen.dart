@@ -213,8 +213,20 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen>
                 const SizedBox(height: 20),
                 _SpotSelectorRow(
                   colors: colors,
-                  spotName:
-                      spotNameAsync.valueOrNull ?? l10n.leaderboardScopeAllSpots,
+                  // La riga deve dire esattamente su cosa è filtrata la query
+                  // qui sopra (`spotId: _spotId`). `leaderboardSpotNameProvider`
+                  // rende `null` in tre casi diversi — nessuno spot in scope,
+                  // repository non configurato, riga non trovata — e resta
+                  // `null` anche mentre la fetch è in volo o se fallisce:
+                  // collassarli tutti su "Tutti gli spot" faceva leggere
+                  // «4° in assoluto» a chi è 4° in un solo spot (review
+                  // finale, finding 4). Solo `_spotId == null` è davvero
+                  // "tutti gli spot"; con uno spot in scope e il nome non
+                  // ancora noto si mostra il placeholder '—' come ovunque
+                  // nell'app, e la riga resta tappabile per cambiare scope.
+                  spotName: _spotId == null
+                      ? l10n.leaderboardScopeAllSpots
+                      : (spotNameAsync.valueOrNull ?? '—'),
                   onTap: _changeSpot,
                 ),
                 const SizedBox(height: 12),
