@@ -107,14 +107,16 @@ struct SummaryView: View {
     String(format: "%.2f km", DistanceAccumulator.totalM(track: payload.track) / 1000)
   }
 
-  /// Salto "massimo" = altezza più alta registrata (coerente col formato
-  /// "H altezza · airtime" mostrato in InSessionView, altezza in prima
-  /// posizione).
+  /// Salto "massimo" nel formato "H altezza · airtime" di InSessionView —
+  /// stessa regola, stessa funzione (`JumpFormat`, N317): qui l'altezza
+  /// veniva mostrata sempre, e senza barometro `JumpDetector` la lascia a 0,
+  /// quindi il riassunto scriveva «≈ H 0.0m» per un'altezza mai misurata
+  /// mentre la schermata di sessione scriveva correttamente "H —" (review
+  /// finale, finding 6).
   private var maxJumpText: String {
-    guard let maxJump = payload.jumpsOnDevice.max(by: { $0.heightM < $1.heightM }) else {
-      return "—"
-    }
-    let airtimeS = Double(maxJump.airtimeMs) / 1000
-    return String(format: "≈ H %.1fm · %.1fs", maxJump.heightM, airtimeS)
+    JumpFormat.maxJumpText(
+      jumps: payload.jumpsOnDevice,
+      baroAvailable: payload.summary.baroAvailable
+    )
   }
 }
