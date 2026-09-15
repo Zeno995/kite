@@ -402,6 +402,62 @@ void main() {
     expect(await db.sessionDao.allSessions(), isEmpty);
   });
 
+  test('la cancellazione arrivata *durante* il ciclo delle righe non fa '
+      'rientrare la sessione', () async {
+    // Review finale round 2, rilievo 1. Il filtro delle cancellazioni
+    // pendenti è uno *snapshot*: `pendingSessionDeletes` si calcola una
+    // volta per pagina, subito dopo la fetch, mentre il ciclo per riga dura
+    // quanto i download delle tracce — secondi o minuti su una pagina da
+    // cinquanta. In quella finestra l'utente cancella dalla History una
+    // sessione che sta *più avanti nella stessa pagina*: la riga locale se
+    // ne va, il drain porta a termine la delete remota e toglie l'entry
+    // dall'outbox. Quando il ciclo ci arriva, lo snapshot non la contiene
+    // (era stato preso prima dell'enqueue) e senza rileggere l'insieme vivo
+    // la sessione rientra come `synced`/`publishedAt`: ricompare nello
+    // storico dichiarandosi pubblicata mentre sul server non esiste più.
+    //
+    // Il percorso gear non ha il problema perché applica il filtro in un
+    // solo `upsertPulledGear`, senza attese in mezzo.
+    final List<int> gz = gzip.encode(
+      utf8.encode(jsonEncode([
+        {'tMs': 0, 'lat': 37.86, 'lon': 12.46, 'speedMs': 7.0},
+      ])),
+    );
+    final FakeSyncApi api = FakeSyncApi()
+      ..ownSessions.addAll([
+        // Più recente: la fetch la ordina per prima, quindi il suo download
+        // è l'attesa *dentro* la quale arriva la cancellazione di 's2'.
+        _ownSession(
+          id: 's1',
+          startedAt: DateTime.utc(2026, 8, 21, 10),
+          trackRef: 'me/s1.json.gz',
+        ),
+        _ownSession(id: 's2', startedAt: DateTime.utc(2026, 8, 20, 10)),
+      ])
+      ..storedTracks['me/s1.json.gz'] = gz;
+
+    final SyncService svc = service(api);
+    api.onDownloadTrack = (_) async {
+      api.onDownloadTrack = null;
+      // Niente di accodato prima del pull: enqueue e drain stanno entrambi
+      // qui, cioè **dopo** lo snapshot per pagina e prima che il ciclo
+      // arrivi a 's2'.
+      await OutboxDao(db).enqueue(
+        kind: 'delete_session_remote',
+        refId: 's2',
+        now: DateTime.utc(2026, 9, 5, 12),
+        userId: 'me',
+      );
+      await svc.drainOnce();
+      expect(api.deletedSessions, ['s2']);
+      expect(await OutboxDao(db).refIdsOfKind('delete_session_remote'), isEmpty);
+    };
+
+    expect(await svc.pullOwnSessions(), 1);
+    final List<SessionRow> rows = await db.sessionDao.allSessions();
+    expect([for (final SessionRow r in rows) r.id], ['s1']);
+  });
+
   test('sloggato: pullOwnSessions è un no-op senza toccare la rete', () async {
     final FakeSyncApi api = FakeSyncApi()
       ..ownSessions.add(_ownSession(id: 's1', startedAt: DateTime.utc(2026, 8, 20, 10)));

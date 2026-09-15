@@ -529,7 +529,16 @@ class SyncService {
           ..addAll(await _outboxDao.refIdsOfKind(_kKindDeleteSessionRemote))
           ..addAll(_sessionsDeletedDuringPull);
         for (final RemoteOwnSession row in rows) {
-          if (pendingSessionDeletes.contains(row.id)) {
+          // Lo snapshot per pagina non basta: il ciclo qui sotto scarica una
+          // traccia per riga, quindi dura secondi (o minuti su una pagina
+          // piena) e la cancellazione può arrivare *nel mezzo*, dopo che
+          // `pendingSessionDeletes` è stato calcolato e prima che il ciclo
+          // raggiunga la riga cancellata — l'entry nasce e muore in quella
+          // finestra, quindi nessuno snapshot la vede (review finale round 2,
+          // rilievo 1). [_sessionsDeletedDuringPull] invece è vivo: lo si
+          // rilegge a ogni riga, non lo si copia.
+          if (pendingSessionDeletes.contains(row.id) ||
+              _sessionsDeletedDuringPull.contains(row.id)) {
             KiteLog.w(
               'sync',
               'pull: sessione ${row.id} saltata, ha una cancellazione remota '

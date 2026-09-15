@@ -163,9 +163,17 @@ class FakeSyncApi implements SyncApi {
     callLog.add('deleteSession:$sessionId');
   }
 
+  /// Come [onFetchOwnSessions], ma *dentro* il ciclo per riga di
+  /// `pullOwnSessions`: il download della traccia è l'unica attesa lunga fra
+  /// una riga e la successiva, quindi è il punto in cui un test può far
+  /// arrivare una cancellazione mentre la pagina è già in mano al pull e il
+  /// ciclo non è ancora arrivato alla riga cancellata.
+  Future<void> Function(String trackRef)? onDownloadTrack;
+
   @override
   Future<List<int>> downloadTrack(String trackRef) async {
     downloadedTrackRefs.add(trackRef);
+    if (onDownloadTrack != null) await onDownloadTrack!(trackRef);
     _maybeThrow('downloadTrack');
     final List<int>? bytes = storedTracks[trackRef];
     if (bytes == null) throw const SyncPermanentException('404', 'track assente');
