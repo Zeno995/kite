@@ -4,29 +4,29 @@
 /// doc comment — that arrives with the field test phase) so the search
 /// field is the *only* path: real `ilike` search on `spots.name`, debounced
 /// 300ms. Skippable — a rider can finish onboarding with no home spot set
-/// at all via SKIP; the primary "SET AS HOME SPOT" button stays disabled
-/// until a search result is actually selected (there's nothing to "set" as
-/// home spot otherwise).
+/// at all. The primary button never goes dead: with no result selected
+/// (nothing typed yet, no matches, or offline with no backend configured)
+/// it reads "Continue without one" and moves on, so the step can't look
+/// blocked to someone who never notices the SKIP in the corner. It only
+/// promises to "set" a home spot once there is one to set — e "una" vuol
+/// dire una fra i risultati a schermo: la selezione appartiene alla query
+/// che l'ha prodotta e decade appena l'utente ricomincia a digitare (A69).
 library;
-
-import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/community/spot_repository.dart';
 import '../../../domain/community_models.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/mono_label.dart';
+import '../../foundation/widgets/spot_picker_sheet.dart';
+import '../../foundation/widgets/spot_search_status.dart';
 import 'onboarding_common.dart';
-
-const Duration _kSearchDebounce = Duration(milliseconds: 300);
-
-const String _kOfflineMessage = 'Serve una connessione per cercare uno spot.';
-const String _kEmptyPromptMessage = 'Cerca uno spot per nome.';
-const String _kNoResultsMessage = 'Nessuno spot trovato.';
 
 class HomeSpotStep extends ConsumerStatefulWidget {
   const HomeSpotStep({
@@ -41,10 +41,12 @@ class HomeSpotStep extends ConsumerStatefulWidget {
 
   final KiteColors colors;
 
-  /// `null` — nothing picked yet — keeps "SET AS HOME SPOT" disabled; the
-  /// user proceeds via SKIP instead.
+  /// `null` — nulla di selezionato: né appena aperto lo step, né dopo che
+  /// l'utente ha cambiato ricerca (A69: una selezione non sopravvive alla
+  /// query che l'ha prodotta). Con `null` la CTA legge "Continue without
+  /// one" e prosegue senza salvare.
   final String? selectedSpotId;
-  final ValueChanged<String> onSelect;
+  final ValueChanged<String?> onSelect;
   final VoidCallback onContinue;
   final VoidCallback onSkip;
   final VoidCallback onBack;
@@ -54,30 +56,22 @@ class HomeSpotStep extends ConsumerStatefulWidget {
 }
 
 class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
-  final TextEditingController _controller = TextEditingController();
-  Timer? _debounce;
-
-  /// The debounced query — only this (never the raw controller text) drives
+  /// The debounced query — only this (never the raw field text) drives
   /// [spotSearchProvider], so a fast typist never fires a request per
-  /// keystroke.
+  /// keystroke. Il debounce vive in [SpotSearchField], condiviso con la
+  /// sheet: qui arriva solo la query già ripulita.
   String _query = '';
 
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _onChanged(String value) {
-    _debounce?.cancel();
-    _debounce = Timer(_kSearchDebounce, () {
-      if (mounted) setState(() => _query = value.trim());
-    });
+  /// A69 — la selezione decade *subito*, prima del debounce: fra il tasto
+  /// premuto e i nuovi risultati la CTA non deve mai promettere di salvare
+  /// uno spot che non è più a schermo.
+  void _onTyping() {
+    if (widget.selectedSpotId != null) widget.onSelect(null);
   }
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     // `spotRepositoryProvider` (not `supabaseClientProvider` directly) —
     // same reasoning `feed_providers.dart`/`post_detail_screen.dart`
     // document: widget tests force the "online" state via a single
@@ -88,13 +82,22 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
         : ref.watch(spotSearchProvider(_query));
     final List<SpotInfo> results = resultsAsync.valueOrNull ?? const [];
 
-    final String statusMessage = offline
-        ? _kOfflineMessage
-        : _query.isEmpty
-        ? _kEmptyPromptMessage
-        : (results.isEmpty && !resultsAsync.isLoading)
-        ? _kNoResultsMessage
-        : '';
+    // Ordine e testi stanno in `spot_search_status.dart`, condivisi con
+    // `SpotPickerSheet`: erano duplicati qui e la copia ha perso il ramo
+    // d'errore (audit 9 riaperto in review).
+    final String statusMessage = l10n.spotSearchMessage(
+      spotSearchStatus(
+        offline: offline,
+        query: _query,
+        results: resultsAsync,
+      ),
+    );
+
+    // A69, seconda barriera: anche se il parent conservasse un id vecchio, la
+    // CTA promette di salvare solo uno spot effettivamente visibile.
+    final bool canSetHome =
+        widget.selectedSpotId != null &&
+        results.any((SpotInfo s) => s.id == widget.selectedSpotId);
 
     return OnboardingScaffold(
       colors: widget.colors,
@@ -104,14 +107,23 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Your home spot', style: onboardingH1(color: widget.colors.textPrimary)),
+          Text(l10n.onboardingSpotTitle, style: onboardingH1(color: widget.colors.textPrimary)),
           const SizedBox(height: KiteSpacing.s3),
           Text(
-            'Pinned to your dashboard with live wind and the best window today.',
+            l10n.onboardingSpotSubtitle,
             style: onboardingBody(color: widget.colors.textMuted),
           ),
           const SizedBox(height: KiteSpacing.s6),
-          _SearchField(colors: widget.colors, controller: _controller, onChanged: _onChanged),
+          // Stesso campo della sheet (E4.17): il confine e il placeholder
+          // restano le tinte storiche dell'onboarding — deduplicare non
+          // doveva cambiare a vista lo step.
+          SpotSearchField(
+            colors: widget.colors,
+            borderColor: widget.colors.hairline,
+            placeholderColor: widget.colors.textTertiary,
+            onTyping: _onTyping,
+            onQueryChanged: (String query) => setState(() => _query = query),
+          ),
           const SizedBox(height: KiteSpacing.s6 - 2),
           if (statusMessage.isNotEmpty)
             Text(
@@ -124,7 +136,11 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
               ),
             )
           else ...[
-            MonoLabel('Results', color: widget.colors.textTertiary),
+            MonoLabel(
+              l10n.spotSearchResultsCaption,
+              color: widget.colors.textTertiary,
+              uppercase: false,
+            ),
             const SizedBox(height: KiteSpacing.s3),
             for (int i = 0; i < results.length; i++) ...[
               _SpotRow(
@@ -140,56 +156,12 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
       ),
       footer: KitePrimaryButton(
         colors: widget.colors,
-        label: 'Set as home spot',
-        onPressed: widget.selectedSpotId == null ? null : widget.onContinue,
-      ),
-    );
-  }
-}
-
-class _SearchField extends StatelessWidget {
-  const _SearchField({required this.colors, required this.controller, required this.onChanged});
-
-  final KiteColors colors;
-  final TextEditingController controller;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.hairline),
-        borderRadius: BorderRadius.circular(KiteRadii.r2),
-      ),
-      child: Row(
-        children: [
-          KiteIcon.search(color: colors.textTertiary, size: 18),
-          const SizedBox(width: KiteSpacing.s3),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              onChanged: onChanged,
-              style: TextStyle(
-                fontFamily: 'Archivo',
-                fontWeight: FontWeight.w400,
-                fontSize: 13.5,
-                color: colors.textPrimary,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                hintText: 'Search spots by name',
-                hintStyle: TextStyle(
-                  fontFamily: 'Archivo',
-                  fontWeight: FontWeight.w400,
-                  fontSize: 13.5,
-                  color: colors.textTertiary,
-                ),
-              ),
-            ),
-          ),
-        ],
+        label: canSetHome
+            ? l10n.onboardingSpotSetHome
+            : l10n.onboardingSpotContinueWithout,
+        // Senza uno spot visibile la CTA prosegue *scartando* (onSkip azzera
+        // la selezione nel parent), non salva silenziosamente.
+        onPressed: canSetHome ? widget.onContinue : widget.onSkip,
       ),
     );
   }

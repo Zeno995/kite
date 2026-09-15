@@ -1,6 +1,9 @@
 import Foundation
 import WatchConnectivity
 import KiteWatchCore
+import os.log
+
+private let transferLog = Logger(subsystem: "com.enzocorsiero.kite.watch", category: "Transfer")
 
 /// Wrapper sottile su `WCSession`: nessuna logica di business qui (quella
 /// vive in `TransferOutbox`, package, testabile in isolamento). Ack-after-
@@ -31,12 +34,24 @@ public final class TransferManager: NSObject, PayloadSending {
 
   private let session: WCSession?
 
+  /// Backoff schedulato fuori dal main thread del polso.
+  private let retryQueue = DispatchQueue(label: "com.enzocorsiero.kite.TransferRetry")
+
+  /// N166: stato consegnabile alla UI (pendenti + raggiungibilità iPhone).
+  public var onStateChange: ((_ pending: Int, _ reachable: Bool) -> Void)?
+
   public init(outboxDirectory: URL, session: WCSession? = WCSession.isSupported() ? .default : nil) {
     self.session = session
     super.init()
     self.outbox = TransferOutbox(directory: outboxDirectory, sender: self)
+    self.outbox.onPendingChanged = { [weak self] _ in self?.publishState() }
     self.session?.delegate = self
     self.session?.activate()
+    publishState()
+  }
+
+  private func publishState() {
+    onStateChange?(outbox.pendingSessionIds.count, session?.isReachable ?? false)
   }
 
   // MARK: - PayloadSending
@@ -57,11 +72,18 @@ public final class TransferManager: NSObject, PayloadSending {
   /// metadata con lo stesso `sessionId`, saltiamo — WatchConnectivity sta
   /// già consegnando quel file.
   public func sendPayloadFile(_ url: URL, sessionId: String) {
-    guard let session, session.activationState == .activated else { return }
+    guard let session, session.activationState == .activated else {
+      transferLog.info("invio rimandato (WCSession non attivata): \(sessionId, privacy: .public)")
+      return
+    }
     let alreadyInFlight = session.outstandingFileTransfers.contains {
       ($0.file.metadata?["sessionId"] as? String) == sessionId
     }
-    guard !alreadyInFlight else { return }
+    guard !alreadyInFlight else {
+      transferLog.info("invio saltato (già in volo): \(sessionId, privacy: .public)")
+      return
+    }
+    transferLog.info("transferFile avviato: \(sessionId, privacy: .public)")
     _ = session.transferFile(url, metadata: ["sessionId": sessionId])
   }
 
@@ -74,13 +96,17 @@ public final class TransferManager: NSObject, PayloadSending {
   /// consegnati). Entrambe le chiavi possono comparire in un payload da
   /// `didReceiveMessage` o `didReceiveApplicationContext` indistintamente:
   /// nessun motivo di legare una chiave a un solo canale di ricezione.
-  private func handleAck(_ payload: [String: Any]) {
-    if let sessionId = payload["ackSessionId"] as? String {
-      try? outbox.acknowledge(sessionId: sessionId)
-    }
-    if let sessionIds = payload["ackSessionIds"] as? [String] {
-      for sessionId in sessionIds {
-        try? outbox.acknowledge(sessionId: sessionId)
+  ///
+  /// Il parsing vero e proprio vive in `AckParser` (package) ed è coperto da
+  /// `swift test`; questo metodo è internal (non più private) perché
+  /// `KiteWatchTests` ne esercita l'orchestrazione ack → outbox (N5).
+  func handleAck(_ payload: [String: Any]) {
+    for sessionId in AckParser.sessionIds(from: payload) {
+      do {
+        try outbox.acknowledge(sessionId: sessionId)
+        transferLog.info("ack ricevuto: \(sessionId, privacy: .public)")
+      } catch {
+        transferLog.error("ack fallito per \(sessionId, privacy: .public): \(error.localizedDescription, privacy: .public)")
       }
     }
   }
@@ -98,19 +124,46 @@ extension TransferManager: WCSessionDelegate {
     // in esecuzione). Processarlo qui PRIMA di `retryPending()` evita di
     // ritentare l'invio di sessioni già ackate ma il cui ack non era ancora
     // stato visto da questo processo.
+    if let error {
+      transferLog.error("activation fallita: \(error.localizedDescription, privacy: .public)")
+    }
     handleAck(session.receivedApplicationContext)
     outbox.retryPending()
+    publishState()
   }
 
   public func sessionReachabilityDidChange(_ session: WCSession) {
+    transferLog.info("reachability: \(session.isReachable, privacy: .public)")
     outbox.retryPending()
+    publishState()
   }
 
   public func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
     handleAck(message)
+    publishState()
   }
 
   public func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
     handleAck(applicationContext)
+    publishState()
+  }
+
+  /// N160: senza questo delegate un transfer fallito era invisibile nei log e
+  /// ripartiva solo al prossimo cambio di reachability (se la watch app era
+  /// ancora viva). Ora l'esito è tracciato e il retry è schedulato.
+  public func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer,
+                      error: Error?) {
+    let sessionId = (fileTransfer.file.metadata?["sessionId"] as? String) ?? "sconosciuta"
+    guard let error else {
+      transferLog.info("transfer \(sessionId, privacy: .public) consegnato, in attesa di ack")
+      outbox.markDelivered(sessionId: sessionId)
+      return
+    }
+    transferLog.error("transfer \(sessionId, privacy: .public) fallito: \(error.localizedDescription, privacy: .public)")
+    outbox.markFailed(sessionId: sessionId)
+    let delay = TransferRetryPolicy.backoffS(failures: outbox.state(for: sessionId)?.failures ?? 1)
+    retryQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
+      self?.outbox.retryPending()
+    }
   }
 }

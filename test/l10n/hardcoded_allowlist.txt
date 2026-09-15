@@ -1,0 +1,52 @@
+# Unità, simboli e nomi propri che non sono copy (ui-spec §1.3). Una riga = un letterale esatto.
+KT
+M
+S
+H
+%
+±0.2
+—
+·
+▲
+▸▸
+◂◂
+●
+Kite
+Kite Pro
+© OpenStreetMap contributors
+# Nome di ripiego di un rider senza display name: uguale in entrambe le lingue.
+Rider
+# Sentinella interna di ToleranceNote, mai disegnata: il NUL iniziale la rende
+# impossibile da confondere con copy vera.
+\u0000standard
+# Valori di protocollo, non copy: motivi di segnalazione, id di livello e di
+# visibilità viaggiano così verso il database.
+spam
+abuse
+fake_data
+other
+learning
+intermediate
+advanced
+private
+followers
+public
+# Rosa dei venti (ui-spec §1.3): simboli di direzione, identici in ogni lingua.
+NNE
+NE
+ENE
+ESE
+SE
+SSE
+SSW
+SW
+WSW
+WNW
+NW
+NNW
+# Attribuzione ODbL richiesta da OpenStreetMap: va riprodotta verbatim.
+Spot data © OpenStreetMap contributors (ODbL)
+MIN
+# Codici locale dello switch lingua: valori di protocollo, non copy.
+it
+en

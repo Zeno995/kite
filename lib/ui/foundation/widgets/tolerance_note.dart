@@ -1,39 +1,94 @@
 /// Tolerance / measurement footnote — ui-spec §2, recurring pattern,
 /// **always a dashed-border box or inline mono text, never a tooltip**.
 ///
-/// Canonical (boxed) copy and the shorter inline variant are both quoted
-/// verbatim in ui-spec §2/§4 — used here as the default `text`, so screens
-/// that just need "the standard note" can drop this in with zero copy to
-/// hand-type (and zero risk of transcribing it slightly wrong).
+/// La forma (box tratteggiato o mono text inline) è quella del mockup; il
+/// *copy* no — vedi la nota su [kToleranceNoteBody] (N221). Usato qui come
+/// default `text`, così le schermate che vogliono "la nota standard" la
+/// aggiungono con zero copy da trascrivere a mano.
 library;
 
 import 'package:flutter/material.dart';
 
+import '../../../domain/measurement_profile.dart';
+import '../../../l10n/app_localizations.dart';
 import '../tokens.dart';
 import '../typography.dart';
 
-/// Canonical boxed copy (ui-spec §2/§4), split at the colon: [ToleranceNote]
-/// renders the headline in `text.muted` and the rest in `text.tertiary`,
-/// matching the mockup's two-tone note (`#8FA1A9` then `#5C6E75` — the
-/// latter promoted to `textTertiary` per tokens.dart's contrast fix).
-const String kToleranceNoteHeadline =
-    'MEASUREMENT NOTE — always on screen, never hidden:';
-const String kToleranceNoteBody =
-    'Watch GPS + IMU, 100 Hz. Height ±0.2 m · airtime ±0.05 s · speed ±0.3 kt. '
-    'Validated against WOO 3.0 over 240 jumps.';
+/// Copy della nota di misura, derivato dai parametri reali di campionamento
+/// (`domain/measurement_profile.dart`) e non dal mockup di `ui-spec.md`.
+///
+/// Il testo precedente dichiarava una frequenza doppia di quella vera —
+/// cento hertz, mentre il watch campiona a cinquanta — una tolleranza su
+/// altezza, airtime e velocità mai misurata su un solo salto reale, e un
+/// confronto con un dispositivo di riferimento esterno mai eseguito: era
+/// copy di mockup trascritto verbatim e mostrato all'utente come dato
+/// (N221). Finché il field test non produce i residui, la nota dichiara
+/// *come* si misura e ammette che la tolleranza non c'è ancora.
+String toleranceNoteHeadline(AppLocalizations l10n) =>
+    l10n.toleranceNoteHeadline;
 
-/// Shorter inline variant (ui-spec §2: "no box, just note-style mono text").
-const String kToleranceNoteInline =
-    'Watch GPS + IMU at 100 Hz. Height ±0.2 m · airtime ±0.05 s · speed ±0.3 kt.';
+String toleranceNoteBody(AppLocalizations l10n) => l10n.toleranceNoteBody(
+  kGpsNominalHz,
+  kImuSampleHz,
+  kImuWindowMs ~/ 1000,
+);
+
+/// Variante inline (ui-spec §2: "no box, just note-style mono text").
+String toleranceNoteInline(AppLocalizations l10n) =>
+    l10n.toleranceNoteInline(kGpsNominalHz, kImuSampleHz);
+
+/// Nota sotto l'arco di altitudine del jump replay. L'arco è una parabola
+/// stilizzata costruita dai valori del salto (altezza e airtime), non una
+/// traiettoria ricostruita da sensori: chiamarla "ricostruita da GPS +
+/// fusione accelerometro" attribuiva alla figura una provenienza che non ha
+/// (N178).
+///
+/// La seconda frase dipende dal dato, non dal mockup. Il brief di E5.7
+/// chiedeva di descrivere la banda ombreggiata come una banda di tolleranza
+/// con un valore in metri: quel valore è [kJumpHeightToleranceM], che resta
+/// `null` finché il field test (E13) non lo misura (N221). Finché è `null`
+/// la banda viene dichiarata per quello che è — decorazione — e nessun
+/// numero compare; appena E13 popola la costante, la frase del brief esce
+/// da sola con la tolleranza vera, senza altre modifiche a questo file.
+///
+/// [toleranceM] è un parametro solo per poter esercitare entrambi i rami
+/// nei test: in app il valore è sempre quello del profilo di misura.
+String jumpArcNote(
+  AppLocalizations l10n, {
+  double? toleranceM = kJumpHeightToleranceM,
+}) {
+  if (toleranceM == null) return l10n.jumpArcNoteDecorative;
+  return l10n.jumpArcNoteTolerance(_formatMetres(toleranceM));
+}
+
+/// Il valore di tolleranza col segno, senza zeri decimali inutili
+/// (`0.20` → `0.2`), nella forma usata dal copy.
+String _formatMetres(double m) {
+  final String fixed = m.toStringAsFixed(2);
+  final String trimmed = fixed.contains('.')
+      ? fixed.replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '')
+      : fixed;
+  return '\u00b1$trimmed';
+}
+
+/// La nota mostrata in app, derivata da [kJumpHeightToleranceM].
+String kiteJumpArcNote(AppLocalizations l10n) => jumpArcNote(l10n);
+
+/// Sentinella di "usa la nota standard": distinta da `null`, che i due
+/// chiamanti con copy propria usano per *togliere* headline o body.
+const String _kStandardNote = '\u0000standard';
 
 class ToleranceNote extends StatelessWidget {
   /// Dashed-border box variant — `1px dashed rgba(255,255,255,.16–.18)`
   /// border, `r-2`, info-circle glyph + mono note text.
+  /// [headline]/[body] `null` non significa "vuoto" ma "usa la nota
+  /// standard": la copy di default esce dall'ARB e serve un `BuildContext`,
+  /// quindi non può essere un valore di default nel costruttore.
   const ToleranceNote({
     super.key,
     required this.colors,
-    this.headline = kToleranceNoteHeadline,
-    this.body = kToleranceNoteBody,
+    this.headline = _kStandardNote,
+    this.body = _kStandardNote,
   }) : _inline = false,
        _inlineText = null;
 
@@ -42,7 +97,7 @@ class ToleranceNote extends StatelessWidget {
   const ToleranceNote.inline({
     super.key,
     required this.colors,
-    String text = kToleranceNoteInline,
+    String? text,
   }) : _inline = true,
        _inlineText = text,
        headline = null,
@@ -56,12 +111,19 @@ class ToleranceNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     if (_inline) {
       return Text(
-        _inlineText!,
+        _inlineText ?? toleranceNoteInline(l10n),
         style: KiteText.note(color: colors.textTertiary),
       );
     }
+    final String? resolvedHeadline = identical(headline, _kStandardNote)
+        ? toleranceNoteHeadline(l10n)
+        : headline;
+    final String? resolvedBody = identical(body, _kStandardNote)
+        ? toleranceNoteBody(l10n)
+        : body;
     return CustomPaint(
       painter: _DashedBorderPainter(
         color: colors.hairline,
@@ -81,11 +143,11 @@ class ToleranceNote extends StatelessWidget {
             Expanded(
               child: Text.rich(
                 TextSpan(
-                  text: headline != null ? '$headline\n' : '',
+                  text: resolvedHeadline != null ? '$resolvedHeadline\n' : '',
                   style: KiteText.note(color: colors.textMuted),
                   children: [
                     TextSpan(
-                      text: body,
+                      text: resolvedBody,
                       style: KiteText.note(color: colors.textTertiary),
                     ),
                   ],

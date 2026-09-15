@@ -22,7 +22,7 @@ REAL vs MOCK calls in §3 are **not** stated in the mockups — they are inferre
 | `bg.map` | `#0E1519` | Map plate, chart plate |
 | `text.primary` | `#E8EEF1` | Body/headline text — 15.2:1 on `bg.ink` |
 | `text.secondary` | `#A6B6BC` | Secondary body/value text — 8.4:1 |
-| `text.tertiary` | `#6E8188` | Mono labels/captions only, ≥9px — ratio not documented in the file (see §4 ambiguity) |
+| `text.tertiary` | `#7A8D94` | Mono labels/captions only, ≥9px — 5.1:1 on `bg.surface` (E6.2 re-tune — `#6E8188` measured under 4.5:1, same contrast fix as the light table below; ratio wasn't documented in the original mockup file, see §4 ambiguity) |
 | `signal` (amber) | `#FFC24B` | Jumps, PB, single primary action per screen |
 | `measure` (cyan) | `#4CD6E3` | Wing/foil sport data, tracks, secondary chart lines |
 | `ok` (green) | `#46D98A` | GPS lock, clean landing, positive deltas |
@@ -32,7 +32,7 @@ REAL vs MOCK calls in §3 are **not** stated in the mockups — they are inferre
 
 Two additional greys recur constantly across screens but are **not** in the design system's official swatch list — I derive names for them:
 - `text.muted` `#8FA1A9` — subtitle/description copy on dark cards (onboarding body copy, wind gust/dir strings, tile sub-values). Sits between `text.secondary` and `text.tertiary`.
-- `text.faint` `#5C6E75` — the dimmest tier: chart axis labels, "note"/tolerance footnote text, timestamps under buttons. **Flag:** measured contrast of `#5C6E75` on `#0B0F12` ≈ 3.6:1, under the header's own "CONTRAST ≥4.5:1 BODY" rule. Neither `text.tertiary` nor this `text.faint` tier has a documented ratio (only `text.primary` 15.2:1 and `text.secondary` 8.4:1 are). Recommend verifying with a contrast checker before shipping; if it fails, promote fine print to `text.tertiary` `#6E8188`.
+- `text.faint` `#5C6E75` — the dimmest tier: chart axis labels, "note"/tolerance footnote text, timestamps under buttons. **Flag:** measured contrast of `#5C6E75` on `#0B0F12` ≈ 3.6:1, under the header's own "CONTRAST ≥4.5:1 BODY" rule. Neither `text.tertiary` nor this `text.faint` tier has a documented ratio (only `text.primary` 15.2:1 and `text.secondary` 8.4:1 are). Verified in E6.2: it does fail, so fine print is promoted to `text.tertiary` — re-tuned to `#7A8D94` (§1.1), not the mockup's `#6E8188`, which measured under 4.5:1 itself. On `bg.raised` (bottom sheets) even `#7A8D94` stays at 4.25:1: there the tier is `text.muted` (`#8FA1A9` dark, `#516269` light — 5.5:1 and 4.8:1 on `bg.raised`; see the contrast rule in §1.3).
 
 Other dark-mode-only hexes seen only in the iPhone screens file (not in the design-system swatches):
 - `#07090B` — screen background used **only** on the Jump Replay screen (3.2) for a full-bleed "immersive" black, darker than `bg.ink`. Not a documented token; treat as `bg.immersive` reserved for full-bleed media/replay screens.
@@ -52,21 +52,23 @@ Other dark-mode-only hexes seen only in the iPhone screens file (not in the desi
 | `bg.map` | `#E7EDEE` | Map/chart plate |
 | `text.primary` | `#0B0F12` | 16.1:1 |
 | `text.secondary` | `#40525A` | 7.6:1 |
-| `text.tertiary` | `#6B7A80` | 4.6:1 (documented, unlike dark mode) |
-| `signal` (amber) | `#B87500` | Darkened from `#FFC24B` for 4.5:1 on white |
+| `text.tertiary` | `#556369` | 5.7:1 on `bg.ink` (E6.2 re-tune — `#6B7A80` measured 4.06:1, below the header's ≥4.5:1 rule) |
+| `signal` (amber) | `#8A5800` | Darkened for ≥4.5:1 on `bg.ink` and white; white text on it (`on-signal`) — `#B87500` measured 3.4–3.8:1 |
 | `measure` (cyan) | `#0E7C88` | |
 | `ok` (green) | `#0F7A46` | |
 | `alert` (red) | `#C4362F` | |
 | `coach` (violet) | `#6B3BC9` | |
 | frame chassis | `#d8d5cf` | Physical phone-frame colour, decorative only |
 
-Elevation in light mode: `box-shadow: 0 1px 2px rgba(0,0,0,.08)` on cards (dark mode uses hairline borders only, no shadow). Hairlines switch from `rgba(255,255,255,.1–.24)` to `rgba(0,0,0,.1–.14)`.
+Elevation in light mode: `box-shadow: 0 1px 2px rgba(0,0,0,.08)` on cards (dark mode uses hairline borders only, no shadow). Hairlines switch from `rgba(255,255,255,.08–.14)` to `rgba(0,0,0,.10–.12)` for decorative dividers (`hairline`/`hairline.subtle`); a third, much stronger tier — `hairlineStrong`, `rgba(255,255,255,.42)` dark / `rgba(0,0,0,.45)` light — is a WCAG 1.4.11 re-tune (E6.2, N292) reserved for interactive-control boundaries (outline buttons, fields, chips, toggles) and is not part of the mockup's original `.1–.24` decorative range.
 
 ### 1.3 Colour rules (binding)
 
 - **One signal**: amber (`signal`) is reserved for jumps, personal bests, and the single primary action on a screen. If two elements are amber on one screen, one of them is wrong.
 - **Sport colour**: cyan (`measure`) = wing/foil telemetry. Amber = airborne/jump data. Kite and wing sessions share the same screen layouts; only which metrics populate changes.
 - **Premium**: violet (`coach`) marks Coach/premium surfaces exclusively. Never used to lock a core (free) metric.
+- **Contrast tiers by surface** (E6.2, A94/N273/N274): body and caption text is ≥4.5:1 on the surface it actually sits on. `text.tertiary` clears that bar on `bg.ink` and `bg.surface` only — on `bg.raised` (bottom sheets, `AlertDialog`, snackbars) it measures 4.25:1 in dark — under the bar — and only 4.69:1 in light, so **every text and glyph inside a `bg.raised` sheet uses `text.muted` or brighter**, never `text.tertiary`. Enforced by `test/ui/tokens_test.dart` ("regola N274"), which fails if a `*_sheet.dart` re-introduces `textTertiary`.
+- **Control boundaries** (N292): the visible boundary of an interactive control (outline button, text field, chip, toggle, segmented control) uses `hairline.strong` — ≥3:1 composed on `bg.ink`, WCAG 1.4.11. Decorative borders (cards, list rows, read-only badges, chart rings, segment dividers) stay on `hairline`/`hairline.subtle`.
 
 ### 1.4 Typography
 
@@ -84,6 +86,8 @@ Font families: **Archivo** (400/500/600/700) for all language/UI text, **IBM Ple
 | `note` | Plex Mono 400, 9.5/15 | `Height tolerance ±0.2 m · airtime ±0.05 s` | Tolerance/provenance notes — always visible, never a tooltip |
 
 Additional sizes observed in the iPhone screens not in the design-system's canonical table (treat as valid variants of the same tokens at different screen contexts, not new tokens): onboarding H1 `Archivo 700 30/1.08 -.03em`, jump-replay giant numeral `Plex Mono 600 90px/.82 -.055em`, jump-card hero `Plex Mono 600 44–62px` depending on card size, tab bar label `Plex Mono 500 8px +.08em`.
+
+**Numerali, date e orari (decisione E7.2).** I valori misurati (`8.42`, `24.8 KT`, `4.11 S`) usano sempre il punto decimale e cifre tabulari, in ogni lingua: sono "strumento", non prosa. Gli orari sono sempre `HH:mm` a 24 ore (`15:00–18:00`), indipendentemente dall'impostazione 12/24h del dispositivo. Le date (`VENERDÌ 4 SETTEMBRE`, `SEP 4`, `SETTEMBRE 2026`) seguono il locale via `KiteFormat`/`DateFormat`. I prezzi arrivano localizzati da StoreKit (`ProductDetails.price`); finché il paywall è ANTEPRIMA, `KiteFormat.euro` (`4,99 €` / `€4.99`).
 
 ### 1.5 Space / grid / radius / elevation
 
@@ -149,14 +153,14 @@ Rule: **value → delta → label**, label always mono 8.5–9px.
 
 **Buttons** — min height 48 (rule), `r-1` radius:
 - Primary: `background:#FFC24B`, text `#0B0F12`, `Plex Mono 600 11–12px +.14em` uppercase. One per screen.
-- Secondary/outline: `1px solid rgba(255,255,255,.24)` border, `text.primary` text, transparent bg.
+- Secondary/outline: `1px solid` `hairline.strong` border, `text.primary` text, transparent bg. The mockup draws `rgba(255,255,255,.24)`; E6.2 (N292) re-tuned that boundary to `rgba(255,255,255,.42)` dark / `rgba(0,0,0,.45)` light so it clears WCAG 1.4.11 (≥3:1) — the code is the source of truth, `.24` is the pre-fix visual value.
 - Coach/premium: `1px solid rgba(181,123,255,.55)` border + `rgba(181,123,255,.1)` fill, violet text, often prefixed `✦`.
 - Disabled: `background:#1D2A31`, text `#5C6E75`.
 - Sport toggle pair (KITE/WING): two equal-width segments, inactive = outline, active = filled `text.primary`/`bg.ink` (light-on-dark chip, not amber — sport selection isn't a "signal" moment).
 
 **Chips & filters** — `r-1`, `8px 11px` padding, `Plex Mono 600/500 9.5px +.1em` uppercase. Active = filled `text.primary` bg / `bg.ink` text. Inactive = `1px solid rgba(255,255,255,.18)` outline, `text.secondary` text.
 
-**Segmented control** — 48px tall, `1px solid rgba(255,255,255,.16)` outer border, `r-1`, equal-width segments divided by hairlines, active segment filled `bg.raised` + 600 weight, inactive 500 weight `text.secondary`. Used for WEEK/MONTH/SEASON, MONTH/SEASON/ALL TIME, TODAY/TUE/WED.
+**Segmented control** — 48px tall, `1px solid` `hairline.strong` outer border (the mockup's `rgba(255,255,255,.16)` is the pre-E6.2 value; the outer edge is the control's only boundary, so it follows the §1.3 control-boundary rule), `r-1`, equal-width segments divided by hairlines, active segment filled `bg.raised` + 600 weight, inactive 500 weight `text.secondary`. Used for WEEK/MONTH/SEASON, MONTH/SEASON/ALL TIME, TODAY/TUE/WED.
 
 **Tab bar** — 5 items fixed: HOME (kite icon), STATS (bar-chart icon), FEED (community icon), COACH (spark icon), YOU (profile icon). Active item: icon + label both in `signal` amber; the rest `text.tertiary`. Icon 21×21, label `Plex Mono 500 8px +.08em`.
 
@@ -203,10 +207,10 @@ Data classification legend: **REAL** = backed by existing local DB/domain code t
 - **Sample values**: Lo Stagnone · Marsala, IT · 4.2 KM · 840 RIDERS · 22 KT NOW (top, amber-highlighted as the pre-selected default); Punta San Teodoro 6.8 KM/310 riders/19 KT; Torre Sibiliana 11 KM/96 riders/8 KT (muted, low wind).
 - **Data class**: MIXED — choosing/storing a home spot is local, but the spot directory (12,400 spots), distances, rider counts and *live* KT values require a spots DB + live wind feed that doesn't exist yet.
 
-### 1.4 Permissions ("reason before ask")
-- **Purpose**: request Location/Notifications/HealthKit with plain-language justification before the system prompt.
-- **Layout**: step indicator full (4/4) → H1 "Three permissions, three reasons" → 3 permission cards (icon, title, toggle switch, justification body copy) — Location "always" (green/on, required), Notifications (green/on), Apple Health (off by default, explicitly optional) → green-tinted reliability note: *"Sessions record on-device and sync later. Airplane mode, dead phone, no signal — you don't lose a session."* → amber `START RIDING` CTA.
-- **Data class**: REAL — these map directly to real iOS permission APIs; the reliability claim matches the actually-implemented on-device recording + ack-based sync described in `docs/notes/fase1b-vincoli-da-review.md`.
+### 1.4 Permissions ("say what actually happens, not what we wish we asked")
+- **Purpose**: tell the rider which system permissions will be requested — and by which device — instead of the iPhone app performing a permission request it doesn't make. Also the last onboarding step, so it carries the optional display-name field.
+- **Layout**: step indicator full (4/4) → H1 "Two permissions, asked on the Watch" → optional display-name text field → 2 info cards, icon + title + explanatory body copy, no toggle/switch on either — Location ("The Watch asks for it at your first session start...") and Apple Health ("Required: every session runs as a Health workout, which is what keeps GPS alive in the background...") — no Notifications card (no push infrastructure exists yet) → green-tinted reliability note: *"Sessions record on-device and sync later. Airplane mode, dead phone, no signal — you don't lose a session."* → amber `START RIDING` CTA.
+- **Data class**: REAL — informational: the two system prompts (CoreLocation when-in-use, HealthKit workout) are raised by the Watch app at the first session start; the iPhone app requests nothing itself and there are no notifications until wind alerts exist.
 
 ### 2.1 Home ("wind / last session / progression")
 - **Purpose**: daily landing screen — live conditions at home spot, last-session recap, 30-day snapshot, tab-bar hub.
@@ -219,7 +223,7 @@ Data classification legend: **REAL** = backed by existing local DB/domain code t
 - **Layout**: back chevron + `SESSION 214` label → title (spot name) + date/time-range/duration caption → sport badge (WING, cyan outline) + device caption (`WATCH ULTRA`) → full-bleed map w/ track path, jump markers, distance/jump-count badge, scale, SPEED/FOIL toggle chips → `BEST JUMP · #3 · 17:04` row with inline `NEW PB +0.60 M` tag → hero jump card (height, arc sparkline, airtime, landing grade, ▶ REPLAY / ALL 3 JUMPS split footer) → 2×2 metric tile grid (foil time+%, top speed+delta, pump/min, gybes landed+progress) → conditions row (wind/gust/dir/air-temp mono quad + gear text) → tolerance note footer.
 - **Sample values**: `2 AUG · 15:10–17:31 · 2H21`; hero jump `8.42` M `±0.2`, `2.94` airtime, grade `A`; tiles `42:10 FOIL TIME · 71%`, `27.4 TOP SPEED KT ▲1.2`, `38 PUMP/MIN`, `86% 12/14 GYBES LANDED`; conditions `22 KT WIND · 27 KT GUST · SSE DIR · 28° AIR`; gear `6.0 DUOTONE / 1120 ARMSTRONG`.
 - **Data class**: REAL — matches `Sessions`, `Jump`, `SessionMetrics`, `SessionGear`/`GearItems` in the current schema. AMBIGUOUS: wind/gust/dir/air-temp values shown as session metadata — the Watch has no wind sensor, so this is presumably a forecast-API snapshot captured at record time, not a Watch measurement. Recommend clarifying provenance in-app (a second, separate tolerance/provenance note distinguishing "measured by Watch" vs "logged from forecast at start time") since the existing tolerance footnote only covers height/airtime/speed.
-- Has a **light-mode twin** (see the dedicated section at the end) — identical layout, tokens swapped per §1.2; PB tag colour becomes `#B87500`, replay button flips to filled `#B87500`/white text, cards get `#FFFFFF` bg + light elevation shadow.
+- Has a **light-mode twin** (see the dedicated section at the end) — identical layout, tokens swapped per §1.2; PB tag colour becomes `signal` light `#8A5800` (the mockup's `#B87500` measured 3.4–3.8:1 — see §1.2), replay button flips to filled `#8A5800` with white `on-signal` text, cards get `#FFFFFF` bg + light elevation shadow.
 
 ### 3.2 Jump replay ("scrubbable, full-bleed")
 - **Purpose**: the hero moment — immersive single-jump playback.
@@ -236,7 +240,7 @@ Data classification legend: **REAL** = backed by existing local DB/domain code t
 
 ### 5.1 Community feed
 - **Purpose**: social stream of other riders' sessions, filterable by spot/following.
-- **Layout**: title "Feed" + SPOT/FOLLOWING filter chip pair → "N riders on the water now" live-presence strip (stacked avatars + text, cyan-tinted border) → stacked feed cards (component described in §2) → tab bar (FEED active).
+- **Layout**: title "Feed" + ALL/SPOT/FOLLOWING filter chip pair → "N riders on the water now" live-presence strip (stacked avatars + text, cyan-tinted border) → stacked feed cards (component described in §2) → tab bar (FEED active).
 - **Sample values**: "11 riders on the water at Lo Stagnone now"; card 1 — Marco Fadda, WING, 2H AGO, map sparkline, `7.90 M MAX / 31:02 FOIL / 24.8 KT TOP / 44 PUMP/MIN`, IT caption "Finalmente il gybe in toeside senza cadere...", `△42 / ◻7 / ⤴`; card 2 — Sofia Marino, KITE, 5H AGO, `13.2 M · SPOT RECORD` hero jump card, `▲168 / ◻34 / ⤴`.
 - **Data class**: MOCK — full community backend (feed, presence, reactions), nothing exists in `lib/`.
 
@@ -253,10 +257,10 @@ Data classification legend: **REAL** = backed by existing local DB/domain code t
 - **Data class**: MOCK — no leaderboard backend exists.
 
 ### 7.1 Spot page ("forecast, best windows, group")
-- **Purpose**: single-spot detail — live + hourly forecast, best-time-to-go rating, local rider group, today's sessions there.
-- **Layout**: back + `HOME SPOT` label → title + `CITY, REGION · FLAT · SSE BEST` caption → `★ SAVED` badge → amber "NOW" hero card (numeral + gust/dir/temp/tide caption + wind rose) → hourly forecast card (TODAY/TUE/WED day tabs, 12-bar hourly wind chart with best-window bars in amber, `BEST TIME TO GO` callout row with an `A+` grade badge) → local group row (stacked avatars incl. `+8` overflow, member/on-water counts, `JOIN` outline button) → `TODAY AT THIS SPOT` list (mini session rows) → forecast provenance footnote.
-- **Sample values**: `22 KT`, `GUST 27 · SSE 152° · 28°C · 1.2 M TIDE`; best window `15:00–18:00 · 20–26 KT · SSE STEADY`, grade `A+`; group "Stagnone Riders · 840 MEMBERS · 11 ON WATER"; footnote "Forecast: ICON-EU + local station, refreshed hourly. Reported wind is the median of live sessions."
-- **Data class**: MOCK — forecast integration (ICON-EU) and community group/live-session-median data are both fase 2/3, unimplemented.
+- **Purpose**: single-spot detail — live + hourly forecast, wind alert threshold, local rider group, today's sessions there, spot intelligence.
+- **Layout**: back + `HOME SPOT` label → title + `COUNTRY · FLAT · SSE BEST` caption → amber "NOW" hero card (numeral + gust/dir caption + wind rose) → hourly forecast card (TODAY/TUE/WED day tabs, hourly wind bars with the best window in amber) → wind-alert row ("Avvisami quando c'è vento", trailing `DA N KT` or `ATTIVA`) → local group row (spot name, member count, `JOIN`/`LEAVE` button) → `OGGI A QUESTO SPOT` list (mini session rows from public sessions) → Intelligence section (premium: busiest hour window and month, spot records; suppressed under 5 public riders) → OpenStreetMap attribution footnote.
+- **Sample values**: `22 KT`, `GUST 27 · SSE 152°`; group "Lo Stagnone · 12 MEMBRI"; Intelligence `15:00–18:00`, `LUGLIO`, record `9.50` m / `31.2` kt.
+- **Data class**: REAL — forecast from the `weather` Edge Function (Open-Meteo), group from `spot_groups`/`group_members`, today's sessions and aggregates from `spot_sessions_today`/`spot_stats`. Deliberately absent, see `docs/notes/2026-09-05-gruppi-spot-scope.md`: member avatars, an "on water" live counter, a per-group feed and admin tools. `★ SAVED` has no backend and isn't drawn.
 
 ### 8.1 Coach — insight cards
 - **Purpose**: AI-generated coaching feed: pattern detection, progression analysis, milestone tracking.
@@ -278,7 +282,7 @@ Data classification legend: **REAL** = backed by existing local DB/domain code t
 
 ### 10.1 Profile & settings
 - **Purpose**: identity, top-line PBs, and app settings.
-- **Layout**: avatar + name + `SPORT + LEVEL · HOME SPOT` caption + gear/settings icon → 2×2 PB stat grid (best height amber-highlighted, best airtime, top speed, hours on water) → `SETTINGS` list: Units, Lingua/Language, Appearance, Session privacy, Watch app (with a live green-dot status), Measurement & tolerance, Export my data — each a row with label + trailing value/chevron → violet-bordered subscription status card ("Kite Pro · ACTIVE · RENEWS 12 SEP · 39€/YR") → version/storage footnote.
+- **Layout**: avatar + name + `SPORT + LEVEL · HOME SPOT` caption + gear/settings icon → 2×2 PB stat grid (best height amber-highlighted, best airtime, top speed, hours on water) → `SETTINGS` list: Units, Lingua/Language, Appearance, Session privacy, Watch app (with a live green-dot status), Measurement & tolerance, Export my data (`GPX · JSON`: le metriche sono annidate, un CSV le appiattirebbe con perdita) — each a row with label + trailing value/chevron → violet-bordered subscription status card ("Kite Pro · ACTIVE · RENEWS 12 SEP · 39€/YR") → version/storage footnote.
 - **Sample values**: "Luca Ferrari", `WING + KITE · INTERMEDIATE · LO STAGNONE`; PBs `8.42 BEST HEIGHT M`, `4.11 BEST AIRTIME S`, `31.6 TOP SPEED KT`, `486H ON WATER`; settings values `METRES · KNOTS`, `ITALIANO`, `AUTO · SUN BOOST`, `FOLLOWERS`, `ULTRA 2` (green dot = paired/synced); footnote "v2.4.0 (418) · Sessions stored on device and in your iCloud. Delete your account any time, no email required."
 - **Data class**: MIXED — profile identity, PB stats, units/language/appearance settings, Watch pairing status, data export are all REAL (local). The "Kite Pro ACTIVE" subscription card is MOCK — depends on the not-yet-built paywall/billing system.
 
@@ -289,7 +293,7 @@ Data classification legend: **REAL** = backed by existing local DB/domain code t
 
 ### Sunlight / light-mode twin
 - **What exists**: **only one** screen is rendered in light mode — a full re-skin of **3.1 Session Detail** (labeled "SUNLIGHT MODE — SAME LAYOUT, MAPPED TOKENS"). This is a deliberate proof-of-concept, not full coverage: the task brief's framing of "light twins" (plural, "at the end") slightly overstates what's actually drawn — there is exactly one twin, not one per screen.
-- **Differences from dark 3.1**: background `#F2F5F4`, cards `#FFFFFF` with `0 1px 2px rgba(0,0,0,.06–.08)` shadow (vs hairline-only in dark), map plate `#E7EDEE`, PB/amber tokens become `#B87500`, cyan becomes `#0E7C88`, green becomes `#0F7A46`, all `text.*` tokens per §1.2, hairlines flip to `rgba(0,0,0,…)`, status-bar glyphs flip to `#0B0F12`, Dynamic Island pill becomes `#111` (not pure black). Data content, layout, and copy are pixel-identical to the dark version otherwise.
+- **Differences from dark 3.1**: background `#F2F5F4`, cards `#FFFFFF` with `0 1px 2px rgba(0,0,0,.06–.08)` shadow (vs hairline-only in dark), map plate `#E7EDEE`, PB/amber tokens become `signal` light `#8A5800` (mockup `#B87500`, re-tuned in E6.2 for ≥4.5:1), cyan becomes `#0E7C88`, green becomes `#0F7A46`, all `text.*` tokens per §1.2, hairlines flip to `rgba(0,0,0,…)`, status-bar glyphs flip to `#0B0F12`, Dynamic Island pill becomes `#111` (not pure black). Data content, layout, and copy are pixel-identical to the dark version otherwise.
 - **Recommended resolution for coverage gap**: apply the same token-substitution pattern (documented in full in §1.2) to every screen — the design system explicitly states "each [component] has a light-mode twin using the mapped tokens" (§05 intro), so light mode is a mechanical palette swap, not a redesign, and this one worked example is sufficient to generalize from.
 
 ---

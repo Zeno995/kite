@@ -320,8 +320,8 @@ max_frequency = "5s"
 # `discord`, `facebook`, `github`, `gitlab`, `google`, `keycloak`, `linkedin_oidc`, `notion`, `twitch`,
 # `twitter`, `x`, `slack`, `spotify`, `workos`, `zoom`.
 [auth.external.apple]
-enabled = false
-client_id = ""
+enabled = true
+client_id = "com.enzocorsiero.kite"
 # DO NOT commit your OAuth provider secret to git. Use environment variable substitution instead:
 secret = "env(SUPABASE_AUTH_EXTERNAL_APPLE_SECRET)"
 # Overrides the default auth callback URL derived from auth.external_url.
@@ -382,6 +382,14 @@ inspector_port = 8083
 # The Deno major version to use.
 deno_version = 2
 
+# La function `weather` è chiamata solo dall'app con la sessione/anon key:
+# verify_jwt resta ON. Era già il default, ma non essendo dichiarato non c'era
+# modo di accorgersi di un cambio di default della CLI (N207). Il preflight
+# OPTIONS non porta Authorization e il gateway lo lascia passare: la gestione
+# CORS vive in handler.ts.
+[functions.weather]
+verify_jwt = true
+
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 
@@ -411,3 +419,38 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 # declarative_schema_path = "./database"
 # JSON string passed through to pg-delta SQL formatting.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":80,\"commaStyle\":\"trailing\"}"
+
+[functions.delete-account]
+# JWT obbligatorio: l'uid da cancellare si ricava dal token, mai dal body.
+verify_jwt = true
+
+# `coach` spende soldi veri (una chiamata a DeepSeek) ed è riservata agli
+# utenti premium: l'identità viene ricavata dal JWT, mai dal body. Dichiarato
+# esplicitamente per la stessa ragione di `weather` (N207): il default della
+# CLI non è un contratto.
+[functions.coach]
+verify_jwt = true
+
+# Edge Function di verifica acquisti (E10.12): il client la chiama con la
+# propria sessione, l'utente esce dal JWT. verify_jwt esplicito perché qui
+# non c'è alcun percorso anonimo legittimo.
+[functions.verify_purchase]
+verify_jwt = true
+
+# La function `push` non è chiamata dai client: l'autorizzazione è il
+# secret PUSH_CRON_SECRET nell'header `x-push-secret` (vedi index.ts), non
+# il JWT dell'utente.
+[functions.push]
+verify_jwt = false
+
+# Come `push`: chiamata solo dal cron, autorizzata dall'header
+# `x-push-secret`, mai dai client.
+[functions.wind_alerts]
+verify_jwt = false
+
+# Endpoint delle App Store Server Notifications V2 (E10.13). verify_jwt OFF
+# perché a chiamare è Apple: non esiste alcun JWT Supabase da mandare.
+# L'autenticità non viene dall'header ma dalla firma del payload, verificata
+# contro le root CA Apple — un POST non firmato riceve 401.
+[functions.app_store_notifications]
+verify_jwt = false

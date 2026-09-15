@@ -5,25 +5,33 @@
 /// l'unica superficie.
 library;
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/kite_log.dart';
+import '../domain/session_conditions.dart';
 import '../domain/session_metrics.dart';
 import '../domain/sport.dart';
+import '../domain/track_codec.dart';
 import '../domain/track_point.dart';
 import 'db.dart';
 import 'providers.dart';
+import 'session_dao.dart';
 
 // ── Sessions list (Home "last session", History log) ──────────────────────
 
-/// Riga sessione + metriche già decodificate — evita che ogni schermata
-/// ripeta `jsonDecode(row.metricsJson)`. Le metriche sono decodificate
-/// eagerly qui (non lazy): il volume di sessioni locali è piccolo (centinaia,
-/// non migliaia) e le schermate che consumano questa lista (Home, History)
-/// leggono quasi sempre almeno un campo di [metrics], quindi il costo di
-/// decodifica "a volte inutile" è più semplice da ragionare di un getter
-/// lazy con caching manuale.
+/// Riga sessione (senza il blob traccia — [SessionMeta]) + metriche già
+/// decodificate: evita che ogni schermata ripeta
+/// `jsonDecode(row.metricsJson)`. Le metriche sono decodificate eagerly qui
+/// (non lazy): il volume di sessioni locali è piccolo (centinaia, non
+/// migliaia) e le schermate che consumano questa lista (Home, History)
+/// leggono quasi sempre almeno un campo di [metrics]. La ridecodifica a ogni
+/// emissione dello stream è invece evitata dalla cache per riga di
+/// [sessionsStreamProvider] (N261), che riusa l'istanza finché
+/// [matches] resta vero.
 class SessionListItem {
   const SessionListItem({
     required this.id,
@@ -31,17 +39,31 @@ class SessionListItem {
     required this.startedAt,
     required this.durationS,
     required this.spotName,
+    required this.spotId,
+    required this.feeling,
     required this.metrics,
     required this.visibility,
     required this.syncStatus,
+    required this.syncError,
     required this.publishedAt,
-  });
+    required int fingerprint,
+  }) : _fingerprint = fingerprint;
 
   final String id;
   final Sport sport;
   final DateTime startedAt;
   final int durationS;
   final String? spotName;
+
+  /// Id dello spot remoto collegato alla sessione, `null` finché la sessione
+  /// non è associata a uno spot noto.
+  final String? spotId;
+
+  /// Valutazione 1..5 scritta dall'utente nel diario (A16), `null` finché
+  /// non ne ha data una. Sta qui, e non solo in [SessionDetail], perché
+  /// questa lista è l'unica sorgente *reattiva*: Session Detail legge il
+  /// feeling corrente da qui dopo un salvataggio.
+  final int? feeling;
   final SessionMetrics metrics;
 
   /// `'private'` (default) / `'followers'` / `'public'` — T2's `Sessions.
@@ -58,32 +80,84 @@ class SessionListItem {
   /// section, the first consumer).
   final String syncStatus;
 
+  /// Ultimo errore di sync leggibile dall'utente; valorizzato solo con
+  /// [syncStatus] = `failed`.
+  final String? syncError;
+
   /// `null` until the session's first publish; set once and never cleared
   /// (sessions are immutable after publish — spec §4.2).
   final DateTime? publishedAt;
 
-  factory SessionListItem.fromRow(SessionRow row) => SessionListItem(
-    id: row.id,
-    sport: row.sport,
-    startedAt: row.startedAt,
-    durationS: row.durationS,
-    spotName: row.spotName,
-    metrics: SessionMetrics.fromJson(
-      (jsonDecode(row.metricsJson) as Map).cast<String, dynamic>(),
-    ),
-    visibility: row.visibility,
-    syncStatus: row.syncStatus,
-    publishedAt: row.publishedAt,
+  /// Hash delle colonne da cui l'item è derivato — `sessionsStreamProvider`
+  /// riusa l'istanza quando coincide (N261: niente ridecodifica di
+  /// `metricsJson` per righe non toccate).
+  final int _fingerprint;
+
+  static int fingerprintOf(SessionMeta m) => Object.hash(
+    m.metricsJson.length, m.metricsJson.hashCode, m.metricsVersion, m.spotName,
+    m.spotId, m.visibility, m.syncStatus, m.syncError, m.publishedAt,
+    m.durationS, m.startedAt, m.feeling,
   );
+
+  bool matches(SessionMeta m) => _fingerprint == fingerprintOf(m);
+
+  /// `null` se il blob metriche non è decodificabile: la riga viene esclusa
+  /// dalla lista e loggata, invece di far saltare l'intera Home (C4).
+  static SessionListItem? tryFromMeta(SessionMeta m) {
+    try {
+      return SessionListItem(
+        id: m.id,
+        sport: m.sport,
+        startedAt: m.startedAt,
+        durationS: m.durationS,
+        spotName: m.spotName,
+        spotId: m.spotId,
+        feeling: m.feeling,
+        metrics: SessionMetrics.fromJson(
+          (jsonDecode(m.metricsJson) as Map).cast<String, dynamic>(),
+          version: m.metricsVersion,
+        ),
+        visibility: m.visibility,
+        syncStatus: m.syncStatus,
+        syncError: m.syncError,
+        publishedAt: m.publishedAt,
+        fingerprint: fingerprintOf(m),
+      );
+    } catch (e, st) {
+      KiteLog.w(
+        'sessions',
+        'metricsJson illeggibile per ${m.id} (v${m.metricsVersion})',
+        error: e,
+        stackTrace: st,
+      );
+      return null;
+    }
+  }
 }
 
-/// Home "last session" + History log — `watchSessions()` reattivo, ordinato
-/// per data decrescente (già ordinato lato DAO).
+/// Home "last session" + History log — `watchSessionMetas()` reattivo (mai
+/// `track_json`, A39), ordinato per data decrescente (già ordinato lato
+/// DAO). La `cache` per id vive quanto la sottoscrizione: a ogni emissione
+/// solo le righe effettivamente cambiate vengono ridecodificate (N261).
 final sessionsStreamProvider = StreamProvider<List<SessionListItem>>((ref) {
   final KiteDb db = ref.watch(kiteDbProvider);
-  return db.sessionDao.watchSessions().map(
-    (rows) => rows.map(SessionListItem.fromRow).toList(),
-  );
+  final Map<String, SessionListItem> cache = {};
+  return db.sessionDao.watchSessionMetas().map((List<SessionMeta> metas) {
+    final List<SessionListItem> items = [];
+    final Set<String> seen = {};
+    for (final SessionMeta m in metas) {
+      seen.add(m.id);
+      final SessionListItem? cached = cache[m.id];
+      final SessionListItem? item = (cached != null && cached.matches(m))
+          ? cached
+          : SessionListItem.tryFromMeta(m);
+      if (item == null) continue;
+      cache[m.id] = item;
+      items.add(item);
+    }
+    cache.removeWhere((String id, _) => !seen.contains(id));
+    return items;
+  });
 });
 
 // ── Session detail (3.1 Session detail, 3.2 Jump replay) ──────────────────
@@ -104,6 +178,9 @@ class SessionDetail {
     required this.metrics,
     required this.track,
     required this.gear,
+    required this.conditions,
+    required this.hasRaw,
+    required this.deviceModel,
   });
 
   final String id;
@@ -115,12 +192,33 @@ class SessionDetail {
   final SessionMetrics metrics;
   final List<TrackPoint> track;
 
+  /// Snapshot meteo catturato all'ingest — `null` finché nessuno è stato
+  /// catturato (o se il blob è illeggibile): il quad WIND/GUST/DIR/AIR mostra
+  /// `—`, mai un numero inventato (N88).
+  final SessionConditions? conditions;
+
   /// Gear linkato a questa sessione via `SessionGear` (0..n righe — una
   /// sessione può non avere gear annotato).
   final List<GearRow> gear;
 
-  factory SessionDetail.fromRow(
-    SessionRow row, {
+  /// `true` se esiste ancora il payload grezzo del watch, cioè se la traccia
+  /// è ritagliabile (E4.10). `false` per le righe importate prima dello
+  /// schema v4 e per quelle scaricate dal server: per loro la voce «Modifica
+  /// traccia» resta visibile ma disattivata, mai un crop stimato sulla
+  /// traccia già pulita.
+  final bool hasRaw;
+
+  /// Modello del Watch che ha registrato la sessione; `null` quando non è
+  /// noto — l'header del dettaglio mostra `—` invece di un modello fisso
+  /// (N181).
+  final String? deviceModel;
+
+  /// Metadati e traccia arrivano da due letture proiettate ([SessionDao.metaById]
+  /// e [SessionDao.trackJsonById]), mai da un `SELECT *`: la riga porta anche
+  /// il payload grezzo del watch (qualche MB), che il dettaglio non usa.
+  factory SessionDetail.fromMeta(
+    SessionMeta row, {
+    required String trackJson,
     required List<GearRow> gear,
   }) => SessionDetail(
     id: row.id,
@@ -131,28 +229,53 @@ class SessionDetail {
     notes: row.notes,
     metrics: SessionMetrics.fromJson(
       (jsonDecode(row.metricsJson) as Map).cast<String, dynamic>(),
+      version: row.metricsVersion,
     ),
-    track: (jsonDecode(row.trackJson) as List)
-        .map((e) => TrackPoint.fromJson((e as Map).cast<String, dynamic>()))
-        .toList(),
+    track: decodeTrack(trackJson),
     gear: gear,
+    conditions: _decodeConditions(row.id, row.conditionsJson),
+    hasRaw: row.hasRaw,
+    deviceModel: row.deviceModel,
   );
+
+  /// `null` (e un warning) invece di far cadere l'intero dettaglio se il blob
+  /// condizioni è illeggibile — stessa regola di [SessionListItem.tryFromMeta]
+  /// per `metricsJson`.
+  static SessionConditions? _decodeConditions(String id, String? json) {
+    if (json == null) return null;
+    try {
+      return SessionConditions.fromJson((jsonDecode(json) as Map).cast<String, dynamic>());
+    } catch (e, st) {
+      KiteLog.w('sessions', 'conditionsJson illeggibile per $id', error: e, stackTrace: st);
+      return null;
+    }
+  }
 }
 
 /// `null` se l'id non esiste (sessione cancellata/mai esistita) — le
 /// schermate mostrano uno stato "non trovata" invece di un errore.
 ///
-/// Solo `await` one-shot (`sessionById` + due `.get()` per il gear), nessun
+/// Solo `await` one-shot (`metaById` + `trackJsonById` + due `.get()` per il
+/// gear — mai la riga intera, che porterebbe anche il payload grezzo), nessun
 /// `ref.watch` su uno [StreamProvider] qui dentro — vedi il doc comment su
 /// [gearRollupProvider] per perché quel mix specifico va evitato in un
 /// [FutureProvider].
-final sessionDetailProvider = FutureProvider.family<SessionDetail?, String>((
-  ref,
-  id,
-) async {
+final sessionDetailProvider = FutureProvider.autoDispose
+    .family<SessionDetail?, String>((ref, id) async {
+  // Vive 2 minuti oltre l'ultimo listener: il back Jump Replay → Session
+  // Detail non ripaga la decodifica, ma 20 sessioni aperte in fila non
+  // restano in memoria per sempre (A40).
+  final KeepAliveLink link = ref.keepAlive();
+  Timer? timer;
+  ref.onCancel(() => timer = Timer(const Duration(minutes: 2), link.close));
+  ref.onResume(() => timer?.cancel());
+  ref.onDispose(() => timer?.cancel());
+
   final KiteDb db = ref.watch(kiteDbProvider);
-  final SessionRow? row = await db.sessionDao.sessionById(id);
+  final SessionMeta? row = await db.sessionDao.metaById(id);
   if (row == null) return null;
+  final String? trackJson = await db.sessionDao.trackJsonById(id);
+  if (trackJson == null) return null;
 
   final List<SessionGearData> links = await (db.select(
     db.sessionGear,
@@ -163,8 +286,26 @@ final sessionDetailProvider = FutureProvider.family<SessionDetail?, String>((
           db.gearItems,
         )..where((t) => t.id.isIn(links.map((l) => l.gearId)))).get();
 
-  return SessionDetail.fromRow(row, gear: gear);
+  return SessionDetail.fromMeta(row, trackJson: trackJson, gear: gear);
 });
+
+/// Solo la traccia dell'ultima sessione, sottocampionata per la thumbnail
+/// della Home (88 px): decodifica fuori dall'isolate UI, nessuna
+/// `SessionDetail` completa trattenuta per un'anteprima.
+final lastSessionTrackProvider = FutureProvider.autoDispose
+    .family<List<TrackPoint>, String>((ref, id) async {
+  final KiteDb db = ref.watch(kiteDbProvider);
+  final String? json = await db.sessionDao.trackJsonById(id);
+  if (json == null) return const [];
+  return Isolate.run(() => downsampleTrack(decodeTrack(json), 240));
+});
+
+/// Istante corrente osservabile: `main.dart` lo invalida su resume, così i
+/// rollup temporali si ricalcolano invece di restare congelati al primo
+/// build (A41). Legge l'ora da [clockProvider] (N12), così un override del
+/// clock nei test fissa anche questo istante; resta overridabile in proprio
+/// con `overrideWithValue` per chi vuole solo un istante fisso.
+final appClockProvider = Provider<DateTime>((ref) => ref.watch(clockProvider)());
 
 // ── Gear rollup (9.1 Gear quiver) ──────────────────────────────────────────
 
@@ -225,20 +366,61 @@ final _sessionGearStreamProvider = StreamProvider<List<SessionGearData>>((ref) {
   return db.select(db.sessionGear).watch();
 });
 
-/// Synchronous and fully reactive: rebuilds whenever gear items, gear↔
-/// session links, or the session list itself change — no loading state for
-/// screens to special-case, same shape as [profileStatsProvider].
-final gearRollupProvider = Provider<List<GearRollupItem>>((ref) {
-  final List<GearRow> gearRows =
-      ref.watch(_gearItemsStreamProvider).valueOrNull ?? const [];
-  final List<SessionGearData> links =
-      ref.watch(_sessionGearStreamProvider).valueOrNull ?? const [];
-  final List<SessionListItem> sessions =
-      ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
-  final sessionById = {for (final s in sessions) s.id: s};
+/// Come [gearRollupProvider], ma conservando lo stato degli stream sotto
+/// (N311): `AsyncLoading` finché gear, link e sessioni non hanno emesso
+/// almeno una volta, così S10 non può mostrare "0 ITEMS" e l'empty state
+/// "No gear yet" durante il caricamento — indistinguibili da un quiver
+/// davvero vuoto quando si legge solo `valueOrNull ?? const []`.
+final gearRollupAsyncProvider = Provider<AsyncValue<List<GearRollupItem>>>((
+  ref,
+) {
+  final AsyncValue<List<GearRow>> gearRows = ref.watch(_gearItemsStreamProvider);
+  final AsyncValue<List<SessionGearData>> links = ref.watch(
+    _sessionGearStreamProvider,
+  );
+  final AsyncValue<List<SessionListItem>> sessions = ref.watch(
+    sessionsStreamProvider,
+  );
 
-  return [for (final gear in gearRows) _rollupFor(gear, links, sessionById)];
+  for (final AsyncValue<Object> source in [gearRows, links, sessions]) {
+    if (source.hasError) {
+      return AsyncValue<List<GearRollupItem>>.error(
+        source.error!,
+        source.stackTrace ?? StackTrace.empty,
+      );
+    }
+  }
+  if (!gearRows.hasValue || !links.hasValue || !sessions.hasValue) {
+    return const AsyncValue<List<GearRollupItem>>.loading();
+  }
+
+  final List<SessionGearData> linkRows = links.requireValue;
+  final sessionById = {for (final s in sessions.requireValue) s.id: s};
+  return AsyncValue<List<GearRollupItem>>.data([
+    for (final gear in gearRows.requireValue)
+      _rollupFor(gear, linkRows, sessionById),
+  ]);
 });
+
+/// Retry per il ramo `error` di [gearRollupAsyncProvider] (S10, review round
+/// 1 di E6.13 — Important: quel ramo mostrava solo testo, nessuna azione,
+/// contro il vincolo globale "dove l'utente è coinvolto, stato di errore
+/// con retry"). Rilancia i tre stream drift sottostanti da zero: invalidare
+/// solo [gearRollupAsyncProvider] non basterebbe, perché quel `Provider` si
+/// limiterebbe a rileggere gli stessi [_gearItemsStreamProvider]/
+/// [_sessionGearStreamProvider]/[sessionsStreamProvider] — ancora nel loro
+/// stato d'errore se quello era transitorio ma non ancora ri-emesso.
+void retryGearRollup(WidgetRef ref) {
+  ref.invalidate(_gearItemsStreamProvider);
+  ref.invalidate(_sessionGearStreamProvider);
+  ref.invalidate(sessionsStreamProvider);
+}
+
+/// Sincrono, per i chiamanti che non distinguono il caricamento (E4.4/E4.5
+/// lo usano per popolare le sheet gear).
+final gearRollupProvider = Provider<List<GearRollupItem>>(
+  (ref) => ref.watch(gearRollupAsyncProvider).valueOrNull ?? const [],
+);
 
 GearRollupItem _rollupFor(
   GearRow gear,
@@ -443,7 +625,7 @@ final thirtyDayStatsProvider = Provider<ThirtyDayStats>((ref) {
       ref.watch(sessionsStreamProvider).valueOrNull ?? const [];
   if (sessions.isEmpty) return ThirtyDayStats.empty;
 
-  final DateTime now = DateTime.now();
+  final DateTime now = ref.watch(appClockProvider);
   final DateTime cutoff30 = now.subtract(const Duration(days: 30));
   final DateTime cutoff60 = now.subtract(const Duration(days: 60));
 

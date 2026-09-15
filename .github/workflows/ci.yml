@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [develop, main, 'feat/**', 'fix/**']
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  flutter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.41.7
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --fatal-infos
+      - run: flutter test --reporter expanded
+
+  swift:
+    # KiteWatchCore dichiara macOS fra le piattaforme: la suite XCTest gira
+    # nativa senza simulatore watchOS.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test --package-path ios/KiteWatchCore
+
+  deno:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno test supabase/functions/
+
+  db:
+    # Le migration girano su un database vergine (Docker sul runner, mai il
+    # progetto reale): `supabase db reset` le riapplica tutte dall'inizio e
+    # fallisce se una dipende da uno stato che non c'è, poi `supabase test
+    # db` esegue la suite pgTAP. In locale Docker non è avviato: lì la
+    # stessa suite si esegue con `tool/db.sh test` contro il progetto, in
+    # transazione con rollback.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.106.0
+      - name: Stack locale (Postgres 17 + storage)
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector
+      - name: Migration riapplicate da zero
+        run: supabase db reset
+      - name: Suite pgTAP
+        run: supabase test db
+      - name: Log del database (solo se qualcosa è rosso)
+        if: failure()
+        run: docker logs supabase_db_kite --tail 200
+
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck -S warning tool/db.sh tool/gen_env_app.sh scripts/deploy_adhoc.sh

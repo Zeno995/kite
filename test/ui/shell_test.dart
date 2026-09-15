@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/shell/app_shell.dart';
+
+import '../support/pump_localized.dart';
 
 /// A 5-branch `StatefulShellRoute` carrying trivial screens — the real
 /// `routerProvider` would drag in all five feature screens (and their
@@ -43,7 +46,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      MaterialApp.router(theme: kiteLightTheme, routerConfig: _shellRouter()),
+      localizedRouterApp(routerConfig: _shellRouter(), theme: kiteLightTheme),
     );
     await tester.pumpAndSettle();
 
@@ -57,14 +60,20 @@ void main() {
     final Size screen = tester.getSize(find.byType(Scaffold).first);
     expect(tester.getSize(find.text('/a')).height, greaterThan(0));
     expect(
-      tester.getRect(find.text('HOME')).top,
+      tester
+          .getRect(
+            find.text(
+              lookupAppLocalizations(const Locale('en')).tabHomeCaption,
+            ),
+          )
+          .top,
       greaterThan(screen.height * 0.8),
     );
   });
 
   testWidgets('tapping mid-screen does not hit the tab bar', (tester) async {
     await tester.pumpWidget(
-      MaterialApp.router(theme: kiteLightTheme, routerConfig: _shellRouter()),
+      localizedRouterApp(routerConfig: _shellRouter(), theme: kiteLightTheme),
     );
     await tester.pumpAndSettle();
 

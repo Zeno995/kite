@@ -6,7 +6,9 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../tokens.dart';
+import 'kite_semantics.dart';
 
 /// Direction drives both the glyph and the semantic colour:
 /// [DeltaDirection.up] → `ok` (green), [DeltaDirection.down] → `alert` (red)
@@ -35,18 +37,25 @@ class DeltaChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color color = direction == DeltaDirection.up
-        ? colors.ok
-        : colors.alert;
-    final String glyph = direction == DeltaDirection.up ? '▲' : '▼';
-    return Text(
-      '$glyph $value',
-      style: TextStyle(
-        fontFamily: 'IBMPlexMono',
-        fontWeight: FontWeight.w500,
-        fontSize: 9,
-        height: 1,
-        color: color,
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final bool up = direction == DeltaDirection.up;
+    final Color color = up ? colors.ok : colors.alert;
+    final String glyph = up ? '▲' : '▼';
+    return SpokenAs(
+      // N282 — '▲ 1.2' letto letteralmente diventa "black up-pointing
+      // triangle 1.2"; la direzione la porta solo il glifo (e il colore).
+      // A47/fix round 1 — la frase esce dall'ARB: era italiana anche con
+      // l'app in inglese.
+      label: up ? l10n.a11yDeltaUp(value) : l10n.a11yDeltaDown(value),
+      child: Text(
+        '$glyph $value',
+        style: TextStyle(
+          fontFamily: 'IBMPlexMono',
+          fontWeight: FontWeight.w500,
+          fontSize: 9,
+          height: 1,
+          color: color,
+        ),
       ),
     );
   }

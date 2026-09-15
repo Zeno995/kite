@@ -1,34 +1,43 @@
-/// 1.4 Permissions (ui-spec §3 1.4) — "reason before ask": plain-language
-/// justification before the (real, native-layer) iOS permission prompts.
-/// This screen only records the user's stated intent; it never calls a
-/// platform permission API itself. No SKIP here — matches the mockup, which
-/// draws no skip affordance on this screen (unlike 1.2/1.3).
+/// 1.4 Permissions — "reason before ask", riscritto per dire il vero
+/// (A70/N242): su iOS l'app iPhone non chiede alcun permesso di sistema. Le
+/// due autorizzazioni reali (CoreLocation when-in-use e HealthKit workout)
+/// vengono richieste dall'app Watch al primo Start (ios/KiteWatch/
+/// AppModel.swift `start`). HealthKit non è opzionale: la HKWorkoutSession è
+/// ciò che mantiene attivo il GPS in background sul Watch. Nessuna card
+/// Notifications: non esiste infrastruttura push (arriva con gli alert
+/// vento, E10). Niente toggle: un interruttore che non comanda nulla è una
+/// consent UI decorativa.
+///
+/// Dove [hasWatch] è `false` (N214) non si chiede nulla: non c'è Watch, non
+/// c'è CoreLocation, non c'è HealthKit. Una sola card spiega cosa funziona
+/// comunque (feed, classifiche, previsioni, attrezzatura) invece delle due
+/// card di permesso.
 library;
 
 import 'package:flutter/material.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/kite_buttons.dart';
-import '../../foundation/widgets/kite_toggle.dart';
 import 'onboarding_common.dart';
 
 class PermissionsStep extends StatelessWidget {
   const PermissionsStep({
     super.key,
     required this.colors,
+    required this.hasWatch,
     required this.displayName,
     required this.onDisplayNameChanged,
-    required this.locationOn,
-    required this.notificationsOn,
-    required this.healthOn,
-    required this.onNotificationsChanged,
-    required this.onHealthChanged,
     required this.onFinish,
     required this.onBack,
   });
 
   final KiteColors colors;
+
+  /// `false` dove non esiste una sorgente di sessioni (N209/N214): la copy
+  /// non può promettere un Apple Watch che l'utente non userà.
+  final bool hasWatch;
 
   /// T12 — `KitePreferences.displayName`, synced to `profiles` on first
   /// login. Empty stays empty (never forced) — the display-name gap
@@ -36,16 +45,12 @@ class PermissionsStep extends StatelessWidget {
   /// library doc comment) is now optionally closable right here.
   final String displayName;
   final ValueChanged<String> onDisplayNameChanged;
-  final bool locationOn;
-  final bool notificationsOn;
-  final bool healthOn;
-  final ValueChanged<bool> onNotificationsChanged;
-  final ValueChanged<bool> onHealthChanged;
   final VoidCallback onFinish;
   final VoidCallback onBack;
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return OnboardingScaffold(
       colors: colors,
       step: 4,
@@ -54,120 +59,67 @@ class PermissionsStep extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Three permissions, three reasons',
+            hasWatch ? l10n.onboardingPermissionsTitle : l10n.onboardingPermissionsTitleNoWatch,
             style: onboardingH1(color: colors.textPrimary),
           ),
           const SizedBox(height: KiteSpacing.s6),
-          _NameField(
-            colors: colors,
-            value: displayName,
-            onChanged: onDisplayNameChanged,
-          ),
+          _NameField(colors: colors, value: displayName, onChanged: onDisplayNameChanged),
           const SizedBox(height: KiteSpacing.s6),
-          _PermissionCard(
-            colors: colors,
-            icon: KiteIcon.gpsLock(color: colors.ok, size: 22),
-            title: 'Location — always',
-            body:
-                'So a session started on the Watch keeps recording when '
-                'your phone is in the van. Required for reliability.',
-            value: locationOn,
-            // Required for reliability (mockup justification copy) — not
-            // user-toggleable, unlike the two optional permissions below.
-            onChanged: null,
-          ),
-          const SizedBox(height: KiteSpacing.s3),
-          _PermissionCard(
-            colors: colors,
-            icon: OnboardingIcons.bell(color: colors.measure, size: 22),
-            title: 'Notifications',
-            body:
-                'Wind alerts for your spot and nothing else. No streak '
-                'nagging, no "your friends are riding".',
-            value: notificationsOn,
-            onChanged: onNotificationsChanged,
-          ),
-          const SizedBox(height: KiteSpacing.s3),
-          _PermissionCard(
-            colors: colors,
-            icon: OnboardingIcons.heart(color: colors.alert, size: 22),
-            title: 'Apple Health',
-            body:
-                'Optional. Writes sessions as workouts and reads heart '
-                'rate. Everything works without it.',
-            value: healthOn,
-            onChanged: onHealthChanged,
-          ),
-          const SizedBox(height: KiteSpacing.s6 + 2),
-          OnboardingReliabilityNote(colors: colors),
+          if (hasWatch) ...<Widget>[
+            _PermissionCard(
+              colors: colors,
+              icon: KiteIcon.gpsLock(color: colors.ok, size: 22),
+              title: l10n.onboardingPermissionsLocationTitle,
+              body: l10n.onboardingPermissionsLocationBody,
+            ),
+            const SizedBox(height: KiteSpacing.s3),
+            _PermissionCard(
+              colors: colors,
+              icon: OnboardingIcons.heart(color: colors.alert, size: 22),
+              title: l10n.onboardingPermissionsHealthTitle,
+              body: l10n.onboardingPermissionsHealthBody,
+            ),
+            const SizedBox(height: KiteSpacing.s6 + 2),
+            OnboardingReliabilityNote(colors: colors),
+          ] else
+            _PermissionCard(
+              colors: colors,
+              icon: KiteIcon.community(color: colors.measure, size: 22),
+              title: l10n.onboardingPermissionsNoWatchCardTitle,
+              body: l10n.onboardingPermissionsNoWatchCardBody,
+            ),
         ],
       ),
-      footer: KitePrimaryButton(
-        colors: colors,
-        label: 'Start riding',
-        onPressed: onFinish,
-      ),
+      footer: KitePrimaryButton(colors: colors, label: l10n.onboardingPermissionsFinish, onPressed: onFinish),
     );
   }
 }
 
+/// Info card: icona + titolo + spiegazione. Nessun toggle (vedi doc di
+/// libreria).
 class _PermissionCard extends StatelessWidget {
-  const _PermissionCard({
-    required this.colors,
-    required this.icon,
-    required this.title,
-    required this.body,
-    required this.value,
-    required this.onChanged,
-  });
+  const _PermissionCard({required this.colors, required this.icon, required this.title, required this.body});
 
   final KiteColors colors;
   final Widget icon;
   final String title;
   final String body;
-  final bool value;
-  final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.hairline),
-        borderRadius: BorderRadius.circular(KiteRadii.r2),
-      ),
+      decoration: BoxDecoration(border: Border.all(color: colors.hairline), borderRadius: BorderRadius.circular(KiteRadii.r2)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              SizedBox(width: 22, height: 22, child: icon),
-              const SizedBox(width: KiteSpacing.s3),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontFamily: 'Archivo',
-                    fontWeight: FontWeight.w600,
-                    fontSize: 15,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              KiteToggle(colors: colors, value: value, onChanged: onChanged),
-            ],
-          ),
+          Row(children: [
+            SizedBox(width: 22, height: 22, child: icon),
+            const SizedBox(width: KiteSpacing.s3),
+            Expanded(child: Text(title, style: TextStyle(fontFamily: 'Archivo', fontWeight: FontWeight.w600, fontSize: 15, color: colors.textPrimary))),
+          ]),
           const SizedBox(height: 10),
-          Text(
-            body,
-            style: TextStyle(
-              fontFamily: 'Archivo',
-              fontWeight: FontWeight.w400,
-              fontSize: 12,
-              height: 1.5,
-              color: colors.textSecondary,
-            ),
-          ),
+          Text(body, style: TextStyle(fontFamily: 'Archivo', fontWeight: FontWeight.w400, fontSize: 12, height: 1.5, color: colors.textSecondary)),
         ],
       ),
     );
@@ -225,7 +177,7 @@ class _NameFieldState extends State<_NameField> {
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(vertical: 14),
           border: InputBorder.none,
-          hintText: 'Your name (optional)',
+          hintText: AppLocalizations.of(context).onboardingPermissionsNameHint,
           hintStyle: TextStyle(
             fontFamily: 'Archivo',
             fontWeight: FontWeight.w400,

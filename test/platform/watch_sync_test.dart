@@ -127,4 +127,138 @@ void main() {
           .having((e) => e.code, 'code', 'malformed_payload')),
     );
   });
+
+  test(
+      'MethodChannelWatchSync annuncia `ready` al lato nativo appena il '
+      'handler è registrato (N155)', () async {
+    const MethodChannel channel = MethodChannel('kite/watch_sync');
+    final List<String> nativeCalls = <String>[];
+    final TestDefaultBinaryMessenger messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+      nativeCalls.add(call.method);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    MethodChannelWatchSync();
+    await pumpEventQueue();
+
+    // Senza questo annuncio il lato Swift drena l'inbox mentre Dart non ha
+    // ancora un handler: il buffer del canale (capacità 1) risponde `null`
+    // a tutti i file tranne l'ultimo.
+    expect(nativeCalls, <String>['ready']);
+  });
+
+  test(
+      'MethodChannelWatchSync: un FormatException DENTRO onPayload non è un '
+      'payload malformato — nessun `malformed_payload`, quindi nessuna '
+      'quarantena+ack lato iOS', () async {
+    // Un `DateTime.parse` o un cast fallito nel repository è un bug nostro su
+    // un payload sano. Classificarlo `malformed_payload` faceva mettere il
+    // file in quarantena e mandare l'ack: il watch svuotava l'outbox e la
+    // sessione era persa per sempre. Deve restare un errore transitorio, così
+    // il file resta in inbox e il prossimo drain ritenta.
+    MethodChannelWatchSync(
+        onPayload: (_) async => throw const FormatException('bug nel repo'));
+
+    final payload = buildKiteSession().payload.toJson();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final reply = await messenger.handlePlatformMessage(
+      'kite/watch_sync',
+      const StandardMethodCodec()
+          .encodeMethodCall(MethodCall('sessionPayload', jsonEncode(payload))),
+      (_) {},
+    );
+
+    expect(
+      () => const StandardMethodCodec().decodeEnvelope(reply!),
+      throwsA(isA<PlatformException>()
+          .having((e) => e.code, 'code', isNot('malformed_payload'))),
+    );
+  });
+
+  test(
+      'MethodChannelWatchSync: un TypeError DENTRO onPayload non è un payload '
+      'malformato', () async {
+    MethodChannelWatchSync(onPayload: (Map<String, dynamic> p) async {
+      // Cast sbagliato nel repository su un payload sano.
+      return p['schemaVersion'] as String;
+    });
+
+    final payload = buildKiteSession().payload.toJson();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final reply = await messenger.handlePlatformMessage(
+      'kite/watch_sync',
+      const StandardMethodCodec()
+          .encodeMethodCall(MethodCall('sessionPayload', jsonEncode(payload))),
+      (_) {},
+    );
+
+    expect(
+      () => const StandardMethodCodec().decodeEnvelope(reply!),
+      throwsA(isA<PlatformException>()
+          .having((e) => e.code, 'code', isNot('malformed_payload'))),
+    );
+  });
+
+  test(
+      'MethodChannelWatchSync + repository reale: payload JSON valido ma '
+      'strutturalmente corrotto → reply malformed_payload, DB vuoto (A32)',
+      () async {
+    // Caso centrale della quarantena A32: il JSON si decodifica (quindi il
+    // ramo `jsonDecode` non scatta), ma la struttura non è un WatchPayload.
+    // Nessuna build futura di questo binario saprà leggerlo: deve uscire
+    // dall\'inbox invece di essere ritentato a ogni drain per sempre.
+    final db = KiteDb(NativeDatabase.memory());
+    final repo = SessionRepository(db);
+    MethodChannelWatchSync(onPayload: repo.ingestWatchPayload);
+
+    final payload = buildKiteSession().payload.toJson();
+    (payload['track'] as List)[0] = <String, dynamic>{'tMs': 'non-un-numero'};
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final reply = await messenger.handlePlatformMessage(
+      'kite/watch_sync',
+      const StandardMethodCodec()
+          .encodeMethodCall(MethodCall('sessionPayload', jsonEncode(payload))),
+      (_) {},
+    );
+
+    expect(
+      () => const StandardMethodCodec().decodeEnvelope(reply!),
+      throwsA(isA<PlatformException>()
+          .having((e) => e.code, 'code', 'malformed_payload')),
+    );
+    expect(await db.sessionDao.allSessions(), isEmpty);
+    await db.close();
+  });
+
+  test(
+      'MethodChannelWatchSync + repository reale: payload senza `summary` → '
+      'reply malformed_payload (A32)', () async {
+    final db = KiteDb(NativeDatabase.memory());
+    final repo = SessionRepository(db);
+    MethodChannelWatchSync(onPayload: repo.ingestWatchPayload);
+
+    final payload = buildKiteSession().payload.toJson()..remove('summary');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final reply = await messenger.handlePlatformMessage(
+      'kite/watch_sync',
+      const StandardMethodCodec()
+          .encodeMethodCall(MethodCall('sessionPayload', jsonEncode(payload))),
+      (_) {},
+    );
+
+    expect(
+      () => const StandardMethodCodec().decodeEnvelope(reply!),
+      throwsA(isA<PlatformException>()
+          .having((e) => e.code, 'code', 'malformed_payload')),
+    );
+    expect(await db.sessionDao.allSessions(), isEmpty);
+    await db.close();
+  });
 }

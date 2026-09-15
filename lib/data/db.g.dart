@@ -147,6 +147,40 @@ class $SessionsTable extends Sessions
     requiredDuringInsert: false,
     defaultValue: const Constant('local'),
   );
+  static const VerificationMeta _syncErrorMeta = const VerificationMeta(
+    'syncError',
+  );
+  @override
+  late final GeneratedColumn<String> syncError = GeneratedColumn<String>(
+    'sync_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _publishedByUserIdMeta = const VerificationMeta(
+    'publishedByUserId',
+  );
+  @override
+  late final GeneratedColumn<String> publishedByUserId =
+      GeneratedColumn<String>(
+        'published_by_user_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _conditionsJsonMeta = const VerificationMeta(
+    'conditionsJson',
+  );
+  @override
+  late final GeneratedColumn<String> conditionsJson = GeneratedColumn<String>(
+    'conditions_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _feelingMeta = const VerificationMeta(
     'feeling',
   );
@@ -182,6 +216,50 @@ class $SessionsTable extends Sessions
     requiredDuringInsert: false,
     defaultValue: const Constant(1),
   );
+  static const VerificationMeta _rawPayloadJsonMeta = const VerificationMeta(
+    'rawPayloadJson',
+  );
+  @override
+  late final GeneratedColumn<String> rawPayloadJson = GeneratedColumn<String>(
+    'raw_payload_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _cropFromMsMeta = const VerificationMeta(
+    'cropFromMs',
+  );
+  @override
+  late final GeneratedColumn<int> cropFromMs = GeneratedColumn<int>(
+    'crop_from_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _cropToMsMeta = const VerificationMeta(
+    'cropToMs',
+  );
+  @override
+  late final GeneratedColumn<int> cropToMs = GeneratedColumn<int>(
+    'crop_to_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _deviceModelMeta = const VerificationMeta(
+    'deviceModel',
+  );
+  @override
+  late final GeneratedColumn<String> deviceModel = GeneratedColumn<String>(
+    'device_model',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -197,9 +275,16 @@ class $SessionsTable extends Sessions
     publishedAt,
     clientUpdatedAt,
     syncStatus,
+    syncError,
+    publishedByUserId,
+    conditionsJson,
     feeling,
     metricsVersion,
     trackVersion,
+    rawPayloadJson,
+    cropFromMs,
+    cropToMs,
+    deviceModel,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -301,6 +386,30 @@ class $SessionsTable extends Sessions
         syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta),
       );
     }
+    if (data.containsKey('sync_error')) {
+      context.handle(
+        _syncErrorMeta,
+        syncError.isAcceptableOrUnknown(data['sync_error']!, _syncErrorMeta),
+      );
+    }
+    if (data.containsKey('published_by_user_id')) {
+      context.handle(
+        _publishedByUserIdMeta,
+        publishedByUserId.isAcceptableOrUnknown(
+          data['published_by_user_id']!,
+          _publishedByUserIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('conditions_json')) {
+      context.handle(
+        _conditionsJsonMeta,
+        conditionsJson.isAcceptableOrUnknown(
+          data['conditions_json']!,
+          _conditionsJsonMeta,
+        ),
+      );
+    }
     if (data.containsKey('feeling')) {
       context.handle(
         _feelingMeta,
@@ -322,6 +431,39 @@ class $SessionsTable extends Sessions
         trackVersion.isAcceptableOrUnknown(
           data['track_version']!,
           _trackVersionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('raw_payload_json')) {
+      context.handle(
+        _rawPayloadJsonMeta,
+        rawPayloadJson.isAcceptableOrUnknown(
+          data['raw_payload_json']!,
+          _rawPayloadJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('crop_from_ms')) {
+      context.handle(
+        _cropFromMsMeta,
+        cropFromMs.isAcceptableOrUnknown(
+          data['crop_from_ms']!,
+          _cropFromMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('crop_to_ms')) {
+      context.handle(
+        _cropToMsMeta,
+        cropToMs.isAcceptableOrUnknown(data['crop_to_ms']!, _cropToMsMeta),
+      );
+    }
+    if (data.containsKey('device_model')) {
+      context.handle(
+        _deviceModelMeta,
+        deviceModel.isAcceptableOrUnknown(
+          data['device_model']!,
+          _deviceModelMeta,
         ),
       );
     }
@@ -388,6 +530,18 @@ class $SessionsTable extends Sessions
         DriftSqlType.string,
         data['${effectivePrefix}sync_status'],
       )!,
+      syncError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_error'],
+      ),
+      publishedByUserId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}published_by_user_id'],
+      ),
+      conditionsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}conditions_json'],
+      ),
       feeling: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}feeling'],
@@ -400,6 +554,22 @@ class $SessionsTable extends Sessions
         DriftSqlType.int,
         data['${effectivePrefix}track_version'],
       )!,
+      rawPayloadJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}raw_payload_json'],
+      ),
+      cropFromMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}crop_from_ms'],
+      ),
+      cropToMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}crop_to_ms'],
+      ),
+      deviceModel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_model'],
+      ),
     );
   }
 
@@ -441,8 +611,22 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
   final DateTime? clientUpdatedAt;
 
   /// Stato di sincronizzazione con Supabase: `local` (mai inviata),
-  /// `queued` (in coda in [SyncOutbox]) o `synced`.
+  /// `queued` (in coda in [SyncOutbox]), `synced` o `failed` (dead-letter:
+  /// tentativi esauriti o errore permanente — vedi [syncError]).
   final String syncStatus;
+
+  /// Ultimo errore di sync leggibile dall'utente; valorizzato solo con
+  /// [syncStatus] = `failed`, azzerato da un nuovo tentativo.
+  final String? syncError;
+
+  /// Id dell'utente Supabase che ha pubblicato la sessione, catturato al
+  /// momento dell'enqueue e non a drain time: una coda accumulata da A non
+  /// può mai essere caricata a nome di B.
+  final String? publishedByUserId;
+
+  /// Snapshot delle condizioni meteo all'ora di inizio (JSON di
+  /// `SessionConditions`), `null` finché l'arricchimento non è riuscito.
+  final String? conditionsJson;
 
   /// Feeling soggettivo post-sessione, opzionale.
   final int? feeling;
@@ -454,6 +638,22 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
 
   /// Versione dello schema del blob [trackJson], analogo a [metricsVersion].
   final int trackVersion;
+
+  /// JSON del `WatchPayload` originale (track grezza, finestre IMU, salti
+  /// on-device). Serve al crop post-sessione (spec §8): senza le finestre
+  /// IMU un ricalcolo su un intervallo non potrebbe rifare `refineJumps`.
+  /// `null` per le sessioni importate prima dello schema v4 e per quelle
+  /// scaricate dal server (per loro il crop non è disponibile, mai stimato).
+  final String? rawPayloadJson;
+
+  /// Finestra [from, to] in ms (relativa al raw) dell'ultimo crop applicato;
+  /// `null` = sessione intera. Solo per pre-popolare l'editor.
+  final int? cropFromMs;
+  final int? cropToMs;
+
+  /// Modello del Watch che ha registrato la sessione (E5.8); `null` per
+  /// righe precedenti alla v5 o payload senza il campo.
+  final String? deviceModel;
   const SessionRow({
     required this.id,
     required this.sport,
@@ -468,9 +668,16 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
     this.publishedAt,
     this.clientUpdatedAt,
     required this.syncStatus,
+    this.syncError,
+    this.publishedByUserId,
+    this.conditionsJson,
     this.feeling,
     required this.metricsVersion,
     required this.trackVersion,
+    this.rawPayloadJson,
+    this.cropFromMs,
+    this.cropToMs,
+    this.deviceModel,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -502,11 +709,32 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
       map['client_updated_at'] = Variable<DateTime>(clientUpdatedAt);
     }
     map['sync_status'] = Variable<String>(syncStatus);
+    if (!nullToAbsent || syncError != null) {
+      map['sync_error'] = Variable<String>(syncError);
+    }
+    if (!nullToAbsent || publishedByUserId != null) {
+      map['published_by_user_id'] = Variable<String>(publishedByUserId);
+    }
+    if (!nullToAbsent || conditionsJson != null) {
+      map['conditions_json'] = Variable<String>(conditionsJson);
+    }
     if (!nullToAbsent || feeling != null) {
       map['feeling'] = Variable<int>(feeling);
     }
     map['metrics_version'] = Variable<int>(metricsVersion);
     map['track_version'] = Variable<int>(trackVersion);
+    if (!nullToAbsent || rawPayloadJson != null) {
+      map['raw_payload_json'] = Variable<String>(rawPayloadJson);
+    }
+    if (!nullToAbsent || cropFromMs != null) {
+      map['crop_from_ms'] = Variable<int>(cropFromMs);
+    }
+    if (!nullToAbsent || cropToMs != null) {
+      map['crop_to_ms'] = Variable<int>(cropToMs);
+    }
+    if (!nullToAbsent || deviceModel != null) {
+      map['device_model'] = Variable<String>(deviceModel);
+    }
     return map;
   }
 
@@ -535,11 +763,32 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
           ? const Value.absent()
           : Value(clientUpdatedAt),
       syncStatus: Value(syncStatus),
+      syncError: syncError == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncError),
+      publishedByUserId: publishedByUserId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(publishedByUserId),
+      conditionsJson: conditionsJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(conditionsJson),
       feeling: feeling == null && nullToAbsent
           ? const Value.absent()
           : Value(feeling),
       metricsVersion: Value(metricsVersion),
       trackVersion: Value(trackVersion),
+      rawPayloadJson: rawPayloadJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(rawPayloadJson),
+      cropFromMs: cropFromMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cropFromMs),
+      cropToMs: cropToMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cropToMs),
+      deviceModel: deviceModel == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deviceModel),
     );
   }
 
@@ -564,9 +813,18 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
       publishedAt: serializer.fromJson<DateTime?>(json['publishedAt']),
       clientUpdatedAt: serializer.fromJson<DateTime?>(json['clientUpdatedAt']),
       syncStatus: serializer.fromJson<String>(json['syncStatus']),
+      syncError: serializer.fromJson<String?>(json['syncError']),
+      publishedByUserId: serializer.fromJson<String?>(
+        json['publishedByUserId'],
+      ),
+      conditionsJson: serializer.fromJson<String?>(json['conditionsJson']),
       feeling: serializer.fromJson<int?>(json['feeling']),
       metricsVersion: serializer.fromJson<int>(json['metricsVersion']),
       trackVersion: serializer.fromJson<int>(json['trackVersion']),
+      rawPayloadJson: serializer.fromJson<String?>(json['rawPayloadJson']),
+      cropFromMs: serializer.fromJson<int?>(json['cropFromMs']),
+      cropToMs: serializer.fromJson<int?>(json['cropToMs']),
+      deviceModel: serializer.fromJson<String?>(json['deviceModel']),
     );
   }
   @override
@@ -588,9 +846,16 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
       'publishedAt': serializer.toJson<DateTime?>(publishedAt),
       'clientUpdatedAt': serializer.toJson<DateTime?>(clientUpdatedAt),
       'syncStatus': serializer.toJson<String>(syncStatus),
+      'syncError': serializer.toJson<String?>(syncError),
+      'publishedByUserId': serializer.toJson<String?>(publishedByUserId),
+      'conditionsJson': serializer.toJson<String?>(conditionsJson),
       'feeling': serializer.toJson<int?>(feeling),
       'metricsVersion': serializer.toJson<int>(metricsVersion),
       'trackVersion': serializer.toJson<int>(trackVersion),
+      'rawPayloadJson': serializer.toJson<String?>(rawPayloadJson),
+      'cropFromMs': serializer.toJson<int?>(cropFromMs),
+      'cropToMs': serializer.toJson<int?>(cropToMs),
+      'deviceModel': serializer.toJson<String?>(deviceModel),
     };
   }
 
@@ -608,9 +873,16 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
     Value<DateTime?> publishedAt = const Value.absent(),
     Value<DateTime?> clientUpdatedAt = const Value.absent(),
     String? syncStatus,
+    Value<String?> syncError = const Value.absent(),
+    Value<String?> publishedByUserId = const Value.absent(),
+    Value<String?> conditionsJson = const Value.absent(),
     Value<int?> feeling = const Value.absent(),
     int? metricsVersion,
     int? trackVersion,
+    Value<String?> rawPayloadJson = const Value.absent(),
+    Value<int?> cropFromMs = const Value.absent(),
+    Value<int?> cropToMs = const Value.absent(),
+    Value<String?> deviceModel = const Value.absent(),
   }) => SessionRow(
     id: id ?? this.id,
     sport: sport ?? this.sport,
@@ -627,9 +899,22 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
         ? clientUpdatedAt.value
         : this.clientUpdatedAt,
     syncStatus: syncStatus ?? this.syncStatus,
+    syncError: syncError.present ? syncError.value : this.syncError,
+    publishedByUserId: publishedByUserId.present
+        ? publishedByUserId.value
+        : this.publishedByUserId,
+    conditionsJson: conditionsJson.present
+        ? conditionsJson.value
+        : this.conditionsJson,
     feeling: feeling.present ? feeling.value : this.feeling,
     metricsVersion: metricsVersion ?? this.metricsVersion,
     trackVersion: trackVersion ?? this.trackVersion,
+    rawPayloadJson: rawPayloadJson.present
+        ? rawPayloadJson.value
+        : this.rawPayloadJson,
+    cropFromMs: cropFromMs.present ? cropFromMs.value : this.cropFromMs,
+    cropToMs: cropToMs.present ? cropToMs.value : this.cropToMs,
+    deviceModel: deviceModel.present ? deviceModel.value : this.deviceModel,
   );
   SessionRow copyWithCompanion(SessionsCompanion data) {
     return SessionRow(
@@ -656,6 +941,13 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
       syncStatus: data.syncStatus.present
           ? data.syncStatus.value
           : this.syncStatus,
+      syncError: data.syncError.present ? data.syncError.value : this.syncError,
+      publishedByUserId: data.publishedByUserId.present
+          ? data.publishedByUserId.value
+          : this.publishedByUserId,
+      conditionsJson: data.conditionsJson.present
+          ? data.conditionsJson.value
+          : this.conditionsJson,
       feeling: data.feeling.present ? data.feeling.value : this.feeling,
       metricsVersion: data.metricsVersion.present
           ? data.metricsVersion.value
@@ -663,6 +955,16 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
       trackVersion: data.trackVersion.present
           ? data.trackVersion.value
           : this.trackVersion,
+      rawPayloadJson: data.rawPayloadJson.present
+          ? data.rawPayloadJson.value
+          : this.rawPayloadJson,
+      cropFromMs: data.cropFromMs.present
+          ? data.cropFromMs.value
+          : this.cropFromMs,
+      cropToMs: data.cropToMs.present ? data.cropToMs.value : this.cropToMs,
+      deviceModel: data.deviceModel.present
+          ? data.deviceModel.value
+          : this.deviceModel,
     );
   }
 
@@ -682,15 +984,22 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
           ..write('publishedAt: $publishedAt, ')
           ..write('clientUpdatedAt: $clientUpdatedAt, ')
           ..write('syncStatus: $syncStatus, ')
+          ..write('syncError: $syncError, ')
+          ..write('publishedByUserId: $publishedByUserId, ')
+          ..write('conditionsJson: $conditionsJson, ')
           ..write('feeling: $feeling, ')
           ..write('metricsVersion: $metricsVersion, ')
-          ..write('trackVersion: $trackVersion')
+          ..write('trackVersion: $trackVersion, ')
+          ..write('rawPayloadJson: $rawPayloadJson, ')
+          ..write('cropFromMs: $cropFromMs, ')
+          ..write('cropToMs: $cropToMs, ')
+          ..write('deviceModel: $deviceModel')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     sport,
     startedAt,
@@ -704,10 +1013,17 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
     publishedAt,
     clientUpdatedAt,
     syncStatus,
+    syncError,
+    publishedByUserId,
+    conditionsJson,
     feeling,
     metricsVersion,
     trackVersion,
-  );
+    rawPayloadJson,
+    cropFromMs,
+    cropToMs,
+    deviceModel,
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -725,9 +1041,16 @@ class SessionRow extends DataClass implements Insertable<SessionRow> {
           other.publishedAt == this.publishedAt &&
           other.clientUpdatedAt == this.clientUpdatedAt &&
           other.syncStatus == this.syncStatus &&
+          other.syncError == this.syncError &&
+          other.publishedByUserId == this.publishedByUserId &&
+          other.conditionsJson == this.conditionsJson &&
           other.feeling == this.feeling &&
           other.metricsVersion == this.metricsVersion &&
-          other.trackVersion == this.trackVersion);
+          other.trackVersion == this.trackVersion &&
+          other.rawPayloadJson == this.rawPayloadJson &&
+          other.cropFromMs == this.cropFromMs &&
+          other.cropToMs == this.cropToMs &&
+          other.deviceModel == this.deviceModel);
 }
 
 class SessionsCompanion extends UpdateCompanion<SessionRow> {
@@ -744,9 +1067,16 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
   final Value<DateTime?> publishedAt;
   final Value<DateTime?> clientUpdatedAt;
   final Value<String> syncStatus;
+  final Value<String?> syncError;
+  final Value<String?> publishedByUserId;
+  final Value<String?> conditionsJson;
   final Value<int?> feeling;
   final Value<int> metricsVersion;
   final Value<int> trackVersion;
+  final Value<String?> rawPayloadJson;
+  final Value<int?> cropFromMs;
+  final Value<int?> cropToMs;
+  final Value<String?> deviceModel;
   final Value<int> rowid;
   const SessionsCompanion({
     this.id = const Value.absent(),
@@ -762,9 +1092,16 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
     this.publishedAt = const Value.absent(),
     this.clientUpdatedAt = const Value.absent(),
     this.syncStatus = const Value.absent(),
+    this.syncError = const Value.absent(),
+    this.publishedByUserId = const Value.absent(),
+    this.conditionsJson = const Value.absent(),
     this.feeling = const Value.absent(),
     this.metricsVersion = const Value.absent(),
     this.trackVersion = const Value.absent(),
+    this.rawPayloadJson = const Value.absent(),
+    this.cropFromMs = const Value.absent(),
+    this.cropToMs = const Value.absent(),
+    this.deviceModel = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SessionsCompanion.insert({
@@ -781,9 +1118,16 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
     this.publishedAt = const Value.absent(),
     this.clientUpdatedAt = const Value.absent(),
     this.syncStatus = const Value.absent(),
+    this.syncError = const Value.absent(),
+    this.publishedByUserId = const Value.absent(),
+    this.conditionsJson = const Value.absent(),
     this.feeling = const Value.absent(),
     this.metricsVersion = const Value.absent(),
     this.trackVersion = const Value.absent(),
+    this.rawPayloadJson = const Value.absent(),
+    this.cropFromMs = const Value.absent(),
+    this.cropToMs = const Value.absent(),
+    this.deviceModel = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        sport = Value(sport),
@@ -805,9 +1149,16 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
     Expression<DateTime>? publishedAt,
     Expression<DateTime>? clientUpdatedAt,
     Expression<String>? syncStatus,
+    Expression<String>? syncError,
+    Expression<String>? publishedByUserId,
+    Expression<String>? conditionsJson,
     Expression<int>? feeling,
     Expression<int>? metricsVersion,
     Expression<int>? trackVersion,
+    Expression<String>? rawPayloadJson,
+    Expression<int>? cropFromMs,
+    Expression<int>? cropToMs,
+    Expression<String>? deviceModel,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -824,9 +1175,16 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
       if (publishedAt != null) 'published_at': publishedAt,
       if (clientUpdatedAt != null) 'client_updated_at': clientUpdatedAt,
       if (syncStatus != null) 'sync_status': syncStatus,
+      if (syncError != null) 'sync_error': syncError,
+      if (publishedByUserId != null) 'published_by_user_id': publishedByUserId,
+      if (conditionsJson != null) 'conditions_json': conditionsJson,
       if (feeling != null) 'feeling': feeling,
       if (metricsVersion != null) 'metrics_version': metricsVersion,
       if (trackVersion != null) 'track_version': trackVersion,
+      if (rawPayloadJson != null) 'raw_payload_json': rawPayloadJson,
+      if (cropFromMs != null) 'crop_from_ms': cropFromMs,
+      if (cropToMs != null) 'crop_to_ms': cropToMs,
+      if (deviceModel != null) 'device_model': deviceModel,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -845,9 +1203,16 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
     Value<DateTime?>? publishedAt,
     Value<DateTime?>? clientUpdatedAt,
     Value<String>? syncStatus,
+    Value<String?>? syncError,
+    Value<String?>? publishedByUserId,
+    Value<String?>? conditionsJson,
     Value<int?>? feeling,
     Value<int>? metricsVersion,
     Value<int>? trackVersion,
+    Value<String?>? rawPayloadJson,
+    Value<int?>? cropFromMs,
+    Value<int?>? cropToMs,
+    Value<String?>? deviceModel,
     Value<int>? rowid,
   }) {
     return SessionsCompanion(
@@ -864,9 +1229,16 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
       publishedAt: publishedAt ?? this.publishedAt,
       clientUpdatedAt: clientUpdatedAt ?? this.clientUpdatedAt,
       syncStatus: syncStatus ?? this.syncStatus,
+      syncError: syncError ?? this.syncError,
+      publishedByUserId: publishedByUserId ?? this.publishedByUserId,
+      conditionsJson: conditionsJson ?? this.conditionsJson,
       feeling: feeling ?? this.feeling,
       metricsVersion: metricsVersion ?? this.metricsVersion,
       trackVersion: trackVersion ?? this.trackVersion,
+      rawPayloadJson: rawPayloadJson ?? this.rawPayloadJson,
+      cropFromMs: cropFromMs ?? this.cropFromMs,
+      cropToMs: cropToMs ?? this.cropToMs,
+      deviceModel: deviceModel ?? this.deviceModel,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -915,6 +1287,15 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
     if (syncStatus.present) {
       map['sync_status'] = Variable<String>(syncStatus.value);
     }
+    if (syncError.present) {
+      map['sync_error'] = Variable<String>(syncError.value);
+    }
+    if (publishedByUserId.present) {
+      map['published_by_user_id'] = Variable<String>(publishedByUserId.value);
+    }
+    if (conditionsJson.present) {
+      map['conditions_json'] = Variable<String>(conditionsJson.value);
+    }
     if (feeling.present) {
       map['feeling'] = Variable<int>(feeling.value);
     }
@@ -923,6 +1304,18 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
     }
     if (trackVersion.present) {
       map['track_version'] = Variable<int>(trackVersion.value);
+    }
+    if (rawPayloadJson.present) {
+      map['raw_payload_json'] = Variable<String>(rawPayloadJson.value);
+    }
+    if (cropFromMs.present) {
+      map['crop_from_ms'] = Variable<int>(cropFromMs.value);
+    }
+    if (cropToMs.present) {
+      map['crop_to_ms'] = Variable<int>(cropToMs.value);
+    }
+    if (deviceModel.present) {
+      map['device_model'] = Variable<String>(deviceModel.value);
     }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
@@ -946,9 +1339,16 @@ class SessionsCompanion extends UpdateCompanion<SessionRow> {
           ..write('publishedAt: $publishedAt, ')
           ..write('clientUpdatedAt: $clientUpdatedAt, ')
           ..write('syncStatus: $syncStatus, ')
+          ..write('syncError: $syncError, ')
+          ..write('publishedByUserId: $publishedByUserId, ')
+          ..write('conditionsJson: $conditionsJson, ')
           ..write('feeling: $feeling, ')
           ..write('metricsVersion: $metricsVersion, ')
           ..write('trackVersion: $trackVersion, ')
+          ..write('rawPayloadJson: $rawPayloadJson, ')
+          ..write('cropFromMs: $cropFromMs, ')
+          ..write('cropToMs: $cropToMs, ')
+          ..write('deviceModel: $deviceModel, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1520,6 +1920,15 @@ class $SyncOutboxTable extends SyncOutbox
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _attemptsMeta = const VerificationMeta(
     'attempts',
   );
@@ -1570,6 +1979,7 @@ class $SyncOutboxTable extends SyncOutbox
     id,
     kind,
     refId,
+    userId,
     attempts,
     lastError,
     nextRetryAt,
@@ -1605,6 +2015,12 @@ class $SyncOutboxTable extends SyncOutbox
       );
     } else if (isInserting) {
       context.missing(_refIdMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
     }
     if (data.containsKey('attempts')) {
       context.handle(
@@ -1656,6 +2072,10 @@ class $SyncOutboxTable extends SyncOutbox
         DriftSqlType.string,
         data['${effectivePrefix}ref_id'],
       )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      ),
       attempts: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}attempts'],
@@ -1689,6 +2109,10 @@ class SyncOutboxData extends DataClass implements Insertable<SyncOutboxData> {
 
   /// Id della riga a cui l'operazione si riferisce (es. id sessione).
   final String refId;
+
+  /// Utente per cui l'entry è stata accodata (stesso valore di
+  /// `Sessions.publishedByUserId`); `null` solo per entry create prima di v3.
+  final String? userId;
   final int attempts;
   final String? lastError;
   final DateTime? nextRetryAt;
@@ -1697,6 +2121,7 @@ class SyncOutboxData extends DataClass implements Insertable<SyncOutboxData> {
     required this.id,
     required this.kind,
     required this.refId,
+    this.userId,
     required this.attempts,
     this.lastError,
     this.nextRetryAt,
@@ -1708,6 +2133,9 @@ class SyncOutboxData extends DataClass implements Insertable<SyncOutboxData> {
     map['id'] = Variable<int>(id);
     map['kind'] = Variable<String>(kind);
     map['ref_id'] = Variable<String>(refId);
+    if (!nullToAbsent || userId != null) {
+      map['user_id'] = Variable<String>(userId);
+    }
     map['attempts'] = Variable<int>(attempts);
     if (!nullToAbsent || lastError != null) {
       map['last_error'] = Variable<String>(lastError);
@@ -1724,6 +2152,9 @@ class SyncOutboxData extends DataClass implements Insertable<SyncOutboxData> {
       id: Value(id),
       kind: Value(kind),
       refId: Value(refId),
+      userId: userId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(userId),
       attempts: Value(attempts),
       lastError: lastError == null && nullToAbsent
           ? const Value.absent()
@@ -1744,6 +2175,7 @@ class SyncOutboxData extends DataClass implements Insertable<SyncOutboxData> {
       id: serializer.fromJson<int>(json['id']),
       kind: serializer.fromJson<String>(json['kind']),
       refId: serializer.fromJson<String>(json['refId']),
+      userId: serializer.fromJson<String?>(json['userId']),
       attempts: serializer.fromJson<int>(json['attempts']),
       lastError: serializer.fromJson<String?>(json['lastError']),
       nextRetryAt: serializer.fromJson<DateTime?>(json['nextRetryAt']),
@@ -1757,6 +2189,7 @@ class SyncOutboxData extends DataClass implements Insertable<SyncOutboxData> {
       'id': serializer.toJson<int>(id),
       'kind': serializer.toJson<String>(kind),
       'refId': serializer.toJson<String>(refId),
+      'userId': serializer.toJson<String?>(userId),
       'attempts': serializer.toJson<int>(attempts),
       'lastError': serializer.toJson<String?>(lastError),
       'nextRetryAt': serializer.toJson<DateTime?>(nextRetryAt),
@@ -1768,6 +2201,7 @@ class SyncOutboxData extends DataClass implements Insertable<SyncOutboxData> {
     int? id,
     String? kind,
     String? refId,
+    Value<String?> userId = const Value.absent(),
     int? attempts,
     Value<String?> lastError = const Value.absent(),
     Value<DateTime?> nextRetryAt = const Value.absent(),
@@ -1776,6 +2210,7 @@ class SyncOutboxData extends DataClass implements Insertable<SyncOutboxData> {
     id: id ?? this.id,
     kind: kind ?? this.kind,
     refId: refId ?? this.refId,
+    userId: userId.present ? userId.value : this.userId,
     attempts: attempts ?? this.attempts,
     lastError: lastError.present ? lastError.value : this.lastError,
     nextRetryAt: nextRetryAt.present ? nextRetryAt.value : this.nextRetryAt,
@@ -1786,6 +2221,7 @@ class SyncOutboxData extends DataClass implements Insertable<SyncOutboxData> {
       id: data.id.present ? data.id.value : this.id,
       kind: data.kind.present ? data.kind.value : this.kind,
       refId: data.refId.present ? data.refId.value : this.refId,
+      userId: data.userId.present ? data.userId.value : this.userId,
       attempts: data.attempts.present ? data.attempts.value : this.attempts,
       lastError: data.lastError.present ? data.lastError.value : this.lastError,
       nextRetryAt: data.nextRetryAt.present
@@ -1801,6 +2237,7 @@ class SyncOutboxData extends DataClass implements Insertable<SyncOutboxData> {
           ..write('id: $id, ')
           ..write('kind: $kind, ')
           ..write('refId: $refId, ')
+          ..write('userId: $userId, ')
           ..write('attempts: $attempts, ')
           ..write('lastError: $lastError, ')
           ..write('nextRetryAt: $nextRetryAt, ')
@@ -1810,8 +2247,16 @@ class SyncOutboxData extends DataClass implements Insertable<SyncOutboxData> {
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, kind, refId, attempts, lastError, nextRetryAt, createdAt);
+  int get hashCode => Object.hash(
+    id,
+    kind,
+    refId,
+    userId,
+    attempts,
+    lastError,
+    nextRetryAt,
+    createdAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1819,6 +2264,7 @@ class SyncOutboxData extends DataClass implements Insertable<SyncOutboxData> {
           other.id == this.id &&
           other.kind == this.kind &&
           other.refId == this.refId &&
+          other.userId == this.userId &&
           other.attempts == this.attempts &&
           other.lastError == this.lastError &&
           other.nextRetryAt == this.nextRetryAt &&
@@ -1829,6 +2275,7 @@ class SyncOutboxCompanion extends UpdateCompanion<SyncOutboxData> {
   final Value<int> id;
   final Value<String> kind;
   final Value<String> refId;
+  final Value<String?> userId;
   final Value<int> attempts;
   final Value<String?> lastError;
   final Value<DateTime?> nextRetryAt;
@@ -1837,6 +2284,7 @@ class SyncOutboxCompanion extends UpdateCompanion<SyncOutboxData> {
     this.id = const Value.absent(),
     this.kind = const Value.absent(),
     this.refId = const Value.absent(),
+    this.userId = const Value.absent(),
     this.attempts = const Value.absent(),
     this.lastError = const Value.absent(),
     this.nextRetryAt = const Value.absent(),
@@ -1846,6 +2294,7 @@ class SyncOutboxCompanion extends UpdateCompanion<SyncOutboxData> {
     this.id = const Value.absent(),
     required String kind,
     required String refId,
+    this.userId = const Value.absent(),
     this.attempts = const Value.absent(),
     this.lastError = const Value.absent(),
     this.nextRetryAt = const Value.absent(),
@@ -1857,6 +2306,7 @@ class SyncOutboxCompanion extends UpdateCompanion<SyncOutboxData> {
     Expression<int>? id,
     Expression<String>? kind,
     Expression<String>? refId,
+    Expression<String>? userId,
     Expression<int>? attempts,
     Expression<String>? lastError,
     Expression<DateTime>? nextRetryAt,
@@ -1866,6 +2316,7 @@ class SyncOutboxCompanion extends UpdateCompanion<SyncOutboxData> {
       if (id != null) 'id': id,
       if (kind != null) 'kind': kind,
       if (refId != null) 'ref_id': refId,
+      if (userId != null) 'user_id': userId,
       if (attempts != null) 'attempts': attempts,
       if (lastError != null) 'last_error': lastError,
       if (nextRetryAt != null) 'next_retry_at': nextRetryAt,
@@ -1877,6 +2328,7 @@ class SyncOutboxCompanion extends UpdateCompanion<SyncOutboxData> {
     Value<int>? id,
     Value<String>? kind,
     Value<String>? refId,
+    Value<String?>? userId,
     Value<int>? attempts,
     Value<String?>? lastError,
     Value<DateTime?>? nextRetryAt,
@@ -1886,6 +2338,7 @@ class SyncOutboxCompanion extends UpdateCompanion<SyncOutboxData> {
       id: id ?? this.id,
       kind: kind ?? this.kind,
       refId: refId ?? this.refId,
+      userId: userId ?? this.userId,
       attempts: attempts ?? this.attempts,
       lastError: lastError ?? this.lastError,
       nextRetryAt: nextRetryAt ?? this.nextRetryAt,
@@ -1904,6 +2357,9 @@ class SyncOutboxCompanion extends UpdateCompanion<SyncOutboxData> {
     }
     if (refId.present) {
       map['ref_id'] = Variable<String>(refId.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
     }
     if (attempts.present) {
       map['attempts'] = Variable<int>(attempts.value);
@@ -1926,6 +2382,7 @@ class SyncOutboxCompanion extends UpdateCompanion<SyncOutboxData> {
           ..write('id: $id, ')
           ..write('kind: $kind, ')
           ..write('refId: $refId, ')
+          ..write('userId: $userId, ')
           ..write('attempts: $attempts, ')
           ..write('lastError: $lastError, ')
           ..write('nextRetryAt: $nextRetryAt, ')
@@ -1943,6 +2400,7 @@ abstract class _$KiteDb extends GeneratedDatabase {
   late final $SessionGearTable sessionGear = $SessionGearTable(this);
   late final $SyncOutboxTable syncOutbox = $SyncOutboxTable(this);
   late final SessionDao sessionDao = SessionDao(this as KiteDb);
+  late final GearDao gearDao = GearDao(this as KiteDb);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1970,9 +2428,16 @@ typedef $$SessionsTableCreateCompanionBuilder =
       Value<DateTime?> publishedAt,
       Value<DateTime?> clientUpdatedAt,
       Value<String> syncStatus,
+      Value<String?> syncError,
+      Value<String?> publishedByUserId,
+      Value<String?> conditionsJson,
       Value<int?> feeling,
       Value<int> metricsVersion,
       Value<int> trackVersion,
+      Value<String?> rawPayloadJson,
+      Value<int?> cropFromMs,
+      Value<int?> cropToMs,
+      Value<String?> deviceModel,
       Value<int> rowid,
     });
 typedef $$SessionsTableUpdateCompanionBuilder =
@@ -1990,9 +2455,16 @@ typedef $$SessionsTableUpdateCompanionBuilder =
       Value<DateTime?> publishedAt,
       Value<DateTime?> clientUpdatedAt,
       Value<String> syncStatus,
+      Value<String?> syncError,
+      Value<String?> publishedByUserId,
+      Value<String?> conditionsJson,
       Value<int?> feeling,
       Value<int> metricsVersion,
       Value<int> trackVersion,
+      Value<String?> rawPayloadJson,
+      Value<int?> cropFromMs,
+      Value<int?> cropToMs,
+      Value<String?> deviceModel,
       Value<int> rowid,
     });
 
@@ -2093,6 +2565,21 @@ class $$SessionsTableFilterComposer extends Composer<_$KiteDb, $SessionsTable> {
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get syncError => $composableBuilder(
+    column: $table.syncError,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get publishedByUserId => $composableBuilder(
+    column: $table.publishedByUserId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get conditionsJson => $composableBuilder(
+    column: $table.conditionsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<int> get feeling => $composableBuilder(
     column: $table.feeling,
     builder: (column) => ColumnFilters(column),
@@ -2105,6 +2592,26 @@ class $$SessionsTableFilterComposer extends Composer<_$KiteDb, $SessionsTable> {
 
   ColumnFilters<int> get trackVersion => $composableBuilder(
     column: $table.trackVersion,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get rawPayloadJson => $composableBuilder(
+    column: $table.rawPayloadJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get cropFromMs => $composableBuilder(
+    column: $table.cropFromMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get cropToMs => $composableBuilder(
+    column: $table.cropToMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceModel => $composableBuilder(
+    column: $table.deviceModel,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2208,6 +2715,21 @@ class $$SessionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncError => $composableBuilder(
+    column: $table.syncError,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get publishedByUserId => $composableBuilder(
+    column: $table.publishedByUserId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get conditionsJson => $composableBuilder(
+    column: $table.conditionsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get feeling => $composableBuilder(
     column: $table.feeling,
     builder: (column) => ColumnOrderings(column),
@@ -2220,6 +2742,26 @@ class $$SessionsTableOrderingComposer
 
   ColumnOrderings<int> get trackVersion => $composableBuilder(
     column: $table.trackVersion,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get rawPayloadJson => $composableBuilder(
+    column: $table.rawPayloadJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get cropFromMs => $composableBuilder(
+    column: $table.cropFromMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get cropToMs => $composableBuilder(
+    column: $table.cropToMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceModel => $composableBuilder(
+    column: $table.deviceModel,
     builder: (column) => ColumnOrderings(column),
   );
 }
@@ -2282,6 +2824,19 @@ class $$SessionsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncError =>
+      $composableBuilder(column: $table.syncError, builder: (column) => column);
+
+  GeneratedColumn<String> get publishedByUserId => $composableBuilder(
+    column: $table.publishedByUserId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get conditionsJson => $composableBuilder(
+    column: $table.conditionsJson,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get feeling =>
       $composableBuilder(column: $table.feeling, builder: (column) => column);
 
@@ -2292,6 +2847,24 @@ class $$SessionsTableAnnotationComposer
 
   GeneratedColumn<int> get trackVersion => $composableBuilder(
     column: $table.trackVersion,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get rawPayloadJson => $composableBuilder(
+    column: $table.rawPayloadJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get cropFromMs => $composableBuilder(
+    column: $table.cropFromMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get cropToMs =>
+      $composableBuilder(column: $table.cropToMs, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceModel => $composableBuilder(
+    column: $table.deviceModel,
     builder: (column) => column,
   );
 
@@ -2362,9 +2935,16 @@ class $$SessionsTableTableManager
                 Value<DateTime?> publishedAt = const Value.absent(),
                 Value<DateTime?> clientUpdatedAt = const Value.absent(),
                 Value<String> syncStatus = const Value.absent(),
+                Value<String?> syncError = const Value.absent(),
+                Value<String?> publishedByUserId = const Value.absent(),
+                Value<String?> conditionsJson = const Value.absent(),
                 Value<int?> feeling = const Value.absent(),
                 Value<int> metricsVersion = const Value.absent(),
                 Value<int> trackVersion = const Value.absent(),
+                Value<String?> rawPayloadJson = const Value.absent(),
+                Value<int?> cropFromMs = const Value.absent(),
+                Value<int?> cropToMs = const Value.absent(),
+                Value<String?> deviceModel = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SessionsCompanion(
                 id: id,
@@ -2380,9 +2960,16 @@ class $$SessionsTableTableManager
                 publishedAt: publishedAt,
                 clientUpdatedAt: clientUpdatedAt,
                 syncStatus: syncStatus,
+                syncError: syncError,
+                publishedByUserId: publishedByUserId,
+                conditionsJson: conditionsJson,
                 feeling: feeling,
                 metricsVersion: metricsVersion,
                 trackVersion: trackVersion,
+                rawPayloadJson: rawPayloadJson,
+                cropFromMs: cropFromMs,
+                cropToMs: cropToMs,
+                deviceModel: deviceModel,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2400,9 +2987,16 @@ class $$SessionsTableTableManager
                 Value<DateTime?> publishedAt = const Value.absent(),
                 Value<DateTime?> clientUpdatedAt = const Value.absent(),
                 Value<String> syncStatus = const Value.absent(),
+                Value<String?> syncError = const Value.absent(),
+                Value<String?> publishedByUserId = const Value.absent(),
+                Value<String?> conditionsJson = const Value.absent(),
                 Value<int?> feeling = const Value.absent(),
                 Value<int> metricsVersion = const Value.absent(),
                 Value<int> trackVersion = const Value.absent(),
+                Value<String?> rawPayloadJson = const Value.absent(),
+                Value<int?> cropFromMs = const Value.absent(),
+                Value<int?> cropToMs = const Value.absent(),
+                Value<String?> deviceModel = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SessionsCompanion.insert(
                 id: id,
@@ -2418,15 +3012,22 @@ class $$SessionsTableTableManager
                 publishedAt: publishedAt,
                 clientUpdatedAt: clientUpdatedAt,
                 syncStatus: syncStatus,
+                syncError: syncError,
+                publishedByUserId: publishedByUserId,
+                conditionsJson: conditionsJson,
                 feeling: feeling,
                 metricsVersion: metricsVersion,
                 trackVersion: trackVersion,
+                rawPayloadJson: rawPayloadJson,
+                cropFromMs: cropFromMs,
+                cropToMs: cropToMs,
+                deviceModel: deviceModel,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$SessionsTable, SessionRow>(table),
                   $$SessionsTableReferences(db, table, e),
                 ),
               )
@@ -2707,7 +3308,7 @@ class $$GearItemsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$GearItemsTable, GearRow>(table),
                   $$GearItemsTableReferences(db, table, e),
                 ),
               )
@@ -3029,7 +3630,7 @@ class $$SessionGearTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$SessionGearTable, SessionGearData>(table),
                   $$SessionGearTableReferences(db, table, e),
                 ),
               )
@@ -3111,6 +3712,7 @@ typedef $$SyncOutboxTableCreateCompanionBuilder =
       Value<int> id,
       required String kind,
       required String refId,
+      Value<String?> userId,
       Value<int> attempts,
       Value<String?> lastError,
       Value<DateTime?> nextRetryAt,
@@ -3121,6 +3723,7 @@ typedef $$SyncOutboxTableUpdateCompanionBuilder =
       Value<int> id,
       Value<String> kind,
       Value<String> refId,
+      Value<String?> userId,
       Value<int> attempts,
       Value<String?> lastError,
       Value<DateTime?> nextRetryAt,
@@ -3148,6 +3751,11 @@ class $$SyncOutboxTableFilterComposer
 
   ColumnFilters<String> get refId => $composableBuilder(
     column: $table.refId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3196,6 +3804,11 @@ class $$SyncOutboxTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get attempts => $composableBuilder(
     column: $table.attempts,
     builder: (column) => ColumnOrderings(column),
@@ -3234,6 +3847,9 @@ class $$SyncOutboxTableAnnotationComposer
 
   GeneratedColumn<String> get refId =>
       $composableBuilder(column: $table.refId, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
 
   GeneratedColumn<int> get attempts =>
       $composableBuilder(column: $table.attempts, builder: (column) => column);
@@ -3284,6 +3900,7 @@ class $$SyncOutboxTableTableManager
                 Value<int> id = const Value.absent(),
                 Value<String> kind = const Value.absent(),
                 Value<String> refId = const Value.absent(),
+                Value<String?> userId = const Value.absent(),
                 Value<int> attempts = const Value.absent(),
                 Value<String?> lastError = const Value.absent(),
                 Value<DateTime?> nextRetryAt = const Value.absent(),
@@ -3292,6 +3909,7 @@ class $$SyncOutboxTableTableManager
                 id: id,
                 kind: kind,
                 refId: refId,
+                userId: userId,
                 attempts: attempts,
                 lastError: lastError,
                 nextRetryAt: nextRetryAt,
@@ -3302,6 +3920,7 @@ class $$SyncOutboxTableTableManager
                 Value<int> id = const Value.absent(),
                 required String kind,
                 required String refId,
+                Value<String?> userId = const Value.absent(),
                 Value<int> attempts = const Value.absent(),
                 Value<String?> lastError = const Value.absent(),
                 Value<DateTime?> nextRetryAt = const Value.absent(),
@@ -3310,13 +3929,23 @@ class $$SyncOutboxTableTableManager
                 id: id,
                 kind: kind,
                 refId: refId,
+                userId: userId,
                 attempts: attempts,
                 lastError: lastError,
                 nextRetryAt: nextRetryAt,
                 createdAt: createdAt,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$SyncOutboxTable, SyncOutboxData>(table),
+                  BaseReferences<_$KiteDb, $SyncOutboxTable, SyncOutboxData>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),

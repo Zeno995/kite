@@ -14,22 +14,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/kite_log.dart';
 import '../../data/providers.dart';
+import '../screens/alerts/wind_alerts_screen.dart';
 import '../screens/coach/coach_chat_screen.dart';
 import '../screens/coach/coach_screen.dart';
 import '../screens/feed/feed_screen.dart';
 import '../screens/feed/post_detail_screen.dart';
+import '../screens/feed/rider_search_screen.dart';
 import '../screens/gear/gear_screen.dart';
 import '../screens/history/history_screen.dart';
 import '../screens/home/home_screen.dart';
 import '../screens/leaderboard/leaderboard_screen.dart';
 import '../screens/onboarding/onboarding_flow.dart';
 import '../screens/paywall/paywall_screen.dart';
+import '../screens/profile/blocked_users_screen.dart';
+import '../screens/profile/follow_list_screen.dart';
 import '../screens/profile/profile_screen.dart';
 import '../screens/session/jump_replay_screen.dart';
 import '../screens/session/session_detail_screen.dart';
 import '../screens/spot/spot_screen.dart';
 import 'app_shell.dart';
+import 'route_error_screen.dart';
 
 /// Route paths as constants — screens navigate via these instead of
 /// hand-typed strings, so a typo becomes a compile error, not a silent
@@ -43,8 +49,15 @@ abstract final class KiteRoutes {
   static const String coach = '/coach';
   static const String coachChat = '/coach/chat';
   static const String profile = '/profile';
+
+  /// Lista utenti bloccati, con sblocco (A56).
+  static const String blockedUsers = '/profile/blocked';
   static const String leaderboard = '/leaderboard';
   static const String gear = '/gear';
+
+  /// Elenco degli alert vento (E10.8): si arriva dalle impostazioni del
+  /// profilo, si crea un alert dalla pagina di uno spot.
+  static const String alerts = '/alerts';
   static const String paywall = '/paywall';
 
   /// `id` — session id (`Sessions.id`).
@@ -60,11 +73,32 @@ abstract final class KiteRoutes {
 
   /// `id` — mock post id (`data/mock/mock_data.dart`'s `FeedPost.id`).
   static String post(String id) => '/post/$id';
+
+  /// Ricerca rider per nome/username (N53).
+  static const String riderSearch = '/riders/search';
+
+  /// Lista follower/following di [userId] (N53).
+  static String followList(String userId, {required bool followers}) =>
+      '/riders/$userId/${followers ? 'followers' : 'following'}';
 }
 
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: KiteRoutes.home,
+    // A108: ogni path non mappato (deep link corrotto, typo) atterra qui
+    // con una via d'uscita reale invece dell'error screen di go_router.
+    errorBuilder: (BuildContext context, GoRouterState state) {
+      // Mai un errore inghiottito: prima della pagina utente resta una
+      // traccia strutturata (tag `router`, con l'URI che ha fallito e
+      // l'eccezione di go_router). Il sink Sentry di E0.8 la inoltra, così
+      // un deep link corrotto in produzione è diagnosticabile.
+      KiteLog.e(
+        'router',
+        'rotta non risolta: ${state.uri}',
+        error: state.error ?? 'nessun match per ${state.uri}',
+      );
+      return KiteRouteErrorScreen(onHome: () => context.go(KiteRoutes.home));
+    },
     redirect: (BuildContext context, GoRouterState state) {
       final bool onboardingDone = ref.read(preferencesProvider).onboardingDone;
       final bool goingToOnboarding =
@@ -133,7 +167,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/session/:id/replay/:jumpIndex',
         builder: (context, state) => JumpReplayScreen(
           sessionId: state.pathParameters['id']!,
-          jumpIndex: int.parse(state.pathParameters['jumpIndex']!),
+          // `-1` → JumpReplayScreen mostra già "Jump not found." per un
+          // indice fuori range (nessun crash su parametro non numerico).
+          jumpIndex: int.tryParse(state.pathParameters['jumpIndex'] ?? '') ?? -1,
         ),
       ),
       GoRoute(
@@ -147,12 +183,33 @@ final routerProvider = Provider<GoRouter>((ref) {
             PostDetailScreen(postId: state.pathParameters['id']!),
       ),
       GoRoute(
+        path: KiteRoutes.blockedUsers,
+        builder: (context, state) => const BlockedUsersScreen(),
+      ),
+      // `/riders/search` PRIMA di `/riders/:id/:kind`: altrimenti `search`
+      // finirebbe per essere letto come un id.
+      GoRoute(
+        path: KiteRoutes.riderSearch,
+        builder: (context, state) => const RiderSearchScreen(),
+      ),
+      GoRoute(
+        path: '/riders/:id/:kind',
+        builder: (context, state) => FollowListScreen(
+          userId: state.pathParameters['id']!,
+          followers: state.pathParameters['kind'] == 'followers',
+        ),
+      ),
+      GoRoute(
         path: KiteRoutes.leaderboard,
         builder: (context, state) => const LeaderboardScreen(),
       ),
       GoRoute(
         path: KiteRoutes.gear,
         builder: (context, state) => const GearScreen(),
+      ),
+      GoRoute(
+        path: KiteRoutes.alerts,
+        builder: (context, state) => const WindAlertsScreen(),
       ),
       // Not one of the tab branches — reached from the Coach screen's
       // "ASK THE COACH" CTA (ui-spec 8.1 → 8.2), so it's a pushed route

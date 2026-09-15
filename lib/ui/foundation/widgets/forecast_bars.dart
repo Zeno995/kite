@@ -9,6 +9,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../tokens.dart';
+import 'kite_semantics.dart';
 import 'mono_label.dart';
 
 class ForecastBars extends StatelessWidget {
@@ -20,6 +21,7 @@ class ForecastBars extends StatelessWidget {
     this.hourLabels,
     this.bestWindowLabel,
     this.height = 48,
+    this.semanticsLabel,
   });
 
   final KiteColors colors;
@@ -35,9 +37,14 @@ class ForecastBars extends StatelessWidget {
   final String? bestWindowLabel;
   final double height;
 
+  /// N272 — riassunto parlato della striscia, di norma `hourlyWindSummary`.
+  /// `null` = grafico decorativo: viene escluso del tutto dall'albero
+  /// semantico invece di restare un nodo muto nell'ordine di lettura.
+  final String? semanticsLabel;
+
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final Widget chart = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -73,7 +80,7 @@ class ForecastBars extends StatelessWidget {
                   label,
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
-                    fontSize: 8,
+                    fontSize: 9,
                     color: colors.textTertiary,
                   ),
                 ),
@@ -88,10 +95,18 @@ class ForecastBars extends StatelessWidget {
               border: Border.all(color: colors.signal.withValues(alpha: 0.4)),
               borderRadius: BorderRadius.circular(KiteRadii.r1),
             ),
-            child: MonoLabel(bestWindowLabel!, color: colors.signal),
+            child: MonoLabel(
+                bestWindowLabel!,
+                color: colors.signal,
+                uppercase: false,
+              ),
           ),
         ],
       ],
     );
+    final String? label = semanticsLabel;
+    return label == null
+        ? ExcludeSemantics(child: chart)
+        : SpokenAs(label: label, child: chart);
   }
 }

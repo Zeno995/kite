@@ -1,0 +1,22 @@
+# Configurazione GitHub Pages (Settings -> Pages -> branch main, folder /docs).
+#
+# Con quella impostazione la cartella `docs/` diventa la RADICE del sito: senza
+# questo file verrebbe pubblicato tutto ciò che sta qui sotto, comprese le note
+# operative (project ref Supabase, inventario di dove vive ogni segreto, piani
+# interni). Di `docs/` si pubblica solo `legal/`.
+#
+# Regole:
+# - ogni cartella o file nuovo sotto `docs/` che non sia `legal/` va aggiunto a
+#   `exclude`: `test/legal/legal_docs_test.dart` fallisce se manca;
+# - NON creare `docs/.nojekyll`: disattiva Jekyll e con lui questo `exclude`,
+#   ripubblicando l'intera cartella (anche questo lo verifica il test).
+title: Kite
+# Nessun file forzato in pubblicazione oltre a quelli in `legal/`
+# (di default Jekyll includerebbe `.htaccess`).
+include: []
+exclude:
+  - design
+  - notes
+  - ops
+  - store
+  - superpowers

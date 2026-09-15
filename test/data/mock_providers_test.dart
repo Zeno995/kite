@@ -33,18 +33,4 @@ void main() {
     expect(you.rank, 14);
     expect(you.valueM, 8.42);
   });
-
-  test('subscriptionStatusProvider matches the Kite Pro sample (§3 10.1)', () {
-    final sub = container.read(subscriptionStatusProvider);
-    expect(sub.planLabel, 'Kite Pro');
-    expect(sub.priceLabel, '39€/YR');
-    expect(sub.isActive, isTrue);
-  });
-
-  test('paywallPricingProvider matches the sample (§3 11.1)', () {
-    final pricing = container.read(paywallPricingProvider);
-    expect(pricing.yearlyPriceEur, 39);
-    expect(pricing.yearlyDiscountPct, 35);
-    expect(pricing.trialDays, 14);
-  });
 }

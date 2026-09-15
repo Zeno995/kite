@@ -35,7 +35,7 @@ class HeroNumeral extends StatelessWidget {
   /// treatment.
   final String? unit;
 
-  /// Caption below the numeral (e.g. `'HEIGHT M ±0.2'`), rendered as a
+  /// Caption below the numeral (e.g. `'HEIGHT M'`), rendered as a
   /// [MonoLabel].
   final String? label;
 
@@ -49,6 +49,10 @@ class HeroNumeral extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Color numeralColor = color ?? colors.signal;
+    // Unità, non copy (ui-spec §1.3): `unit` è un simbolo — `KT`, `M`, `%` —
+    // che il chiamante passa già nella forma giusta; qui si aggiunge solo lo
+    // spazio che lo stacca dal numerale.
+    final String? unitSuffix = unit == null ? null : ' ${unit!}';
     final TextStyle numeralStyle = fontSize == 58
         ? KiteText.metricHero(color: numeralColor)
         : _heroStyleAtSize(numeralColor, fontSize);
@@ -64,7 +68,7 @@ class HeroNumeral extends StatelessWidget {
             children: [
               if (unit != null)
                 TextSpan(
-                  text: ' $unit',
+                  text: unitSuffix,
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w500,
@@ -77,7 +81,7 @@ class HeroNumeral extends StatelessWidget {
         ),
         if (label != null) ...[
           const SizedBox(height: 6),
-          MonoLabel(label!, color: colors.textMuted),
+          MonoLabel(label!, color: colors.textMuted, uppercase: false),
         ],
       ],
     );

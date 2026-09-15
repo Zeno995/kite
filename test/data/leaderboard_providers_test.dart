@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kite/data/community/leaderboard_providers.dart';
+import 'package:kite/data/providers.dart';
 import 'package:kite/domain/sport.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Fake [LeaderboardApi] — no network, hits none of `supabase_flutter`,
 /// same technique `test/data/feed_repository_test.dart`'s `FakeFeedApi`
@@ -20,7 +23,16 @@ class FakeLeaderboardApi implements LeaderboardApi {
   }) async {
     callLog.add('fetchLeaderboard:$period:$sport:$metric:$spotId');
     final List<Map<String, dynamic>> sorted = List.of(rows)
-      ..sort((a, b) => (a['rank'] as int).compareTo(b['rank'] as int));
+      ..sort((a, b) {
+        // Il server ordina per `rank`; una riga con `rank` non numerico
+        // (quella malformata di A25) finisce in coda invece di far
+        // esplodere il fake prima ancora del repository.
+        final Object? rankA = a['rank'];
+        final Object? rankB = b['rank'];
+        if (rankA is! num) return rankB is num ? 1 : 0;
+        if (rankB is! num) return -1;
+        return rankA.compareTo(rankB);
+      });
     return sorted.take(limit).toList();
   }
 
@@ -193,6 +205,98 @@ void main() {
       expect(LeaderboardMetric.speed.wire, 'max_speed_kn');
       expect(LeaderboardMetric.distance.wire, 'distance_m');
       expect(LeaderboardMetric.foilTime.wire, 'foil_time_s');
+    });
+  });
+
+  test('leaderboardSportProvider: "both" apre su wing ma resta scrivibile e persistente (A36)', () async {
+    SharedPreferences.setMockInitialValues({'pref_sport': 'both'});
+    final KitePreferences prefs = KitePreferences(await SharedPreferences.getInstance());
+    final ProviderContainer container = ProviderContainer(
+      overrides: [preferencesProvider.overrideWithValue(prefs)],
+    );
+    addTearDown(container.dispose);
+
+    expect(container.read(leaderboardSportProvider), Sport.wing);
+
+    await container.read(leaderboardSportProvider.notifier).select(Sport.kite);
+    expect(container.read(leaderboardSportProvider), Sport.kite);
+    expect(prefs.leaderboardSport, 'kite');
+
+    // Un nuovo container legge la scelta persistita, non più il default.
+    final ProviderContainer reopened = ProviderContainer(
+      overrides: [preferencesProvider.overrideWithValue(prefs)],
+    );
+    addTearDown(reopened.dispose);
+    expect(reopened.read(leaderboardSportProvider), Sport.kite);
+  });
+
+  group('LeaderboardRepository — righe malformate scartate, mai un provider rotto (A25)', () {
+    test('value "NaN" (come lo serializza PostgREST) scarta la riga, non la pagina', () async {
+      final FakeLeaderboardApi api = FakeLeaderboardApi()
+        ..rows.addAll(<Map<String, dynamic>>[
+          {'rank': 1, 'user_id': 'nan', 'username': 'cheater', 'display_name': null, 'value': 'NaN'},
+          _row(rank: 2, userId: 'u2', displayName: 'Sofia Marino', value: 13.20),
+        ]);
+      final LeaderboardRepository repo = LeaderboardRepository(api);
+
+      final LeaderboardPage page = await repo.fetch(
+        period: LeaderboardPeriod.month,
+        metric: LeaderboardMetric.height,
+        sport: Sport.kite,
+      );
+
+      // La riga avvelenata sparisce; la classifica resta leggibile.
+      expect(page.entries.map((e) => e.name), ['Sofia Marino']);
+      expect(page.entries.single.valueM, 13.20);
+    });
+
+    test('value infinito o non numerico e rank non numerico: righe scartate', () async {
+      final FakeLeaderboardApi api = FakeLeaderboardApi()
+        ..rows.addAll(<Map<String, dynamic>>[
+          {'rank': 1, 'user_id': 'inf', 'username': 'inf', 'display_name': null, 'value': 'Infinity'},
+          {'rank': 2, 'user_id': 'nul', 'username': 'nul', 'display_name': null, 'value': null},
+          {'rank': null, 'user_id': 'nor', 'username': 'nor', 'display_name': null, 'value': 9.0},
+          _row(rank: 4, userId: 'u4', displayName: 'Andrea Bianco', value: 8.0),
+        ]);
+      final LeaderboardRepository repo = LeaderboardRepository(api);
+
+      final LeaderboardPage page = await repo.fetch(
+        period: LeaderboardPeriod.all,
+        metric: LeaderboardMetric.height,
+        sport: Sport.kite,
+      );
+
+      expect(page.entries.map((e) => e.name), ['Andrea Bianco']);
+    });
+
+    test('la riga "You" con value non finito non produce una card inventata', () async {
+      final FakeLeaderboardApi api = FakeLeaderboardApi()
+        ..rows.addAll([_row(rank: 2, userId: 'u2', displayName: 'Sofia Marino', value: 13.20)])
+        ..myRankRow = <String, dynamic>{'rank': 1, 'value': 'NaN'};
+      final LeaderboardRepository repo = LeaderboardRepository(api);
+
+      final LeaderboardPage page = await repo.fetch(
+        period: LeaderboardPeriod.week,
+        metric: LeaderboardMetric.height,
+        sport: Sport.kite,
+        currentUserId: 'me',
+      );
+
+      // Data honesty: nessun rank "1" mostrato a chi non ha un valore reale.
+      expect(page.you, isNull);
+      expect(page.entries, hasLength(1));
+    });
+
+    test('finiteLeaderboardValue accetta solo numeri finiti', () {
+      expect(finiteLeaderboardValue(12.5), 12.5);
+      expect(finiteLeaderboardValue(12), 12.0);
+      expect(finiteLeaderboardValue('12.5'), 12.5);
+      expect(finiteLeaderboardValue('NaN'), isNull);
+      expect(finiteLeaderboardValue('Infinity'), isNull);
+      expect(finiteLeaderboardValue(double.nan), isNull);
+      expect(finiteLeaderboardValue(double.infinity), isNull);
+      expect(finiteLeaderboardValue(null), isNull);
+      expect(finiteLeaderboardValue(<String, dynamic>{}), isNull);
     });
   });
 }

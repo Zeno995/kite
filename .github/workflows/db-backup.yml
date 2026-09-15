@@ -1,0 +1,78 @@
+name: DB backup
+
+# Il free tier Supabase non ha backup automatici (N195). Ogni domenica: dump
+# schema+dati via CLI (pg_dump nella versione giusta, dentro docker), copia del
+# bucket `tracks`, cifratura simmetrica, artifact 90 giorni. Repo pubblico:
+# l'artifact è scaricabile da chiunque abbia accesso in lettura, per questo
+# NON viene mai caricato in chiaro. Restore: DEPLOY.md § Backup e restore.
+# Gate su vars.DB_BACKUP_ENABLED: finché l'utente non configura i secret il
+# job resta saltato (verde), nessun fallimento fantasma.
+#
+# Il DB si raggiunge solo via connection pooler, come in tool/db.sh
+# (E10.0-infra): `db.<ref>.supabase.co` risolve ormai col solo AAAA e i runner
+# ubuntu-latest non hanno IPv6, quindi da qui non si connetteva mai — il job
+# moriva al primo step e l'unico backup del progetto non esisteva. Host
+# `aws-0-<region>.pooler.supabase.com`, utente `postgres.<ref>`, porta 5432
+# (session mode: la transaction mode non regge pg_dump).
+on:
+  schedule:
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    if: ${{ vars.DB_BACKUP_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      # Stesso contratto di tool/db.sh: regione del pooler con default
+      # esplicito, e host sovrascrivibile per intero se il prefisso del
+      # pooler non fosse `aws-0-`.
+      DB_REGION: ${{ vars.SUPABASE_DB_REGION }}
+      DB_HOST: ${{ vars.SUPABASE_DB_HOST }}
+    steps:
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.106.0
+
+      - name: Dump schema + dati
+        run: |
+          set -euo pipefail
+          : "${PROJECT_REF:?manca la variabile di repo SUPABASE_PROJECT_REF}"
+          : "${SUPABASE_DB_PASSWORD:?manca il secret SUPABASE_DB_PASSWORD}"
+          DB_HOST="${DB_HOST:-aws-0-${DB_REGION:-eu-west-1}.pooler.supabase.com}"
+          # La password sta in PGPASSWORD e non nell'URL (N110): nell'URL un
+          # carattere come @ : / # lo spezzerebbe, e argv è leggibile in `ps`.
+          export PGPASSWORD="$SUPABASE_DB_PASSWORD"
+          DB_URL="postgresql://postgres.${PROJECT_REF}@${DB_HOST}:5432/postgres"
+          mkdir -p backup
+          supabase db dump --db-url "$DB_URL" -f backup/schema.sql
+          supabase db dump --db-url "$DB_URL" --data-only -f backup/data.sql
+
+      - name: Copia bucket tracks e avatars
+        run: |
+          supabase link --project-ref "$PROJECT_REF"
+          mkdir -p backup/storage
+          supabase storage cp -r ss:///tracks backup/storage/tracks --linked || echo "bucket tracks vuoto o assente"
+          supabase storage cp -r ss:///avatars backup/storage/avatars --linked || echo "bucket avatars vuoto o assente"
+
+      - name: Cifra
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          tar czf backup.tgz backup
+          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --symmetric --cipher-algo AES256 \
+            --passphrase-fd 0 -o "kite-backup-$(date -u +%Y%m%d).tgz.gpg" backup.tgz
+          rm -rf backup backup.tgz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kite-backup-${{ github.run_id }}
+          path: kite-backup-*.tgz.gpg
+          retention-days: 90
+          if-no-files-found: error

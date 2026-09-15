@@ -9,9 +9,12 @@
 /// [SpotRepository] turns raw rows into [SpotInfo].
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/kite_log.dart';
 import '../../domain/community_models.dart';
 import '../providers.dart';
 import '../remote/supabase_providers.dart';
@@ -43,6 +46,17 @@ abstract interface class SpotApi {
 
   /// Single spot row by id — `null` if it doesn't exist.
   Future<Map<String, dynamic>?> fetchById(String id);
+
+  /// Spot dentro un riquadro di ±[deltaDeg] attorno a (lat, lon). PostgREST
+  /// non ha PostGIS abilitato su questo progetto: il riquadro è il filtro più
+  /// stretto esprimibile con `gte`/`lte`, la distanza vera si calcola in Dart
+  /// su poche righe.
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  });
 }
 
 const String _kSpotSelect = 'id,name,lat,lon,country';
@@ -72,6 +86,24 @@ class SupabaseSpotApi implements SpotApi {
         .maybeSingle();
     return row;
   }
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async {
+    final List<Map<String, dynamic>> rows = await _client
+        .from('spots')
+        .select(_kSpotSelect)
+        .gte('lat', lat - deltaDeg)
+        .lte('lat', lat + deltaDeg)
+        .gte('lon', lon - deltaDeg)
+        .lte('lon', lon + deltaDeg)
+        .limit(limit);
+    return rows;
+  }
 }
 
 /// Lat/lon for one spot — `WeatherRepository`'s own lookup need. Kept
@@ -85,10 +117,54 @@ class SpotCoordinates {
   final double lon;
 }
 
+/// Uno spot noto e quanto dista dal punto interrogato.
+class SpotMatch {
+  const SpotMatch({required this.info, required this.distanceKm, required this.lat, required this.lon});
+
+  final SpotInfo info;
+  final double distanceKm;
+  final double lat;
+  final double lon;
+}
+
+class _RowCacheEntry {
+  const _RowCacheEntry(this.row, this.readAt);
+
+  final Map<String, dynamic>? row;
+  final DateTime readAt;
+}
+
 class SpotRepository {
-  SpotRepository(this._api);
+  SpotRepository(this._api, {Duration rowTtl = const Duration(seconds: 60), DateTime Function()? now})
+    : _rowTtl = rowTtl,
+      _now = now ?? DateTime.now;
 
   final SpotApi _api;
+  final Duration _rowTtl;
+  final DateTime Function() _now;
+
+  /// Una riga `spots` viene chiesta 2-3 volte per schermata dai tre
+  /// consumatori indipendenti che la vogliono (`spotInfoRealProvider`,
+  /// `WeatherRepository.coordinatesFor`, `leaderboardSpotNameProvider`) —
+  /// N265. Sono la *stessa* SELECT: qui vengono collassate in una, con un TTL
+  /// corto perché una riga spot è di fatto immutabile. In cache finiscono solo
+  /// gli esiti (riga o "non esiste"), mai gli errori: un fallimento di rete non
+  /// deve diventare uno "Spot non trovato" permanente (audit 9).
+  final Map<String, _RowCacheEntry> _rowCache = {};
+
+  Future<Map<String, dynamic>?> _row(String id) async {
+    final DateTime now = _now();
+    final _RowCacheEntry? cached = _rowCache[id];
+    if (cached != null && now.difference(cached.readAt) < _rowTtl) return cached.row;
+    final Map<String, dynamic>? row = await _api.fetchById(id);
+    _rowCache[id] = _RowCacheEntry(row, now);
+    return row;
+  }
+
+  /// Forza la rilettura della prossima [fetchById]/[coordinatesFor] per [id] —
+  /// usata dai bottoni "Riprova" e dal pull-to-refresh, che invalidano il
+  /// provider ma troverebbero comunque la riga in cache.
+  void invalidateSpot(String id) => _rowCache.remove(id);
 
   /// Empty query -> empty list (never "browse everything") — the caller
   /// (onboarding step 3's debounced search field) never calls this with an
@@ -101,20 +177,62 @@ class SpotRepository {
     return [for (final row in rows) _parse(row, homeSpotId: homeSpotId)];
   }
 
-  /// `null` if [id] doesn't exist server-side.
+  /// `null` if [id] doesn't exist server-side. Un errore di rete **si
+  /// propaga** (non diventa `null`): il chiamante deve poter distinguere.
   Future<SpotInfo?> fetchById(String id, {String? homeSpotId}) async {
-    final Map<String, dynamic>? row = await _api.fetchById(id);
+    final Map<String, dynamic>? row = await _row(id);
     if (row == null) return null;
     return _parse(row, homeSpotId: homeSpotId);
   }
 
   Future<SpotCoordinates?> coordinatesFor(String id) async {
-    final Map<String, dynamic>? row = await _api.fetchById(id);
+    final Map<String, dynamic>? row = await _row(id);
     if (row == null) return null;
-    return SpotCoordinates(
-      lat: (row['lat'] as num).toDouble(),
-      lon: (row['lon'] as num).toDouble(),
-    );
+    final Object? lat = row['lat'];
+    final Object? lon = row['lon'];
+    if (lat is! num || lon is! num) return null;
+    return SpotCoordinates(lat: lat.toDouble(), lon: lon.toDouble());
+  }
+
+  /// Spot noto più vicino a (lat, lon) entro [maxKm] — `null` se nessuno è
+  /// abbastanza vicino: meglio nessuno spot che quello sbagliato (data
+  /// honesty). 5 km è il raggio scelto perché una sessione di kite/wing sta
+  /// dentro pochi km dal punto di partenza, e gli spot in `spots` sono
+  /// distanti fra loro molto di più.
+  Future<SpotMatch?> nearest({required double lat, required double lon, double maxKm = 5}) async {
+    // ~0.05° di latitudine ≈ 5.5 km; il riquadro è volutamente più largo del
+    // raggio così il filtro fine in Dart non taglia un candidato di bordo.
+    final List<Map<String, dynamic>> rows = await _api.nearby(lat: lat, lon: lon, deltaDeg: 0.1);
+    SpotMatch? best;
+    for (final Map<String, dynamic> row in rows) {
+      final Object? rowLat = row['lat'];
+      final Object? rowLon = row['lon'];
+      if (rowLat is! num || rowLon is! num) continue;
+      final double km = _distanceKm(lat, lon, rowLat.toDouble(), rowLon.toDouble());
+      if (km > maxKm) continue;
+      if (best == null || km < best.distanceKm) {
+        best = SpotMatch(
+          info: _parse(row),
+          distanceKm: km,
+          lat: rowLat.toDouble(),
+          lon: rowLon.toDouble(),
+        );
+      }
+    }
+    return best;
+  }
+
+  /// Haversine, raggio medio terrestre 6371 km — sufficiente a distinguere
+  /// spot distanti chilometri, senza tirare dentro una dipendenza geo.
+  static double _distanceKm(double lat1, double lon1, double lat2, double lon2) {
+    const double r = 6371;
+    double rad(double d) => d * math.pi / 180;
+    final double dLat = rad(lat2 - lat1);
+    final double dLon = rad(lon2 - lon1);
+    final double a =
+        math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(rad(lat1)) * math.cos(rad(lat2)) * math.sin(dLon / 2) * math.sin(dLon / 2);
+    return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a));
   }
 
   SpotInfo _parse(Map<String, dynamic> row, {String? homeSpotId}) {
@@ -152,32 +270,33 @@ final homeSpotIdProvider = Provider<String?>((ref) {
   return validHomeSpotId(ref.watch(preferencesProvider).homeSpot);
 });
 
-/// Real spot lookup by id — `null` when offline, the id doesn't exist, or
-/// the request fails. [SpotScreen]/`leaderboard_providers.dart`'s spot-name
-/// row both key off this rather than duplicating a `spots` fetch.
-final spotInfoRealProvider = FutureProvider.family<SpotInfo?, String>((ref, spotId) async {
+/// Lettura reale di uno spot per id. `null` = l'id non esiste; un errore
+/// **resta un errore** (audit 9: prima rete assente e spot inesistente
+/// finivano entrambi su "Spot non trovato", per sempre, perché la family non
+/// era autoDispose e nulla la invalidava — audit 89).
+final spotInfoRealProvider = FutureProvider.autoDispose.family<SpotInfo?, String>((ref, spotId) async {
   final SpotRepository? repo = ref.watch(spotRepositoryProvider);
   if (repo == null) return null;
   final String? homeSpotId = ref.watch(homeSpotIdProvider);
-  try {
-    return await repo.fetchById(spotId, homeSpotId: homeSpotId);
-  } catch (_) {
-    return null;
-  }
+  return repo.fetchById(spotId, homeSpotId: homeSpotId);
 });
 
-/// Spot-name search for onboarding step 3 (T11) — `ilike` on `spots.name`,
-/// debounced 300ms by the search field itself (`step3_home_spot.dart`).
-/// Empty query or offline both resolve to an empty list rather than an
-/// error — the screen tells the two apart via [supabaseClientProvider]
-/// directly, same convention `feed_providers.dart` documents.
-final spotSearchProvider = FutureProvider.family<List<SpotInfo>, String>((ref, query) async {
+/// Ricerca per nome (onboarding step 3), debounce 300 ms nel campo.
+/// `autoDispose`: la family è keyed sulla query, quindi ogni prefisso digitato
+/// creava un'istanza trattenuta per sempre (audit 89). Un errore di rete
+/// **si propaga** — non diventa più una lista vuota, altrimenti la UI non
+/// può distinguerlo da "nessun risultato" (audit 9).
+final spotSearchProvider = FutureProvider.autoDispose.family<List<SpotInfo>, String>((ref, query) async {
   final SpotRepository? repo = ref.watch(spotRepositoryProvider);
   if (repo == null) return const [];
   try {
     return await repo.searchByName(query);
-  } catch (_) {
-    return const [];
+  } catch (e, st) {
+    // L'errore continua a propagarsi (la UI lo distingue da "nessun
+    // risultato"): qui si aggiunge solo la traccia, che prima mancava del
+    // tutto — un fallimento di ricerca era invisibile fuori dallo schermo.
+    KiteLog.w('spot', 'ricerca spot fallita per "$query"', error: e, stackTrace: st);
+    rethrow;
   }
 });
 
@@ -253,7 +372,7 @@ class SupabaseSpotGroupApi implements SpotGroupApi {
 
   @override
   Future<String> joinGroup(String spotId) async {
-    final dynamic result = await _client.rpc('join_spot_group', params: {'p_spot_id': spotId});
+    final dynamic result = await _client.rpc<dynamic>('join_spot_group', params: {'p_spot_id': spotId});
     return result as String;
   }
 
@@ -275,8 +394,13 @@ class SpotGroupRepository {
     final Map<String, dynamic>? row = await _api.fetchGroupBySpot(spotId);
     if (row == null) return null;
     final String groupId = row['id'] as String;
-    final int memberCount = await _api.countMembers(groupId);
-    final bool member = userId == null ? false : await _api.isMember(groupId: groupId, userId: userId);
+    // `groupId` serve a entrambe, ma fra loro sono indipendenti (N264).
+    final (int memberCount, bool member) = await (
+      _api.countMembers(groupId),
+      userId == null
+          ? Future<bool>.value(false)
+          : _api.isMember(groupId: groupId, userId: userId),
+    ).wait;
     return SpotGroupInfo(groupId: groupId, memberCount: memberCount, isMember: member);
   }
 
@@ -298,19 +422,15 @@ final spotGroupRepositoryProvider = Provider<SpotGroupRepository?>((ref) {
   return api == null ? null : SpotGroupRepository(api);
 });
 
-/// `null` — offline, no group yet, or the request failed (never surfaced as
-/// an error state; [SpotScreen] just hides the group card, same "offline
-/// hides the section" convention `spotInfoRealProvider`'s own sibling
-/// providers use).
-final spotGroupProvider = FutureProvider.family<SpotGroupInfo?, String>((ref, spotId) async {
+/// `null` = nessun gruppo esiste ancora per questo spot (o backend non
+/// configurato). Un **errore** di lettura non viene travestito da `null`
+/// (A27): il provider lo propaga e `_GroupRow` nasconde la card, invece di
+/// mostrare "0 MEMBRI / JOIN" come se il gruppo non esistesse (audit 9).
+final spotGroupProvider = FutureProvider.autoDispose.family<SpotGroupInfo?, String>((ref, spotId) async {
   final SpotGroupRepository? repo = ref.watch(spotGroupRepositoryProvider);
   if (repo == null) return null;
   final String? userId = ref.watch(authUserProvider).valueOrNull?.id;
-  try {
-    return await repo.fetch(spotId, userId: userId);
-  } catch (_) {
-    return null;
-  }
+  return repo.fetch(spotId, userId: userId);
 });
 
 /// Joins (or creates + joins) [spotId]'s group, then refreshes

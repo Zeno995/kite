@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- "app-store-connect" è il nome moderno di app-store (Xcode 15.3+).
+	     Il metodo dell'export Ad Hoc, che è un altro, vive nel suo plist:
+	     ios/ExportOptions-AdHoc.plist. -->
+	<key>method</key>
+	<string>app-store-connect</string>
+
+	<key>teamID</key>
+	<string>25T7KR6CEZ</string>
+
+	<!--
+		Firma automatica, a differenza dell'Ad Hoc: i target sono già su
+		CODE_SIGN_STYLE = Automatic nel pbxproj e i profili App Store non
+		hanno device da elencare, quindi non c'è nulla da tenere allineato
+		a mano. Richiede l'account del team attivo in Xcode → Settings →
+		Accounts.
+	-->
+	<key>signingStyle</key>
+	<string>automatic</string>
+
+	<!--
+		I dSYM vanno caricati: senza, i crash report di TestFlight e
+		Organizer arrivano come indirizzi esadecimali. È la differenza
+		principale rispetto all'export Ad Hoc, dove i simboli restano in
+		locale.
+	-->
+	<key>uploadSymbols</key>
+	<true/>
+
+	<key>stripSwiftSymbols</key>
+	<true/>
+
+	<!-- Esporta soltanto: l'upload lo fa xcrun altool dallo script, che può
+	     validare prima e riprovare senza rifare l'archive. -->
+	<key>destination</key>
+	<string>export</string>
+
+	<key>manageAppVersionAndBuildNumber</key>
+	<false/>
+</dict>
+</plist>

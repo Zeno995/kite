@@ -6,6 +6,11 @@
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>it</string>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Kite</string>
 	<key>CFBundleExecutable</key>
@@ -24,14 +29,16 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>NSHealthShareUsageDescription</key>
-	<string>Kite reads your heart rate during sport sessions to show it on the watch and save it with your session.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Kite saves your sport sessions (kite/wing foil) as workouts in Health.</string>
+	<string>Kite saves the sessions recorded on your Apple Watch as workouts in Health, with the heart rate and calories the watch measures during them.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Kite uses your location while the app is open to track speed, distance and route during a sport session.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Kite needs access to your photos so you can choose a profile picture.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -62,15 +69,6 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
-	</array>
-	<key>UISupportedInterfaceOrientations~ipad</key>
-	<array>
-		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationPortraitUpsideDown</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 </dict>
 </plist>

@@ -6,12 +6,11 @@
 /// All 4 steps' selections live as local state here and only flow into
 /// `preferencesProvider` once, at the very end ([_finish]) — matching the
 /// flow's single completion moment (there's no reason to persist a
-/// half-finished onboarding). Permission toggle *intent* has no field in the
-/// frozen `KitePreferences` API (only `onboardingDone`/`sport`/`level`/
-/// `homeSpot` setters exist there — see providers.dart), so those three
-/// booleans stay purely local UI state: the real iOS permission requests
-/// happen in the native layer already (per the S1 task brief), this screen
-/// only needs to show and let the user shape their stated intent in-flow.
+/// half-finished onboarding). Step 4 (A70/N242) shows no permission toggles
+/// at all: the iPhone app never calls a platform permission API, so there
+/// is no user intent to persist here — the two real prompts (CoreLocation
+/// when-in-use, HealthKit workout) are raised by the Watch app itself at
+/// the first session start.
 ///
 /// Step 3 (home spot) is real search as of T11 — no more pre-selected mock
 /// default: [_homeSpotId] starts `null` and only [prefs.setHomeSpot] gets
@@ -24,6 +23,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../data/providers.dart';
+import '../../../platform/host_platform.dart';
 import '../../foundation/widgets/kite_context.dart';
 import '../../shell/router.dart';
 import 'step1_sport.dart';
@@ -57,12 +57,6 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   /// SKIPs entirely).
   String? _homeSpotId;
 
-  /// Required for reliability (ui-spec §3 1.4) — not user-toggleable, so
-  /// this never changes; kept `final` rather than mutable `State` field.
-  final bool _locationOn = true;
-  bool _notificationsOn = true;
-  bool _healthOn = false;
-
   /// T12 — `KitePreferences.displayName`, only written in [_finish] if
   /// non-empty (contract: field is optional, never forces a name).
   String _displayName = '';
@@ -78,14 +72,10 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     // leaves the pref unset entirely, never writes a placeholder id.
     final String? homeSpotId = _homeSpotId;
     if (homeSpotId != null) await prefs.setHomeSpot(homeSpotId);
-    // T12 — name is optional, never forced; the two permission toggles now
-    // persist (contract: "toggle permessi persistiti (prefs T2)") — the
-    // 3rd toggle (notifications) has no persisted field in the frozen
-    // `KitePreferences` API, so it stays local-only UI state as before.
+    // T12 — name is optional, never forced. No permission prefs to write
+    // (A70/N242): the iPhone app requests nothing itself.
     final String trimmedName = _displayName.trim();
     if (trimmedName.isNotEmpty) await prefs.setDisplayName(trimmedName);
-    await prefs.setPermLocation(_locationOn);
-    await prefs.setPermHealth(_healthOn);
     await prefs.setOnboardingDone(true);
     if (!mounted) return;
     context.go(KiteRoutes.home);
@@ -94,47 +84,56 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   @override
   Widget build(BuildContext context) {
     final colors = context.kiteColors;
-    switch (_step) {
-      case 1:
-        return SportStep(
-          colors: colors,
-          selectedSport: _sport,
-          onSelect: (String v) => setState(() => _sport = v),
-          onContinue: _next,
-        );
-      case 2:
-        return LevelStep(
-          colors: colors,
-          selectedLevel: _level,
-          onSelect: (String v) => setState(() => _level = v),
-          onContinue: _next,
-          onSkip: _next,
-          onBack: _back,
-        );
-      case 3:
-        return HomeSpotStep(
-          colors: colors,
-          selectedSpotId: _homeSpotId,
-          onSelect: (String v) => setState(() => _homeSpotId = v),
-          onContinue: _next,
-          onSkip: _next,
-          onBack: _back,
-        );
-      case 4:
-      default:
-        return PermissionsStep(
-          colors: colors,
-          displayName: _displayName,
-          onDisplayNameChanged: (String v) => _displayName = v,
-          locationOn: _locationOn,
-          notificationsOn: _notificationsOn,
-          healthOn: _healthOn,
-          onNotificationsChanged: (bool v) =>
-              setState(() => _notificationsOn = v),
-          onHealthChanged: (bool v) => setState(() => _healthOn = v),
-          onFinish: _finish,
-          onBack: _back,
-        );
-    }
+    // Una sola lettura per l'intero flusso: gli step restano StatelessWidget
+    // e un test li pompa nelle due varianti senza ProviderScope (N214).
+    final bool hasWatch = ref.watch(hostPlatformProvider).isIos;
+    final Widget step = switch (_step) {
+      1 => SportStep(
+        colors: colors,
+        hasWatch: hasWatch,
+        selectedSport: _sport,
+        onSelect: (String v) => setState(() => _sport = v),
+        onContinue: _next,
+      ),
+      2 => LevelStep(
+        colors: colors,
+        selectedLevel: _level,
+        onSelect: (String v) => setState(() => _level = v),
+        onContinue: _next,
+        onSkip: _next,
+        onBack: _back,
+      ),
+      3 => HomeSpotStep(
+        colors: colors,
+        selectedSpotId: _homeSpotId,
+        onSelect: (String? v) => setState(() => _homeSpotId = v),
+        onContinue: _next,
+        // N113 — "prosegui senza" deve davvero scartare: sia il link SKIP
+        // sia la CTA "Continue without one" passano di qui, e `_finish`
+        // scriverebbe altrimenti lo spot toccato per sbaglio.
+        onSkip: () => setState(() {
+          _homeSpotId = null;
+          _step += 1;
+        }),
+        onBack: _back,
+      ),
+      _ => PermissionsStep(
+        colors: colors,
+        hasWatch: hasWatch,
+        displayName: _displayName,
+        onDisplayNameChanged: (String v) => _displayName = v,
+        onFinish: _finish,
+        onBack: _back,
+      ),
+    };
+    // N75: il back di sistema (Android, gesto iOS) torna allo step
+    // precedente invece di chiudere l'app e perdere lo stato locale.
+    return PopScope(
+      canPop: _step == 1,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop) _back();
+      },
+      child: step,
+    );
   }
 }

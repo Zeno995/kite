@@ -1,0 +1,29 @@
+{
+  "note": "Traccia sintetica per il confronto motore Dart / DistanceAccumulator del watch (N165). 1 Hz verso nord a 8 m/s, passi da 8 m. A t=5s un fix con accuratezza 45 m (oltre kMaxGpsAccuracyM: ignorato da cleanTrack e dal watch, la catena non si spezza). Fra t=9s e t=100s un dropout GPS di 91 s durante il quale il rider si sposta di 700 m: il buco supera kMaxSampleGapMs, quindi il segmento non conta su nessuno dei due lati. expectedDistanceM e' il valore della regola condivisa; naiveSpeedTimesDtM e' quello che il watch mostrava prima del fix (somma speed*dt su tutti i fix).",
+  "expectedDistanceM": 151.9668,
+  "toleranceM": 0.02,
+  "naiveSpeedTimesDtM": 880.0,
+  "track": [
+    {"tMs": 0, "lat": 43.00000000, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 1000, "lat": 43.00007193, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 2000, "lat": 43.00014386, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 3000, "lat": 43.00021579, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 4000, "lat": 43.00028772, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 5000, "lat": 43.00118772, "lon": 10.0, "speedMs": 8.0, "accuracyM": 45.0},
+    {"tMs": 6000, "lat": 43.00043158, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 7000, "lat": 43.00050351, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 8000, "lat": 43.00057544, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 9000, "lat": 43.00064737, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 100000, "lat": 43.00694262, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 101000, "lat": 43.00701455, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 102000, "lat": 43.00708648, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 103000, "lat": 43.00715841, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 104000, "lat": 43.00723034, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 105000, "lat": 43.00730227, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 106000, "lat": 43.00737420, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 107000, "lat": 43.00744613, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 108000, "lat": 43.00751806, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 109000, "lat": 43.00758999, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0},
+    {"tMs": 110000, "lat": 43.00766192, "lon": 10.0, "speedMs": 8.0, "accuracyM": 4.0}
+  ]
+}

@@ -54,8 +54,46 @@ void main() {
     expect(WatchPayload.fromJson(j).summary.sport, Sport.wing);
   });
 
+  test('baroAvailable: assente = true (payload watch pre-N317), false rispettato', () {
+    expect(WatchPayload.fromJson(_validJson()).summary.baroAvailable, isTrue);
+
+    final j = _validJson();
+    (j['summary'] as Map<String, dynamic>)['baroAvailable'] = false;
+    final p = WatchPayload.fromJson(j);
+    expect(p.summary.baroAvailable, isFalse);
+    expect(WatchPayload.fromJson(p.toJson()).summary.baroAvailable, isFalse);
+  });
+
   test('Jump round-trip', () {
     const jump = Jump(tTakeoffMs: 1, airtimeMs: 2, heightM: 3.0, landingPeakG: 4.0);
     expect(Jump.fromJson(jump.toJson()).toJson(), jump.toJson());
+  });
+
+  test('validated: campo obbligatorio mancante → MalformedPayloadError (A32)', () {
+    final j = _validJson()..remove('summary');
+    expect(() => WatchPayload.validated(j),
+        throwsA(isA<MalformedPayloadError>()));
+  });
+
+  test('validated: tipo sbagliato dentro la traccia → MalformedPayloadError', () {
+    final j = _validJson();
+    j['track'] = <dynamic>[
+      <String, dynamic>{'tMs': 'non-un-numero'}
+    ];
+    expect(() => WatchPayload.validated(j),
+        throwsA(isA<MalformedPayloadError>()));
+  });
+
+  test('validated: schema più nuovo resta UnsupportedSchemaError, non malformato', () {
+    // Payload valido, binario vecchio: si recupera aggiornando l\'app, quindi
+    // lato iOS niente ack — il watch deve conservarlo.
+    final j = _validJson()..['schemaVersion'] = 2;
+    expect(() => WatchPayload.validated(j),
+        throwsA(isA<UnsupportedSchemaError>()));
+  });
+
+  test('validated: payload sano è parsato come fromJson', () {
+    expect(WatchPayload.validated(_validJson()).toJson(),
+        WatchPayload.fromJson(_validJson()).toJson());
   });
 }

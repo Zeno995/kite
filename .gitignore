@@ -52,6 +52,18 @@ app.*.map.json
 .env.*
 !.env.example
 supabase/.temp/
+# Chiavi private Apple (.p8): APNs (E10.7) e Sign in with Apple (E9.3).
+# Apple le consegna una volta sola e non le ridà: vivono fuori dal repo,
+# dentro `supabase secrets set`.
+*.p8
+
+# Dump locali di tool/db.sh dump (contengono dati utente, mai committati)
+backups/
 
 # Playwright MCP tool artifacts (never committed)
 .playwright-mcp/
+
+# Lockfile generati da `deno test` nelle Edge Function: non fanno parte del
+# deploy (Supabase risolve le dipendenze dal proprio import map) e cambiano a
+# ogni esecuzione locale.
+supabase/functions/*/deno.lock

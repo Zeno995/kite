@@ -1,0 +1,9 @@
+<!-- Marchio Kite — ui-spec §04 "Kite logo mark".
+     Path 1: canopy (rombo) in signal amber, tratto 1.6.
+     Path 2: briglie (croce interna) in amber al 40%, tratto 1.
+     Sorgente di verità della geometria: tool/src/icon_painter.dart la
+     riproduce in forma parametrica per tutte le taglie del catalogo. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28">
+  <path d="M14 2 L25 14 L14 26 L3 14 Z" fill="none" stroke="#FFC24B" stroke-width="1.6" stroke-linejoin="miter"/>
+  <path d="M14 2 L14 26 M3 14 L25 14" stroke="#FFC24B" stroke-opacity="0.4" stroke-width="1"/>
+</svg>

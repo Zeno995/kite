@@ -106,8 +106,10 @@ abstract final class KiteText {
     color: color,
   );
 
-  /// Uppercasing helper for [label] text, e.g.
-  /// `Text(KiteText.uppercase('foil time · 71%'), style: KiteText.label(...))`.
+  /// Uppercasing helper for [label] text built from measured values or
+  /// already-localized fragments (`foil time · 71%`). Safe for it/en (no
+  /// dotless-i locales are supported); copy itself must already be
+  /// uppercase in the ARB — never call this to "translate" (N29).
   static String uppercase(String text) => text.toUpperCase();
 
   /// `note` — Plex Mono 400, 9.5/15. Tolerance/provenance notes — always

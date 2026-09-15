@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- "release-testing" è il nome moderno di ad-hoc (Xcode 15.3+). -->
+	<key>method</key>
+	<string>release-testing</string>
+
+	<key>teamID</key>
+	<string>25T7KR6CEZ</string>
+
+	<key>signingStyle</key>
+	<string>manual</string>
+
+	<key>signingCertificate</key>
+	<string>Apple Distribution</string>
+
+	<key>stripSwiftSymbols</key>
+	<true/>
+
+	<key>compileBitcode</key>
+	<false/>
+
+	<key>uploadSymbols</key>
+	<true/>
+
+	<!--
+		DUE profili, non uno: la watch app è un bundle separato con un proprio
+		bundle id, e l'export fallisce se manca la sua voce. Entrambi i profili
+		devono includere SIA l'iPhone SIA l'Apple Watch fra i device: con il
+		watch assente l'IPA si installa sul telefono e l'app semplicemente non
+		compare sul quadrante, senza alcun errore.
+
+		I valori sono i NOMI dei profili Ad Hoc come appaiono nel portale
+		Apple (developer.apple.com/account/resources/profiles/list), non i
+		loro UUID né i nomi dei file.
+	-->
+	<key>provisioningProfiles</key>
+	<dict>
+		<key>com.enzocorsiero.kite</key>
+		<string>Kite Ad Hoc</string>
+		<key>com.enzocorsiero.kite.watchkitapp</key>
+		<string>Kite Watch Ad Hoc</string>
+	</dict>
+</dict>
+</plist>

@@ -1,6 +1,6 @@
 import '../domain/track_point.dart';
-import 'geo.dart';
 import 'thresholds.dart';
+import 'track_distance.dart';
 
 class SpeedStats {
   final double maxSpeedMs;
@@ -36,17 +36,21 @@ SpeedStats computeSpeedStats(List<TrackPoint> track) {
         maxSpeedMs: 0, avgMovingSpeedMs: 0, distanceM: 0, movingTimeS: 0);
   }
   var maxS = 0.0;
-  var distance = 0.0;
   var movingMs = 0;
   var movingSpeedSum = 0.0;
   var movingCount = 0;
   for (var i = 0; i < track.length; i++) {
-    final p = track[i];
+    final TrackPoint p = track[i];
     if (p.speedMs > maxS) maxS = p.speedMs;
     if (i > 0) {
-      final prev = track[i - 1];
-      distance += haversineM(prev.lat, prev.lon, p.lat, p.lon);
-      if (p.speedMs >= kMovingSpeedMs) movingMs += p.tMs - prev.tMs;
+      final TrackPoint prev = track[i - 1];
+      // Stesso identico predicato che decide se il segmento entra nella
+      // distanza (A53 buchi, A54 fermo): tempo in movimento e distanza sono
+      // due letture dello stesso intervallo misurato, e devono includerne ed
+      // escluderne esattamente gli stessi. Ripeterlo qui a mano — come faceva
+      // questo ciclo fino al fix round 2 — significa che il prossimo cambio
+      // della regola aggiorna `distanceM` e lascia indietro `movingTimeS`.
+      if (distanceSegmentCounts(prev, p)) movingMs += p.tMs - prev.tMs;
     }
     if (p.speedMs >= kMovingSpeedMs) {
       movingSpeedSum += p.speedMs;
@@ -56,7 +60,10 @@ SpeedStats computeSpeedStats(List<TrackPoint> track) {
   return SpeedStats(
     maxSpeedMs: maxS,
     avgMovingSpeedMs: movingCount == 0 ? 0 : movingSpeedSum / movingCount,
-    distanceM: distance,
+    // Regola unica, condivisa con il watch (`DistanceAccumulator`): mai
+    // sommare un segmento che scavalca un buco GPS o un fermo, mai un fix con
+    // coordinata non valida. Passata separata sulla stessa lista: O(N).
+    distanceM: trackDistanceM(track),
     movingTimeS: movingMs ~/ 1000,
   );
 }

@@ -14,7 +14,12 @@
 /// 4.1 (History): 02 AGO Lo Stagnone WING PB 8.42 M, 31 LUG Punta San
 /// Teodoro KITE 6.10 M, 28 LUG Lo Stagnone WING 7.82 M, 26 LUG dimmed NO
 /// JUMPS — ma le date sono relative a "adesso", non fisse, come richiesto
-/// ("vary dates over the last month"). Le metriche secondarie (foil ratio,
+/// ("vary dates over the last month"). **Quei numeri sono gli input del
+/// seed, non ciò che le schermate mostrano**: da E2.5 `jump_refiner.dart`
+/// fonde la stima barometrica con quella balistica dell'airtime, quindi le
+/// schermate leggono 8,96 / 6,06 / 7,94 M. La divergenza dai mockup è
+/// ratificata nelle «Note di coordinamento fra epic» del piano
+/// `docs/superpowers/plans/2026-09-04-kite-release-readiness.md`. Le metriche secondarie (foil ratio,
 /// pump/min, gybes) NON sono forzate a combaciare col mock di design: sono
 /// dati REALI calcolati dal motore metriche su un percorso sintetico
 /// plausibile, non i valori campione MOCK di `data/mock/`.
@@ -22,6 +27,7 @@ library;
 
 import 'dart:math';
 
+import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 
 import '../data/db.dart';
@@ -33,13 +39,32 @@ import '../domain/track_point.dart';
 import '../domain/watch_payload.dart';
 import '../metrics/metrics_engine.dart';
 
+/// Prefisso di TUTTI gli id inseriti dal seed (sessioni e gear): unica
+/// chiave per riconoscerli e rimuoverli fuori dal debug (N177).
+const String kDevSeedIdPrefix = 'dev-seed-';
+
+/// Rimuove ogni riga del seed (sessioni, gear, link, outbox) — chiamata da
+/// `main()` in ogni build NON debug, perché un device passato da `flutter
+/// run` a una build Ad Hoc condivide lo stesso DB `kite` e avrebbe 4
+/// sessioni finte pubblicabili. Ritorna il numero di sessioni rimosse.
+Future<int> purgeDevSeedData(KiteDb db) {
+  final String pattern = '$kDevSeedIdPrefix%';
+  return db.transaction(() async {
+    await (db.delete(db.sessionGear)
+          ..where((t) => t.sessionId.like(pattern) | t.gearId.like(pattern)))
+        .go();
+    await (db.delete(db.gearItems)..where((t) => t.id.like(pattern))).go();
+    await (db.delete(db.syncOutbox)..where((t) => t.refId.like(pattern))).go();
+    return (db.delete(db.sessions)..where((t) => t.id.like(pattern))).go();
+  });
+}
+
 /// Se il DB è vuoto, ingesta le 4 sessioni seed (+ il quiver gear seed sotto).
 /// No-op fuori da `kDebugMode` e no-op se il DB ha già almeno una sessione
 /// (mai duplicare dati reali dell'utente con dati sintetici).
 Future<void> seedDevDataIfEmpty(KiteDb db) async {
   if (!kDebugMode) return;
-  final existing = await db.sessionDao.allSessions();
-  if (existing.isNotEmpty) return;
+  if (await db.sessionDao.hasAnySession()) return;
 
   for (final seed in buildDevSeedSessions(DateTime.now())) {
     final analyzed = analyzeSession(seed.payload);
@@ -226,15 +251,20 @@ class _Walker {
 }
 
 /// Inserisce un salto "su misura" con 4 step (decollo/apice/discesa/
-/// atterraggio) scelti in modo che il motore metriche (`jump_refiner.dart`)
-/// riproduca esattamente [heightM]: baseline e picco baro sono impostati
-/// così che `baroHeight == heightM` E l'altezza on-device passata sia
-/// anch'essa [heightM] — la fusione pesata (`kJumpBaroWeight`) di due valori
-/// uguali dà lo stesso valore, niente da tarare a mano. Il picco G di
-/// atterraggio ([landingPeakG]) cade nello step finale, temporalmente
-/// dentro la finestra di atterraggio del refiner per costruzione (valido
-/// per airtimeMs nel range 1000–3500ms — i tre casi d'uso qui rientrano
-/// tutti).
+/// atterraggio). Baseline e picco baro sono impostati così che la stima
+/// barometrica valga [heightM] e la stima on-device passata sia la stessa,
+/// quindi la fusione barometrica restituisce esattamente [heightM]; il
+/// valore finale che il motore mostra è però diverso, perché
+/// `jump_refiner.dart` lo fonde con la stima balistica dell'airtime e lo
+/// limita al tetto di plausibilità (`kJumpMaxBallisticRatio` volte la
+/// balistica del volo massimo compatibile, `airtimeMs +
+/// kJumpFreefallLatencyMaxMs`). Gli 8,42 m seminati qui escono a 8,96 m. I
+/// tre salti restano sotto il tetto (p.es. 8,42 m con 2940 ms di volo, tetto
+/// ≈ 21,8 m) e la velocità di crociera degli step supera `kJumpMinTakeoffSpeedMs`,
+/// quindi il sanity check GPS non li scarta. Il picco G di atterraggio
+/// ([landingPeakG]) cade nello step finale, dentro la finestra di
+/// atterraggio del refiner per costruzione (valido per airtimeMs nel range
+/// 1000–3500ms — i tre casi d'uso qui rientrano tutti).
 Jump _insertJump(
   _Walker w, {
   required double heightM,

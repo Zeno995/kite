@@ -12,6 +12,23 @@ class UnsupportedSchemaError implements Exception {
       'UnsupportedSchemaError: schemaVersion $found != ${WatchPayload.supportedSchemaVersion}';
 }
 
+/// A32: il payload è JSON valido ma non è un WatchPayload di questo schema —
+/// un campo obbligatorio manca o ha il tipo sbagliato. È un guasto
+/// *deterministico*: lo stesso file, con lo stesso binario, fallirà sempre
+/// allo stesso modo, quindi lato iOS va in quarantena invece di essere
+/// ritentato a ogni drain. Classe dedicata (e non `FormatException`) per due
+/// motivi: attraversa il confine dell'isolate senza degradare a `RemoteError`
+/// come farebbe un `TypeError`, e non si confonde con un `FormatException`
+/// nato dentro la pipeline di ingest su un payload sano — che è un bug nostro
+/// e deve restare un errore transitorio.
+class MalformedPayloadError implements Exception {
+  final String detail;
+  const MalformedPayloadError(this.detail);
+
+  @override
+  String toString() => 'MalformedPayloadError: $detail';
+}
+
 class WatchPayload {
   static const int supportedSchemaVersion = 1;
 
@@ -34,6 +51,22 @@ class WatchPayload {
         'imu': imu.map((w) => w.toJson()).toList(),
         'jumpsOnDevice': jumpsOnDevice.map((j) => j.toJson()).toList(),
       };
+
+  /// Parse "di confine": tutto ciò che il payload ha di strutturalmente
+  /// rotto esce come [MalformedPayloadError], mentre uno schema più nuovo
+  /// resta [UnsupportedSchemaError] (payload valido, binario vecchio: si
+  /// recupera aggiornando l'app). Da usare ovunque il JSON arrivi dal watch;
+  /// [WatchPayload.fromJson] resta il parse grezzo per i dati che abbiamo
+  /// prodotto noi.
+  factory WatchPayload.validated(Map<String, dynamic> j) {
+    try {
+      return WatchPayload.fromJson(j);
+    } on TypeError catch (e) {
+      throw MalformedPayloadError('$e');
+    } on FormatException catch (e) {
+      throw MalformedPayloadError('$e');
+    }
+  }
 
   factory WatchPayload.fromJson(Map<String, dynamic> j) {
     final version = j['schemaVersion'] as int;

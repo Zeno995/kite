@@ -9,12 +9,26 @@
 /// spot"). Spot groups are real as of T12 (`spotGroupProvider`,
 /// `data/community/spot_repository.dart`'s `SpotGroupRepository`) — the
 /// group card's name is always the spot's own name (contract: "nome = nome
-/// spot"), never [SpotInfo.groupName] (still always `null` for a real spot,
-/// unused by `_GroupRow` since T12). "TODAY AT THIS SPOT" / ★ SAVED still
-/// have no backend in fase 2 — [SpotInfo]'s corresponding fields stay at
-/// their default (`null`/`false`/empty), so those sections render nothing
-/// rather than a fabricated value. The "BEST TIME TO GO" A+-grade callout is
-/// mock-only for the same reason (no grading model exists server-side) —
+/// spot").
+///
+/// La card gruppo mostra il nome dello spot, il numero di membri e
+/// JOIN/LEAVE: è tutto ciò che il backend sa fare oggi. Avatar dei membri,
+/// contatore "on water" e feed di gruppo sono un rinvio deciso, non un
+/// pezzo mancante — le ragioni stanno in
+/// `docs/notes/2026-09-05-gruppi-spot-scope.md`.
+///
+/// "OGGI A QUESTO SPOT" è reale da E10.6 (`spotTodaySessionsProvider`, RPC
+/// `spot_sessions_today`): sessioni pubbliche di oggi a questo spot, gratis
+/// come tutto il resto della community. La sezione "Intelligence" (fascia
+/// oraria e mese in cui si va in acqua qui, record dello spot) viene da
+/// `spot_stats` e richiede l'entitlement premium **a DB** (gate in
+/// `20260912090000_spot_stats_premium_gate.sql`): senza abbonamento la RPC
+/// non restituisce righe, e il client non la chiama nemmeno. Sotto i 5 rider
+/// pubblici il server non risponde con numeri per privacy: la card lo dice
+/// invece di mostrare zeri. ★ SAVED non ha ancora backend e resta nascosto.
+///
+/// The "BEST TIME TO GO" A+-grade callout is mock-only for the same reason
+/// (no grading model exists server-side) —
 /// [SpotInfo.bestWindowGrade] stays `null` for real spots, so
 /// `_ForecastCard` never renders that callout; the forecast bars' own
 /// amber best-window highlighting (driven by [HourlyForecast.isBestWindow],
@@ -32,10 +46,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/kite_log.dart';
+import '../../../data/alerts/wind_alert_repository.dart';
 import '../../../data/community/spot_repository.dart';
+import '../../../data/community/spot_stats_repository.dart';
 import '../../../data/community/weather_providers.dart';
+import '../../../data/iap/iap_providers.dart';
 import '../../../domain/community_models.dart';
-import '../../../domain/weather_utils.dart';
+import '../../../l10n/app_localizations.dart';
+import '../../foundation/format.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
@@ -43,20 +63,17 @@ import '../../foundation/widgets/forecast_bars.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/kite_semantics.dart';
 import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/wind_rose.dart';
 import '../../shell/router.dart';
-
-const List<String> _kDayTabLabels = ['TODAY', 'TUE', 'WED'];
-
-const String _kOfflineText = 'Serve una connessione per questo spot.';
-const String _kNotFoundText = 'Spot non trovato.';
-const String _kNoWeatherCaption = 'Meteo non disponibile';
+import 'wind_alert_sheet.dart';
 
 /// Verbatim ODbL attribution (T11 contract) — replaces the mock's
 /// "ICON-EU + local station" forecast-provenance footnote, which described a
-/// forecast source this screen no longer uses.
+/// forecast source this screen no longer uses. Resta invariata in ogni
+/// lingua: è il testo che la licenza richiede.
 const String _kAttributionText = 'Spot data © OpenStreetMap contributors (ODbL)';
 
 /// 16-point compass → degrees, 0 = N clockwise. Duplicated locally from
@@ -102,7 +119,14 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
   /// 0 = TODAY (mockup default).
   int _dayIndex = 0;
 
-  Scaffold _statusScaffold(KiteColors colors, String message) {
+  /// Fix round 1, Important 1 — [action] era un `_retryScaffold` a parte,
+  /// copia verbatim di questo Scaffold con in mezzo solo il TextButton
+  /// RIPROVA: la rubrica non assolve la duplicazione anche quando il
+  /// pseudocodice del brief la detta alla lettera. Un widget/lista di azioni
+  /// opzionale tra il messaggio e il back chevron copre entrambi i casi
+  /// (nessuna azione = stato attuale "non trovato"/"offline"; un
+  /// `TextButton` RIPROVA = stato di errore recuperabile, audit 9).
+  Scaffold _statusScaffold(KiteColors colors, String message, {Widget? action}) {
     return Scaffold(
       backgroundColor: colors.bgInk,
       body: SafeArea(
@@ -117,6 +141,10 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
                   textAlign: TextAlign.center,
                   style: KiteText.note(color: colors.textTertiary),
                 ),
+                if (action != null) ...[
+                  const SizedBox(height: KiteSpacing.s4),
+                  action,
+                ],
                 const SizedBox(height: KiteSpacing.s4),
                 BackChevron(colors: colors, onTap: () => _goBack(context)),
               ],
@@ -127,8 +155,24 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
     );
   }
 
+  /// Azione RIPROVA passata a [_statusScaffold] dal ramo `error:`: senza di
+  /// essa un errore transitorio restava a schermo finché l'utente non
+  /// killava l'app (audit 9).
+  Widget _retryAction(KiteColors colors) {
+    return TextButton(
+      onPressed: () {
+        ref.read(spotRepositoryProvider)?.invalidateSpot(widget.spotId);
+        ref.invalidate(spotInfoRealProvider(widget.spotId));
+        ref.invalidate(weatherProvider(widget.spotId));
+      },
+      style: TextButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: colors.textPrimary),
+      child: Text(AppLocalizations.of(context).commonRetryCaption),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
 
     // `spotRepositoryProvider` (not `supabaseClientProvider` directly) —
@@ -136,7 +180,7 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
     // document: widget tests force the "online" state via a single
     // repository override, no real `SupabaseClient` needed.
     final bool offline = ref.watch(spotRepositoryProvider) == null;
-    if (offline) return _statusScaffold(colors, _kOfflineText);
+    if (offline) return _statusScaffold(colors, l10n.spotOffline);
 
     final AsyncValue<SpotInfo?> spotAsync = ref.watch(spotInfoRealProvider(widget.spotId));
 
@@ -145,66 +189,119 @@ class _SpotScreenState extends ConsumerState<SpotScreen> {
         backgroundColor: colors.bgInk,
         body: SafeArea(child: Center(child: CircularProgressIndicator(color: colors.signal))),
       ),
-      error: (Object error, StackTrace stack) => _statusScaffold(colors, _kNotFoundText),
+      error: (Object error, StackTrace stack) =>
+          _statusScaffold(colors, l10n.spotLoadError, action: _retryAction(colors)),
       data: (SpotInfo? spot) {
-        if (spot == null) return _statusScaffold(colors, _kNotFoundText);
+        if (spot == null) return _statusScaffold(colors, l10n.spotNotFound);
 
         final AsyncValue<WeatherSnapshot?> weatherAsync = ref.watch(weatherProvider(widget.spotId));
         final WeatherSnapshot? weather = weatherAsync.valueOrNull;
+        final bool weatherFailed = weatherAsync.hasError;
+        final bool weatherLoading = weatherAsync.isLoading;
         final List<List<HourlyForecast>> dayForecasts = weather == null
             ? const [<HourlyForecast>[], <HourlyForecast>[], <HourlyForecast>[]]
-            : [weather.hourly, weather.hourlyTue, weather.hourlyWed];
+            : [weather.hourly, weather.hourlyDay1, weather.hourlyDay2];
         final List<HourlyForecast> activeForecast = dayForecasts[_dayIndex];
+        final List<String> dayLabels = dayTabLabels(
+          AppLocalizations.of(context),
+          Localizations.localeOf(context),
+          weather?.today ?? DateTime.now(),
+        );
 
         return Scaffold(
           backgroundColor: colors.bgInk,
           body: SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(
-                KiteSpacing.s5,
-                KiteSpacing.s3,
-                KiteSpacing.s5,
-                KiteSpacing.s8,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Header(colors: colors, spot: spot),
-                  const SizedBox(height: KiteSpacing.s5),
-                  _NowHeroCard(colors: colors, wind: weather?.now),
-                  const SizedBox(height: KiteSpacing.s3),
-                  _ForecastCard(
-                    colors: colors,
-                    forecast: activeForecast,
-                    dayIndex: _dayIndex,
-                    onDayChanged: (int i) => setState(() => _dayIndex = i),
-                  ),
-                  const SizedBox(height: KiteSpacing.s4),
-                  _GroupRow(colors: colors, spotId: widget.spotId, spotName: spot.name),
-                  if (spot.todaySessions.isNotEmpty) ...[
-                    const SizedBox(height: KiteSpacing.s6),
-                    _SectionHeader(
+            child: RefreshIndicator(
+              color: colors.signal,
+              onRefresh: () async {
+                ref.read(spotRepositoryProvider)?.invalidateSpot(widget.spotId);
+                ref.invalidate(spotInfoRealProvider(widget.spotId));
+                ref.invalidate(weatherProvider(widget.spotId));
+                ref.invalidate(spotGroupProvider(widget.spotId));
+              },
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(
+                  KiteSpacing.s5,
+                  KiteSpacing.s3,
+                  KiteSpacing.s5,
+                  KiteSpacing.s8,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Header(colors: colors, spot: spot),
+                    const SizedBox(height: KiteSpacing.s5),
+                    _NowHeroCard(
                       colors: colors,
-                      title: 'Today at this spot',
-                      onTap: () => context.go(KiteRoutes.history),
+                      wind: weather?.now,
+                      weatherFailed: weatherFailed,
+                      loading: weatherLoading,
+                      staleMinutes: weather?.staleMinutes,
                     ),
                     const SizedBox(height: KiteSpacing.s3),
-                    for (int i = 0; i < spot.todaySessions.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 8),
-                      _SpotSessionRow(colors: colors, session: spot.todaySessions[i]),
-                    ],
-                  ],
-                  const SizedBox(height: KiteSpacing.s5),
-                  Text(
-                    _kAttributionText,
-                    style: TextStyle(
-                      fontFamily: 'IBMPlexMono',
-                      fontWeight: FontWeight.w400,
-                      fontSize: 9.5,
-                      color: colors.textTertiary,
+                    _ForecastCard(
+                      colors: colors,
+                      forecast: activeForecast,
+                      dayIndex: _dayIndex,
+                      dayLabels: dayLabels,
+                      weatherFailed: weatherFailed,
+                      loading: weatherLoading,
+                      onDayChanged: (int i) => setState(() => _dayIndex = i),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: KiteSpacing.s3),
+                    Consumer(
+                      builder: (BuildContext context, WidgetRef ref, Widget? child) {
+                        final WindAlert? alert =
+                            ref.watch(windAlertForSpotProvider(widget.spotId)).valueOrNull;
+                        return _WindAlertRow(
+                          colors: colors,
+                          active: alert != null,
+                          minKn: alert?.minKn,
+                          onTap: () => showWindAlertSheet(
+                            context,
+                            ref,
+                            spotId: widget.spotId,
+                            spotName: spot.name,
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: KiteSpacing.s4),
+                    _GroupRow(colors: colors, spotId: widget.spotId, spotName: spot.name),
+                    Consumer(
+                      builder: (BuildContext context, WidgetRef ref, Widget? child) {
+                        final List<SpotTodaySession> today =
+                            ref.watch(spotTodaySessionsProvider(widget.spotId)).valueOrNull ?? const [];
+                        if (today.isEmpty) return const SizedBox.shrink();
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const SizedBox(height: KiteSpacing.s6),
+                            MonoLabel(l10n.spotTodayCaption, color: colors.textTertiary, isHeader: true),
+                            const SizedBox(height: KiteSpacing.s3),
+                            for (int i = 0; i < today.length; i++) ...[
+                              if (i > 0) const SizedBox(height: 8),
+                              _SpotSessionRow(colors: colors, session: today[i]),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: KiteSpacing.s6),
+                    _IntelligenceSection(colors: colors, spotId: widget.spotId),
+                    const SizedBox(height: KiteSpacing.s5),
+                    Text(
+                      _kAttributionText,
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexMono',
+                        fontWeight: FontWeight.w400,
+                        fontSize: 9.5,
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -224,7 +321,10 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String eyebrow = spot.isHomeSpot ? 'HOME SPOT' : 'SPOT';
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String eyebrow = spot.isHomeSpot
+        ? l10n.spotHomeCaption
+        : l10n.spotCaption;
     final List<String> captionParts = [
       spot.cityRegion.toUpperCase(),
       if (spot.flatDescriptor != null) spot.flatDescriptor!,
@@ -244,11 +344,15 @@ class _Header extends StatelessWidget {
                 children: [
                   BackChevron(colors: colors, onTap: () => _goBack(context)),
                   const SizedBox(width: 4),
-                  MonoLabel(eyebrow, color: colors.textTertiary),
+                  MonoLabel(
+                eyebrow,
+                color: colors.textTertiary,
+                uppercase: false,
+              ),
                 ],
               ),
               const SizedBox(height: 6),
-              Text(spot.name, style: KiteText.titleLg(color: colors.textPrimary)),
+              KiteScreenTitle(spot.name, color: colors.textPrimary),
               const SizedBox(height: 6),
               Text(
                 captionParts.join(' · '),
@@ -284,7 +388,7 @@ class _SavedBadge extends StatelessWidget {
           borderRadius: BorderRadius.circular(KiteRadii.r1),
         ),
         child: Text(
-          '★ SAVED',
+          AppLocalizations.of(context).spotSavedCaption,
           style: TextStyle(
             fontFamily: 'IBMPlexMono',
             fontWeight: FontWeight.w600,
@@ -304,22 +408,48 @@ class _SavedBadge extends StatelessWidget {
 /// request failed — renders the honest "—" placeholder (T11 contract: never
 /// a fabricated wind number).
 class _NowHeroCard extends StatelessWidget {
-  const _NowHeroCard({required this.colors, required this.wind});
+  const _NowHeroCard({
+    required this.colors,
+    required this.wind,
+    required this.loading,
+    this.weatherFailed = false,
+    this.staleMinutes,
+  });
 
   final KiteColors colors;
   final WindNow? wind;
 
+  /// Fetch meteo in corso (N71) — controllato prima di [weatherFailed]:
+  /// mentre la richiesta è in volo non c'è ancora né un dato né un errore.
+  final bool loading;
+
+  /// La fetch è fallita (non "non c'è meteo per questo spot"): la caption lo
+  /// dice e indirizza al pull-to-refresh invece di lasciar credere che lo
+  /// spot non abbia previsioni (A10).
+  final bool weatherFailed;
+
+  /// Età del dato quando arriva dalla cache del server (A79): dichiararla è
+  /// l'unico modo onesto di mostrarlo.
+  final int? staleMinutes;
+
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final WindNow? w = wind;
-    final String caption = w == null
-        ? _kNoWeatherCaption
-        : [
-            'GUST ${w.gustKt}',
+    final int? stale = staleMinutes;
+    final String caption = w != null
+        ? [
+            l10n.spotWindDetailCaption(w.gustKt),
             if (w.dirDeg != null) '${w.dirLabel} ${w.dirDeg}°' else w.dirLabel,
             if (w.tempC != null) '${w.tempC}°C',
-            if (w.tideM != null) '${w.tideM} M TIDE',
-          ].join(' · ');
+            if (w.tideM != null) l10n.spotTideCaption('${w.tideM}'),
+            if (stale != null) l10n.staleWeatherCaption(stale),
+          ].join(' · ')
+        : (loading
+              ? l10n.homeWeatherLoading
+              : (weatherFailed
+                    ? l10n.spotWeatherError
+                    : l10n.homeWeatherUnavailable));
 
     return KiteCard(
       colors: colors,
@@ -333,7 +463,11 @@ class _NowHeroCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                MonoLabel('Now', color: colors.signal),
+                MonoLabel(
+                  l10n.spotForecastNowCaption,
+                  color: colors.signal,
+                  uppercase: false,
+                ),
                 const SizedBox(height: 11),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -376,14 +510,34 @@ class _NowHeroCard extends StatelessWidget {
                     color: colors.textMuted,
                   ),
                 ),
+                const SizedBox(height: 6),
+                // Il numero è l'ora corrente del modello Open-Meteo, non una
+                // stazione: dirlo dove si legge il numero (N183).
+                Text(
+                  l10n.spotForecastProvenance,
+                  style: TextStyle(
+                    fontFamily: 'IBMPlexMono',
+                    fontWeight: FontWeight.w400,
+                    fontSize: 9,
+                    color: colors.textTertiary,
+                  ),
+                ),
               ],
             ),
           ),
-          WindRose(
-            colors: colors,
-            directionDegrees: w?.dirDeg?.toDouble() ?? (w != null ? (_kCompass[w.dirLabel] ?? 0) : 0),
-            size: 58,
-          ),
+          if (w != null)
+            WindRose(
+              colors: colors,
+              directionDegrees: w.dirDeg?.toDouble() ?? (_kCompass[w.dirLabel] ?? 0),
+              size: 58,
+              // N272 — la rosa è disegnata solo con un dato vento reale.
+              semanticsLabel: l10n.windRoseSummary(
+                dirLabel: w.dirLabel,
+                dirDeg: w.dirDeg,
+              ),
+            )
+          else
+            const SizedBox(width: 58, height: 58),
         ],
       ),
     );
@@ -397,16 +551,30 @@ class _ForecastCard extends StatelessWidget {
     required this.colors,
     required this.forecast,
     required this.dayIndex,
+    required this.dayLabels,
     required this.onDayChanged,
+    required this.loading,
+    this.weatherFailed = false,
   });
 
   final KiteColors colors;
   final List<HourlyForecast> forecast;
   final int dayIndex;
+
+  /// TODAY/TOMORROW/il vero giorno della settimana di +2 (A24) — da
+  /// `dayTabLabels`, mai fisso.
+  final List<String> dayLabels;
   final ValueChanged<int> onDayChanged;
+
+  /// Vedi [_NowHeroCard.loading].
+  final bool loading;
+
+  /// Vedi [_NowHeroCard.weatherFailed].
+  final bool weatherFailed;
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final int maxKt = forecast.map((h) => h.windKt).fold(0, (a, b) => a > b ? a : b);
     final List<double> normalized = [
       for (final h in forecast) maxKt == 0 ? 0.0 : h.windKt / maxKt,
@@ -426,7 +594,18 @@ class _ForecastCard extends StatelessWidget {
     // window itself is still real: `ForecastBars`' own optional pill under
     // the bars carries the identical `BEST WINDOW HH–HH` wording
     // `home_screen.dart`'s hero uses for the same computed window.
-    final BestWindowResult? best = bestWindow(forecast);
+    //
+    // Unica fonte della finestra: il flag `isBestWindow` che
+    // `WeatherRepository._toForecast` ha già calcolato conoscendo l'ora
+    // *allo spot* (audit 45). Ricalcolarla qui con `bestWindow(forecast)`
+    // ignorava "adesso" e faceva divergere pill e barre.
+    final List<int> bestOrdered = bestIdx.toList()..sort();
+    final String? bestLabel = bestOrdered.isEmpty
+        ? null
+        : l10n.homeBestWindowCaption(
+            forecast[bestOrdered.first].hourLabel,
+            forecast[bestOrdered.last].hourLabel,
+          );
 
     return Container(
       padding: const EdgeInsets.all(KiteSpacing.s4),
@@ -438,11 +617,15 @@ class _ForecastCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MonoLabel('${_kDayTabLabels[dayIndex]} · KT', color: colors.textTertiary),
+          MonoLabel(
+            l10n.spotDayKtCaption(dayLabels[dayIndex]),
+            color: colors.textTertiary,
+            uppercase: false,
+          ),
           const SizedBox(height: 12),
           KiteSegmentedControl(
             colors: colors,
-            labels: _kDayTabLabels,
+            labels: dayLabels,
             selectedIndex: dayIndex,
             onChanged: onDayChanged,
           ),
@@ -450,7 +633,14 @@ class _ForecastCard extends StatelessWidget {
           if (forecast.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(_kNoWeatherCaption, style: KiteText.note(color: colors.textTertiary)),
+              child: Text(
+                loading
+                    ? l10n.homeWeatherLoading
+                    : (weatherFailed
+                          ? l10n.spotWeatherError
+                          : l10n.homeWeatherUnavailable),
+                style: KiteText.note(color: colors.textTertiary),
+              ),
             )
           else
             ForecastBars(
@@ -458,8 +648,9 @@ class _ForecastCard extends StatelessWidget {
               values: normalized,
               bestWindow: bestIdx,
               hourLabels: hourLabels,
-              bestWindowLabel: best?.label,
+              bestWindowLabel: bestLabel,
               height: 76,
+              semanticsLabel: l10n.hourlyWindSummary(forecast),
             ),
         ],
       ),
@@ -479,6 +670,9 @@ class _ForecastCard extends StatelessWidget {
 // (`SizedBox.shrink`) when [spotGroupRepositoryProvider] is `null`
 // (offline/not configured) — same "offline hides the mutation-only
 // section" convention every other real provider in this codebase follows.
+// When the group *read* fails (A27) the card is replaced by an error line
+// with a RETRY button: the member count is unknown, so nothing is invented,
+// but the join/leave action stays reachable after a transient failure.
 
 class _GroupRow extends ConsumerStatefulWidget {
   const _GroupRow({required this.colors, required this.spotId, required this.spotName});
@@ -512,37 +706,96 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
   }
 
   Future<void> _handleJoin() async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     if (_busy) return;
     final bool signedIn = await ensureSignedIn(context, ref);
     if (!signedIn || !mounted) return;
     setState(() => _busy = true);
     try {
       await joinSpotGroupAction(ref, widget.spotId);
-    } catch (_) {
-      if (mounted) _toast('Impossibile unirsi al gruppo. Riprova.');
+    } catch (e, st) {
+      KiteLog.w('spot_group', 'join gruppo fallito', error: e, stackTrace: st);
+      if (mounted) _toast(l10n.spotJoinFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _handleLeave(String groupId) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     if (_busy) return;
     setState(() => _busy = true);
     try {
       await leaveSpotGroupAction(ref, widget.spotId, groupId: groupId);
-    } catch (_) {
-      if (mounted) _toast('Impossibile lasciare il gruppo. Riprova.');
+    } catch (e, st) {
+      KiteLog.w('spot_group', 'leave gruppo fallito', error: e, stackTrace: st);
+      if (mounted) _toast(l10n.spotLeaveFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Stato di errore della card gruppo: nessun conteggio inventato, ma
+  /// nemmeno un buco muto — il RIPROVA rilegge `spotGroupProvider` (la
+  /// family è `autoDispose` e il repository non ha cache, quindi
+  /// `invalidate` basta a rifare la query).
+  Widget _errorCard(KiteColors colors, AppLocalizations l10n) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              l10n.spotGroupLoadError,
+              style: KiteText.note(color: colors.textTertiary),
+            ),
+          ),
+          const SizedBox(width: 10),
+          TextButton(
+            onPressed: () => ref.invalidate(spotGroupProvider(widget.spotId)),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              foregroundColor: colors.textPrimary,
+            ),
+            child: Text(l10n.commonRetryCaption),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     if (ref.watch(spotGroupRepositoryProvider) == null) return const SizedBox.shrink();
     final KiteColors colors = widget.colors;
-    final SpotGroupInfo? group = ref.watch(spotGroupProvider(widget.spotId)).valueOrNull;
-    final int memberCount = group?.memberCount ?? 0;
+    final AsyncValue<SpotGroupInfo?> groupAsync = ref.watch(spotGroupProvider(widget.spotId));
+    // A27: se la lettura è fallita non sappiamo quanti membri ci siano — al
+    // posto di "0 MEMBRI / JOIN" (numero inventato) va una riga di errore
+    // con RIPROVA. Fix round 1: prima la card spariva del tutto e con essa
+    // l'unica via per unirsi al gruppo, finché l'utente non usciva e
+    // rientrava nella schermata.
+    if (groupAsync.hasError) {
+      KiteLog.w(
+        'spot_group',
+        'gruppo dello spot ${widget.spotId} non leggibile',
+        error: groupAsync.error,
+        stackTrace: groupAsync.stackTrace,
+      );
+      return _errorCard(colors, AppLocalizations.of(context));
+    }
+    final SpotGroupInfo? group = groupAsync.valueOrNull;
+    // `0 MEMBRI` era la stessa cosa per "gruppo vuoto" e "sto ancora
+    // caricando" (audit 9). Finché il conteggio non è noto si mostra `—` e
+    // non si offre l'azione; se la lettura è fallita la card non c'è più.
+    final bool countKnown = groupAsync.hasValue;
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String memberLabel = countKnown
+        ? l10n.spotMembers(group?.memberCount ?? 0)
+        : l10n.spotMembersUnknown;
     final bool isMember = group?.isMember ?? false;
 
     return Container(
@@ -570,7 +823,7 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '$memberCount MEMBRI',
+                  memberLabel,
                   style: TextStyle(
                     fontFamily: 'IBMPlexMono',
                     fontWeight: FontWeight.w400,
@@ -585,7 +838,10 @@ class _GroupRowState extends ConsumerState<_GroupRow> {
           _GroupActionButton(
             colors: colors,
             isMember: isMember,
-            busy: _busy,
+            // Il conteggio non ancora noto blocca l'azione tanto quanto una
+            // mutazione già in corso — join/leave su una card che non sa
+            // ancora se il gruppo esiste sarebbe una scommessa (audit 9).
+            busy: !countKnown || _busy,
             onTap: isMember
                 ? (group == null ? null : () => _handleLeave(group.groupId))
                 : _handleJoin,
@@ -611,10 +867,18 @@ class _GroupActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String label = isMember ? 'LEAVE' : 'JOIN';
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String label = isMember
+        ? l10n.spotLeaveCaption
+        : l10n.spotJoinCaption;
     return Semantics(
       button: true,
       label: label,
+      onTap: busy ? null : onTap,
+      // N281 — senza escludere il figlio la label del nodo e il testo
+      // disegnato si leggono in fila; escludendolo l'azione del figlio
+      // sparirebbe, quindi va ridichiarata qui.
+      excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: busy ? null : onTap,
@@ -642,61 +906,22 @@ class _GroupActionButton extends StatelessWidget {
   }
 }
 
-// ── Section header ("TODAY AT THIS SPOT" + "ALL ›") ─────────────────────────
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.colors, required this.title, required this.onTap});
-
-  final KiteColors colors;
-  final String title;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        MonoLabel(title, color: colors.textTertiary),
-        Semantics(
-          button: true,
-          label: 'All sessions',
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  'ALL ›',
-                  style: TextStyle(
-                    fontFamily: 'IBMPlexMono',
-                    fontWeight: FontWeight.w400,
-                    fontSize: 9.5,
-                    color: colors.textTertiary,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 // ── Mini session row ─────────────────────────────────────────────────────
 
 class _SpotSessionRow extends StatelessWidget {
   const _SpotSessionRow({required this.colors, required this.session});
 
   final KiteColors colors;
-  final FeedPost session;
+  final SpotTodaySession session;
 
   @override
   Widget build(BuildContext context) {
-    final String metaCaption = '${session.sport.name.toUpperCase()} · ${session.foilTimeLabel ?? '—'} FOIL';
-    final String valueStr = session.heightM?.toStringAsFixed(2) ?? '—';
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String metaCaption = l10n.spotSessionMetaCaption(
+      session.sport.label(l10n),
+      session.foilTimeLabel ?? '—',
+    );
+    final String valueStr = session.maxJumpM?.toStringAsFixed(2) ?? '—';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
@@ -719,7 +944,9 @@ class _SpotSessionRow extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  session.authorName,
+                  session.riderName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: 'Archivo',
                     fontWeight: FontWeight.w600,
@@ -750,6 +977,283 @@ class _SpotSessionRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ── Intelligence dello spot (premium — RPC `spot_stats`) ────────────────
+
+class _IntelligenceSection extends ConsumerWidget {
+  const _IntelligenceSection({required this.colors, required this.spotId});
+
+  final KiteColors colors;
+  final String spotId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+
+    // L'entitlement si legge PRIMA di `spotStatsProvider`: senza premium la
+    // RPC non va nemmeno chiamata, altrimenti il payload venduto con
+    // l'abbonamento arriverebbe comunque sul device di ogni utente gratis e
+    // basterebbe un proxy per leggerlo. Il gate vero resta a DB
+    // (`20260912090000_spot_stats_premium_gate.sql`): questo qui evita la
+    // chiamata inutile, non è la difesa.
+    final bool premium = ref.watch(premiumEntitlementProvider).valueOrNull ?? false;
+    if (!premium) {
+      return _IntelligenceUpsell(colors: colors, onTap: () => context.push(KiteRoutes.paywall));
+    }
+
+    final SpotStats? stats = ref.watch(spotStatsProvider(spotId)).valueOrNull;
+    // Offline o RPC fallita: niente sezione (non c'è nulla di onesto da
+    // dire e non è un errore che riguardi l'utente).
+    if (stats == null) return const SizedBox.shrink();
+    if (stats.suppressed) {
+      return _IntelligenceCard(
+        colors: colors,
+        child: Text(
+          l10n.spotIntelligenceSuppressed,
+          style: KiteText.note(color: colors.textTertiary),
+        ),
+      );
+    }
+
+    final String? window = stats.bestWindowLabel;
+    // Il mese arriva dal server come numero: il nome lo scrive il locale
+    // dell'app, non una tabella italiana nel repository (N29/A47).
+    final int? bestMonth = stats.bestMonth;
+    final String? month = bestMonth == null
+        ? null
+        : KiteFormat.monthName(Localizations.localeOf(context), bestMonth);
+    final int? riders = stats.ridersCount;
+    final int? sessions = stats.sessionsCount;
+    final int? last30 = stats.sessions30d;
+    return _IntelligenceCard(
+      colors: colors,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MonoLabel(l10n.spotIntelligenceWhenCaption, color: colors.textTertiary, isHeader: true),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _IntelligenceValue(
+                  colors: colors,
+                  value: window ?? '—',
+                  label: l10n.spotIntelligenceBestWindowLabel,
+                ),
+              ),
+              const SizedBox(width: KiteSpacing.s2),
+              Expanded(
+                child: _IntelligenceValue(
+                  colors: colors,
+                  value: month ?? '—',
+                  label: l10n.spotIntelligenceBestMonthLabel,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          MonoLabel(l10n.spotIntelligenceRecordsCaption, color: colors.textTertiary, isHeader: true),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _IntelligenceValue(
+                  colors: colors,
+                  value: stats.recordJumpM?.toStringAsFixed(2) ?? '—',
+                  label: l10n.spotIntelligenceRecordJumpLabel,
+                ),
+              ),
+              const SizedBox(width: KiteSpacing.s2),
+              Expanded(
+                child: _IntelligenceValue(
+                  colors: colors,
+                  value: stats.recordSpeedKn?.toStringAsFixed(1) ?? '—',
+                  label: l10n.spotIntelligenceRecordSpeedLabel,
+                ),
+              ),
+            ],
+          ),
+          // Il riepilogo esiste solo se i tre conteggi ci sono davvero: `?? 0`
+          // scriverebbe "0 rider" sotto numeri che invece esistono.
+          if (riders != null && sessions != null && last30 != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              l10n.spotIntelligenceSummary(riders, sessions, last30),
+              style: KiteText.note(color: colors.textTertiary),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _IntelligenceCard extends StatelessWidget {
+  const _IntelligenceCard({required this.colors, required this.child});
+
+  final KiteColors colors;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(KiteRadii.r3),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _IntelligenceValue extends StatelessWidget {
+  const _IntelligenceValue({required this.colors, required this.value, required this.label});
+
+  final KiteColors colors;
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontFamily: 'IBMPlexMono',
+            fontWeight: FontWeight.w600,
+            fontSize: 15,
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(label, style: KiteText.note(color: colors.textTertiary)),
+      ],
+    );
+  }
+}
+
+class _IntelligenceUpsell extends StatelessWidget {
+  const _IntelligenceUpsell({required this.colors, required this.onTap});
+
+  final KiteColors colors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return Semantics(
+      button: true,
+      label: l10n.spotIntelligenceUpsellTitle,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.coach.withValues(alpha: 0.4)),
+            borderRadius: BorderRadius.circular(KiteRadii.r2),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              MonoLabel(l10n.spotProLabel, color: colors.coach),
+              const SizedBox(height: 10),
+              Text(
+                l10n.spotIntelligenceUpsellTitle,
+                style: TextStyle(
+                  fontFamily: 'Archivo',
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.spotIntelligenceUpsellBody,
+                style: TextStyle(
+                  fontFamily: 'Archivo',
+                  fontWeight: FontWeight.w400,
+                  fontSize: 11.5,
+                  height: 1.5,
+                  color: colors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Riga d'accesso all'alert vento: dice lo stato reale (attivo a N kt o
+/// spento), mai un interruttore che non comanda nulla.
+class _WindAlertRow extends StatelessWidget {
+  const _WindAlertRow({
+    required this.colors,
+    required this.active,
+    required this.minKn,
+    required this.onTap,
+  });
+
+  final KiteColors colors;
+  final bool active;
+  final int? minKn;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    // `active` implica una soglia: `minKn` arriva da `WindAlert.minKn`, che
+    // non è nullable. Il controllo serve solo al type system.
+    final int? knots = minKn;
+    final String trailing = active && knots != null
+        ? l10n.windAlertOnCaption(knots)
+        : l10n.windAlertOffCaption;
+    return Semantics(
+      button: true,
+      label: l10n.windAlertRowLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.hairline),
+            borderRadius: BorderRadius.circular(KiteRadii.r2),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l10n.windAlertRowLabel,
+                  style: TextStyle(
+                    fontFamily: 'Archivo',
+                    fontWeight: FontWeight.w500,
+                    fontSize: 13,
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+              // `uppercase: false`: la forma caption la porta già l'ARB (E7).
+              MonoLabel(
+                trailing,
+                color: active ? colors.signal : colors.textTertiary,
+                uppercase: false,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

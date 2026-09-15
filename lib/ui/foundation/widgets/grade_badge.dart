@@ -23,7 +23,20 @@ class GradeBadge extends StatelessWidget {
       JumpGrade.b => (Colors.transparent, colors.textSecondary),
       // Never `colors.signal` — grade C must never read as the PB/jump
       // amber signal (ui-spec §2's explicit rule).
-      JumpGrade.c => (colors.alert.withValues(alpha: 0.16), colors.alert),
+      //
+      // Solid fill, not a tint (fix round 1 — N292/A94 review): this badge
+      // is only ever drawn on `bgRaised` (session_detail_screen's "all
+      // jumps" sheet) or `bgImmersive` (jump_replay_screen, forced dark
+      // theme). A translucent `alert` wash blended over either of those
+      // surfaces cannot reach 4.5:1 for the 9px "C" label in the light
+      // theme — light `alert` (`#C4362F`) measures only ~4.0:1 against
+      // light `bgRaised` (`#D9E1E3`) even at 0% tint, so no alpha fixes it.
+      // An opaque `alert` fill sidesteps the underlying surface entirely:
+      // [colors.onSignal] already carries exactly the ink this needs (dark
+      // `bgInk`/light white — the same "readable text on a saturated fill"
+      // contract `onSignal` documents for [signal]), giving 6.36:1 (dark)
+      // and 5.36:1 (light) against `alert`, regardless of what's behind it.
+      JumpGrade.c => (colors.alert, colors.onSignal),
     };
     return Container(
       width: 18,

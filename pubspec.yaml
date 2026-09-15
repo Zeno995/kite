@@ -20,6 +20,7 @@ version: 1.0.0+3
 
 environment:
   sdk: ^3.11.5
+  flutter: ">=3.41.7 <3.42.0"
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -30,24 +31,58 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # E7.1: delegate Material/Widgets/Cupertino per le locale supportate (it/en)
+  # e dati di locale per intl (DateFormat/NumberFormat).
+  flutter_localizations:
+    sdk: flutter
+  # flutter_localizations pinna intl 0.20.2 (su pub.dev l'ultima è 0.20.3, ma
+  # il pin del SDK vince): dichiarata perché la importiamo direttamente.
+  intl: ^0.20.2
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   flutter_riverpod: ^2.6.1
-  drift: ^2.34.3
+  # drift/drift_dev alle versioni del brief E1.1. Erano non installabili su
+  # questo SDK; le sblocca il blocco `dependency_overrides: meta` più sotto.
+  # Il vincolo: drift_dev >= 2.34.1 vuole analyzer >= 13 -> meta >= 1.18,
+  # mentre il Flutter SDK pinna meta 1.17.0. Senza override l'unico drift_dev
+  # installabile è 2.34.0, che non compila contro drift >= 2.34.1
+  # (`verifier_common` cerca `allSchemaEntities` su `GeneratedDatabase`,
+  # rimosso in drift3_preview): si perderebbero `drift_dev schema
+  # dump/generate` e SchemaVerifier, cioè N8 resterebbe aperto per sempre.
+  drift: ^2.34.4
   path_provider: ^2.1.6
   uuid: ^4.6.0
   drift_flutter: ^0.3.1
   flutter_svg: ^2.3.0
-  go_router: ^17.3.0
+  go_router: ^17.5.0
   shared_preferences: ^2.5.5
-  supabase_flutter: ^2.16.0
+  supabase_flutter: ^2.17.2
   http: ^1.6.0
   sign_in_with_apple: ^8.1.0
+  # Google Sign-In (spec §4.3, N46). 7.x passa da Credential Manager su
+  # Android: nessuna activity o intent-filter da dichiarare nel manifest.
+  google_sign_in: ^7.2.0
   crypto: ^3.0.7
   image_picker: ^1.2.3
-  image: ^4.9.1
+  image: ^4.9.2
+  # IAP nativi StoreKit 2 (decisione founder: nessun intermediario tipo
+  # RevenueCat). in_app_purchase 3.3.0 endorsa in_app_purchase_storekit
+  # 0.4.12, che usa StoreKit 2 di default: `PurchaseDetails.
+  # verificationData.serverVerificationData` è il JWS della transazione,
+  # che verifichiamo noi lato Supabase (E10.12).
+  in_app_purchase: ^3.3.0
+  # A76/N63 — unico link esterno dell'app (privacy/termini/supporto).
+  # Da E10.10 serve anche ai link Termini/Privacy del paywall (requisito
+  # App Review 3.1.2).
+  url_launcher: ^6.3.2
+  share_plus: ^13.3.0
+  sentry_flutter: ^9.29.0
+  flutter_secure_storage: ^11.0.0
+  # Versione/build reali per il footer profilo (N173) — mai una costante
+  # scritta a mano.
+  package_info_plus: ^10.2.1
 
 dev_dependencies:
   flutter_test:
@@ -59,9 +94,30 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
-  drift_dev: ^2.34.0
+  drift_dev: ^2.34.6
   build_runner: ^2.15.1
-  sqlite3: ^3.5.0
+  sqlite3: ^3.5.2
+  # Timer virtuali per i test che verificano scadenze (keepAlive dei provider
+  # autoDispose): già nell'albero come transitiva di flutter_test, dichiarata
+  # qui perché la importiamo direttamente.
+  fake_async: ^1.3.3
+  # Seam ufficiale del plugin federato Sign in with Apple: i test del
+  # LoginSheet sostituiscono `SignInWithApplePlatform.instance` con un fake
+  # (via `MockPlatformInterfaceMixin`) per tenere la credenziale Apple "in
+  # volo". Entrambe sono già nell'albero come transitive di
+  # `sign_in_with_apple`, dichiarate qui perché le importiamo direttamente
+  # (`depend_on_referenced_packages`).
+  plugin_platform_interface: ^2.1.8
+  sign_in_with_apple_platform_interface: ^2.0.0
+
+# Il Flutter SDK pinna `meta 1.17.0`, ma `meta` è un pacchetto di sole
+# annotazioni: l'override a >= 1.18.3 serve solo a far risolvere analyzer 13
+# (drift_dev 2.34.6) e non cambia codice eseguito. Verificato su questo albero:
+# `flutter analyze --fatal-infos` 0 issue, `flutter test` 393/393 verdi e
+# `flutter build apk --release` (AOT, framework compilato contro meta 1.19.0)
+# completo. Da rimuovere quando il Flutter SDK pinnerà meta >= 1.18.
+dependency_overrides:
+  meta: ^1.18.3
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -73,6 +129,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # E7.1: genera `AppLocalizations` dagli ARB di `lib/l10n` (vedi l10n.yaml).
+  generate: true
 
   # To add assets to your application, add an assets section, like this:
   # assets:

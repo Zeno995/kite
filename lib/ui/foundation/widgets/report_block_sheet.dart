@@ -10,22 +10,26 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/kite_log.dart';
 import '../../../data/community/profile_repository.dart' show reportAction;
+import '../../../l10n/app_localizations.dart';
 import '../tokens.dart';
 import '../typography.dart';
 import 'kite_context.dart';
 import 'login_sheet.dart';
 import 'mono_label.dart';
 
-const List<(String, String)> _kReportReasons = [
-  ('spam', 'Spam'),
-  ('abuse', 'Comportamento offensivo'),
-  ('fake_data', 'Dati falsi'),
-  ('other', 'Altro'),
-];
+/// Motivi ammessi dal server (`_kValidReasons` in `profile_repository.dart`):
+/// valori wire, non copy. La label esce dall'ARB (E7.5).
+const List<String> _kReportReasons = ['spam', 'abuse', 'fake_data', 'other'];
 
-const String _kReportErrorText = 'Segnalazione non riuscita. Riprova.';
-const String _kBlockErrorText = 'Blocco non riuscito. Riprova.';
+String _reasonLabel(AppLocalizations l10n, String reason) => switch (reason) {
+  'spam' => l10n.reportReasonSpam,
+  'abuse' => l10n.reportReasonAbuse,
+  'fake_data' => l10n.reportReasonFakeData,
+  'other' => l10n.reportReasonOther,
+  _ => reason,
+};
 
 /// Opens the "⋯" sheet for [targetKind] (`'session'`/`'comment'`)
 /// [targetId] authored by [targetUserId]. [onBlock] performs the block
@@ -99,6 +103,7 @@ class _ReportBlockSheetState extends ConsumerState<ReportBlockSheet> {
   }
 
   Future<void> _submitReport(String reason) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     if (_busy) return;
     final bool signedIn = await ensureSignedIn(context, ref);
     if (!signedIn || !mounted) return;
@@ -106,21 +111,23 @@ class _ReportBlockSheetState extends ConsumerState<ReportBlockSheet> {
     try {
       await reportAction(ref, targetKind: widget.targetKind, targetId: widget.targetId, reason: reason);
       if (mounted) Navigator.of(context).pop();
-      _toast('Segnalazione inviata.');
-    } catch (_) {
+      _toast(l10n.reportSent);
+    } catch (e, st) {
       // Fix round 1, Important 3 — no silent failure: a network/RLS error
       // here used to leave the sheet just... sitting there with no
       // feedback, same class of bug as the other unguarded mutations this
       // round fixes (`login_sheet.dart`'s `_showRetry` is the established
       // pattern this mirrors, minus the retry action — resubmitting is just
       // tapping the same reason chip again).
-      if (mounted) _toast(_kReportErrorText);
+      KiteLog.w('report', 'invio segnalazione fallito', error: e, stackTrace: st);
+      if (mounted) _toast(l10n.reportFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _confirmBlock() async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     if (_busy) return;
     final bool signedIn = await ensureSignedIn(context, ref);
     if (!signedIn || !mounted) return;
@@ -129,19 +136,19 @@ class _ReportBlockSheetState extends ConsumerState<ReportBlockSheet> {
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
         backgroundColor: colors.bgRaised,
-        title: Text('Blocca utente', style: KiteText.titleSm(color: colors.textPrimary)),
+        title: Text(l10n.blockUserTitle, style: KiteText.titleSm(color: colors.textPrimary)),
         content: Text(
-          'Non vedrai più i suoi contenuti. Puoi sbloccarlo in seguito dalle impostazioni.',
+          l10n.blockUserBody,
           style: KiteText.body(color: colors.textSecondary),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text('Annulla', style: KiteText.body(color: colors.textTertiary)),
+            child: Text(l10n.commonCancel, style: KiteText.body(color: colors.textMuted)),
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text('Blocca', style: KiteText.body(color: colors.alert)),
+            child: Text(l10n.commonBlock, style: KiteText.body(color: colors.alert)),
           ),
         ],
       ),
@@ -151,11 +158,12 @@ class _ReportBlockSheetState extends ConsumerState<ReportBlockSheet> {
     try {
       await widget.onBlock();
       if (mounted) Navigator.of(context).pop();
-      _toast('Utente bloccato.');
-    } catch (_) {
+      _toast(l10n.userBlocked);
+    } catch (e, st) {
       // Fix round 1, Important 3 — same reasoning as `_submitReport`'s
       // identical catch.
-      if (mounted) _toast(_kBlockErrorText);
+      KiteLog.w('block', 'blocco utente fallito', error: e, stackTrace: st);
+      if (mounted) _toast(l10n.blockFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -163,6 +171,7 @@ class _ReportBlockSheetState extends ConsumerState<ReportBlockSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     return SafeArea(
       child: Padding(
@@ -177,27 +186,35 @@ class _ReportBlockSheetState extends ConsumerState<ReportBlockSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: _mode == _Mode.menu
               ? [
-                  MonoLabel('Azioni', color: colors.textTertiary),
+                  MonoLabel(
+                    l10n.reportBlockActionsCaption,
+                    color: colors.textMuted,
+                    uppercase: false,
+                  ),
                   const SizedBox(height: KiteSpacing.s3),
                   _SheetRow(
                     colors: colors,
-                    label: 'Segnala',
+                    label: l10n.reportUser,
                     onTap: () => setState(() => _mode = _Mode.reasons),
                   ),
                   _SheetRow(
                     colors: colors,
-                    label: 'Blocca utente',
+                    label: l10n.blockUserTitle,
                     destructive: true,
                     onTap: _busy ? null : _confirmBlock,
                   ),
                 ]
               : [
-                  MonoLabel('Motivo della segnalazione', color: colors.textTertiary),
+                  MonoLabel(
+                    l10n.reportReasonCaption,
+                    color: colors.textMuted,
+                    uppercase: false,
+                  ),
                   const SizedBox(height: KiteSpacing.s3),
-                  for (final (String reason, String label) in _kReportReasons)
+                  for (final String reason in _kReportReasons)
                     _SheetRow(
                       colors: colors,
-                      label: label,
+                      label: _reasonLabel(l10n, reason),
                       onTap: _busy ? null : () => _submitReport(reason),
                     ),
                 ],

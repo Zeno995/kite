@@ -145,6 +145,8 @@ class MetricTile extends StatelessWidget {
             ),
         ],
       ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
     );
   }
 
@@ -155,7 +157,7 @@ class MetricTile extends StatelessWidget {
       children: [
         Text(value, style: KiteText.metricMd(color: colors.textPrimary)),
         const SizedBox(height: 5),
-        MonoLabel(label, color: colors.textTertiary),
+        MonoLabel(label, color: colors.textTertiary, uppercase: false),
       ],
     );
   }
@@ -165,14 +167,25 @@ class MetricTile extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.end,
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildValueWithUnit(),
-            const SizedBox(height: 5),
-            MonoLabel(label, color: colors.textTertiary),
-          ],
+        // Il tile è largo metà griglia: a 375pt (o con Dynamic Type) valore
+        // e label devono stringersi accanto alla delta chip invece di
+        // spingere la Row fuori dal riquadro.
+        Flexible(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildValueWithUnit(),
+              const SizedBox(height: 5),
+              MonoLabel(
+                label,
+                uppercase: false,
+                color: colors.textTertiary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
         ),
         if (deltaValue != null && deltaDirection != null)
           DeltaChip(
@@ -194,10 +207,12 @@ class MetricTile extends StatelessWidget {
           textBaseline: TextBaseline.alphabetic,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            _buildValueWithUnit(),
+            Flexible(child: _buildValueWithUnit()),
             if (fraction != null)
               Text(
                 fraction!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontSize: 9,
@@ -207,19 +222,29 @@ class MetricTile extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(2),
-          child: SizedBox(
-            height: 3,
-            child: LinearProgressIndicator(
-              value: progress ?? 0,
-              backgroundColor: colors.bgRaised,
-              valueColor: AlwaysStoppedAnimation<Color>(colors.measure),
+        // N281 — la barra è una *ridondanza visiva* di numeri che il tile
+        // scrive già come testo: il valore (`_buildValueWithUnit`, '86%'),
+        // la frazione ('12/14') e la caption ('GYBES LANDED') sono tutti
+        // nell'ordine di lettura. Etichettarla (`semanticsLabel: label`)
+        // faceva annunciare due volte la caption e due volte il valore
+        // ('86%' come testo, '86 per cento' come ruolo progressBar), che è
+        // esattamente la doppia lettura N281. Nessun dato resta muto: la
+        // barra esce dall'albero semantico, i suoi numeri no.
+        ExcludeSemantics(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: SizedBox(
+              height: 3,
+              child: LinearProgressIndicator(
+                value: progress ?? 0,
+                backgroundColor: colors.bgRaised,
+                valueColor: AlwaysStoppedAnimation<Color>(colors.measure),
+              ),
             ),
           ),
         ),
         const SizedBox(height: 7),
-        MonoLabel(label, color: colors.textTertiary),
+        MonoLabel(label, color: colors.textTertiary, uppercase: false),
       ],
     );
   }

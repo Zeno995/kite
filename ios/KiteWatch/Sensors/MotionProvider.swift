@@ -1,7 +1,10 @@
 import CoreMotion
 import KiteWatchCore
+import os.log
 
-/// Wrapper sottile su CMMotionManager (deviceMotion 50Hz) + CMAltimeter
+private let motionLog = Logger(subsystem: "com.enzocorsiero.kite.watch", category: "MotionProvider")
+
+/// Wrapper sottile su CMMotionManager (deviceMotion) + CMAltimeter
 /// (relative altitude): nessuna logica oltre al calcolo di vertG e alla
 /// mappatura in MotionSample (contratto Task 6).
 ///
@@ -18,7 +21,10 @@ final class MotionProvider: NSObject, MotionProviding {
   private let motionManager = CMMotionManager()
   private let altimeter = CMAltimeter()
   private var startDate: Date?
-  private var lastAltM: Double = 0
+  /// `nil` finché il barometro non consegna una lettura valida: mai 0 di
+  /// default (N317 — con 0 ogni salto risultava alto 0.00 m).
+  private var lastAltM: Double?
+  private var mode: SamplingMode = .full
 
   /// Ancoraggio fra l'orologio monotono di CoreMotion (`CMDeviceMotion.
   /// timestamp`, secondi dal boot — NON wall-clock, non soggetto a jitter di
@@ -34,23 +40,32 @@ final class MotionProvider: NSObject, MotionProviding {
   private var firstMotionTimestamp: TimeInterval?
   private var firstSampleOffsetMs: Double = 0
 
+  /// Cadenza deviceMotion per modalità (N152): 50 Hz servono a rilevare
+  /// stacco/atterraggio, 10 Hz bastano a tenere viva la sessione da fermo.
+  private static func interval(for mode: SamplingMode) -> TimeInterval {
+    mode == .full ? 0.02 : 0.1
+  }
+
   func start() {
     startDate = Date()
     firstMotionTimestamp = nil
     firstSampleOffsetMs = 0
-    lastAltM = 0
+    lastAltM = nil
 
-    if CMAltimeter.isRelativeAltitudeAvailable() {
-      altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, _ in
-        guard let data else { return }
-        self?.lastAltM = data.relativeAltitude.doubleValue
-      }
+    startAltimeter()
+
+    guard motionManager.isDeviceMotionAvailable else {
+      motionLog.error("deviceMotion non disponibile: nessun salto sarà rilevato")
+      return
     }
-
-    guard motionManager.isDeviceMotionAvailable else { return }
-    motionManager.deviceMotionUpdateInterval = 0.02 // 50Hz
-    motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
-      guard let self, let motion, let startDate = self.startDate else { return }
+    motionManager.deviceMotionUpdateInterval = Self.interval(for: mode)
+    motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, error in
+      guard let self else { return }
+      if let error {
+        motionLog.error("deviceMotion error: \(error.localizedDescription, privacy: .public)")
+        return
+      }
+      guard let motion, let startDate = self.startDate else { return }
 
       if self.firstMotionTimestamp == nil {
         self.firstMotionTimestamp = motion.timestamp
@@ -75,8 +90,45 @@ final class MotionProvider: NSObject, MotionProviding {
     }
   }
 
+  /// N317: l'altimetro richiede "Movimento e fitness". Prima si scartava
+  /// l'errore (`guard let data else { return }`) e `lastAltM` restava 0,
+  /// quindi ogni salto finiva a 0.00 m in PB e classifiche.
+  private func startAltimeter() {
+    guard CMAltimeter.isRelativeAltitudeAvailable() else {
+      motionLog.error("altimetro assente su questo hardware: altezze non misurabili")
+      return
+    }
+    let status = CMAltimeter.authorizationStatus()
+    guard status != .denied, status != .restricted else {
+      motionLog.error("altimetro non autorizzato (status \(status.rawValue, privacy: .public)): altezze non misurabili")
+      return
+    }
+    altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, error in
+      if let error {
+        motionLog.error("altimetro in errore: \(error.localizedDescription, privacy: .public)")
+        self?.lastAltM = nil
+        return
+      }
+      guard let data else { return }
+      self?.lastAltM = data.relativeAltitude.doubleValue
+    }
+  }
+
+  /// N152. L'altimetro NON si ferma in eco: `stopRelativeAltitudeUpdates`
+  /// azzererebbe la baseline relativa (i delta di quota dei due tratti
+  /// diventerebbero incomparabili) a fronte di un consumo trascurabile
+  /// rispetto a IMU e GPS.
+  func setSamplingMode(_ mode: SamplingMode) {
+    guard mode != self.mode else { return }
+    self.mode = mode
+    guard motionManager.isDeviceMotionActive else { return }
+    motionManager.deviceMotionUpdateInterval = Self.interval(for: mode)
+    motionLog.info("cadenza IMU → \(mode == .full ? "50Hz" : "10Hz", privacy: .public)")
+  }
+
   func stop() {
     motionManager.stopDeviceMotionUpdates()
     altimeter.stopRelativeAltitudeUpdates()
+    mode = .full
   }
 }

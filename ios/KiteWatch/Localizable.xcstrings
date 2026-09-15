@@ -1,0 +1,24 @@
+{
+  "sourceLanguage" : "en",
+  "version" : "1.0",
+  "strings" : {
+    "start.title" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Kite" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "Kite" } } } },
+    "start.kite" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Kite" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "Kite" } } } },
+    "start.wing" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Wing" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "Wing" } } } },
+    "start.button" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Start" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "Avvia" } } } },
+    "session.knots" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "knots" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "nodi" } } } },
+    "session.duration" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "time" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "durata" } } } },
+    "session.km" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "km" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "km" } } } },
+    "session.stop" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Stop" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "Stop" } } } },
+    "session.stopConfirm" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "End session" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "Termina sessione" } } } },
+    "session.continue" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Continue" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "Continua" } } } },
+    "summary.title" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Session done" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "Sessione conclusa" } } } },
+    "summary.duration" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Time" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "Durata" } } } },
+    "summary.distance" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Distance" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "Distanza" } } } },
+    "summary.jumps" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Jumps" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "Salti" } } } },
+    "summary.maxJump" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Best jump" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "Salto max" } } } },
+    "summary.estimateNote" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "≈ live estimate · final values on iPhone" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "≈ stima live · valori definitivi sull'iPhone" } } } },
+    "summary.discard" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Discard" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "Scarta" } } } },
+    "summary.done" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Done" } }, "it" : { "stringUnit" : { "state" : "translated", "value" : "Fine" } } } }
+  }
+}

@@ -5,7 +5,8 @@ final class PayloadTests: XCTestCase {
   func makePayload() -> WatchPayload {
     WatchPayload(
       summary: SessionSummary(id: "abc-123", sport: .kite,
-                              startedAt: "2026-08-01T10:30:00.000Z", durationS: 3600),
+                              startedAt: "2026-08-01T10:30:00.000Z", durationS: 3600,
+                              deviceModel: "Apple Watch Ultra 2"),
       track: [TrackPoint(tMs: 0, lat: 43.0, lon: 10.0, speedMs: 8.5, accuracyM: 5.0, baroAltM: 0.0),
               TrackPoint(tMs: 1000, lat: 43.0001, lon: 10.0, speedMs: 9.0)],
       imu: [ImuWindow(tMs: 0, vertPeakG: 1.1, vertRmsG: 0.3, baroAltM: 0.0)],
@@ -21,6 +22,7 @@ final class PayloadTests: XCTestCase {
     XCTAssertEqual(summary["sport"] as? String, "kite")
     XCTAssertEqual(summary["startedAt"] as? String, "2026-08-01T10:30:00.000Z")
     XCTAssertEqual(summary["durationS"] as? Int, 3600)
+    XCTAssertEqual(summary["deviceModel"] as? String, "Apple Watch Ultra 2")
     let track = obj["track"] as! [[String: Any]]
     XCTAssertEqual(track.count, 2)
     XCTAssertEqual(track[0]["tMs"] as? Int, 0)
@@ -44,6 +46,41 @@ final class PayloadTests: XCTestCase {
   func testIso8601MillisFormat() {
     let date = Date(timeIntervalSince1970: 1_785_580_200) // 2026-08-01T10:30:00Z
     XCTAssertEqual(Iso8601Millis.format(date), "2026-08-01T10:30:00.000Z")
+  }
+
+  /// N317: il flag di sessione viaggia nel JSON e un payload scritto prima
+  /// che il campo esistesse si legge come "barometro c'era" — è ciò che era
+  /// vero per ogni watch che li ha prodotti.
+  func testBaroAvailableIsEncodedAndDefaultsToTrueWhenTheKeyIsMissing() throws {
+    let data = try makePayload().jsonData()
+    let obj = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    XCTAssertEqual((obj["summary"] as! [String: Any])["baroAvailable"] as? Bool, true)
+
+    var legacy = obj
+    var summary = legacy["summary"] as! [String: Any]
+    summary.removeValue(forKey: "baroAvailable")
+    legacy["summary"] = summary
+    let legacyData = try JSONSerialization.data(withJSONObject: legacy)
+    let decoded = try JSONDecoder().decode(WatchPayload.self, from: legacyData)
+    XCTAssertTrue(decoded.summary.baroAvailable)
+
+    let denied = SessionSummary(id: "no-baro", sport: .kite,
+                                startedAt: "2026-08-01T10:30:00.000Z", durationS: 10,
+                                baroAvailable: false)
+    let back = try JSONDecoder().decode(SessionSummary.self,
+                                        from: try JSONEncoder().encode(denied))
+    XCTAssertFalse(back.baroAvailable)
+  }
+
+  func testDeviceModelIsOptionalOnDecode() throws {
+    // Payload scritto da una watch app precedente (senza deviceModel):
+    // deve ancora decodificare, deviceModel nil.
+    let json = """
+    {"schemaVersion":1,"summary":{"id":"old-1","sport":"wing","startedAt":"2026-08-01T10:30:00.000Z","durationS":60},
+     "track":[],"imu":[],"jumpsOnDevice":[]}
+    """
+    let back = try JSONDecoder().decode(WatchPayload.self, from: Data(json.utf8))
+    XCTAssertNil(back.summary.deviceModel)
   }
 
   func testWingSportName() throws {

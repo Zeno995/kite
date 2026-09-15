@@ -1,5 +1,17 @@
 -- Smoke test per la migration <ts>_leaderboard.sql.
--- Gira come ruolo "postgres" via `tool/db.sh psql -f tool/sql/smoke_leaderboard.sql`.
+--
+-- ⚠️  SOLO SU UN'ISTANZA USA-E-GETTA (rilievo di review su E8.4). Il seed di
+-- questo file e' COMMITTATO e seguito da un refresh della matview: fra il
+-- refresh di riga 79 e il cleanup finale i due rider finti e lo spot
+-- "Smoke Spot Leaderboard" sono visibili agli utenti veri in Classifica e
+-- nella ricerca spot, senza banner ANTEPRIMA. E' esattamente cio' che il
+-- vincolo di data honesty vieta, quindi la guardia qui sotto rifiuta di
+-- partire su un database con dati reali.
+--   supabase start                # oppure supabase db reset
+--   psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+--        -v ON_ERROR_STOP=1 -v smoke_disposable=yes \
+--        -f tool/sql/smoke_leaderboard.sql
+-- In CI e' il job "db" di E8.9 (migration applicate da zero) a eseguirlo.
 --
 -- Diverso dagli altri smoke (core/social): qui NON si puo' avvolgere tutto
 -- in una singola transazione con rollback finale, perche'
@@ -17,6 +29,53 @@
 -- statement o `raise exception` non catturato.
 
 \set ON_ERROR_STOP on
+
+-- ============================================================
+-- Guardia a tre strati (stessa di tool/sql/smoke_leaderboard_blocks.sql):
+-- opt-in esplicito `-v smoke_disposable=yes`, host non-Supabase-gestito,
+-- database senza dati reali. Il terzo da solo non basterebbe: il progetto
+-- live oggi e' a zero utenti e zero sessioni e passerebbe.
+-- ============================================================
+\if :{?smoke_disposable}
+\else
+  \set smoke_disposable no
+\endif
+
+-- psql non interpola le variabili dentro il dollar-quoting di un DO:
+-- passano di qui, via GUC di sessione.
+select set_config('kite.smoke_optin', :'smoke_disposable', false);
+select set_config('kite.smoke_host', :'HOST', false);
+
+do $$
+declare
+  v_optin text := coalesce(current_setting('kite.smoke_optin', true), '');
+  v_host  text := coalesce(current_setting('kite.smoke_host', true), '');
+  n_users bigint;
+  n_sessions bigint;
+begin
+  if v_optin <> 'yes' then
+    raise exception
+      'smoke_leaderboard: RIFIUTATO — manca l''opt-in. Questo smoke committa rider e spot finti che resterebbero visibili in Classifica e nella ricerca spot: gira solo su un''istanza usa-e-getta, con -v smoke_disposable=yes.';
+  end if;
+
+  if v_host ilike '%.supabase.co' or v_host ilike '%.supabase.com' then
+    raise exception
+      'smoke_leaderboard: RIFIUTATO — host % e'' un progetto Supabase gestito, non un''istanza usa-e-getta.', v_host;
+  end if;
+
+  select count(*) into n_users
+    from auth.users
+   where coalesce(email, '') not like '%@smoke.test';
+  select count(*) into n_sessions
+    from public.sessions
+   where id not like 'smoke-%';
+
+  if n_users > 0 or n_sessions > 0 then
+    raise exception
+      'smoke_leaderboard: RIFIUTATO — il database contiene dati reali (% utenti, % sessioni).',
+      n_users, n_sessions;
+  end if;
+end $$;
 
 -- ============================================================
 -- Cleanup pre-run (idempotente, fuori da ogni transazione esplicita).

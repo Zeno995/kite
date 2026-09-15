@@ -3,10 +3,12 @@
 /// stayed stuck forever even past a fresh sign-in — `main.dart` only kicked
 /// `drainOnce()` on app start/resume, neither of which clears
 /// `SyncService.authPaused`. `data/remote/supabase_providers.dart`'s new
-/// `syncResumeProvider` fixes this by listening on `authUserProvider` (same
-/// "read once via main.dart's post-frame callback" wiring as
+/// `syncResumeProvider` fixes this by listening on `AuthRepository.authEvents`
+/// (same "read once via main.dart's post-frame callback" wiring as
 /// `profile_repository.dart`'s `profileBootstrapProvider`) and resuming +
-/// re-kicking the drain on every sign-in it observes.
+/// re-kicking the drain su ogni evento che porta una sessione valida —
+/// `initialSession` e `tokenRefreshed` compresi, che `authUserProvider`
+/// (`.distinct` per user id) filtrerebbe via (A12).
 ///
 /// This test drives that wiring directly via a bare `ProviderContainer`
 /// (no widget tree needed — `syncResumeProvider` is pure Riverpod/`ref.
@@ -29,6 +31,8 @@ import 'package:kite/data/sync/sync_service.dart';
 import 'package:kite/metrics/metrics_engine.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../fixtures/fake_sync_api.dart';
+import '../fixtures/pump.dart';
 import '../fixtures/synth.dart';
 
 /// Same minimal seam `auth_repository_test.dart`/`login_sheet_test.dart`
@@ -51,6 +55,7 @@ class _FakeAuthClient implements AuthClient {
   Future<AuthResponse> signInWithIdToken({
     required OAuthProvider provider,
     required String idToken,
+    String? accessToken,
     String? nonce,
   }) => throw UnimplementedError('not exercised by this test');
 
@@ -66,45 +71,6 @@ User _user(String id) => User(
 );
 
 Session _session(User user) => Session(accessToken: 'test-access-token', tokenType: 'bearer', user: user);
-
-/// Only `uploadTrack` is exercised (the first step of `_publish`) — every
-/// other member throws if reached, so a wrongly-repeated/duplicated call
-/// path fails loudly instead of silently.
-class _FakeSyncApi implements SyncApi {
-  bool failNextUpload = false;
-  final List<String> uploadTrackCalls = [];
-
-  @override
-  Future<String> uploadTrack(String sessionId, String userId, List<int> gzipBytes) async {
-    uploadTrackCalls.add(sessionId);
-    if (failNextUpload) {
-      failNextUpload = false;
-      throw const SyncAuthException('expired');
-    }
-    return '$userId/$sessionId.json.gz';
-  }
-
-  @override
-  Future<void> upsertSession(RemoteSession s) async {}
-
-  @override
-  Future<void> upsertMetrics(RemoteMetrics m) async {}
-
-  @override
-  Future<void> upsertGear(List<RemoteGear> items) async {}
-
-  @override
-  Future<void> replaceSessionGear(String sessionId, List<String> gearIds) async {}
-
-  @override
-  Future<void> updateSessionMeta({
-    required String sessionId,
-    String? notes,
-    int? feeling,
-    required String visibility,
-    required DateTime clientUpdatedAt,
-  }) async {}
-}
 
 void main() {
   test(
@@ -124,13 +90,13 @@ void main() {
       );
       final String sessionId = synth.payload.summary.id;
 
-      final _FakeSyncApi api = _FakeSyncApi();
+      final FakeSyncApi api = FakeSyncApi();
       final SyncService sync = SyncService(db: db, api: api, currentUserId: () => 'user-1', autoDrain: false);
 
       // Queue the publish, then drain once with the upload set to fail as a
       // 401 — mirrors `sync_service_test.dart`'s own "401 pauses the
       // worker" test.
-      api.failNextUpload = true;
+      api.failNextCall('uploadTrack', const SyncAuthException(SyncErrorCode.unauthorized, 'expired'));
       await sync.publishSession(sessionId, 'public');
       await sync.drainOnce();
       expect(sync.authPaused, isTrue);
@@ -156,9 +122,12 @@ void main() {
       // Fresh sign-in event.
       authClient.emit(AuthState(AuthChangeEvent.signedIn, _session(_user('user-1'))));
       // Let the stream event propagate through `authUserProvider` and the
-      // listener's own `unawaited(sync.drainOnce())` run to completion.
-      await Future<void>.delayed(Duration.zero);
-      await Future<void>.delayed(Duration.zero);
+      // listener's own `unawaited(sync.drainOnce())` run to completion — il
+      // gzip gira in un isolate (A93), quindi non basta cedere due microtask.
+      await waitUntil(
+        () async => (await db.sessionDao.metaById(sessionId))!.syncStatus == 'synced',
+        reason: 'il sign-in non ha fatto ripartire il drain',
+      );
 
       expect(sync.authPaused, isFalse);
       // Drained again — the upload was retried and this time succeeded.
@@ -182,10 +151,10 @@ void main() {
     );
     final String sessionId = synth.payload.summary.id;
 
-    final _FakeSyncApi api = _FakeSyncApi();
+    final FakeSyncApi api = FakeSyncApi();
     final SyncService sync = SyncService(db: db, api: api, currentUserId: () => 'user-1', autoDrain: false);
 
-    api.failNextUpload = true;
+    api.failNextCall('uploadTrack', const SyncAuthException(SyncErrorCode.unauthorized, 'expired'));
     await sync.publishSession(sessionId, 'public');
     await sync.drainOnce();
     expect(sync.authPaused, isTrue);
@@ -209,5 +178,46 @@ void main() {
 
     expect(sync.authPaused, isTrue);
     expect(api.uploadTrackCalls, [sessionId]); // unchanged — no re-drain.
+  });
+
+  test('initialSession + tokenRefreshed dello STESSO utente riattivano il worker (A12)', () async {
+    final KiteDb db = KiteDb(NativeDatabase.memory());
+    addTearDown(db.close);
+    final SynthSession synth = buildKiteSession();
+    final analyzed = analyzeSession(synth.payload);
+    await db.sessionDao.insertFullSession(
+      summary: synth.payload.summary, metrics: analyzed.metrics, cleanedTrack: analyzed.cleanedTrack,
+    );
+    final String sessionId = synth.payload.summary.id;
+
+    final FakeSyncApi api = FakeSyncApi();
+    final SyncService sync = SyncService(db: db, api: api, currentUserId: () => 'user-1', autoDrain: false);
+    final _FakeAuthClient authClient = _FakeAuthClient();
+    addTearDown(authClient.close);
+    final ProviderContainer container = ProviderContainer(overrides: [
+      authRepositoryProvider.overrideWithValue(AuthRepository.withAuthClient(authClient)),
+      syncServiceProvider.overrideWithValue(sync),
+    ]);
+    addTearDown(container.dispose);
+    container.read(syncResumeProvider);
+
+    // Sessione già presente all'avvio.
+    authClient.emit(AuthState(AuthChangeEvent.initialSession, _session(_user('user-1'))));
+    await Future<void>.delayed(Duration.zero);
+
+    // Token scaduto: il drain va in pausa.
+    api.failNextCall('uploadTrack', const SyncAuthException(SyncErrorCode.unauthorized, 'expired'));
+    await sync.publishSession(sessionId, 'public');
+    await sync.drainOnce();
+    expect(sync.authPaused, isTrue);
+
+    // supabase_flutter rinnova il token da solo: stesso user id.
+    authClient.emit(AuthState(AuthChangeEvent.tokenRefreshed, _session(_user('user-1'))));
+    await waitUntil(
+      () async => (await db.sessionDao.metaById(sessionId))!.syncStatus == 'synced',
+      reason: 'il tokenRefreshed non ha fatto ripartire il drain',
+    );
+
+    expect(sync.authPaused, isFalse);
   });
 }

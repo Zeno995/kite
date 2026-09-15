@@ -1,0 +1,5 @@
+// Espone al target watch le stesse FLUTTER_BUILD_NAME/FLUTTER_BUILD_NUMBER
+// che Flutter rigenera a ogni build in Generated.xcconfig, così la watch app
+// resta allineata all'app host. Senza questo include le due variabili non
+// esistono nello scope del target e CURRENT_PROJECT_VERSION resterebbe vuota.
+#include "Generated.xcconfig"

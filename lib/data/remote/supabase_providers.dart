@@ -3,29 +3,85 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../platform/host_platform.dart';
 import '../db.dart';
 import '../providers.dart';
 import '../sync/supabase_sync_api.dart';
 import '../sync/sync_api.dart';
 import '../sync/sync_service.dart';
+import 'apple_auth_config.dart';
 import 'auth_repository.dart';
+import 'google_auth_config.dart';
 import 'supabase_env.dart';
+
+/// Credenziali del backend. Di default quelle compilate nel binario; un
+/// test le sovrascrive per pilotare il ramo "configurato" senza `--dart-
+/// define` (N18).
+final supabaseEnvProvider = Provider<SupabaseEnv>((ref) => SupabaseEnv.fromDefines);
 
 /// Unico punto d'accesso al client Supabase per tutto il codice remoto.
 /// `null` quando [SupabaseEnv.configured] è `false` (nessun define, o
 /// `Supabase.initialize` non ancora avvenuto in `main()`) — in quel caso
 /// ogni feature remota deve trattarlo come modalità offline-only, mai
 /// chiamare `Supabase.instance` direttamente.
-final supabaseClientProvider = Provider<SupabaseClient?>(
-  (ref) => SupabaseEnv.configured ? Supabase.instance.client : null,
-);
+final supabaseClientProvider = Provider<SupabaseClient?>((ref) {
+  final SupabaseEnv env = ref.watch(supabaseEnvProvider);
+  return env.configured ? Supabase.instance.client : null;
+});
 
 /// `null` quando [supabaseClientProvider] è `null` — stesso contratto
 /// offline-first: nessuna feature auth deve costruire un [AuthRepository] a
 /// mano, sempre attraverso questo provider.
 final authRepositoryProvider = Provider<AuthRepository?>((ref) {
   final SupabaseClient? client = ref.watch(supabaseClientProvider);
-  return client == null ? null : AuthRepository(client);
+  if (client == null) return null;
+  final KitePreferences prefs = ref.watch(preferencesProvider);
+  return AuthRepository(
+    client,
+    getAppleCredential: appleCredentialGetterFor(
+      host: ref.watch(hostPlatformProvider),
+      config: ref.watch(appleAuthConfigProvider),
+    ),
+    getGoogleCredential: googleCredentialGetterFor(
+      host: ref.watch(hostPlatformProvider),
+      config: ref.watch(googleAuthConfigProvider),
+    ),
+    onProviderFullName: (String fullName) =>
+        storeProviderDisplayName(prefs, fullName),
+  );
+});
+
+/// Configurazione del flusso web di Sign in with Apple, derivata
+/// dall'ambiente (A92).
+final appleAuthConfigProvider = Provider<AppleAuthConfig>(
+  (ref) => AppleAuthConfig.fromEnv(ref.watch(supabaseEnvProvider)),
+);
+
+/// `true` quando ha senso mostrare il bottone Apple: sempre su iOS, su
+/// Android solo se il Services ID è configurato, mai altrove. La UI legge
+/// questo, non la piattaforma: un bottone che non può funzionare è peggio
+/// di un bottone assente.
+final appleSignInAvailableProvider = Provider<bool>((ref) {
+  final KiteHostPlatform host = ref.watch(hostPlatformProvider);
+  return switch (host) {
+    KiteHostPlatform.ios => true,
+    KiteHostPlatform.android => ref.watch(appleAuthConfigProvider).configured,
+    KiteHostPlatform.other => false,
+  };
+});
+
+/// Client id OAuth di Google, compilati nel binario via `--dart-define`
+/// (N46). Senza define resta vuota, e [googleSignInAvailableProvider] è
+/// `false` ovunque.
+final googleAuthConfigProvider = Provider<GoogleAuthConfig>(
+  (ref) => GoogleAuthConfig.fromDefines,
+);
+
+/// `true` solo dove il flusso può davvero completarsi. Stessa regola del
+/// gemello Apple: nessun bottone che non può funzionare.
+final googleSignInAvailableProvider = Provider<bool>((ref) {
+  final KiteHostPlatform host = ref.watch(hostPlatformProvider);
+  return ref.watch(googleAuthConfigProvider).configuredFor(host);
 });
 
 /// Utente autenticato corrente, `null` se sloggato **o** se il backend non è
@@ -72,22 +128,28 @@ final syncServiceProvider = Provider<SyncService?>((ref) {
   );
 });
 
-/// Fix wave (fase 2 final review, Important 2): a [SyncService] paused by a
-/// 401 (`SyncAuthException` — e.g. an expired/expunged session mid-drain)
-/// previously stayed paused forever even past a fresh sign-in — nothing in
-/// production ever called [SyncService.resumeAfterAuth]. This listens on
-/// [authUserProvider] the same way `profile_repository.dart`'s
-/// `profileBootstrapProvider` does (a plain, non-autoDispose [Provider] read
-/// once via `main.dart`'s post-frame callback so the `ref.listen` below
-/// stays registered for the container's whole lifetime) and fires on
-/// *every* successful sign-in it observes — not only the very first one,
-/// and not only the one triggered from the login sheet — so a worker paused
-/// mid-session resumes and re-drains on the very next login, instead of
-/// sitting at "In coda…" until the app happens to restart.
+/// Eventi auth che portano (o riportano) una sessione valida. `signedIn` è
+/// il login dalla sheet; `initialSession` è la sessione ripristinata
+/// all'avvio; `tokenRefreshed` è il rinnovo automatico di supabase_flutter,
+/// l'evento che riattiva un worker fermato da un 401 senza che l'utente
+/// tocchi nulla (A12).
+const Set<AuthChangeEvent> _kResumeEvents = {
+  AuthChangeEvent.initialSession,
+  AuthChangeEvent.signedIn,
+  AuthChangeEvent.tokenRefreshed,
+};
+
+/// Riattiva il worker su OGNI evento che porta una sessione valida — anche
+/// un `tokenRefreshed` con lo stesso user id, che [authUserProvider]
+/// (`.distinct` per id) filtrerebbe (A12): un [SyncService] messo in pausa
+/// da un 401 restava in pausa per sempre finché non arrivava un login di un
+/// utente *diverso*. Istanziato una volta sola da `main.dart` (`ref.read`
+/// nel post-frame callback) così la sottoscrizione vive quanto il container.
 final syncResumeProvider = Provider<void>((ref) {
-  ref.listen<AsyncValue<User?>>(authUserProvider, (AsyncValue<User?>? previous, AsyncValue<User?> next) {
-    final User? user = next.valueOrNull;
-    if (user == null) return;
+  final AuthRepository? repo = ref.watch(authRepositoryProvider);
+  if (repo == null) return;
+  final StreamSubscription<AuthState> sub = repo.authEvents.listen((AuthState state) {
+    if (state.session == null || !_kResumeEvents.contains(state.event)) return;
     final SyncService? sync = ref.read(syncServiceProvider);
     if (sync == null) return;
     sync.resumeAfterAuth();
@@ -95,5 +157,10 @@ final syncResumeProvider = Provider<void>((ref) {
     // as every other drain trigger (`SyncService._kick`, `main.dart`'s own
     // `_kickSync`) — the outbox drains in the background.
     unawaited(sync.drainOnce());
+    // N141: il primo evento auth dopo l'avvio è anche quello del ripristino
+    // di sessione, quindi questa è l'unica sede necessaria — a DB pieno il
+    // pull inserisce 0 righe e costa una RPC.
+    unawaited(sync.pullOwnSessions());
   });
+  ref.onDispose(sub.cancel);
 });

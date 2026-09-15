@@ -1,0 +1,3 @@
+"NSHealthUpdateUsageDescription" = "Kite saves the sessions recorded on your Apple Watch as workouts in Health, with the heart rate and calories the watch measures during them.";
+"NSLocationWhenInUseUsageDescription" = "Kite uses your location while the app is open to track speed, distance and route during a sport session.";
+"NSMotionUsageDescription" = "Kite uses the barometer and motion sensors to measure jump height and airtime during a session.";

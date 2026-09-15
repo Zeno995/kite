@@ -13,6 +13,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/mono_label.dart';
@@ -145,7 +146,7 @@ class _BackButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: 'Back',
+      message: AppLocalizations.of(context).a11yBack,
       child: SizedBox(
         width: 48,
         height: 48,
@@ -192,7 +193,13 @@ class _SkipButton extends StatelessWidget {
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: KiteSpacing.s3),
-            child: Center(child: MonoLabel('Skip', color: colors.textTertiary)),
+            child: Center(
+              child: MonoLabel(
+                AppLocalizations.of(context).onboardingSkipCaption,
+                color: colors.textTertiary,
+                uppercase: false,
+              ),
+            ),
           ),
         ),
       ),
@@ -224,23 +231,37 @@ class OnboardingSelectableCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(KiteRadii.r3),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: selected ? colors.bgSurface : Colors.transparent,
+    // `MergeSemantics` sta *fuori*: il confine di merge deve essere il nodo
+    // più esterno, altrimenti lo stato annotato qui sotto finisce su un nodo
+    // padre distinto da quello che porta il testo della card, e VoiceOver
+    // annuncia le due cose separatamente.
+    return MergeSemantics(
+      child: Semantics(
+        // N284 — nessuna `label` qui: il contenuto della card (sport, caption
+        // metriche, nome dello spot) è informativo e va letto com'è. Si
+        // aggiunge solo lo stato, che il bordo colorato da solo non comunica.
+        checked: selected,
+        inMutuallyExclusiveGroup: true,
+        container: true,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
             borderRadius: BorderRadius.circular(KiteRadii.r3),
-            border: Border.all(
-              color: selected
-                  ? accentColor.withValues(alpha: 0.5)
-                  : colors.hairline,
+            child: Container(
+              padding: padding,
+              decoration: BoxDecoration(
+                color: selected ? colors.bgSurface : Colors.transparent,
+                borderRadius: BorderRadius.circular(KiteRadii.r3),
+                border: Border.all(
+                  color: selected
+                      ? accentColor.withValues(alpha: 0.5)
+                      : colors.hairline,
+                ),
+              ),
+              child: child,
             ),
           ),
-          child: child,
         ),
       ),
     );
@@ -265,26 +286,30 @@ class OnboardingCheckbox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: selected ? accentColor : null,
-        borderRadius: BorderRadius.circular(3),
-        border: selected ? null : Border.all(color: colors.hairlineStrong),
+    // N284 — decorativo: lo stato lo porta OnboardingSelectableCard, e il
+    // '✓' letterale verrebbe letto "check mark".
+    return ExcludeSemantics(
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? accentColor : null,
+          borderRadius: BorderRadius.circular(3),
+          border: selected ? null : Border.all(color: colors.hairlineStrong),
+        ),
+        child: selected
+            ? Text(
+                '✓',
+                style: TextStyle(
+                  fontFamily: 'IBMPlexMono',
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                  color: colors.bgInk,
+                ),
+              )
+            : null,
       ),
-      child: selected
-          ? Text(
-              '✓',
-              style: TextStyle(
-                fontFamily: 'IBMPlexMono',
-                fontWeight: FontWeight.w600,
-                fontSize: 12,
-                color: colors.bgInk,
-              ),
-            )
-          : null,
     );
   }
 }
@@ -298,12 +323,9 @@ class OnboardingReliabilityNote extends StatelessWidget {
 
   final KiteColors colors;
 
-  static const String text =
-      'Sessions record on-device and sync later. Airplane mode, dead phone, '
-      "no signal — you don't lose a session.";
-
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: KiteSpacing.s4,
@@ -329,7 +351,7 @@ class OnboardingReliabilityNote extends StatelessWidget {
           const SizedBox(width: KiteSpacing.s2 + 3),
           Expanded(
             child: Text(
-              text,
+              l10n.onboardingReliabilityNote,
               style: TextStyle(
                 fontFamily: 'Archivo',
                 fontWeight: FontWeight.w400,

@@ -1,16 +1,28 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/db.dart';
+import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/data/providers.dart';
+import 'package:kite/data/remote/supabase_providers.dart';
+import 'package:kite/data/session_providers.dart';
+import 'package:kite/data/sync/outbox_dao.dart';
+import 'package:kite/data/sync/sync_api.dart';
+import 'package:kite/data/sync/sync_service.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/session_metrics.dart';
 import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/sport.dart';
 import 'package:kite/metrics/speed_stats.dart';
-import 'package:kite/ui/foundation/theme.dart';
 import 'package:kite/ui/screens/gear/gear_screen.dart';
+
+import '../fixtures/fake_sync_api.dart';
+import '../support/pump_localized.dart';
+
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 /// Same rationale as `test/ui/history_test.dart` — `GearScreen` reads
 /// `gearRollupProvider`/`profileStatsProvider`, both layered on Drift's
@@ -21,7 +33,23 @@ import 'package:kite/ui/screens/gear/gear_screen.dart';
 Widget _appWith(KiteDb db) {
   return ProviderScope(
     overrides: [kiteDbProvider.overrideWithValue(db)],
-    child: MaterialApp(theme: kiteDarkTheme, home: const GearScreen()),
+    child: localizedHome(home: const GearScreen()),
+  );
+}
+
+/// Come [_appWith] ma con un [SyncService] vero montato su
+/// `syncServiceProvider`: è la configurazione reale dell'app a backend
+/// configurato, cioè il ramo che `GearEditSheet._delete` prende in
+/// produzione. Senza questo override il provider vale `null` e il test di
+/// cancellazione esercitava solo il ramo DAO offline-only (review E4.4
+/// round 2, rilievo 3).
+Widget _appWithSync(KiteDb db, SyncService sync) {
+  return ProviderScope(
+    overrides: [
+      kiteDbProvider.overrideWithValue(db),
+      syncServiceProvider.overrideWithValue(sync),
+    ],
+    child: localizedHome(home: const GearScreen()),
   );
 }
 
@@ -195,7 +223,7 @@ void main() {
       // "North Reach 9.0" is the one item that lands as a plain row (not
       // featured) in this fixture — 1 session, ~1h48 ≈ 2h rounded.
       expect(find.byKey(const ValueKey('gear-row-g-kite-90')), findsOneWidget);
-      expect(find.text('1 SESSIONS · 2 H'), findsOneWidget);
+      expect(find.text(_en.gearRowCaption(1, '1.8 H')), findsOneWidget);
 
       // No wind data exists anywhere in this schema (BINDING CONTROLLER
       // DECISION, gear_screen.dart's file doc comment) — assert the
@@ -257,8 +285,8 @@ void main() {
       await tester.pumpWidget(_appWith(db));
       await tester.pumpAndSettle();
 
-      expect(find.text('3 ITEMS · 7 H TRACKED'), findsOneWidget);
-      expect(find.text('3 ITEMS · 8 H TRACKED'), findsNothing);
+      expect(find.text('3 ITEMS · 7.2 H TRACKED'), findsOneWidget);
+      expect(find.text('3 ITEMS · 8.2 H TRACKED'), findsNothing);
 
       await _settle(tester);
     },
@@ -272,9 +300,270 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('No gear yet — add your quiver'), findsOneWidget);
-    expect(find.text('+ ADD GEAR'), findsOneWidget);
+    expect(find.text(_en.gearAddCta.toUpperCase()), findsOneWidget);
     expect(find.byKey(const ValueKey('gear-featured-card')), findsNothing);
 
     await _settle(tester);
   });
+
+  testWidgets('+ ADD GEAR opens the editor and saving inserts a real quiver item', (tester) async {
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text(_en.gearAddCta.toUpperCase()));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('gear-name-field')), findsOneWidget);
+
+    await tester.tap(find.text(_en.sportKite));
+    await tester.enterText(find.byKey(const ValueKey('gear-name-field')), 'North Reach');
+    await tester.enterText(find.byKey(const ValueKey('gear-size-field')), '9.0');
+    await tester.tap(find.byKey(const ValueKey('gear-save-button')));
+    await tester.pumpAndSettle();
+
+    final List<GearRow> rows = await db.select(db.gearItems).get();
+    expect(rows, hasLength(1));
+    expect(rows.single.kind, 'kite');
+    expect(rows.single.name, 'North Reach');
+    expect(find.text('North Reach'), findsOneWidget);
+    expect(find.text('No gear yet — add your quiver'), findsNothing);
+
+    await _settle(tester);
+  });
+
+  testWidgets('the header + is a real button too; tapping a row opens the editor and Delete removes it', (
+    tester,
+  ) async {
+    await _insertGear(db, id: 'g1', kind: 'wing', name: 'Duotone Slick 4.5', sizeLabel: '4.5');
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    // `hasFlag` is deprecated on this Flutter (3.41) — `flagsCollection` is
+    // the analyze-clean spelling, same as `profile_paywall_test.dart`.
+    final SemanticsHandle handle = tester.ensureSemantics();
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('gear-add-button'))).flagsCollection.isButton,
+      isTrue,
+    );
+    handle.dispose();
+
+    await tester.tap(find.byKey(const ValueKey('gear-featured-card')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('gear-delete-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+
+    expect(await db.select(db.gearItems).get(), isEmpty);
+    expect(find.text('No gear yet — add your quiver'), findsOneWidget);
+    await _settle(tester);
+  });
+
+  testWidgets(
+    'a kind outside kGearKinds survives a save that only touched the name',
+    (tester) async {
+      // `GearItems.kind` è testo libero e `SessionDao.upsertPulledGear`
+      // scrive verbatim ciò che arriva dal server: un valore fuori dai
+      // quattro chip può esistere in locale. Review E4.4, rilievo 2: il
+      // vecchio `indexOf(...).clamp(0, …)` lo portava a `wing` e il Save lo
+      // persisteva — mutazione silenziosa di un dato dell'utente.
+      await _insertGear(
+        db,
+        id: 'g1',
+        kind: 'windsurf',
+        name: 'Severne Blade',
+        sizeLabel: '4.7',
+      );
+      await tester.pumpWidget(_appWith(db));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('gear-featured-card')));
+      await tester.pumpAndSettle();
+
+      // Il kind sconosciuto è un chip in più, già selezionato.
+      expect(find.text('WINDSURF'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('gear-name-field')),
+        'Severne Blade 4.7',
+      );
+      await tester.tap(find.byKey(const ValueKey('gear-save-button')));
+      await tester.pumpAndSettle();
+
+      final GearRow row = await (db.select(
+        db.gearItems,
+      )..where((t) => t.id.equals('g1'))).getSingle();
+      expect(row.name, 'Severne Blade 4.7');
+      expect(row.kind, 'windsurf');
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'con il backend configurato la Delete della sheet passa da SyncService: '
+    'locale via subito, riga remota al drain',
+    (tester) async {
+      // Review E4.4 round 2, rilievo 3: gli altri test di questo file non
+      // sovrascrivono `syncServiceProvider`, quindi il tap su Delete
+      // percorreva il ramo `sync == null` (DAO diretto, offline-only).
+      // L'integrazione sheet → SyncService.deleteGear → outbox → API era
+      // verificata solo leggendo il codice. Qui c'è un SyncService vero.
+      final FakeSyncApi api = FakeSyncApi()
+        ..ownGear.add(
+          const RemoteGear(
+            id: 'g1',
+            userId: 'me',
+            kind: 'wing',
+            name: 'Duotone Slick 4.5',
+            sizeLabel: '4.5',
+          ),
+        );
+      // `autoDrain: false`: il drain lo fa il test, così l'assert
+      // "locale sparito, remoto ancora lì" non corre contro un timer.
+      final SyncService sync = SyncService(
+        db: db,
+        api: api,
+        autoDrain: false,
+        currentUserId: () => 'me',
+      );
+      await _insertGear(
+        db,
+        id: 'g1',
+        kind: 'wing',
+        name: 'Duotone Slick 4.5',
+        sizeLabel: '4.5',
+      );
+
+      await tester.pumpWidget(_appWithSync(db, sync));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('gear-featured-card')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('gear-delete-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+
+      // La sheet si è chiusa e il quiver è vuoto: la UI non aspetta la rete.
+      expect(find.byKey(const ValueKey('gear-name-field')), findsNothing);
+      expect(await db.select(db.gearItems).get(), isEmpty);
+      expect(find.text('No gear yet — add your quiver'), findsOneWidget);
+
+      // La differenza col ramo DAO: la cancellazione remota è in coda.
+      expect(await OutboxDao(db).refIdsOfKind(kKindDeleteGear), {'g1'});
+      expect(api.deletedGearIds, isEmpty);
+
+      await sync.drainOnce();
+      expect(api.deletedGearIds, ['g1']);
+      expect(await OutboxDao(db).refIdsOfKind(kKindDeleteGear), isEmpty);
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets('insight footnote states the PB fact and calls under-used only a ≤20% item (N187)', (tester) async {
+    await seedQuiver();
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    // 4.5: 0 sessioni su 3 con gear → davvero sottoutilizzata.
+    expect(find.textContaining('Your PB (8.42 m) came on the Duotone Slick 6.0.'), findsOneWidget);
+    expect(find.textContaining('The Duotone Slick 4.5 is under-used — 0 sessions of 3.'), findsOneWidget);
+    expect(find.textContaining('all come'), findsNothing);
+    await _settle(tester);
+  });
+
+  testWidgets('no "under-used" when the least-used item still has >20% of sessions', (tester) async {
+    // 6.0: 1 sessione (il PB); 4.5: 12 sessioni → nessun item sottoutilizzato.
+    await _insertSession(db, id: 'pb', sport: Sport.wing, startedAt: now.subtract(const Duration(days: 1)),
+      durationS: 3600, jumps: const [Jump(tTakeoffMs: 1000, airtimeMs: 2900, heightM: 8.42, landingPeakG: 1.8)]);
+    await _insertGear(db, id: 'g60', kind: 'wing', name: 'Duotone Slick 6.0', sizeLabel: '6.0');
+    await _insertGear(db, id: 'g45', kind: 'wing', name: 'Duotone Slick 4.5', sizeLabel: '4.5');
+    await _linkGear(db, 'pb', 'g60');
+    for (int i = 0; i < 12; i++) {
+      await _insertSession(db, id: 's$i', sport: Sport.wing, startedAt: now.subtract(Duration(days: 2 + i)), durationS: 3600);
+      await _linkGear(db, 's$i', 'g45');
+    }
+
+    await tester.pumpWidget(_appWith(db));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Your PB (8.42 m) came on the Duotone Slick 6.0.'), findsOneWidget);
+    expect(find.textContaining('under-used'), findsNothing);
+    await _settle(tester);
+  });
+
+  testWidgets(
+    'N311: finché gli stream non hanno emesso, niente empty state né "0 ITEMS"',
+    (tester) async {
+      // `sessionsStreamProvider` guidato a mano: gli altri due stream drift
+      // emettono da soli, ma il rollup resta in caricamento finché manca
+      // questo — esattamente il primo frame reale.
+      final controller = StreamController<List<SessionListItem>>();
+      addTearDown(controller.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            kiteDbProvider.overrideWithValue(db),
+            sessionsStreamProvider.overrideWith((ref) => controller.stream),
+          ],
+          child: localizedHome(home: const GearScreen()),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('No gear yet — add your quiver'), findsNothing);
+      expect(find.textContaining('0 ITEMS'), findsNothing);
+      expect(find.text('— ITEMS · — H TRACKED'), findsOneWidget);
+
+      controller.add(const []);
+      await tester.pumpAndSettle();
+
+      expect(find.text('No gear yet — add your quiver'), findsOneWidget);
+      expect(find.text('0 ITEMS · 0 H TRACKED'), findsOneWidget);
+
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'Review round 1 (Important): il ramo error di gearRollupAsyncProvider '
+    'ha un vero retry, non solo testo statico',
+    (tester) async {
+      // Fa fallire `sessionsStreamProvider` una volta sola: il secondo
+      // build (dopo il tap su RIPROVA, che invalida i tre stream tramite
+      // `retryGearRollup`) restituisce dati validi — verifica che il retry
+      // rilanci davvero gli stream, non solo un provider derivato che
+      // rileggerebbe lo stesso errore.
+      int attempt = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            kiteDbProvider.overrideWithValue(db),
+            sessionsStreamProvider.overrideWith((ref) {
+              attempt++;
+              if (attempt == 1) throw Exception('boom');
+              return Stream<List<SessionListItem>>.value(const []);
+            }),
+          ],
+          child: localizedHome(home: const GearScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(_en.gearErrorUnavailable), findsOneWidget);
+      expect(find.text(_en.commonRetry.toUpperCase()), findsOneWidget);
+      expect(find.text(_en.gearAddCta.toUpperCase()), findsNothing);
+
+      await tester.tap(find.text(_en.commonRetry.toUpperCase()));
+      await tester.pumpAndSettle();
+
+      expect(attempt, 2);
+      expect(find.text(_en.gearErrorUnavailable), findsNothing);
+      expect(find.text('No gear yet — add your quiver'), findsOneWidget);
+
+      await _settle(tester);
+    },
+  );
 }

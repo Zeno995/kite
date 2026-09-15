@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../tokens.dart';
+import 'kite_semantics.dart';
 
 class WindRose extends StatelessWidget {
   const WindRose({
@@ -15,6 +16,7 @@ class WindRose extends StatelessWidget {
     required this.directionDegrees,
     this.size = 44,
     this.needleColor,
+    this.semanticsLabel,
   });
 
   final KiteColors colors;
@@ -29,16 +31,22 @@ class WindRose extends StatelessWidget {
   /// telemetry, and wind is measured sport data.
   final Color? needleColor;
 
+  /// N272 — di norma `windRoseSummary(dirLabel: …, dirDeg: …)`. `null` =
+  /// nessun dato vento a schermo: la rosa è decorativa e resta esclusa.
+  final String? semanticsLabel;
+
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    final Widget gauge = SizedBox(
       width: size,
       height: size,
       child: CustomPaint(
         painter: _WindRosePainter(
           // Mockup's real per-screen instances (Home 2.1, Spot 7.1) use
           // rgba(255,255,255,.12) for the outer ring — `hairline` (.14) is
-          // the closest token, not `hairlineStrong` (.24).
+          // the closest decorative token. Not `hairlineStrong`, which since
+          // E6.2/N292 is a WCAG 1.4.11 value (`.42`/`.45`) reserved for
+          // interactive-control boundaries — this ring is decorative.
           outerRing: colors.hairline,
           innerRing: colors.hairlineSubtle,
           needle: needleColor ?? colors.measure,
@@ -47,6 +55,10 @@ class WindRose extends StatelessWidget {
         ),
       ),
     );
+    final String? label = semanticsLabel;
+    return label == null
+        ? ExcludeSemantics(child: gauge)
+        : SpokenAs(label: label, child: gauge);
   }
 }
 

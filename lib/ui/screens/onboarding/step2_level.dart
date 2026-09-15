@@ -4,38 +4,17 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../../l10n/app_localizations.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import 'onboarding_common.dart';
 
-class _LevelOption {
-  const _LevelOption(this.id, this.title, this.caption);
-
-  final String id;
-  final String title;
-  final String caption;
-}
-
-/// Level ids as stored via `KitePreferences.setLevel` (`'learning'` /
-/// `'intermediate'` / `'advanced'`).
-const List<_LevelOption> _levels = [
-  _LevelOption(
-    'learning',
-    'Learning',
-    'Still working on consistent riding upwind',
-  ),
-  _LevelOption(
-    'intermediate',
-    'Intermediate',
-    'Riding both ways, jumping or foiling, chasing numbers',
-  ),
-  _LevelOption(
-    'advanced',
-    'Advanced',
-    'Tricks, high jumps, racing, coaching others',
-  ),
-];
+/// Level ids as stored via `KitePreferences.setLevel`. Wire values, not
+/// copy: le label escono dall'ARB via [KiteL10n.levelLabel] /
+/// [KiteL10n.levelCaption] (E7.5 — mai una mappa const di stringhe).
+const List<String> _levelIds = ['learning', 'intermediate', 'advanced'];
 
 class LevelStep extends StatelessWidget {
   const LevelStep({
@@ -57,6 +36,7 @@ class LevelStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return OnboardingScaffold(
       colors: colors,
       step: 2,
@@ -66,40 +46,37 @@ class LevelStep extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Where are you now?',
+            l10n.onboardingLevelTitle,
             style: onboardingH1(color: colors.textPrimary),
           ),
           const SizedBox(height: KiteSpacing.s3),
           Text(
-            "Only used to calibrate Coach advice and to hide leaderboards "
-            "you'd find discouraging.",
+            l10n.onboardingLevelSubtitle,
             style: onboardingBody(color: colors.textMuted),
           ),
           const SizedBox(height: KiteSpacing.s8 - 2),
-          for (int i = 0; i < _levels.length; i++) ...[
+          for (int i = 0; i < _levelIds.length; i++) ...[
             _LevelRow(
               colors: colors,
-              selected: selectedLevel == _levels[i].id,
-              title: _levels[i].title,
-              caption: _levels[i].caption,
-              onTap: () => onSelect(_levels[i].id),
+              selected: selectedLevel == _levelIds[i],
+              title: l10n.levelLabel(_levelIds[i]),
+              caption: l10n.levelDescription(_levelIds[i]),
+              onTap: () => onSelect(_levelIds[i]),
             ),
-            if (i < _levels.length - 1)
+            if (i < _levelIds.length - 1)
               const SizedBox(height: KiteSpacing.s2 + 2),
           ],
           const SizedBox(height: KiteSpacing.s6 + 4),
           ToleranceNote(
             colors: colors,
             headline: null,
-            body:
-                'We never gate a metric behind level. This only shapes '
-                'what Coach says to you.',
+            body: l10n.onboardingLevelNote,
           ),
         ],
       ),
       footer: KitePrimaryButton(
         colors: colors,
-        label: 'Continue',
+        label: l10n.onboardingContinue,
         onPressed: onContinue,
       ),
     );

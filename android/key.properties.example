@@ -1,0 +1,10 @@
+# Copiare in android/key.properties (gitignored) e compilare.
+# Generato automaticamente da scripts/android_release_keystore.sh.
+#
+# Il keystore NON vive nel repo: percorso assoluto, fuori dall'albero di
+# lavoro, con backup. Perderlo significa non poter più aggiornare l'app su
+# Play Console senza passare dal supporto Google.
+storeFile=/Users/<utente>/Keys/kite-upload.jks
+storePassword=
+keyAlias=kite-upload
+keyPassword=

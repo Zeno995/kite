@@ -3,9 +3,11 @@
 /// route `/gear`, reached from Profile's gear/settings icon).
 ///
 /// REAL per ui-spec §3 9.1's own classification — every value comes from
-/// `data/session_providers.dart`'s `gearRollupProvider` (`GearItems` ↔
-/// `SessionGear` ↔ `Sessions` join) and `profileStatsProvider` (all-time PB
-/// height, total hours on water), both already REAL/frozen providers. One
+/// `data/session_providers.dart`'s `gearRollupAsyncProvider` (`GearItems` ↔
+/// `SessionGear` ↔ `Sessions` join, kept as an `AsyncValue` so this screen
+/// can tell "still loading" from "genuinely empty", N311) and
+/// `profileStatsProvider` (all-time PB height, total hours on water), both
+/// already REAL/frozen providers. One
 /// additive extension was needed and made here: `GearRollupItem` gained a
 /// new `sessionStartDates` field (every linked session's `startedAt`,
 /// unordered) so this screen can bucket sessions per month for its
@@ -54,16 +56,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../data/providers.dart';
 import '../../../data/session_providers.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/format.dart';
 import '../../foundation/icons.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
+import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_chips.dart';
 import '../../foundation/widgets/kite_context.dart';
+import '../../foundation/widgets/kite_semantics.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../shell/router.dart';
+import 'gear_edit_sheet.dart';
 
 void _goBack(BuildContext context) {
   if (context.canPop()) {
@@ -81,15 +89,21 @@ void _goBack(BuildContext context) {
 // specific session's).
 
 enum _Category {
-  all('ALL'),
-  wings('WINGS'),
-  kites('KITES'),
-  boards('BOARDS'),
-  foils('FOILS');
+  all,
+  wings,
+  kites,
+  boards,
+  foils;
 
-  const _Category(this.label);
-
-  final String label;
+  /// Caption del chip, dall'ARB (E7.5): il nome dell'enum è un valore di
+  /// codice, non copy.
+  String label(AppLocalizations l10n) => switch (this) {
+    _Category.all => l10n.gearCategoryAllCaption,
+    _Category.wings => l10n.gearCategoryWingsCaption,
+    _Category.kites => l10n.gearCategoryKitesCaption,
+    _Category.boards => l10n.gearCategoryBoardsCaption,
+    _Category.foils => l10n.gearCategoryFoilsCaption,
+  };
 
   /// Maps a chip to `GearItems.kind` (`db.dart`: plain text, documented
   /// `'kite'|'wing'|'board'`, extended additively here with `'foil'` — see
@@ -123,8 +137,10 @@ class _GearScreenState extends ConsumerState<GearScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
-    final List<GearRollupItem> rollups = ref.watch(gearRollupProvider);
+    final AsyncValue<List<GearRollupItem>> rollupsAsync = ref.watch(gearRollupAsyncProvider);
+    final List<GearRollupItem> rollups = rollupsAsync.valueOrNull ?? const [];
     final ProfileStats profile = ref.watch(profileStatsProvider);
     final double gearLinkedHours = ref.watch(gearLinkedHoursProvider);
 
@@ -133,12 +149,15 @@ class _GearScreenState extends ConsumerState<GearScreen> {
         if (_category.matches(item.gear.kind)) item,
     ];
 
-    GearRollupItem? featured;
+    GearRollupItem? mostUsed;
     for (final item in filtered) {
-      if (featured == null || item.hoursTracked > featured.hoursTracked) {
-        featured = item;
+      if (mostUsed == null || item.hoursTracked > mostUsed.hoursTracked) {
+        mostUsed = item;
       }
     }
+    // `final` locale: la promozione a non-null regge anche dentro le closure
+    // `onTap` qui sotto, cosa che una variabile riassegnata non permette.
+    final GearRollupItem? featured = mostUsed;
     final List<GearRollupItem> plainRows = [
       for (final item in filtered)
         if (!identical(item, featured)) item,
@@ -159,69 +178,100 @@ class _GearScreenState extends ConsumerState<GearScreen> {
             children: [
               _Header(
                 colors: colors,
-                itemCount: rollups.length,
-                hoursTracked: gearLinkedHours,
+                // null finché gli stream non hanno emesso: "0 ITEMS · 0 H"
+                // durante il caricamento era una bugia (N311).
+                itemCount: rollupsAsync.hasValue ? rollups.length : null,
+                hoursTracked: rollupsAsync.hasValue ? gearLinkedHours : null,
                 onBack: () => _goBack(context),
+                onAdd: () => showGearEditSheet(context, ref),
               ),
               const SizedBox(height: KiteSpacing.s4),
               KiteFilterRow(
                 colors: colors,
-                labels: [for (final c in _Category.values) c.label],
+                labels: [for (final c in _Category.values) c.label(l10n)],
                 selectedIndex: _Category.values.indexOf(_category),
                 onChanged: (int i) =>
                     setState(() => _category = _Category.values[i]),
               ),
               const SizedBox(height: KiteSpacing.s5),
               Expanded(
-                child: rollups.isEmpty
-                    ? _EmptyState(colors: colors)
-                    : SingleChildScrollView(
-                        padding: const EdgeInsets.only(
-                          bottom: KiteSpacing.s8,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (featured != null) ...[
-                              _FeaturedCard(
-                                colors: colors,
-                                item: featured,
-                                allTimeBestHeight: profile.bestHeightM,
-                              ),
-                              const SizedBox(height: KiteSpacing.s3),
-                            ],
-                            if (filtered.isEmpty)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 24,
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    'No gear in this category',
-                                    style: KiteText.note(
-                                      color: colors.textTertiary,
-                                    ),
+                child: rollupsAsync.when(
+                  // N311: nessun frame "0 ITEMS" / empty state prima che
+                  // gear, link e sessioni abbiano emesso almeno una volta.
+                  loading: () => const SizedBox.shrink(),
+                  error: (Object error, StackTrace stack) => _EmptyState(
+                    colors: colors,
+                    onAdd: () => showGearEditSheet(context, ref),
+                    text: l10n.gearErrorUnavailable,
+                    // Review round 1 (Important): il testo da solo non
+                    // basta — l'utente deve poter rilanciare gli stream
+                    // senza dover davvero riaprire l'app.
+                    onRetry: () => retryGearRollup(ref),
+                  ),
+                  data: (List<GearRollupItem> items) => items.isEmpty
+                      ? _EmptyState(
+                          colors: colors,
+                          onAdd: () => showGearEditSheet(context, ref),
+                        )
+                      : SingleChildScrollView(
+                          padding: const EdgeInsets.only(
+                            bottom: KiteSpacing.s8,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (featured != null) ...[
+                                _FeaturedCard(
+                                  colors: colors,
+                                  item: featured,
+                                  allTimeBestHeight: profile.bestHeightM,
+                                  now: ref.watch(clockProvider)(),
+                                  onTap: () => showGearEditSheet(
+                                    context,
+                                    ref,
+                                    existing: featured.gear,
                                   ),
                                 ),
-                              )
-                            else
-                              for (var i = 0; i < plainRows.length; i++) ...[
-                                if (i > 0) const SizedBox(height: KiteSpacing.s2),
-                                _GearRow(
-                                  colors: colors,
-                                  item: plainRows[i],
-                                  allTimeBestHeight: profile.bestHeightM,
-                                ),
+                                const SizedBox(height: KiteSpacing.s3),
                               ],
-                            const SizedBox(height: KiteSpacing.s4),
-                            _RecommendationFootnote(
-                              colors: colors,
-                              rollups: rollups,
-                              allTimeBestHeight: profile.bestHeightM,
-                            ),
-                          ],
+                              if (filtered.isEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 24,
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      l10n.gearEmptyCategory,
+                                      style: KiteText.note(
+                                        color: colors.textTertiary,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else
+                                for (var i = 0; i < plainRows.length; i++) ...[
+                                  if (i > 0) const SizedBox(height: KiteSpacing.s2),
+                                  _GearRow(
+                                    colors: colors,
+                                    item: plainRows[i],
+                                    allTimeBestHeight: profile.bestHeightM,
+                                    onTap: () => showGearEditSheet(
+                                      context,
+                                      ref,
+                                      existing: plainRows[i].gear,
+                                    ),
+                                  ),
+                                ],
+                              const SizedBox(height: KiteSpacing.s4),
+                              _RecommendationFootnote(
+                                colors: colors,
+                                rollups: rollups,
+                                allTimeBestHeight: profile.bestHeightM,
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
+                ),
               ),
             ],
           ),
@@ -239,20 +289,28 @@ class _Header extends StatelessWidget {
     required this.itemCount,
     required this.hoursTracked,
     required this.onBack,
+    required this.onAdd,
   });
 
   final KiteColors colors;
-  final int itemCount;
+
+  /// `null` finché `gearRollupAsyncProvider` non ha ancora emesso (N311):
+  /// senza questo stato distinto la riga mostrava "0 ITEMS · 0 H TRACKED"
+  /// durante il caricamento, indistinguibile da un quiver davvero vuoto.
+  final int? itemCount;
 
   /// Hours across only the sessions that have *any* gear linked
   /// ([gearLinkedHoursProvider]) — not [ProfileStats.hoursOnWater]'s
   /// all-sessions total, which would over-count hours the quiver was never
-  /// actually used for (e.g. a jump-less/no-gear session).
-  final double hoursTracked;
+  /// actually used for (e.g. a jump-less/no-gear session). `null` insieme a
+  /// [itemCount] durante il caricamento.
+  final double? hoursTracked;
   final VoidCallback onBack;
+  final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -263,10 +321,12 @@ class _Header extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Quiver', style: KiteText.titleLg(color: colors.textPrimary)),
+              KiteScreenTitle(l10n.gearTitle, color: colors.textPrimary),
               const SizedBox(height: 8),
               Text(
-                '$itemCount ITEMS · ${hoursTracked.round()} H TRACKED',
+                itemCount == null || hoursTracked == null
+                    ? l10n.gearCaptionUnknown
+                    : l10n.gearCaption(itemCount!, formatHours(hoursTracked!)),
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
                   fontWeight: FontWeight.w400,
@@ -277,38 +337,42 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
-        _AddButton(colors: colors),
+        _AddButton(colors: colors, onTap: onAdd),
       ],
     );
   }
 }
 
-/// Visual only — ui-spec §3 9.1's `+` add-gear button has no add-gear flow
-/// built yet (same "documented, not wired" convention as
-/// `history_screen.dart`'s `_FilterButton`). Deliberately has no `onTap`
-/// rather than wiring a no-op just to look interactive.
+/// Apre l'editor del quiver ([showGearEditSheet]) in modalità creazione.
 class _AddButton extends StatelessWidget {
-  const _AddButton({required this.colors});
+  const _AddButton({required this.colors, required this.onTap});
 
   final KiteColors colors;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: 'Add gear',
-      child: SizedBox(
-        width: 48,
-        height: 48,
-        child: Center(
-          child: Container(
-            width: 34,
-            height: 34,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              border: Border.all(color: colors.hairlineStrong),
-              borderRadius: BorderRadius.circular(4),
+      button: true,
+      label: AppLocalizations.of(context).a11yAddGear,
+      child: InkWell(
+        key: const ValueKey('gear-add-button'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: Container(
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                border: Border.all(color: colors.hairlineStrong),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: KiteIcon.plus(color: colors.textSecondary, size: 18),
             ),
-            child: KiteIcon.plus(color: colors.textSecondary, size: 18),
           ),
         ),
       ),
@@ -319,12 +383,34 @@ class _AddButton extends StatelessWidget {
 // ── Empty state ─────────────────────────────────────────────────────────
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.colors});
+  const _EmptyState({
+    required this.colors,
+    required this.onAdd,
+    this.text,
+    this.onRetry,
+  });
 
   final KiteColors colors;
+  final VoidCallback onAdd;
+
+  /// N311: il ramo `error` di `gearRollupAsyncProvider` riusa questo stato
+  /// con una copy diversa ([gearErrorUnavailable]) invece di un secondo
+  /// widget quasi identico. `null` = quiver davvero vuoto.
+  final String? text;
+
+  /// Review round 1 (Important) — non nullo solo dal ramo `error`: senza
+  /// azione, quel testo violava il vincolo globale "dove l'utente è
+  /// coinvolto, stato di errore con retry" (prima di N311 lo stesso errore
+  /// era addirittura mascherato da "0 ITEMS"/empty state, quindi questo
+  /// resta comunque un miglioramento). Quando presente sostituisce "+ Add
+  /// gear": nel ramo errore non c'è alcun quiver caricato su cui aggiungere
+  /// un pezzo, la sola azione sensata è rilanciare gli stream.
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final VoidCallback? retry = onRetry;
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: KiteSpacing.s5),
@@ -332,44 +418,21 @@ class _EmptyState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'No gear yet — add your quiver',
+              text ?? l10n.gearEmpty,
               textAlign: TextAlign.center,
               style: KiteText.note(color: colors.textTertiary),
             ),
             const SizedBox(height: KiteSpacing.s5),
-            // Visual-only primary CTA — same rationale as `_AddButton`
-            // above: no add-gear flow exists yet, so this intentionally has
-            // no `onPressed` wired to anything real. Built by hand (not
-            // `KitePrimaryButton`, whose `onPressed: null` case renders the
-            // *disabled* look) because the task rule calls for this to read
-            // as "the primary action" — a real disabled treatment would
-            // contradict that.
-            Semantics(
-              button: true,
-              label: 'Add gear',
-              child: SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.signal,
-                    borderRadius: BorderRadius.circular(KiteRadii.r1),
-                  ),
-                  child: Center(
-                    child: Text(
-                      '+ ADD GEAR',
-                      style: TextStyle(
-                        fontFamily: 'IBMPlexMono',
-                        fontWeight: FontWeight.w600,
-                        fontSize: 11,
-                        letterSpacing: 0.14 * 11,
-                        color: colors.bgInk,
-                      ),
-                    ),
-                  ),
-                ),
+            // `KitePrimaryButton`/`KiteOutlineButton` uppercasano la label:
+            // rendono esattamente `+ ADD GEAR` o `RIPROVA`.
+            if (retry != null)
+              KiteOutlineButton(colors: colors, label: l10n.commonRetry, onPressed: retry)
+            else
+              KitePrimaryButton(
+                colors: colors,
+                label: l10n.gearAddCta,
+                onPressed: onAdd,
               ),
-            ),
           ],
         ),
       ),
@@ -384,77 +447,96 @@ class _FeaturedCard extends StatelessWidget {
     required this.colors,
     required this.item,
     required this.allTimeBestHeight,
+    required this.now,
+    required this.onTap,
   });
 
   final KiteColors colors;
   final GearRollupItem item;
   final double? allTimeBestHeight;
 
+  /// Istante di riferimento del grafico per mese ([clockProvider], N12).
+  final DateTime now;
+
+  /// Apre l'editor su questo item (modifica/elimina).
+  final VoidCallback onTap;
+
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final bool isPb = isPbHeight(item.bestHeightM, allTimeBestHeight);
 
-    return Container(
-      key: const ValueKey('gear-featured-card'),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colors.bgSurface,
-        border: Border.all(color: colors.measure.withValues(alpha: 0.4)),
+    return Semantics(
+      button: true,
+      label: l10n.a11yEditGear(item.gear.name),
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(KiteRadii.r3),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+        child: Container(
+          key: const ValueKey('gear-featured-card'),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: colors.bgSurface,
+            border: Border.all(color: colors.measure.withValues(alpha: 0.4)),
+            borderRadius: BorderRadius.circular(KiteRadii.r3),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _KindIconBox(
-                colors: colors,
-                kind: item.gear.kind,
-                boxSize: 40,
-                iconSize: 22,
-                borderColor: colors.measure.withValues(alpha: 0.4),
-                iconColor: colors.measure,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      item.gear.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: 'Archivo',
-                        fontWeight: FontWeight.w600,
-                        fontSize: 15,
-                        color: colors.textPrimary,
-                      ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _KindIconBox(
+                    colors: colors,
+                    kind: item.gear.kind,
+                    boxSize: 40,
+                    iconSize: 22,
+                    borderColor: colors.measure.withValues(alpha: 0.4),
+                    iconColor: colors.measure,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          item.gear.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'Archivo',
+                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        MonoLabel(
+                          l10n.gearMostUsedCaption(item.gear.kind),
+                          color: colors.measure,
+                          uppercase: false,
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 6),
-                    MonoLabel(
-                      'Most used ${item.gear.kind}',
-                      color: colors.measure,
-                    ),
+                  ),
+                  if (isPb) ...[
+                    const SizedBox(width: 8),
+                    _PbChip(colors: colors, heightM: item.bestHeightM!),
                   ],
-                ),
+                ],
               ),
-              if (isPb) ...[
-                const SizedBox(width: 8),
-                _PbChip(colors: colors, heightM: item.bestHeightM!),
-              ],
+              const SizedBox(height: 16),
+              _StatsGrid(colors: colors, item: item, isPb: isPb),
+              const SizedBox(height: 14),
+              _SessionsPerMonthChart(
+                colors: colors,
+                sessionStartDates: item.sessionStartDates,
+                now: now,
+              ),
             ],
           ),
-          const SizedBox(height: 16),
-          _StatsGrid(colors: colors, item: item, isPb: isPb),
-          const SizedBox(height: 14),
-          _SessionsPerMonthChart(
-            colors: colors,
-            sessionStartDates: item.sessionStartDates,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -475,11 +557,11 @@ class _PbChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(KiteRadii.r1),
       ),
       child: Text(
-        'PB ${heightM.toStringAsFixed(2)}',
+        AppLocalizations.of(context).historyPbBadge(heightM.toStringAsFixed(2)),
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontWeight: FontWeight.w600,
-          fontSize: 8.5,
+          fontSize: 9,
           color: colors.signal,
         ),
       ),
@@ -499,17 +581,18 @@ class _StatsGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final List<Widget> cells = [
       _StatCell(
         colors: colors,
         value: '${item.sessionCount}',
-        label: 'Sessions',
+        label: l10n.metricSessionsCaption,
       ),
       _StatCell(
         colors: colors,
-        value: '${item.hoursTracked.round()}',
-        unit: 'H',
-        label: 'Time',
+        value: formatHoursValue(item.hoursTracked),
+        unit: formatHoursUnit(item.hoursTracked),
+        label: l10n.metricTimeCaption,
       ),
     ];
     if (item.bestHeightM != null) {
@@ -518,7 +601,7 @@ class _StatsGrid extends StatelessWidget {
           colors: colors,
           value: item.bestHeightM!.toStringAsFixed(2),
           unit: 'M',
-          label: 'Best height',
+          label: l10n.metricBestHeightCaption,
           valueColor: isPb ? colors.signal : null,
         ),
       );
@@ -575,7 +658,7 @@ class _StatCell extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 5),
-        MonoLabel(label, color: colors.textTertiary),
+        MonoLabel(label, color: colors.textTertiary, uppercase: false),
       ],
     );
   }
@@ -593,12 +676,12 @@ class _MonthBucket {
 
 /// 6 calendar-month buckets, oldest → newest (this month last), counting how
 /// many of [dates] fall in each — real data, no fabricated wind axis.
-List<_MonthBucket> _sessionsPerMonth(List<DateTime> dates, DateTime now) {
-  // Foundation's `monthsAgo` preserves day-of-month, which would let a
-  // month-end `now` (day 29-31) overflow into the wrong calendar month on a
-  // shorter target month (see that function's doc comment) — this bucketing
-  // only ever needs year/month, so a day-less anchor (day 1, which never
-  // overflows) is passed in instead of `now` directly.
+List<_MonthBucket> _sessionsPerMonth(List<DateTime> dates, DateTime now, Locale locale) {
+  // Foundation's `monthsAgo` preserves day-of-month (clamping it to the
+  // target month's last day, see that function's doc comment) — this
+  // bucketing only ever needs year/month, so a day-less anchor (day 1) is
+  // passed in instead of `now` directly and the buckets never depend on
+  // today's day at all.
   final DateTime monthAnchor = DateTime(now.year, now.month);
   return [
     for (var i = 5; i >= 0; i--)
@@ -607,7 +690,7 @@ List<_MonthBucket> _sessionsPerMonth(List<DateTime> dates, DateTime now) {
         final int count = dates
             .where((d) => d.year == m.year && d.month == m.month)
             .length;
-        return _MonthBucket(kMonthAbbrevs[m.month - 1], count);
+        return _MonthBucket(KiteFormat.monthAbbrev(locale, m), count);
       }(),
   ];
 }
@@ -616,17 +699,17 @@ class _SessionsPerMonthChart extends StatelessWidget {
   const _SessionsPerMonthChart({
     required this.colors,
     required this.sessionStartDates,
+    required this.now,
   });
 
   final KiteColors colors;
   final List<DateTime> sessionStartDates;
+  final DateTime now;
 
   @override
   Widget build(BuildContext context) {
-    final List<_MonthBucket> buckets = _sessionsPerMonth(
-      sessionStartDates,
-      DateTime.now(),
-    );
+    final List<_MonthBucket> buckets =
+        _sessionsPerMonth(sessionStartDates, now, Localizations.localeOf(context));
     final int maxCount = buckets.fold(
       0,
       (int m, _MonthBucket b) => b.count > m ? b.count : m,
@@ -635,7 +718,11 @@ class _SessionsPerMonthChart extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MonoLabel('Sessions per month', color: colors.textTertiary),
+        MonoLabel(
+          AppLocalizations.of(context).gearSessionsPerMonthCaption,
+          color: colors.textTertiary,
+          uppercase: false,
+        ),
         const SizedBox(height: 10),
         SizedBox(
           height: 34,
@@ -675,7 +762,7 @@ class _SessionsPerMonthChart extends StatelessWidget {
                 b.label,
                 style: TextStyle(
                   fontFamily: 'IBMPlexMono',
-                  fontSize: 8,
+                  fontSize: 9,
                   color: colors.textTertiary,
                 ),
               ),
@@ -693,14 +780,19 @@ class _GearRow extends StatelessWidget {
     required this.colors,
     required this.item,
     required this.allTimeBestHeight,
+    required this.onTap,
   });
 
   final KiteColors colors;
   final GearRollupItem item;
   final double? allTimeBestHeight;
 
+  /// Apre l'editor su questo item (modifica/elimina).
+  final VoidCallback onTap;
+
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final bool isPb = isPbHeight(item.bestHeightM, allTimeBestHeight);
     // Task rule: "trailing best-height (amber if all-time PB) or usage %
     // for foils/boards" — foils/boards trail on foil-ratio usage, every
@@ -723,78 +815,85 @@ class _GearRow extends StatelessWidget {
       valueColor = isPb ? colors.signal : colors.textSecondary;
     }
 
-    final String caption = '${item.sessionCount} SESSIONS · '
-        '${item.hoursTracked.round()} H';
+    final String caption = l10n.gearRowCaption(
+      item.sessionCount,
+      formatHours(item.hoursTracked),
+    );
 
     return Semantics(
-      label: '${item.gear.name}, $caption',
-      child: Container(
-        key: ValueKey('gear-row-${item.gear.id}'),
-        constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        decoration: BoxDecoration(
-          border: Border.all(color: colors.hairline),
-          borderRadius: BorderRadius.circular(KiteRadii.r2),
-        ),
-        child: Row(
-          children: [
-            _KindIconBox(
-              colors: colors,
-              kind: item.gear.kind,
-              boxSize: 34,
-              iconSize: 19,
-              iconColor: colors.textSecondary,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    item.gear.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: 'Archivo',
-                      fontWeight: FontWeight.w600,
-                      fontSize: 12.5,
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    caption,
-                    style: TextStyle(
-                      fontFamily: 'IBMPlexMono',
-                      fontWeight: FontWeight.w400,
-                      fontSize: 9,
-                      color: colors.textTertiary,
-                    ),
-                  ),
-                ],
+      button: true,
+      label: l10n.a11yGearRow(item.gear.name, caption),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(KiteRadii.r2),
+        child: Container(
+          key: ValueKey('gear-row-${item.gear.id}'),
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.hairline),
+            borderRadius: BorderRadius.circular(KiteRadii.r2),
+          ),
+          child: Row(
+            children: [
+              _KindIconBox(
+                colors: colors,
+                kind: item.gear.kind,
+                boxSize: 34,
+                iconSize: 19,
+                iconColor: colors.textSecondary,
               ),
-            ),
-            const SizedBox(width: 10),
-            Text.rich(
-              TextSpan(
-                text: value,
-                style: TextStyle(
-                  fontFamily: 'IBMPlexMono',
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
-                  color: valueColor,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      item.gear.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Archivo',
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      caption,
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexMono',
+                        fontWeight: FontWeight.w400,
+                        fontSize: 9,
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                  ],
                 ),
-                children: [
-                  if (unit != null)
-                    TextSpan(
-                      text: unit,
-                      style: TextStyle(fontSize: 8, color: colors.textTertiary),
-                    ),
-                ],
               ),
-            ),
-          ],
+              const SizedBox(width: 10),
+              Text.rich(
+                TextSpan(
+                  text: value,
+                  style: TextStyle(
+                    fontFamily: 'IBMPlexMono',
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                    color: valueColor,
+                  ),
+                  children: [
+                    if (unit != null)
+                      TextSpan(
+                        text: unit,
+                        style: TextStyle(fontSize: 9, color: colors.textTertiary),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -879,11 +978,13 @@ String _rgbaLocal(Color color) {
 // ── Recommendation footnote (Coach-styled, real numbers) ────────────────
 
 /// ui-spec §3 9.1 sample copy: "Your best heights all come on the 6.0 in
-/// 20–24 kt. The 4.5 is under-used — 11 sessions in 3 seasons." — reused
-/// here as a *static template* per the task rule ("the phrasing is static
-/// template, the numbers real"), stripped of the wind-range fragment this
-/// codebase has no honest way to fill in (see the file doc comment's
-/// "BINDING CONTROLLER DECISION").
+/// 20–24 kt. The 4.5 is under-used — 11 sessions in 3 seasons." — the wind
+/// range is dropped (see the file doc comment's "BINDING CONTROLLER
+/// DECISION"), and "all come" is dropped too (N187): a single PB is one
+/// data point, not every best height, so the fact stated is only the PB
+/// itself. "Under-used" is likewise only said of an item that truly is —
+/// at most 20 % of the sessions logged with any gear ([_kUnderusedDivisor]
+/// below) — never the item that merely isn't the PB one.
 class _RecommendationFootnote extends StatelessWidget {
   const _RecommendationFootnote({
     required this.colors,
@@ -895,40 +996,52 @@ class _RecommendationFootnote extends StatelessWidget {
   final List<GearRollupItem> rollups;
   final double? allTimeBestHeight;
 
+  /// Un item è "under-used" solo se ha ≤ 20 % delle sessioni con gear
+  /// (N187): con 1 sessione PB e 12 sull'altra ala non c'è nulla di
+  /// sottoutilizzato da dire.
+  static const int _kUnderusedDivisor = 5;
+
   @override
   Widget build(BuildContext context) {
-    // Needs a genuine all-time-PB item plus at least one other item to call
-    // "under-used" — otherwise there's nothing honest to say, so the card
-    // is omitted rather than showing a hollow/fabricated insight.
-    if (rollups.length < 2 || allTimeBestHeight == null) {
-      return const SizedBox.shrink();
-    }
+    final double? pb = allTimeBestHeight;
+    // Needs a genuine all-time-PB item plus at least one other item to say
+    // anything — otherwise there's nothing honest to say, so the card is
+    // omitted rather than showing a hollow/fabricated insight.
+    if (rollups.length < 2 || pb == null) return const SizedBox.shrink();
 
     GearRollupItem? pbItem;
     for (final item in rollups) {
-      if (isPbHeight(item.bestHeightM, allTimeBestHeight)) {
+      if (isPbHeight(item.bestHeightM, pb)) {
         pbItem = item;
         break;
       }
     }
     if (pbItem == null) return const SizedBox.shrink();
 
-    GearRollupItem? underused;
+    final int totalSessions = rollups.fold(0, (sum, r) => sum + r.sessionCount);
+    GearRollupItem? leastUsed;
     for (final item in rollups) {
       if (identical(item, pbItem)) continue;
-      if (underused == null || item.sessionCount < underused.sessionCount) {
-        underused = item;
-      }
+      if (leastUsed == null || item.sessionCount < leastUsed.sessionCount) leastUsed = item;
     }
-    if (underused == null) return const SizedBox.shrink();
+    final GearRollupItem? underused =
+        (leastUsed != null && leastUsed.sessionCount * _kUnderusedDivisor <= totalSessions) ? leastUsed : null;
 
-    final String sessionWord = underused.sessionCount == 1
-        ? 'session'
-        : 'sessions';
-    final String copy =
-        'Your best heights all come on the ${pbItem.gear.name}. '
-        'The ${underused.gear.name} is under-used — '
-        '${underused.sessionCount} $sessionWord.';
+    // Fatti, non generalizzazioni: il PB è una misura, "all your best
+    // heights" no.
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String pbSentence = l10n.gearInsightPbSentence(
+      pb.toStringAsFixed(2),
+      pbItem.gear.name,
+    );
+    final String copy = underused == null
+        ? pbSentence
+        : l10n.gearInsightUnderused(
+            pbSentence,
+            underused.gear.name,
+            l10n.gearUnderusedSessions(underused.sessionCount),
+            totalSessions,
+          );
 
     return Container(
       key: const ValueKey('gear-recommendation-footnote'),
@@ -950,7 +1063,11 @@ class _RecommendationFootnote extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                MonoLabel('Insight · Anteprima', color: colors.coach),
+                MonoLabel(
+                  l10n.gearInsightPreviewCaption,
+                  color: colors.coach,
+                  uppercase: false,
+                ),
                 const SizedBox(height: 6),
                 Text(
                   copy,

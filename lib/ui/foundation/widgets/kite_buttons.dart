@@ -44,7 +44,7 @@ class KitePrimaryButton extends StatelessWidget {
         onPressed: onPressed,
         style: ElevatedButton.styleFrom(
           backgroundColor: colors.signal,
-          foregroundColor: colors.bgInk,
+          foregroundColor: colors.onSignal,
           disabledBackgroundColor: colors.bgRaised,
           disabledForegroundColor: colors.textTertiary,
           elevation: 0,
@@ -56,7 +56,7 @@ class KitePrimaryButton extends StatelessWidget {
         child: Text(
           KiteText.uppercase(label),
           style: _labelStyle(
-            onPressed == null ? colors.textTertiary : colors.bgInk,
+            onPressed == null ? colors.textTertiary : colors.onSignal,
           ),
         ),
       ),

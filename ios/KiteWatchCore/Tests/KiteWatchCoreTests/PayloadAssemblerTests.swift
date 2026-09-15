@@ -64,4 +64,40 @@ final class PayloadAssemblerTests: XCTestCase {
     XCTAssertEqual(payload?.imu, [])
     XCTAssertEqual(payload?.jumpsOnDevice, [])
   }
+
+  func testAssembleDeduplicatesEventsByTimestamp() {
+    let draft = SessionSummaryDraft(id: "d", sport: .kite, startedAt: "2026-08-03T09:00:00.000Z")
+    let p = TrackPoint(tMs: 100, lat: 43, lon: 10, speedMs: 4)
+    let j = Jump(tTakeoffMs: 500, airtimeMs: 700, heightM: 1.5, landingPeakG: 3)
+    let w = ImuWindow(tMs: 0, vertPeakG: 1, vertRmsG: 0, baroAltM: 0)
+    let payload = PayloadAssembler.assemble(events: [.started(draft), .track(p), .track(p), .jump(j), .jump(j), .imu(w), .imu(w)])
+    XCTAssertEqual(payload?.track.count, 1)
+    XCTAssertEqual(payload?.jumpsOnDevice.count, 1)
+    XCTAssertEqual(payload?.imu.count, 1)
+  }
+
+  /// N317: nel percorso di recovery il flag `sawBaro` del recorder live non
+  /// esiste più (l'app è morta). Una sola quota fra gli eventi persistiti
+  /// dimostra che il barometro stava misurando; nessuna, e le altezze
+  /// ricostruite varrebbero tutte 0.
+  func testBaroAvailabilityIsDeducedFromThePersistedQuotas() {
+    let draft = SessionSummaryDraft(id: "rec", sport: .kite,
+                                    startedAt: "2026-08-01T10:30:00.000Z")
+    let withoutBaro: [StoreEvent] = [
+      .started(draft),
+      .track(TrackPoint(tMs: 0, lat: 43, lon: 10, speedMs: 8)),
+      .imu(ImuWindow(tMs: 0, vertPeakG: 1.1, vertRmsG: 0.2, baroAltM: nil)),
+    ]
+    XCTAssertEqual(PayloadAssembler.assemble(events: withoutBaro)?.summary.baroAvailable, false)
+
+    let withImuBaro = withoutBaro + [
+      .imu(ImuWindow(tMs: 1000, vertPeakG: 1.1, vertRmsG: 0.2, baroAltM: 3.5)),
+    ]
+    XCTAssertEqual(PayloadAssembler.assemble(events: withImuBaro)?.summary.baroAvailable, true)
+
+    let withTrackBaro = withoutBaro + [
+      .track(TrackPoint(tMs: 1000, lat: 43, lon: 10, speedMs: 8, baroAltM: 3.5)),
+    ]
+    XCTAssertEqual(PayloadAssembler.assemble(events: withTrackBaro)?.summary.baroAvailable, true)
+  }
 }

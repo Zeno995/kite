@@ -1,9 +1,8 @@
 /// Community feed + weather/leaderboard/spot domain models (ui-spec §3
 /// 1.3/2.1/5.1/5.2/6.1/7.1) — promoted out of `data/mock/mock_data.dart`
 /// (T10 for [FeedPost]/[Comment], T11 for [WindNow]/[HourlyForecast]/
-/// [SpotInfo]/[LeaderboardEntry]) so both the mock sample screens (e.g.
-/// `SpotInfo.todaySessions`, which reuses [FeedPost]'s shape for its "TODAY
-/// AT THIS SPOT" mini list) and the real Supabase-backed data
+/// [SpotInfo]/[LeaderboardEntry]) so both the mock sample screens and the
+/// real Supabase-backed data
 /// (`data/community/feed_repository.dart`, `.../weather_providers.dart`,
 /// `.../leaderboard_providers.dart`, `.../spot_repository.dart`) share one
 /// definition instead of two copies drifting apart. Field lists/types/
@@ -31,7 +30,7 @@ class FeedPost {
     required this.authorName,
     required this.sport,
     required this.spotName,
-    required this.timeAgoLabel,
+    required this.startedAt,
     required this.isSpotRecord,
     required this.sendItCount,
     required this.commentCount,
@@ -41,8 +40,10 @@ class FeedPost {
     this.topSpeedKt,
     this.pumpPerMin,
     this.jumpsCount,
-    this.ridingTimeLabel,
+    this.durationS,
     this.captionIt,
+    this.avatarUrl,
+    this.reacted = false,
   });
 
   final String id;
@@ -54,9 +55,18 @@ class FeedPost {
   /// mock id, never a fabricated-looking real uuid.
   final String authorId;
   final String authorName;
+
+  /// `profiles.avatar_url` dell'autore — già selezionato da `_kFeedSelect`
+  /// (`feed_repository.dart:173`) ma prima mai letto (N270). `null` = nessun
+  /// avatar caricato: la UI mostra l'iniziale, mai un cerchio muto.
+  final String? avatarUrl;
   final Sport sport;
   final String spotName;
-  final String timeAgoLabel;
+
+  /// `sessions.started_at`, UTC — the feed card formats "2H AGO" from it at
+  /// render time (`KiteL10n.timeAgo`, E7.3) so a language switch re-labels
+  /// cards that are already loaded, and `data/` carries no copy.
+  final DateTime startedAt;
 
   /// Selects the feed card's inline "hero jump card" variant (ui-spec §2
   /// "Feed card") instead of the 4-metric grid. Real posts (T10) never set
@@ -70,10 +80,21 @@ class FeedPost {
   final double? topSpeedKt;
   final int? pumpPerMin;
   final int? jumpsCount;
-  final String? ridingTimeLabel;
+
+  /// `sessions.duration_s` — rendered as `2H04` by `KiteL10n.duration`;
+  /// `null` only for the mock rows that never show a riding time.
+  final int? durationS;
   final String? captionIt;
   final int sendItCount;
   final int commentCount;
+
+  /// A98 — il rider loggato ha già messo send-it su questo post. Popolato in
+  /// batch da `FeedRepository.fetchFeed` (una sola
+  /// `FeedApi.fetchReactedSessionIds` per pagina, mai N+1); `false` da
+  /// sloggati, dove nessuna reazione è attribuibile. È l'unica sorgente del
+  /// glifo pieno/vuoto nella action bar della card: prima lo si derivava da
+  /// [isSpotRecord], che con i dati reali è sempre `false`.
+  final bool reacted;
 
   /// `31:02` from [foilTimeS] — mm:ss, no screen re-implements this.
   String? get foilTimeLabel {
@@ -83,6 +104,32 @@ class FeedPost {
     final int s = seconds % 60;
     return '$m:${s.toString().padLeft(2, '0')}';
   }
+
+  /// Copia con i soli contatori sociali e [reacted] cambiati — l'unica cosa
+  /// che una mutazione (SEND IT, nuovo commento) può muovere su un post già
+  /// in lista. Serve a `FeedPostsNotifier.patchPost` per allineare la card
+  /// senza buttare via le pagine caricate (audit 34).
+  FeedPost copyWith({int? sendItCount, int? commentCount, bool? reacted}) => FeedPost(
+    id: id,
+    authorId: authorId,
+    authorName: authorName,
+    sport: sport,
+    spotName: spotName,
+    startedAt: startedAt,
+    isSpotRecord: isSpotRecord,
+    sendItCount: sendItCount ?? this.sendItCount,
+    commentCount: commentCount ?? this.commentCount,
+    heightM: heightM,
+    airtimeS: airtimeS,
+    foilTimeS: foilTimeS,
+    topSpeedKt: topSpeedKt,
+    pumpPerMin: pumpPerMin,
+    jumpsCount: jumpsCount,
+    durationS: durationS,
+    captionIt: captionIt,
+    avatarUrl: avatarUrl,
+    reacted: reacted ?? this.reacted,
+  );
 }
 
 /// A single comment under a post (5.2).
@@ -92,8 +139,9 @@ class Comment {
     required this.authorId,
     required this.authorName,
     required this.isAuthor,
-    required this.timeAgoLabel,
+    required this.createdAt,
     required this.bodyText,
+    this.avatarUrl,
   });
 
   final String id;
@@ -102,10 +150,14 @@ class Comment {
   /// [FeedPost.authorId] (mini profile / report / block targeting).
   final String authorId;
   final String authorName;
+  final String? avatarUrl;
 
   /// `AUTHOR` badge — the comment is from the post's own author.
   final bool isAuthor;
-  final String timeAgoLabel;
+
+  /// `comments.created_at`, UTC — same reasoning as [FeedPost.startedAt]:
+  /// the row formats "4H AGO" at render time, the model carries no copy.
+  final DateTime createdAt;
   final String bodyText;
 }
 
@@ -181,13 +233,10 @@ class SpotInfo {
     this.forecast = const [],
     this.bestWindowLabel,
     this.bestWindowGrade,
-    this.groupName,
     this.memberCount,
-    this.onWaterCount,
     this.forecastFootnote,
     this.forecastTue = const [],
     this.forecastWed = const [],
-    this.todaySessions = const [],
   });
 
   final String id;
@@ -221,21 +270,13 @@ class SpotInfo {
   final String? bestWindowLabel;
   final String? bestWindowGrade;
 
-  /// Spot 7.1 local group (`Stagnone Riders`).
-  final String? groupName;
   final int? memberCount;
-  final int? onWaterCount;
   final String? forecastFootnote;
 
   /// Spot 7.1 TUE/WED day-tabs — additive fields (only [forecast]/TODAY
   /// existed before S8's day-tab switcher).
   final List<HourlyForecast> forecastTue;
   final List<HourlyForecast> forecastWed;
-
-  /// Spot 7.1 "TODAY AT THIS SPOT" mini session list — reuses [FeedPost]'s
-  /// shape (rider, sport, foil time, height) rather than a new class, since
-  /// it already carries every field that list needs.
-  final List<FeedPost> todaySessions;
 }
 
 // ── 6.1 Leaderboard ─────────────────────────────────────────────────────────
@@ -251,13 +292,25 @@ class LeaderboardEntry {
     required this.sport,
     required this.jumpsCount,
     required this.valueM,
+    this.userId,
     this.isYou = false,
     this.weekDeltaLabel,
+    this.avatarUrl,
   });
 
   final int rank;
   final String name;
   final Sport sport;
+
+  /// `user_id` della RPC `get_leaderboard` (N78): serve ad aprire il mini
+  /// profilo dalla riga. `null` solo sulle istanze mock di
+  /// `data/mock/mock_data.dart` (nessun utente reale dietro) e sulla riga
+  /// "You" sintetizzata da `get_my_rank`, che non è tappabile.
+  final String? userId;
+
+  /// `avatar_url` restituito da `get_leaderboard`
+  /// (`20260804115519_leaderboard.sql:120`).
+  final String? avatarUrl;
 
   /// `null` per le righe reali (T11): nessuna delle RPC `get_leaderboard`/
   /// `get_my_rank` (T5) restituisce un conteggio salti — mai un valore

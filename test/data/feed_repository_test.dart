@@ -13,6 +13,14 @@ class FakeFeedApi implements FeedApi {
   final List<Map<String, dynamic>> sessions = [];
   final Map<String, List<Map<String, dynamic>>> commentsBySession = {};
 
+  /// Righe commento per [fetchComments] (E1.15) — a differenza di
+  /// [commentsBySession] (che resta la sola backing store di [addComment])
+  /// questa lista è piatta: i test di paginazione lavorano su un'unica
+  /// sessione e non hanno bisogno di una chiave per session id.
+  final List<Map<String, dynamic>> commentRows = [];
+  int? lastCommentLimit;
+  CommentCursor? lastCommentCursor;
+
   /// sessionId -> set of userIds who reacted.
   final Map<String, Set<String>> reactions = {};
 
@@ -22,7 +30,16 @@ class FakeFeedApi implements FeedApi {
   final List<String> callLog = [];
 
   @override
-  Future<List<Map<String, dynamic>>> fetchFeedPage({FeedCursor? before, required int limit}) async {
+  Future<List<String>> fetchFolloweeIds(String userId) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFeedPage({
+    FeedCursor? before,
+    required int limit,
+    String? currentUserId,
+    String? spotId,
+    List<String>? authorIds,
+  }) async {
     callLog.add('fetchFeedPage');
     // `started_at desc, id desc` — same composite order the real
     // `SupabaseFeedApi` now requests (fix round 1, Important 2: a tie
@@ -33,12 +50,23 @@ class FakeFeedApi implements FeedApi {
         if (byDate != 0) return byDate;
         return (b['id'] as String).compareTo(a['id'] as String);
       });
-    final List<Map<String, dynamic>> filtered = before == null
-        ? sorted
-        : [
-            for (final row in sorted)
-              if (_isAfterCursor(row, before)) row,
-          ];
+    // Replica il filtro che `SupabaseFeedApi` manda al server come
+    // `or(visibility.eq.public,user_id.neq.<me>)`: le mie righe non
+    // pubbliche non lasciano mai il database (C0).
+    final List<Map<String, dynamic>> visible = [
+      for (final row in sorted)
+        if (!(currentUserId != null &&
+            row['user_id'] == currentUserId &&
+            row['visibility'] != 'public'))
+          row,
+    ];
+    final List<Map<String, dynamic>> filtered = [
+      for (final row in visible)
+        if ((before == null || _isAfterCursor(row, before)) &&
+            (spotId == null || row['spot_id'] == spotId) &&
+            (authorIds == null || authorIds.contains(row['user_id'])))
+          row,
+    ];
     return filtered.take(limit).toList();
   }
 
@@ -64,9 +92,20 @@ class FakeFeedApi implements FeedApi {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> fetchComments(String sessionId) async {
+  Future<List<Map<String, dynamic>>> fetchComments(
+    String sessionId, {
+    CommentCursor? before,
+    required int limit,
+  }) async {
     callLog.add('fetchComments:$sessionId');
-    return List.of(commentsBySession[sessionId] ?? const []);
+    lastCommentLimit = limit;
+    lastCommentCursor = before;
+    final List<Map<String, dynamic>> sorted = List.of(commentRows)
+      ..sort((a, b) => (b['created_at'] as String).compareTo(a['created_at'] as String));
+    final Iterable<Map<String, dynamic>> after = before == null
+        ? sorted
+        : sorted.where((r) => DateTime.parse(r['created_at'] as String).isBefore(before.createdAt));
+    return after.take(limit).toList();
   }
 
   @override
@@ -131,6 +170,7 @@ Map<String, dynamic> _row({
   String sport = 'kite',
   String? spotName = 'Lo Stagnone',
   required String startedAt,
+  String visibility = 'public',
   int durationS = 3600,
   String? notes,
   Map<String, dynamic>? profile,
@@ -143,24 +183,35 @@ Map<String, dynamic> _row({
     'user_id': userId,
     'sport': sport,
     'started_at': startedAt,
+    'visibility': visibility,
     'duration_s': durationS,
     'notes': notes,
     'profiles': profile ?? {'username': 'rider1', 'display_name': 'Rider One', 'avatar_url': null},
     'session_metrics': metrics,
     'spots': spotName == null ? null : {'name': spotName},
-    'reactions': reactionsField ?? const [],
-    'comments': commentsField ?? const [],
+    'reactions': reactionsField ?? const <dynamic>[],
+    'comments': commentsField ?? const <dynamic>[],
   };
 }
+
+/// Istante di riferimento delle righe di prova — stesso valore di `fixedNow`
+/// dentro `main`, esposto a livello di libreria perché [_t] possa usarlo.
+final DateTime _now = DateTime.utc(2026, 8, 4, 12);
+
+/// `started_at` della riga di rango [rank] in ordine cronologico crescente:
+/// `_t(3)` è più recente di `_t(2)`, così l'ordine atteso da un test si legge
+/// direttamente dai numeri. Forma ISO, come la colonna che PostgREST
+/// consegna.
+String _t(int rank) => _now.subtract(Duration(hours: 10 - rank)).toIso8601String();
 
 void main() {
   late FakeFeedApi api;
   late FeedRepository repo;
-  final DateTime fixedNow = DateTime.utc(2026, 8, 4, 12);
+  final DateTime fixedNow = _now;
 
   setUp(() {
     api = FakeFeedApi();
-    repo = FeedRepository(api, now: () => fixedNow);
+    repo = FeedRepository(api);
   });
 
   group('fetchFeed — parsing', () {
@@ -198,7 +249,7 @@ void main() {
       expect(post.authorName, 'Marco Fadda');
       expect(post.sport, Sport.wing);
       expect(post.spotName, 'Lo Stagnone');
-      expect(post.timeAgoLabel, '2H AGO');
+      expect(post.startedAt, fixedNow.subtract(const Duration(hours: 2)));
       expect(post.isSpotRecord, isFalse);
       expect(post.heightM, 7.9);
       expect(post.airtimeS, isNull);
@@ -206,7 +257,7 @@ void main() {
       expect(post.topSpeedKt, 24.8);
       expect(post.pumpPerMin, isNull);
       expect(post.jumpsCount, 12);
-      expect(post.ridingTimeLabel, '2H04');
+      expect(post.durationS, 7440);
       expect(post.captionIt, 'Bella sessione');
       expect(post.sendItCount, 42);
       expect(post.commentCount, 7);
@@ -250,9 +301,9 @@ void main() {
       expect(post.foilTimeS, isNull);
       expect(post.topSpeedKt, isNull);
       expect(post.jumpsCount, isNull);
-      // durationS is a session-level field, always computable regardless of
+      // durationS is a session-level field, always present regardless of
       // whether metrics exist.
-      expect(post.ridingTimeLabel, isNotNull);
+      expect(post.durationS, isNotNull);
     });
 
     test('accepts a bare-map count aggregate as well as the list-of-one form', () async {
@@ -276,7 +327,7 @@ void main() {
           id: 's1',
           userId: 'u1',
           startedAt: fixedNow.toIso8601String(),
-          reactionsField: const [],
+          reactionsField: const <dynamic>[],
           commentsField: null,
         ),
       );
@@ -285,7 +336,7 @@ void main() {
       expect(post.commentCount, 0);
     });
 
-    test('time-ago label steps through minutes/hours/days', () async {
+    test('startedAt is parsed as UTC from started_at', () async {
       api.sessions.addAll([
         _row(
           id: 'now',
@@ -304,10 +355,11 @@ void main() {
         ),
       ]);
       final List<FeedPost> posts = (await repo.fetchFeed()).posts;
-      final Map<String, String> byId = {for (final p in posts) p.id: p.timeAgoLabel};
-      expect(byId['now'], 'NOW');
-      expect(byId['mins'], '45M AGO');
-      expect(byId['days'], '3D AGO');
+      final Map<String, DateTime> byId = {for (final p in posts) p.id: p.startedAt};
+      expect(byId['now'], fixedNow.subtract(const Duration(seconds: 10)));
+      expect(byId['mins'], fixedNow.subtract(const Duration(minutes: 45)));
+      expect(byId['days'], fixedNow.subtract(const Duration(days: 3)));
+      expect(byId['now']!.isUtc, isTrue);
     });
   });
 
@@ -395,6 +447,66 @@ void main() {
     });
   });
 
+  group('fetchFeed — reacted (A98)', () {
+    test('currentUserId popola FeedPost.reacted con una sola chiamata batched', () async {
+      api.sessions.addAll([_row(id: 'p1', userId: 'u1', startedAt: _t(2)), _row(id: 'p2', userId: 'u2', startedAt: _t(1))]);
+      api.reactions['p1'] = {'me'};
+
+      final FeedPage page = await repo.fetchFeed(currentUserId: 'me');
+
+      expect(page.posts.firstWhere((p) => p.id == 'p1').reacted, isTrue);
+      expect(page.posts.firstWhere((p) => p.id == 'p2').reacted, isFalse);
+      expect(
+        api.callLog.where((c) => c.startsWith('fetchReactedSessionIds')).length,
+        1,
+        reason: 'una sola query per pagina, mai N+1',
+      );
+    });
+
+    test('da sloggati reacted resta false e le reazioni non si leggono', () async {
+      api.sessions.add(_row(id: 'p1', userId: 'u1', startedAt: _t(1)));
+      api.reactions['p1'] = {'me'};
+
+      final FeedPage page = await repo.fetchFeed();
+
+      expect(page.posts.single.reacted, isFalse);
+      expect(api.callLog.where((c) => c.startsWith('fetchReactedSessionIds')), isEmpty);
+    });
+
+    test('pagina interamente nascosta dai blocchi: nessuna query reazioni', () async {
+      api.sessions.add(_row(id: 'p1', userId: 'bad', startedAt: _t(1)));
+
+      final FeedPage page = await repo.fetchFeed(currentUserId: 'me', blockedUserIds: {'bad'});
+
+      expect(page.posts, isEmpty);
+      expect(api.callLog.where((c) => c.startsWith('fetchReactedSessionIds')), isEmpty);
+    });
+  });
+
+  group('fetchFeed — sessioni proprie non pubbliche', () {
+    test('le proprie sessioni non pubbliche non entrano nel feed (C0)', () async {
+      final FakeFeedApi api = FakeFeedApi()
+        ..sessions.add(_row(id: 'mia-privata', userId: 'me', visibility: 'private', startedAt: _t(3)))
+        ..sessions.add(_row(id: 'mia-pubblica', userId: 'me', visibility: 'public', startedAt: _t(2)))
+        ..sessions.add(_row(id: 'altrui', userId: 'marco', visibility: 'public', startedAt: _t(1)));
+      final FeedRepository repo = FeedRepository(api);
+
+      final FeedPage page = await repo.fetchFeed(currentUserId: 'me');
+
+      expect(page.posts.map((p) => p.id), ['mia-pubblica', 'altrui']);
+    });
+
+    test('signed out: nessun filtro proprietario, la RLS resta l\'unico filtro', () async {
+      final FakeFeedApi api = FakeFeedApi()
+        ..sessions.add(_row(id: 'altrui', userId: 'marco', visibility: 'public', startedAt: _t(1)));
+      final FeedRepository repo = FeedRepository(api);
+
+      final FeedPage page = await repo.fetchFeed();
+
+      expect(page.posts.map((p) => p.id), ['altrui']);
+    });
+  });
+
   group('fetchPost', () {
     test('null when the session does not exist / is not visible', () async {
       final PostDetail? detail = await repo.fetchPost('missing');
@@ -422,7 +534,7 @@ void main() {
   group('fetchComments', () {
     test('isAuthor is true only for the post owner\'s own comment', () async {
       api.sessions.add(_row(id: 's1', userId: 'author-id', startedAt: fixedNow.toIso8601String()));
-      api.commentsBySession['s1'] = [
+      api.commentRows.addAll([
         {
           'id': 'c1',
           'user_id': 'someone-else',
@@ -439,9 +551,10 @@ void main() {
           'profiles': {'username': 'author', 'display_name': 'The Author'},
           'sessions': {'user_id': 'author-id'},
         },
-      ];
+      ]);
 
-      final List<Comment> comments = await repo.fetchComments('s1');
+      final CommentPage page = await repo.fetchComments('s1');
+      final List<Comment> comments = page.comments;
       expect(comments, hasLength(2));
       expect(comments[0].authorName, 'Luca Ferrari');
       expect(comments[0].isAuthor, isFalse);
@@ -489,12 +602,12 @@ void main() {
       expect(api.commentsBySession['s1'], hasLength(1));
     });
 
-    test('translates a banned-word server rejection to the exact required copy', () async {
+    test('translates a banned-word server rejection to the moderated code', () async {
       api.sessions.add(_row(id: 's1', userId: 'author', startedAt: fixedNow.toIso8601String()));
       await expectLater(
         () => repo.addComment(sessionId: 's1', userId: 'me', rawBody: 'you are banned'),
         throwsA(
-          isA<FeedValidationException>().having((e) => e.message, 'message', 'Linguaggio non consentito.'),
+          isA<FeedValidationException>().having((e) => e.code, 'code', FeedErrorCode.moderated),
         ),
       );
     });
@@ -513,4 +626,63 @@ void main() {
       expect(ids, {'a', 'b'});
     });
   });
+
+  group('avatar e paginazione commenti (E1.15)', () {
+    test('_parsePost popola avatarUrl dal profilo embeddato (N67)', () async {
+      final FakeFeedApi api = FakeFeedApi()
+        ..sessions.add(_sessionRow(id: 's1', userId: 'u1', avatarUrl: 'https://cdn/u1.jpg'));
+      final FeedRepository repo = FeedRepository(api);
+
+      final FeedPage page = await repo.fetchFeed();
+
+      expect(page.posts.single.avatarUrl, 'https://cdn/u1.jpg');
+    });
+
+    test('fetchComments chiede al massimo commentPageSize righe e segnala hasOlder (N257)', () async {
+      final FakeFeedApi api = FakeFeedApi();
+      for (int i = 0; i < 60; i++) {
+        api.commentRows.add(_commentRow(id: 'c$i', minutesAgo: 60 - i));
+      }
+      final FeedRepository repo = FeedRepository(api);
+
+      final CommentPage page = await repo.fetchComments('s1');
+
+      expect(api.lastCommentLimit, FeedRepository.commentPageSize + 1);
+      expect(page.comments, hasLength(FeedRepository.commentPageSize));
+      expect(page.hasOlder, isTrue);
+      // Ordine di lettura: dal più vecchio della pagina al più recente.
+      expect(
+        page.comments.first.id,
+        isNot(page.comments.last.id),
+      );
+      expect(page.olderCursor, isNotNull);
+    });
+  });
 }
+
+Map<String, dynamic> _sessionRow({
+  required String id,
+  required String userId,
+  String? avatarUrl,
+}) => {
+  'id': id,
+  'user_id': userId,
+  'sport': 'wing',
+  'started_at': DateTime.utc(2026, 9, 5, 10).toIso8601String(),
+  'duration_s': 3600,
+  'notes': null,
+  'profiles': {'username': 'sofia', 'display_name': 'Sofia Marino', 'avatar_url': avatarUrl},
+  'session_metrics': null,
+  'spots': null,
+  'reactions': {'count': 0},
+  'comments': {'count': 0},
+};
+
+Map<String, dynamic> _commentRow({required String id, required int minutesAgo}) => {
+  'id': id,
+  'user_id': 'u$id',
+  'body': 'commento $id',
+  'created_at': DateTime.utc(2026, 9, 5, 12).subtract(Duration(minutes: minutesAgo)).toIso8601String(),
+  'profiles': {'username': 'r$id', 'display_name': null, 'avatar_url': 'https://cdn/$id.jpg'},
+  'sessions': {'user_id': 'author'},
+};

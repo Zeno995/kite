@@ -10,8 +10,10 @@
 /// (contract: "Mutazioni passano da ensureSignedIn") and both refresh via
 /// realtime (`subscribePostRealtime`, `comments`/`reactions` filtered to
 /// this post) so a comment/reaction from another device shows up live while
-/// this screen is open. `▶ REPLAY THIS JUMP` stays non-functional (out of
-/// this task's contract) — tapping it surfaces a toast saying so.
+/// this screen is open. `▶ REPLAY THIS JUMP` is gone (N81) — it promised a
+/// replay that could never play (published metrics don't include the
+/// track); a signed-in author sees "Apri la sessione" (their own local
+/// detail) instead, everyone else sees no CTA there at all.
 ///
 /// Card layout/anatomy below is unchanged from fase 1c (ui-spec §2/§3 5.2)
 /// — only the data source moved, so the `ANTEPRIMA` mock-preview banner is
@@ -19,17 +21,25 @@
 /// PERDONO il banner ANTEPRIMA").
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/kite_log.dart';
 import '../../../data/community/feed_providers.dart';
 import '../../../data/community/feed_repository.dart';
+import '../../../data/providers.dart' show clockProvider;
+import '../../../data/remote/supabase_providers.dart';
 import '../../../domain/community_models.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../foundation/icons.dart';
+import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/typography.dart';
 import '../../foundation/widgets/back_chevron.dart';
+import '../../foundation/widgets/kite_avatar.dart';
 import '../../foundation/widgets/kite_buttons.dart';
 import '../../foundation/widgets/kite_card.dart';
 import '../../foundation/widgets/kite_context.dart';
@@ -38,15 +48,6 @@ import '../../foundation/widgets/mini_profile_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/report_block_sheet.dart';
 import '../../shell/router.dart';
-
-const String _kReplayToastText = 'Il replay dei salti arriva con la community.';
-
-const String _kOfflineText =
-    'Serve una connessione per questo post — il tracking resta libero offline.';
-
-const String _kLoadErrorText = 'Non è stato possibile caricare il post.';
-
-const String _kNotFoundText = 'Post non trovato.';
 
 void _goBack(BuildContext context) {
   if (context.canPop()) {
@@ -67,6 +68,10 @@ final class PostDetailScreen extends ConsumerStatefulWidget {
 
 class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
   final TextEditingController _composerController = TextEditingController();
+  // N293 — l'unico modo per raggiungere i commenti dal chip `◻` della
+  // reaction bar è scorrerci sopra: non c'è una sezione separata da aprire.
+  final GlobalKey _commentsKey = GlobalKey();
+  late final ProviderContainer _container;
   VoidCallback? _unsubscribeRealtime;
   bool _sending = false;
   bool _reacting = false;
@@ -74,11 +79,20 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
   @override
   void initState() {
     super.initState();
+    // Catturato una volta sola: sopravvive allo smontaggio di questo widget,
+    // quindi le `invalidate`/`patch` che atterrano dopo un `await` non
+    // lanciano più (audit 33, N297). `listen: false` è obbligatorio in
+    // initState.
+    _container = ProviderScope.containerOf(context, listen: false);
     // Realtime only for *this* open post (contract: "solo nel post
     // aperto") — subscribed once here, unsubscribed in [dispose]. A no-op
     // callback when offline/not configured (see `subscribePostRealtime`'s
     // own doc comment).
-    _unsubscribeRealtime = subscribePostRealtime(ref, widget.postId);
+    _unsubscribeRealtime = subscribePostRealtime(
+      _container,
+      widget.postId,
+      currentUserId: _container.read(authRepositoryProvider)?.currentUser?.id,
+    );
   }
 
   @override
@@ -89,35 +103,59 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
   }
 
   Future<void> _handleSendIt(bool currentlyReacted) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     if (_reacting) return;
     final bool signedIn = await ensureSignedIn(context, ref);
     if (!signedIn || !mounted) return;
     setState(() => _reacting = true);
     try {
-      await toggleReaction(ref, widget.postId, currentlyReacted: currentlyReacted);
-    } catch (_) {
+      await toggleReaction(_container, widget.postId, currentlyReacted: currentlyReacted);
+    } catch (e, st) {
       // Fix round 1, Important 3 — was silently swallowed before (no
       // catch at all): a network/RLS failure just left the button looking
       // like nothing happened, with the state reloading on the next
       // provider refresh to reveal it never actually toggled.
-      if (mounted) _showToast(context, 'Non è stato possibile aggiornare la reazione. Riprova.');
+      KiteLog.w('reaction', 'toggle reazione fallito su ${widget.postId}', error: e, stackTrace: st);
+      if (mounted) _showToast(context, l10n.feedReactionError);
     } finally {
       if (mounted) setState(() => _reacting = false);
     }
   }
 
+  Future<void> _handleLoadOlderComments() async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    // Fix round 1, Important 1: `loadOlder` ora torna l'errore invece di
+    // lanciarlo senza handler — qui lo si mostra con lo stesso toast usato
+    // per gli altri fallimenti di questa schermata.
+    final Object? error = await ref.read(postCommentsProvider(widget.postId).notifier).loadOlder();
+    if (error != null && mounted) _showToast(context, l10n.postOlderCommentsError);
+  }
+
   Future<void> _handleSend() async {
-    final String text = _composerController.text.trim();
+    final String raw = _composerController.text;
+    final String text = raw.trim();
     if (text.isEmpty || _sending) return;
     final bool signedIn = await ensureSignedIn(context, ref);
     if (!signedIn || !mounted) return;
     setState(() => _sending = true);
     try {
-      await addFeedComment(ref, widget.postId, text);
-      _composerController.clear();
+      await addFeedComment(_container, widget.postId, text);
+      // Fix round 1 — il campo resta scrivibile durante l'invio: si svuota
+      // solo se contiene ancora esattamente il testo appena inviato, così
+      // quello digitato nel frattempo non sparisce.
+      if (_composerController.text == raw) _composerController.clear();
       if (mounted) FocusScope.of(context).unfocus();
     } on FeedValidationException catch (e) {
-      if (mounted) _showToast(context, e.message);
+      if (mounted) _showToast(context, AppLocalizations.of(context).feedError(e.code));
+    } catch (e, st) {
+      // Prima esisteva solo il ramo di validazione: una rete caduta lasciava
+      // un'eccezione async non gestita e nessun segnale all'utente (N297).
+      // A62: il testo resta nel composer (nessuna `clear` in questo ramo) per
+      // un nuovo tentativo.
+      KiteLog.w('feed', 'invio commento fallito su ${widget.postId}', error: e, stackTrace: st);
+      if (mounted) {
+        _showToast(context, AppLocalizations.of(context).postCommentError);
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -160,12 +198,13 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final KiteColors colors = context.kiteColors;
     // See `feed_screen.dart`'s identical comment — `feedRepositoryProvider`
     // (not `supabaseClientProvider` directly) so widget tests can force the
     // "online" state via a single override.
     final bool offline = ref.watch(feedRepositoryProvider) == null;
-    if (offline) return _statusScaffold(colors, _kOfflineText);
+    if (offline) return _statusScaffold(colors, l10n.postOffline);
 
     final AsyncValue<PostDetail?> postAsync = ref.watch(feedPostProvider(widget.postId));
 
@@ -176,107 +215,214 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
           child: Center(child: CircularProgressIndicator(color: colors.signal)),
         ),
       ),
-      error: (Object error, StackTrace stack) => _statusScaffold(colors, _kLoadErrorText),
+      error: (Object error, StackTrace stack) => _statusScaffold(colors, l10n.postLoadError),
       data: (PostDetail? detail) {
-        if (detail == null) return _statusScaffold(colors, _kNotFoundText);
+        if (detail == null) return _statusScaffold(colors, l10n.postNotFound);
 
-        final List<Comment> comments =
-            ref.watch(postCommentsProvider(widget.postId)).valueOrNull ?? const [];
+        // A63: loading ed errore restano distinti da "nessun commento" — la
+        // lista ha i suoi stati sotto, e il contatore qui sopra è sempre
+        // quello del server (embed `comments(count)`), mai la lunghezza di
+        // una pagina che non ha caricato (N257).
+        final AsyncValue<CommentsState> commentsAsync = ref.watch(
+          postCommentsProvider(widget.postId),
+        );
         final FeedPost post = detail.post;
+        // Un solo istante per l'intero albero: header e commenti mostrano il
+        // "tempo fa" coerente fra loro (N12, orologio iniettabile).
+        final DateTime now = ref.watch(clockProvider)();
+        final String? myId = ref.watch(authUserProvider).valueOrNull?.id;
+        final bool isMine = myId != null && myId == post.authorId;
 
         return Scaffold(
           backgroundColor: colors.bgInk,
           body: SafeArea(
-            bottom: false,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(
-                KiteSpacing.s5,
-                6,
-                KiteSpacing.s5,
-                KiteSpacing.s8,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Header(
-                    colors: colors,
-                    post: post,
-                    onBack: () => _goBack(context),
-                    onAvatarTap: () => showMiniProfileSheet(context, ref, userId: post.authorId),
-                    // `blockUserAndRefreshFeed` is the one centralized
-                    // "block" entry point (fix round 1, Critical 1) — it
-                    // performs the remote block *and* invalidates every
-                    // cache the block affects (`blockedUserIdsProvider` +
-                    // `feedPostsProvider`), so the blocked author's posts
-                    // are actually gone once the rider goes back to the
-                    // feed list, not just superficially refreshed against
-                    // the same stale blocked set. Deliberately no
-                    // navigation here — `_goBack` depends on a `GoRouter`
-                    // ancestor, which every real route into this screen has,
-                    // but nothing about "refresh feed" requires leaving the
-                    // post the rider is currently looking at.
-                    onMore: () => showReportOrBlockSheet(
-                      context,
-                      ref,
-                      targetKind: 'session',
-                      targetId: post.id,
-                      targetUserId: post.authorId,
-                      onBlock: () => blockUserAndRefreshFeed(ref, post.authorId),
+            // N320: il composer vive nel body, ultimo figlio della Column,
+            // non nel `bottomNavigationBar` — così il resize del body per
+            // `viewInsets` lo porta *sopra* la tastiera invece di lasciarlo
+            // sotto, e si vede quel che si sta scrivendo.
+            child: Column(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(
+                      KiteSpacing.s5,
+                      6,
+                      KiteSpacing.s5,
+                      KiteSpacing.s8,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _Header(
+                          colors: colors,
+                          post: post,
+                          // "2H AGO" calcolato al build da `post.startedAt`
+                          // (E7.3); l'orologio arriva da [clockProvider].
+                          now: now,
+                          onBack: () => _goBack(context),
+                          onAvatarTap: () => showMiniProfileSheet(context, ref, userId: post.authorId),
+                          // `blockUserAndRefreshFeed` is the one centralized
+                          // "block" entry point (fix round 1, Critical 1) — it
+                          // performs the remote block *and* invalidates every
+                          // cache the block affects (`blockedUserIdsProvider` +
+                          // `feedPostsProvider`), so the blocked author's posts
+                          // are actually gone once the rider goes back to the
+                          // feed list, not just superficially refreshed against
+                          // the same stale blocked set. Deliberately no
+                          // navigation here — `_goBack` depends on a `GoRouter`
+                          // ancestor, which every real route into this screen has,
+                          // but nothing about "refresh feed" requires leaving the
+                          // post the rider is currently looking at.
+                          //
+                          // N80: mai segnalare/bloccare sé stessi — `null`
+                          // nasconde del tutto il "⋯" sul proprio post.
+                          onMore: isMine
+                              ? null
+                              : () => showReportOrBlockSheet(
+                                  context,
+                                  ref,
+                                  targetKind: 'session',
+                                  targetId: post.id,
+                                  targetUserId: post.authorId,
+                                  onBlock: () => blockUserAndRefreshFeed(ref, post.authorId),
+                                ),
+                        ),
+                        const SizedBox(height: 18),
+                        _RecordCard(
+                          colors: colors,
+                          post: post,
+                          // N81: nessun replay remoto (le metriche pubblicate
+                          // non includono la traccia) — per una propria
+                          // sessione si apre il dettaglio locale, altrimenti
+                          // niente CTA promessa a vuoto.
+                          onOpenSession: isMine ? () => context.push(KiteRoutes.sessionDetail(post.id)) : null,
+                        ),
+                        const SizedBox(height: 14),
+                        _StatsRow(colors: colors, post: post),
+                        const SizedBox(height: 16),
+                        _ReactionBar(
+                          colors: colors,
+                          sendItCount: post.sendItCount,
+                          commentCount: post.commentCount,
+                          reacted: detail.reacted,
+                          onSendIt: _reacting ? null : () => _handleSendIt(detail.reacted),
+                          // N293: unico modo per raggiungere i commenti dal
+                          // chip `◻` — non c'è una sezione da aprire altrove.
+                          onComments: () {
+                            final BuildContext? target = _commentsKey.currentContext;
+                            if (target != null) {
+                              unawaited(
+                                Scrollable.ensureVisible(
+                                  target,
+                                  duration: KiteDurations.tick,
+                                  curve: kiteCurve,
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 22),
+                        MonoLabel(
+                          l10n.postCommentsCaption(post.commentCount),
+                          key: _commentsKey,
+                          color: colors.textTertiary,
+                          uppercase: false,
+                        ),
+                        const SizedBox(height: 14),
+                        commentsAsync.when(
+                          // Un refresh (nuovo commento, evento realtime) non
+                          // deve far sparire la lista dietro lo scheletro:
+                          // quello è per la *prima* lettura.
+                          skipLoadingOnReload: true,
+                          loading: () => _CommentsSkeleton(colors: colors),
+                          error: (Object error, StackTrace stack) => _CommentsError(
+                            colors: colors,
+                            onRetry: () => ref.invalidate(postCommentsProvider(widget.postId)),
+                          ),
+                          data: (CommentsState comments) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (comments.hasOlder) ...[
+                                Semantics(
+                                  button: true,
+                                  child: InkWell(
+                                    key: const ValueKey('post-load-older-comments'),
+                                    onTap: _handleLoadOlderComments,
+                                    child: Container(
+                                      alignment: Alignment.center,
+                                      constraints: const BoxConstraints(minHeight: 48),
+                                      child: Text(
+                                        l10n.postOlderCommentsCaption,
+                                        style: TextStyle(
+                                          fontFamily: 'IBMPlexMono',
+                                          fontWeight: FontWeight.w500,
+                                          fontSize: 10,
+                                          color: colors.textTertiary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                              ],
+                              for (int i = 0; i < comments.comments.length; i++) ...[
+                                if (i > 0) const SizedBox(height: 14),
+                                _CommentRow(
+                                  colors: colors,
+                                  comment: comments.comments[i],
+                                  now: now,
+                                  // N79 — il nome (e l'avatar) del
+                                  // commentatore aprono il suo mini profilo,
+                                  // come già l'header del post.
+                                  onAuthorTap: () => showMiniProfileSheet(
+                                    context,
+                                    ref,
+                                    userId: comments.comments[i].authorId,
+                                  ),
+                                  // N80: mai segnalare/bloccare sé stessi —
+                                  // `null` nasconde il "⋯" sul proprio
+                                  // commento. Same centralized
+                                  // `blockUserAndRefreshFeed` as the
+                                  // post-level "⋯" above, plus this open
+                                  // post's own comment list — the commenter's
+                                  // own visibility rule (`comments_select` RLS,
+                                  // `blocked_users`-aware) means the server
+                                  // already stops returning their comments here
+                                  // once blocked; the local
+                                  // `postCommentsProvider` cache just needs
+                                  // telling to re-fetch.
+                                  onMore: myId == comments.comments[i].authorId
+                                      ? null
+                                      : () => showReportOrBlockSheet(
+                                          context,
+                                          ref,
+                                          targetKind: 'comment',
+                                          targetId: comments.comments[i].id,
+                                          targetUserId: comments.comments[i].authorId,
+                                          onBlock: () async {
+                                            await blockUserAndRefreshFeed(
+                                              ref,
+                                              comments.comments[i].authorId,
+                                            );
+                                            ref.invalidate(postCommentsProvider(widget.postId));
+                                          },
+                                        ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 18),
-                  _RecordCard(
-                    colors: colors,
-                    post: post,
-                    onReplay: () => _showToast(context, _kReplayToastText),
-                  ),
-                  const SizedBox(height: 14),
-                  _StatsRow(colors: colors, post: post),
-                  const SizedBox(height: 16),
-                  _ReactionBar(
-                    colors: colors,
-                    sendItCount: post.sendItCount,
-                    commentCount: comments.length,
-                    onSendIt: _reacting ? null : () => _handleSendIt(detail.reacted),
-                  ),
-                  const SizedBox(height: 22),
-                  MonoLabel('${comments.length} comments', color: colors.textTertiary),
-                  const SizedBox(height: 14),
-                  for (int i = 0; i < comments.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 14),
-                    _CommentRow(
-                      colors: colors,
-                      comment: comments[i],
-                      // Same centralized `blockUserAndRefreshFeed` as the
-                      // post-level "⋯" above, plus this open post's own
-                      // comment list — the commenter's own visibility rule
-                      // (`comments_select` RLS, `blocked_users`-aware) means
-                      // the server already stops returning their comments
-                      // here once blocked; the local `postCommentsProvider`
-                      // cache just needs telling to re-fetch.
-                      onMore: () => showReportOrBlockSheet(
-                        context,
-                        ref,
-                        targetKind: 'comment',
-                        targetId: comments[i].id,
-                        targetUserId: comments[i].authorId,
-                        onBlock: () async {
-                          await blockUserAndRefreshFeed(ref, comments[i].authorId);
-                          ref.invalidate(postCommentsProvider(widget.postId));
-                        },
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          bottomNavigationBar: SafeArea(
-            top: false,
-            child: _Composer(
-              colors: colors,
-              controller: _composerController,
-              onSend: _handleSend,
+                ),
+                _Composer(
+                  colors: colors,
+                  controller: _composerController,
+                  sending: _sending,
+                  onSend: _handleSend,
+                ),
+              ],
             ),
           ),
         );
@@ -291,6 +437,7 @@ class _Header extends StatelessWidget {
   const _Header({
     required this.colors,
     required this.post,
+    required this.now,
     required this.onBack,
     required this.onAvatarTap,
     required this.onMore,
@@ -298,14 +445,22 @@ class _Header extends StatelessWidget {
 
   final KiteColors colors;
   final FeedPost post;
+
+  /// Istante di riferimento del "2H AGO" — iniettato dal parent
+  /// ([clockProvider]) invece di leggere `DateTime.now()` qui dentro.
+  final DateTime now;
   final VoidCallback onBack;
 
   /// T12 — tap avatar → mini profile sheet.
   final VoidCallback onAvatarTap;
-  final VoidCallback onMore;
+
+  /// N80 — `null` nasconde del tutto il "⋯": mai segnalare/bloccare sé
+  /// stessi (il post di cui questo header è l'header è il proprio).
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Row(
       children: [
         BackChevron(colors: colors, onTap: onBack),
@@ -315,63 +470,75 @@ class _Header extends StatelessWidget {
             children: [
               Semantics(
                 button: true,
-                label: '${post.authorName} — open profile',
+                label: l10n.a11yOpenProfileOf(post.authorName),
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: onAvatarTap,
-                  child: Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: colors.bgRaised,
-                      border: Border.all(color: colors.hairline),
-                    ),
+                  child: KiteAvatar(
+                    colors: colors,
+                    avatarUrl: post.avatarUrl,
+                    name: post.authorName,
+                    size: 30,
+                    borderColor: colors.hairline,
                   ),
                 ),
               ),
               const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    post.authorName,
-                    style: TextStyle(
-                      fontFamily: 'Archivo',
-                      fontWeight: FontWeight.w600,
-                      fontSize: 12.5,
-                      color: colors.textPrimary,
+              // N66: autore e spot lunghissimi non devono sforare — questa
+              // colonna era senza `Expanded`/ellissi, quindi un nome o uno
+              // spot lunghi finivano in `RenderFlex overflowed`.
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      post.authorName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Archivo',
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                        color: colors.textPrimary,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    '${post.spotName.toUpperCase()} · ${post.timeAgoLabel}',
-                    style: TextStyle(
-                      fontFamily: 'IBMPlexMono',
-                      fontWeight: FontWeight.w400,
-                      fontSize: 9,
-                      color: colors.textTertiary,
+                    const SizedBox(height: 5),
+                    Text(
+                      l10n.feedPostMetaCaption(
+                        post.spotName.toUpperCase(),
+                        l10n.timeAgo(post.startedAt, now),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexMono',
+                        fontWeight: FontWeight.w400,
+                        fontSize: 9,
+                        color: colors.textTertiary,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),
         ),
-        Semantics(
-          button: true,
-          label: 'More',
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onMore,
-            child: SizedBox(
-              width: 48,
-              height: 48,
-              child: Center(child: KiteIcon.more(color: colors.textTertiary, size: 18)),
+        if (onMore != null)
+          Semantics(
+            button: true,
+            label: l10n.a11yMore,
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onMore,
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: Center(child: KiteIcon.more(color: colors.textTertiary, size: 18)),
+              ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -381,16 +548,22 @@ class _Header extends StatelessWidget {
 
 /// ui-spec §3 5.2: "amber-bordered `SPOT RECORD · HEIGHT` card (giant
 /// numeral 62px, arc chart, `▶ REPLAY THIS JUMP` outline button)". This
-/// border + numeral + arc is one half of this screen's two permitted amber
-/// "signal" instances (task rule: "5.2: SEND IT + record card family") — the
-/// replay button itself stays a plain outline per the mockup (never amber;
-/// it's not this screen's *primary* action, `SEND IT` is).
+/// border + numeral is one half of this screen's two permitted amber
+/// "signal" instances (task rule: "5.2: SEND IT + record card family"). No
+/// arc chart: no per-jump altitude profile is published (N179).
+///
+/// N81 — `▶ REPLAY THIS JUMP` promised an action that didn't exist (a toast
+/// saying so, forever): the published metrics never included the track, so
+/// no replay could ever play. [onOpenSession] replaces it with the one
+/// honest affordance available — opening *your own* session's local detail,
+/// where the real track lives — and is `null` (no CTA at all) for anyone
+/// else's post.
 class _RecordCard extends StatelessWidget {
-  const _RecordCard({required this.colors, required this.post, required this.onReplay});
+  const _RecordCard({required this.colors, required this.post, required this.onOpenSession});
 
   final KiteColors colors;
   final FeedPost post;
-  final VoidCallback onReplay;
+  final VoidCallback? onOpenSession;
 
   static TextStyle _heroStyle(Color color) => TextStyle(
     fontFamily: 'IBMPlexMono',
@@ -404,6 +577,13 @@ class _RecordCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // `isSpotRecord` è sempre false per i post reali (feed_repository.dart:
+    // 545): l'etichetta lo dice, invece di dichiarare un record inesistente.
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String label = post.isSpotRecord
+        ? l10n.postSpotRecordCaption
+        : l10n.postBestJumpCaption;
+    final double? airtimeS = post.airtimeS;
     return KiteCard(
       colors: colors,
       accentColor: colors.signal.withValues(alpha: 0.4),
@@ -411,7 +591,7 @@ class _RecordCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          MonoLabel('Spot record · height', color: colors.signal),
+          MonoLabel(label, color: colors.signal, uppercase: false),
           const SizedBox(height: 14),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -428,7 +608,7 @@ class _RecordCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'METRES ±0.2',
+                      l10n.jumpReplayMetresCaption,
                       style: TextStyle(
                         fontFamily: 'IBMPlexMono',
                         fontWeight: FontWeight.w500,
@@ -437,115 +617,33 @@ class _RecordCard extends StatelessWidget {
                         color: colors.textMuted,
                       ),
                     ),
-                    const SizedBox(height: 7),
-                    Text(
-                      '${post.airtimeS?.toStringAsFixed(2) ?? '—'} S AIRTIME',
-                      style: TextStyle(
-                        fontFamily: 'IBMPlexMono',
-                        fontWeight: FontWeight.w400,
-                        fontSize: 10,
-                        color: colors.textTertiary,
+                    // Riga airtime solo quando il dato esiste (mai "— S
+                    // AIRTIME"): `feed_repository.dart:551` lo lascia null.
+                    if (airtimeS != null) ...[
+                      const SizedBox(height: 7),
+                      Text(
+                        l10n.postAirtimeCaption(airtimeS.toStringAsFixed(2)),
+                        style: TextStyle(
+                          fontFamily: 'IBMPlexMono',
+                          fontWeight: FontWeight.w400,
+                          fontSize: 10,
+                          color: colors.textTertiary,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 92,
-            width: double.infinity,
-            child: CustomPaint(
-              painter: _RecordArcPainter(
-                baselineColor: colors.hairline,
-                arcColor: colors.signal,
-                popColor: colors.measure,
-                landColor: colors.ok,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          KiteOutlineButton(
-            colors: colors,
-            label: '▶ replay this jump',
-            onPressed: onReplay,
-          ),
+          if (onOpenSession != null) ...[
+            const SizedBox(height: 16),
+            KiteOutlineButton(colors: colors, label: l10n.postOpenSession, onPressed: onOpenSession),
+          ],
         ],
       ),
     );
   }
-}
-
-/// Transcribed from the mockup's SVG (~line 611, viewBox 330×92): baseline +
-/// amber arc + apex dot + a cyan "pop" tick at the take-off end and a green
-/// "land" tick at the landing end.
-class _RecordArcPainter extends CustomPainter {
-  const _RecordArcPainter({
-    required this.baselineColor,
-    required this.arcColor,
-    required this.popColor,
-    required this.landColor,
-  });
-
-  final Color baselineColor;
-  final Color arcColor;
-  final Color popColor;
-  final Color landColor;
-
-  static const double _viewW = 330;
-  static const double _viewH = 92;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.width <= 0 || size.height <= 0) return;
-    final double sx = size.width / _viewW;
-    final double sy = size.height / _viewH;
-    Offset p(double x, double y) => Offset(x * sx, y * sy);
-
-    canvas.drawLine(
-      p(0, 84),
-      p(330, 84),
-      Paint()
-        ..color = baselineColor
-        ..strokeWidth = 1,
-    );
-
-    final Path arc = Path()
-      ..moveTo(p(24, 84).dx, p(24, 84).dy)
-      ..quadraticBezierTo(p(165, -14).dx, p(165, -14).dy, p(306, 84).dx, p(306, 84).dy);
-    canvas.drawPath(
-      arc,
-      Paint()
-        ..color = arcColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawCircle(p(165, 15), 4.5, Paint()..color = arcColor);
-
-    canvas.drawLine(
-      p(24, 76),
-      p(24, 92),
-      Paint()
-        ..color = popColor
-        ..strokeWidth = 2,
-    );
-    canvas.drawLine(
-      p(306, 76),
-      p(306, 92),
-      Paint()
-        ..color = landColor
-        ..strokeWidth = 2,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _RecordArcPainter oldDelegate) =>
-      baselineColor != oldDelegate.baselineColor ||
-      arcColor != oldDelegate.arcColor ||
-      popColor != oldDelegate.popColor ||
-      landColor != oldDelegate.landColor;
 }
 
 // ── 3-up stats ──────────────────────────────────────────────────────────
@@ -558,13 +656,14 @@ class _StatsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Row(
       children: [
         Expanded(
           child: _StatCell(
             colors: colors,
             value: post.jumpsCount?.toString() ?? '—',
-            label: 'Jumps',
+            label: l10n.metricJumpsCaption,
           ),
         ),
         const SizedBox(width: 8),
@@ -572,15 +671,17 @@ class _StatsRow extends StatelessWidget {
           child: _StatCell(
             colors: colors,
             value: post.topSpeedKt?.toStringAsFixed(1) ?? '—',
-            label: 'Kt top',
+            label: l10n.metricKtTopCaption,
           ),
         ),
         const SizedBox(width: 8),
         Expanded(
           child: _StatCell(
             colors: colors,
-            value: post.ridingTimeLabel ?? '—',
-            label: 'Riding',
+            value: post.durationS == null
+                ? '—'
+                : l10n.duration(post.durationS!),
+            label: l10n.metricRidingCaption,
           ),
         ),
       ],
@@ -617,7 +718,7 @@ class _StatCell extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 5),
-          MonoLabel(label, color: colors.textTertiary),
+          MonoLabel(label, color: colors.textTertiary, uppercase: false),
         ],
       ),
     );
@@ -634,67 +735,129 @@ class _StatCell extends StatelessWidget {
 /// reflects the server's count after that mutation invalidates the post.
 /// [onSendIt] is `null` while a reaction request is already in flight
 /// (disables the button — no double-toggle from a fast double tap).
+///
+/// N322: con [reacted] a `true` il bottone diventa un outline "▲ sent it",
+/// non più il primario ambra "△ send it" — prima erano indistinguibili, così
+/// non si sapeva se si aveva già reagito e un secondo tap toglieva la
+/// reazione a sorpresa. L'ambra resta quindi su un solo elemento per
+/// schermata anche da reagiti (ui-spec §1.3).
+///
+/// N293: solo 2 celle ora, non 3 — `⤴` era un terzo slot puramente
+/// decorativo (nessuna azione dietro, mai un condivisione reale) ed è
+/// stato rimosso invece di restare un bottone finto.
 class _ReactionBar extends StatelessWidget {
   const _ReactionBar({
     required this.colors,
     required this.sendItCount,
     required this.commentCount,
+    required this.reacted,
     required this.onSendIt,
+    required this.onComments,
   });
 
   final KiteColors colors;
   final int sendItCount;
   final int commentCount;
+  final bool reacted;
   final VoidCallback? onSendIt;
+
+  /// N293 — il chip `◻` era decorativo pur promettendo un conteggio dei
+  /// commenti: ora scorre alla sezione commenti, l'unico posto dove
+  /// raggiungerli da questa schermata.
+  final VoidCallback onComments;
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Row(
       children: [
         Expanded(
-          child: KitePrimaryButton(
-            colors: colors,
-            label: '▲ send it · $sendItCount',
-            onPressed: onSendIt,
+          // N282 — '△ send it · 168' letto alla lettera diventa "white
+          // up-pointing triangle send it middle dot 168". Non è [SpokenAs]
+          // perché qui serve anche lo stato: `onSendIt` è `null` mentre la
+          // reazione è in volo, e senza `enabled` l'esclusione dei figli
+          // porterebbe via il "disattivato" che l'ElevatedButton annuncia.
+          child: Semantics(
+            button: true,
+            enabled: onSendIt != null,
+            label: reacted
+                ? l10n.a11ySentIt(sendItCount)
+                : l10n.a11ySendIt(sendItCount),
+            onTap: onSendIt,
+            excludeSemantics: true,
+            child: reacted
+                ? KiteOutlineButton(
+                    colors: colors,
+                    label: l10n.postSentItCta(sendItCount),
+                    onPressed: onSendIt,
+                  )
+                : KitePrimaryButton(
+                    colors: colors,
+                    label: l10n.postSendItCta(sendItCount),
+                    onPressed: onSendIt,
+                  ),
           ),
         ),
         const SizedBox(width: 8),
-        _ReactionCountChip(colors: colors, text: '◻ $commentCount'),
-        const SizedBox(width: 8),
-        _ReactionCountChip(colors: colors, text: '⤴'),
+        _ReactionCountChip(
+          colors: colors,
+          text: l10n.feedCommentsCaption(commentCount),
+          semanticLabel: l10n.postComments(commentCount),
+          onTap: onComments,
+        ),
       ],
     );
   }
 }
 
-/// Decorative, non-interactive count display — ui-spec §3 5.2 only calls
-/// `SEND IT` out as interactive ("tapping SEND IT increments locally,
-/// purely visual"); the other two reaction slots are display-only in this
-/// mock, same as the equivalent cells in `feed_screen.dart`'s `_ActionBar`.
+/// N293 — era un display puramente decorativo (`⤴` non portava da nessuna
+/// parte ed è stato rimosso; `◻` prometteva un conteggio senza essere mai
+/// tappabile). Ora è un bottone reale che scorre ai commenti — l'unica
+/// azione onesta disponibile da questa schermata.
 class _ReactionCountChip extends StatelessWidget {
-  const _ReactionCountChip({required this.colors, required this.text});
+  const _ReactionCountChip({
+    required this.colors,
+    required this.text,
+    required this.semanticLabel,
+    required this.onTap,
+  });
 
   final KiteColors colors;
   final String text;
+  final String semanticLabel;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 15),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          border: Border.all(color: colors.hairlineStrong),
-          borderRadius: BorderRadius.circular(KiteRadii.r1),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontFamily: 'IBMPlexMono',
-            fontWeight: FontWeight.w500,
-            fontSize: 10,
-            color: colors.textSecondary,
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      // `excludeSemantics` swallows the `GestureDetector`'s own tap action
+      // below (it's a descendant) — set here too so VoiceOver's activate
+      // gesture, not just a raw touch, reaches [onTap].
+      onTap: onTap,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 15),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              border: Border.all(color: colors.hairlineStrong),
+              borderRadius: BorderRadius.circular(KiteRadii.r1),
+            ),
+            child: Text(
+              text,
+              style: TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontWeight: FontWeight.w500,
+                fontSize: 10,
+                color: colors.textSecondary,
+              ),
+            ),
           ),
         ),
       ),
@@ -704,24 +867,106 @@ class _ReactionCountChip extends StatelessWidget {
 
 // ── Comments ────────────────────────────────────────────────────────────
 
+/// A63 — tre righe placeholder mentre `postCommentsProvider` è alla prima
+/// lettura: una lista che sta caricando non deve sembrare una lista vuota.
+class _CommentsSkeleton extends StatelessWidget {
+  const _CommentsSkeleton({required this.colors});
+
+  final KiteColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (int i = 0; i < 3; i++) ...[
+          if (i > 0) const SizedBox(height: 14),
+          Container(
+            height: 30,
+            decoration: BoxDecoration(
+              color: colors.bgRaised,
+              borderRadius: BorderRadius.circular(KiteRadii.r2),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A63 — la lettura dei commenti è fallita (rete/RLS): lo si dice, con un
+/// retry, invece di lasciare lo spazio vuoto che si legge come "nessun
+/// commento".
+class _CommentsError extends StatelessWidget {
+  const _CommentsError({required this.colors, required this.onRetry});
+
+  final KiteColors colors;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          AppLocalizations.of(context).postCommentsUnavailable,
+          style: KiteText.note(color: colors.textTertiary),
+        ),
+        const SizedBox(height: KiteSpacing.s3),
+        KiteOutlineButton(
+          colors: colors,
+          label: AppLocalizations.of(context).commonRetry,
+          onPressed: onRetry,
+        ),
+      ],
+    );
+  }
+}
+
 class _CommentRow extends StatelessWidget {
-  const _CommentRow({required this.colors, required this.comment, required this.onMore});
+  const _CommentRow({
+    required this.colors,
+    required this.comment,
+    required this.now,
+    required this.onAuthorTap,
+    required this.onMore,
+  });
 
   final KiteColors colors;
   final Comment comment;
 
-  /// T12 — "⋯" → report/block sheet for this comment.
-  final VoidCallback onMore;
+  /// Istante di riferimento del "4H AGO" del commento — iniettato dal parent
+  /// ([clockProvider]), come per l'header del post.
+  final DateTime now;
+
+  /// N79 — tap sull'avatar o sul nome apre il mini profilo di chi ha
+  /// commentato, come già l'avatar dell'header del post.
+  final VoidCallback onAuthorTap;
+
+  /// T12 — "⋯" → report/block sheet for this comment. N80: `null` nasconde
+  /// del tutto il "⋯" — mai segnalare/bloccare sé stessi.
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: 30,
-          height: 30,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: colors.bgRaised),
+        Semantics(
+          button: true,
+          label: l10n.a11yOpenProfileOf(comment.authorName),
+          excludeSemantics: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onAuthorTap,
+            child: KiteAvatar(
+              colors: colors,
+              avatarUrl: comment.avatarUrl,
+              name: comment.authorName,
+              size: 30,
+            ),
+          ),
         ),
         const SizedBox(width: 11),
         Expanded(
@@ -733,13 +978,23 @@ class _CommentRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,
                 children: [
-                  Text(
-                    comment.authorName,
-                    style: TextStyle(
-                      fontFamily: 'Archivo',
-                      fontWeight: FontWeight.w600,
-                      fontSize: 12,
-                      color: colors.textPrimary,
+                  // N66: un nome di commentatore lunghissimo (o su un
+                  // telefono stretto) andava in overflow, non essendo mai
+                  // limitato — questa `Row` non poteva restringerlo.
+                  Flexible(
+                    child: GestureDetector(
+                      onTap: onAuthorTap,
+                      child: Text(
+                        comment.authorName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'Archivo',
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                          color: colors.textPrimary,
+                        ),
+                      ),
                     ),
                   ),
                   if (comment.isAuthor) ...[
@@ -748,7 +1003,7 @@ class _CommentRow extends StatelessWidget {
                   ],
                   const SizedBox(width: 8),
                   Text(
-                    comment.timeAgoLabel,
+                    AppLocalizations.of(context).timeAgo(comment.createdAt, now),
                     style: TextStyle(
                       fontFamily: 'IBMPlexMono',
                       fontWeight: FontWeight.w400,
@@ -772,19 +1027,23 @@ class _CommentRow extends StatelessWidget {
             ],
           ),
         ),
-        Semantics(
-          button: true,
-          label: 'More',
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onMore,
-            child: SizedBox(
-              width: 40,
-              height: 40,
-              child: Center(child: KiteIcon.more(color: colors.textTertiary, size: 14)),
+        // N277 — 40×40 era sotto il tap target minimo di 48×48 (ui-spec
+        // §1.3); ora il tocco raggiunge l'intera area, l'icona resta 14px.
+        if (onMore != null)
+          Semantics(
+            button: true,
+            label: l10n.a11yMore,
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onMore,
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: Center(child: KiteIcon.more(color: colors.textTertiary, size: 14)),
+              ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -804,12 +1063,12 @@ class _AuthorBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(2),
       ),
       child: Text(
-        'AUTHOR',
+        AppLocalizations.of(context).postAuthorBadge,
         style: TextStyle(
           fontFamily: 'IBMPlexMono',
           fontWeight: FontWeight.w600,
-          fontSize: 7.5,
-          letterSpacing: 0.08 * 7.5,
+          fontSize: 9,
+          letterSpacing: 0.08 * 9,
           color: colors.textTertiary,
         ),
       ),
@@ -820,22 +1079,29 @@ class _AuthorBadge extends StatelessWidget {
 // ── Composer ────────────────────────────────────────────────────────────
 
 /// Sticky comment input — ui-spec §3 5.2: "sticky comment composer input +
-/// send button". Appends a local-only, ephemeral comment on send (see
-/// `_PostDetailScreenState._handleSend`'s doc comment) — nothing here is
-/// persisted or sent anywhere.
+/// send button". Il commento va davvero su `comments` (T10), via
+/// `_PostDetailScreenState._handleSend`.
+///
+/// N82: [sending] è `true` per tutta la durata della scrittura — il bottone
+/// ↑ si disabilita e mostra lo spinner al posto della freccia, così un invio
+/// lento non sembra un tap ignorato (né si manda due volte lo stesso
+/// commento).
 class _Composer extends StatelessWidget {
   const _Composer({
     required this.colors,
     required this.controller,
+    required this.sending,
     required this.onSend,
   });
 
   final KiteColors colors;
   final TextEditingController controller;
+  final bool sending;
   final VoidCallback onSend;
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.bgInk,
@@ -854,6 +1120,12 @@ class _Composer extends StatelessWidget {
             Expanded(
               child: TextField(
                 controller: controller,
+                // Fix round 1 — il campo resta abilitato durante l'invio: con
+                // `enabled: !sending` il TextField perde il fuoco per tutta la
+                // durata di `addFeedComment`, quindi su rete lenta la tastiera
+                // si chiude e si riapre da sola mentre si manda il proprio
+                // commento. Il doppio invio è già impedito dal bottone
+                // disabilitato e dalla guardia `_sending` in `_handleSend`.
                 onSubmitted: (_) => onSend(),
                 textInputAction: TextInputAction.send,
                 style: TextStyle(
@@ -863,7 +1135,7 @@ class _Composer extends StatelessWidget {
                 ),
                 decoration: InputDecoration(
                   isDense: true,
-                  hintText: 'Add a comment…',
+                  hintText: l10n.postComposerHint,
                   hintStyle: TextStyle(
                     fontFamily: 'Archivo',
                     fontSize: 12.5,
@@ -891,27 +1163,41 @@ class _Composer extends StatelessWidget {
             const SizedBox(width: 10),
             Semantics(
               button: true,
-              label: 'Send comment',
+              enabled: !sending,
+              label: sending ? l10n.a11ySendingComment : l10n.a11ySendComment,
+              excludeSemantics: true,
               child: GestureDetector(
                 key: const Key('postDetailSendButton'),
                 behavior: HitTestBehavior.opaque,
-                onTap: onSend,
-                child: Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: colors.bgRaised,
-                    borderRadius: BorderRadius.circular(KiteRadii.r1),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    '↑',
-                    style: TextStyle(
-                      fontFamily: 'IBMPlexMono',
-                      fontWeight: FontWeight.w500,
-                      fontSize: 14,
-                      color: colors.textTertiary,
+                onTap: sending ? null : onSend,
+                child: Opacity(
+                  opacity: sending ? 0.5 : 1,
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: colors.bgRaised,
+                      borderRadius: BorderRadius.circular(KiteRadii.r1),
                     ),
+                    alignment: Alignment.center,
+                    child: sending
+                        ? SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: colors.textTertiary,
+                            ),
+                          )
+                        : Text(
+                            '↑',
+                            style: TextStyle(
+                              fontFamily: 'IBMPlexMono',
+                              fontWeight: FontWeight.w500,
+                              fontSize: 14,
+                              color: colors.textTertiary,
+                            ),
+                          ),
                   ),
                 ),
               ),

@@ -11,6 +11,7 @@ WATCH_NAME = 'KiteWatch'
 IOS_BUNDLE = 'com.enzocorsiero.kite'
 WATCH_BUNDLE = "#{IOS_BUNDLE}.watchkitapp"
 DEPLOYMENT = '10.0'
+TEAM_ID = '25T7KR6CEZ'
 
 proj = Xcodeproj::Project.open(PROJ_PATH)
 
@@ -27,20 +28,67 @@ watch.build_configurations.each do |cfg|
   s['INFOPLIST_KEY_WKCompanionAppBundleIdentifier'] = IOS_BUNDLE
   s['INFOPLIST_KEY_CFBundleDisplayName'] = 'Kite'
   s['SWIFT_VERSION'] = '5.0'
-  s['CURRENT_PROJECT_VERSION'] = '1'
-  s['MARKETING_VERSION'] = '1.0.0'
+  # Versione allineata all'app host: con valori fissi il watch resta indietro
+  # a ogni bump del build number e sul polso gira codice vecchio senza dirlo.
+  # Richiede il baseConfigurationReference a Flutter/Watch.xcconfig (sotto).
+  s['CURRENT_PROJECT_VERSION'] = '$(FLUTTER_BUILD_NUMBER)'
+  s['MARKETING_VERSION'] = '$(FLUTTER_BUILD_NAME)'
   s['TARGETED_DEVICE_FAMILY'] = '4'
   s['SDKROOT'] = 'watchos'
+  # Le config Profile/Release di progetto impongono SUPPORTED_PLATFORMS =
+  # iphoneos e il target watch le eredita: l'archive non risolve WatchKit.
+  # Debug non eredita, quindi `flutter run` non mostra mai il problema.
+  s['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
   s['CODE_SIGN_STYLE'] = 'Automatic'
   s['ENABLE_PREVIEWS'] = 'YES'
+  # Il catalogo di ios/KiteWatch/Assets.xcassets: senza queste due chiavi la
+  # watch app si installa senza icona (quadrante con il placeholder grigio) e
+  # senza accent color.
+  s['ASSETCATALOG_COMPILER_APPICON_NAME'] = 'AppIcon'
+  s['ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME'] = 'AccentColor'
+  # La watch app è embedded nell'host: non va installata come prodotto a sé.
+  s['SKIP_INSTALL'] = 'YES'
+  # Solo Release e Profile, come nel pbxproj attuale: in Debug la firma usa
+  # l'account attivo in Xcode e la validazione del prodotto rallenta ogni
+  # build senza aggiungere nulla.
+  unless cfg.name == 'Debug'
+    s['DEVELOPMENT_TEAM'] = TEAM_ID
+    s['VALIDATE_PRODUCT'] = 'YES'
+  end
 end
 
-# Gruppo e file sorgente (i .swift devono già esistere in ios/KiteWatch/)
+# Watch.xcconfig include Generated.xcconfig, l'unico posto in cui Flutter
+# scrive FLUTTER_BUILD_NUMBER/NAME: senza questo base config le due
+# variabili non esistono nello scope del target e le versioni sopra
+# risolverebbero a stringa vuota.
+flutter_group = proj.main_group.find_subpath('Flutter', true)
+xcconfig_ref = flutter_group.files.find { |f| f.display_name == 'Watch.xcconfig' } ||
+               flutter_group.new_file('Flutter/Watch.xcconfig')
+xcconfig_ref.name = 'Watch.xcconfig'
+xcconfig_ref.path = 'Flutter/Watch.xcconfig'
+watch.build_configurations.each { |cfg| cfg.base_configuration_reference = xcconfig_ref }
+
+# Gruppo e file sorgente (i .swift devono già esistere in ios/KiteWatch/).
+# Glob RICORSIVO: 7 dei 9 sorgenti vivono in Sensors/, Views/, Transfer/ e
+# con il glob piatto di prima restavano fuori dal target — la build falliva
+# su LocationProvider, TransferManager e le tre view.
 group = proj.main_group.new_group(WATCH_NAME, WATCH_NAME)
-Dir.glob("ios/#{WATCH_NAME}/*.swift").sort.each do |path|
-  ref = group.new_file(File.basename(path))
+Dir.glob("ios/#{WATCH_NAME}/**/*.swift").sort.each do |path|
+  rel = path.sub("ios/#{WATCH_NAME}/", '')
+  dest = group
+  File.dirname(rel).split('/').each do |segment|
+    next if segment == '.'
+    dest = dest.groups.find { |g| g.display_name == segment } ||
+           dest.new_group(segment, segment)
+  end
+  ref = dest.new_file(File.basename(path))
   watch.add_file_references([ref])
 end
+
+# Catalogo asset nella Resources phase: senza, la build passa e la watch app
+# arriva sul polso senza icona.
+assets = group.new_file('Assets.xcassets')
+watch.resources_build_phase.add_file_reference(assets)
 
 # Package locale KiteWatchCore
 pkg = proj.new(Xcodeproj::Project::Object::XCLocalSwiftPackageReference)
