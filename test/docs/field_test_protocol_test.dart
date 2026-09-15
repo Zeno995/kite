@@ -10,7 +10,7 @@ const String kProtocolDoc = 'docs/notes/field-test-protocol.md';
 const String kAuditDoc = 'docs/notes/2026-09-05-release-audit.md';
 
 /// Scenari attesi: F1..F8 con E13.2, F1..F14 con E13.3.
-const int kExpectedScenarios = 8;
+const int kExpectedScenarios = 14;
 
 const List<String> kRequiredFields = <String>['Copre', 'Richiede', 'Durata'];
 const List<String> kRequiredSections = <String>[
@@ -147,6 +147,20 @@ void main() {
         );
       }
     }
+  });
+
+  test('il modulo FR ha una riga per ogni scenario', () {
+    final List<String> lines = doc.readAsLinesSync();
+    final List<Scenario> scenarios = parseScenarios(lines);
+    final Set<int> rows = RegExp(r'^\| F(\d+) \|', multiLine: true)
+        .allMatches(lines.join('\n'))
+        .map((RegExpMatch m) => int.parse(m.group(1)!))
+        .toSet();
+    expect(
+      rows,
+      scenarios.map((Scenario s) => s.id).toSet(),
+      reason: 'il modulo FR deve elencare esattamente gli scenari documentati',
+    );
   });
 
   test('preparazione comune e modulo di rapporto presenti', () {

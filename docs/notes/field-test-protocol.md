@@ -303,6 +303,224 @@ Materiale: telefono in sacchetto stagno o in auto a distanza nota, un secondo di
 
 ---
 
+## Scenari — account, backend e premium
+
+### F9 — Login Sign in with Apple end-to-end
+
+- **Copre:** N130, N147, N146, A18
+- **Richiede:** E1.7 (seam Apple, sessione nel Keychain, owner dell'onboarding) e E4.1 (logout raggiungibile). Prerequisito utente U2 (provider Apple abilitato sul progetto live).
+- **Durata:** 30 minuti.
+
+**Precondizioni**
+
+- App installata da build di distribuzione (non da `flutter run`: il flusso Apple si comporta diversamente con l'app firmata in sviluppo su un bundle id diverso).
+- Nessuna sessione attiva: se serve, prima eseguire il logout.
+- Almeno una sessione registrata **prima** del login (il tracking non richiede account: spec §8).
+
+**Passi**
+
+1. Aprire l'app da sloggati, registrare o avere già in locale una sessione, e verificare che sia visibile nello storico senza alcun login.
+2. Profilo → Accedi → Sign in with Apple; scegliere **"Nascondi la mia email"** (è il caso che rompe le assunzioni sull'indirizzo).
+3. A login avvenuto, controllare che il nome mostrato sia quello scelto nell'onboarding e non un placeholder.
+4. Chiudere l'app con force quit e riaprirla: la sessione deve essere ancora attiva (persistenza nel Keychain, `N147`).
+5. Riavviare l'iPhone e riaprire l'app: ancora loggato.
+6. Profilo → Esci: verificare che il feed, il profilo e la leaderboard tornino allo stato da sloggati e che le sessioni locali restino.
+7. Rifare il login: verificare di ritrovare lo stesso account e le proprie sessioni pubblicate.
+
+**Esito atteso**
+
+- Il login riesce al primo tentativo: se il provider Apple non fosse abilitato sul progetto live si otterrebbe `Unsupported provider: provider is not enabled` (`N130`), che è esattamente ciò che questo scenario esiste per escludere.
+- La sessione sopravvive a force quit e a riavvio del telefono.
+- Il logout non cancella né pubblica nulla: le sessioni locali restano, l'outbox non pubblicata resta in attesa.
+- Le preferenze di onboarding non vengono attribuite a un altro utente dopo il cambio account (`N146`).
+
+**Da registrare**
+
+- Esito di ogni passo, con il testo esatto di eventuali errori.
+- Se l'email è nascosta: quale indirizzo relay ha assegnato Apple (serve per riconoscere l'account nel dashboard).
+- Numero di sessioni locali prima del login, dopo il login e dopo il logout.
+
+---
+
+### F10 — Publish → feed, con traccia su Storage
+
+- **Copre:** C0, N142, N100, N149, N150, N141
+- **Richiede:** E1.4/E1.5 (pubblicazione atomica, outbox con owner), E1.16 (pull delle proprie sessioni), E4.6 (visibilità modificabile).
+- **Durata:** 45 minuti.
+
+**Precondizioni**
+
+- F9 superato, account attivo.
+- Almeno tre sessioni locali, di cui una registrata **prima** del login.
+
+**Passi**
+
+1. Pubblicare una sessione con visibilità **Privata**; aprire il feed da un altro account (o da sloggati) e verificare che **non** compaia (`C0`).
+2. Pubblicare una seconda sessione come **Pubblica**; verificarne la comparsa nel feed e l'apertura del dettaglio con la traccia reale.
+3. Mettere l'iPhone in modalità aereo, pubblicare la terza sessione, verificare che l'app dichiari lo stato "in attesa" e non un successo.
+4. Riattivare la rete e verificare che la pubblicazione si completi da sola, senza riaprire nulla.
+5. Cambiare la visibilità della sessione pubblica in Privata e verificare che sparisca dal feed dell'altro dispositivo.
+6. Disinstallare l'app, reinstallarla dalla stessa build, rifare il login: verificare che le sessioni **pubblicate** tornino nello storico (`N141`).
+
+**Esito atteso**
+
+- La sessione privata non è mai visibile ad altri, né nel feed né aprendo l'URL del dettaglio.
+- La pubblicazione offline non produce mai un falso successo, e si completa al ritorno della rete senza intervento.
+- Nessuna sessione pubblicata a metà: o compaiono riga, metriche e traccia, o non compare nulla (`N150`).
+- Dopo la reinstallazione, le sessioni non pubblicate sono perse (è atteso: sono locali) mentre le pubblicate tornano.
+- Se una metrica sfora i limiti del server (per esempio un salto oltre 40 m da un glitch barometrico), l'app lo dice e mette la sessione in quarantena con un messaggio comprensibile — non ritenta all'infinito (`N100`).
+
+**Da registrare**
+
+- Per ciascuna delle tre pubblicazioni: esito, secondi impiegati, stato mostrato in UI.
+- Cosa si vede dall'altro account per la sessione privata (screenshot).
+- Elenco delle sessioni presenti prima e dopo la reinstallazione.
+
+---
+
+### F11 — Realtime su due dispositivi
+
+- **Copre:** A33, N258, N121, A34
+- **Richiede:** E1.11 e E1.12 (feed e post aperto, realtime senza callback su ref disposto).
+- **Durata:** 30 minuti.
+
+**Precondizioni**
+
+- Due dispositivi con due account distinti (il secondo può essere un iPad o un secondo iPhone; per questo scenario non serve il watch).
+- Una sessione pubblica di F10 aperta su entrambi, sulla stessa schermata di dettaglio.
+
+**Passi**
+
+1. Dal dispositivo B commentare il post; osservare il dispositivo A senza toccarlo.
+2. Dal dispositivo B mettere una reazione; osservare A.
+3. Su A tornare al feed **mentre** B commenta ancora (verifica che nessuna callback arrivi su uno stato già smontato, `A33`).
+4. Su A bloccare l'utente B e verificare che i commenti di B spariscano dal post e dal feed (`N121`).
+5. Su B pubblicare una sessione nuova mentre A è sul feed: verificare cosa succede senza pull-to-refresh e dopo il pull-to-refresh.
+
+**Esito atteso**
+
+- Commenti e reazioni compaiono su A entro pochi secondi, senza refresh manuale.
+- I contatori (commenti, reazioni) sul feed e sul dettaglio restano allineati fra loro (`A34`).
+- Uscire dalla schermata durante un aggiornamento non provoca crash né errori: prima della correzione una callback realtime poteva arrivare su un `ref` già disposto.
+- Dopo il blocco, i contenuti di B spariscono da entrambe le schermate senza riaprire l'app.
+
+**Da registrare**
+
+- Latenza percepita di ogni aggiornamento (secondi).
+- Contatori prima/dopo su entrambi i dispositivi.
+- Eventuali crash o eventi Sentry, con l'azione che li ha preceduti.
+
+---
+
+### F12 — Token scaduto e 401 reale
+
+- **Copre:** N143, A12, A44, A8
+- **Richiede:** E1.4 (classificazione degli errori: offline ≠ token invalido) ed E1.5 (ripresa dopo 401, dead-letter dell'outbox).
+- **Durata:** 40 minuti, con un'attesa lunga.
+
+**Precondizioni**
+
+- Account attivo su un dispositivo, almeno una sessione **non** ancora pubblicata in coda.
+- Accesso al dashboard Supabase per revocare le sessioni dell'utente.
+
+**Passi**
+
+1. Mettere l'iPhone in modalità aereo e provare a pubblicare: l'errore deve parlare di rete, non di autenticazione (`N143`: un `AuthRetryableFetchException` da assenza di rete veniva scambiato per 401 e metteva in pausa il worker per sempre).
+2. Riattivare la rete: la pubblicazione riparte da sola.
+3. Dal dashboard Supabase → Authentication → Users → l'utente → *Sign out user* (revoca dei refresh token).
+4. Sul telefono, con l'app aperta, tentare una pubblicazione e un'azione sul feed.
+5. Rifare il login e verificare che la coda riparta senza perdere la sessione in attesa.
+6. Sfilare la rete a metà di una pubblicazione (aereo durante l'upload della traccia) e ripetere due o tre volte, per vedere se la sessione entra in dead-letter o continua a ritentare.
+
+**Esito atteso**
+
+- Offline e token invalido producono messaggi diversi e comportamenti diversi: il primo ritenta con backoff, il secondo chiede di rientrare.
+- Dopo il nuovo login la coda riparte **senza riavviare l'app** (`A12`: la pausa per auth era irreversibile).
+- Una sessione che fallisce ripetutamente finisce in dead-letter con un motivo leggibile, non in un ciclo infinito (`A44`).
+- Un errore di rete sul feed non lo lascia rotto fino al riavvio: il pull-to-refresh recupera (`A8`).
+
+**Da registrare**
+
+- Testo esatto dei messaggi d'errore nei due casi (offline vs token revocato).
+- Se la coda è ripartita da sola dopo il login: sì/no e in quanti secondi.
+- Numero di tentativi prima della dead-letter e motivo mostrato.
+
+---
+
+### F13 — Cancellazione dell'account
+
+- **Copre:** N93, N140, N237, A82, A76
+- **Richiede:** E9 (Edge Function `delete_account`, riga in Profilo, revoca del token Apple). Prerequisiti utente U11 (chiave SIWA) e U14 (deploy della function).
+- **Durata:** 40 minuti. **Irreversibile**: usare un account di prova, mai il proprio.
+
+**Precondizioni**
+
+- Account di prova con: profilo completo con avatar, almeno due sessioni pubblicate con traccia, un commento su un post altrui, un gruppo spot creato da lui (serve a verificare `A82`), un follow e un blocco.
+- Un secondo dispositivo loggato con l'account principale, per osservare cosa resta visibile.
+
+**Passi**
+
+1. Dal profilo dell'account di prova: Impostazioni → Elimina account; leggere il testo della conferma e confermare.
+2. Osservare cosa fa l'app subito dopo: deve tornare allo stato da sloggati.
+3. Dal secondo dispositivo, aggiornare il feed e la pagina dello spot group creato dall'account cancellato.
+4. Dal dashboard Supabase, verificare: `auth.users` senza la riga, `profiles`/`sessions`/`comments` senza righe dell'utente, bucket `tracks/<uid>/` e `avatars/<uid>/` vuoti, `spot_groups.created_by` a null per il gruppo creato.
+5. Tentare il login con lo stesso Apple ID: deve creare un account **nuovo**, vuoto.
+6. Su iPhone: Impostazioni → il proprio nome → Password e sicurezza → App che usano Apple ID: **Kite non deve più comparire** (revoca del token, `N93`).
+
+**Esito atteso**
+
+- Nessun dato dell'utente sopravvive: righe, file traccia e avatar spariscono.
+- La cancellazione non fallisce con violazione di chiave esterna sul gruppo spot (`A82`): il gruppo resta, senza autore.
+- Il token Apple è revocato: è un requisito esplicito di Apple per le app che usano Sign in with Apple, e la sua assenza è motivo di rifiuto in review (5.1.1(v)).
+- I commenti dell'utente cancellato spariscono anche dagli altri dispositivi, senza lasciare righe "utente sconosciuto" con contenuto visibile.
+
+**Da registrare**
+
+- Testo esatto della schermata di conferma.
+- Esito di ciascuna delle verifiche del passo 4 (una riga per tabella/bucket).
+- Kite compare ancora fra le app collegate all'Apple ID? sì/no.
+- Secondi impiegati dalla conferma alla schermata da sloggati.
+
+---
+
+### F14 — Acquisto in sandbox
+
+- **Copre:** N128, C3, A19
+- **Richiede:** E10 (paywall StoreKit, entitlement, verifica lato server). Prerequisiti utente U3, U4, U12, U13.
+- **Durata:** 45 minuti.
+
+**Precondizioni**
+
+- Prodotti `com.enzocorsiero.kite.pro.monthly` e `com.enzocorsiero.kite.pro.yearly` in stato *Ready to Submit* in App Store Connect.
+- Sandbox tester configurato in Impostazioni → App Store → Account Sandbox.
+- Account di prova **senza** abbonamento attivo.
+
+**Passi**
+
+1. Aprire il paywall e leggere i prezzi: devono arrivare da StoreKit, non da costanti nel codice, e la percentuale di risparmio deve essere calcolata sui due importi reali (`C3`).
+2. Verificare che ci siano i link a informativa privacy e termini e il bottone **Ripristina acquisti**: App Review li controlla sempre.
+3. Acquistare l'abbonamento mensile con l'account sandbox.
+4. Verificare che le funzioni premium si sblocchino (Coach, trend avanzati, spot intelligence, export GPX) e che il profilo mostri lo stato reale dell'abbonamento, non un "ACTIVE" finto (`A19`).
+5. Chiudere l'app forzatamente e riaprirla: l'abbonamento deve risultare ancora attivo, perché lo stato viene dal server e non dalla memoria.
+6. Disinstallare, reinstallare, rifare il login e premere **Ripristina acquisti**: l'abbonamento torna.
+7. Attendere il rinnovo sandbox (cinque minuti per il mensile) e verificare che l'abbonamento resti; poi disdirlo dalle impostazioni sandbox e verificare che alla scadenza le funzioni premium si richiudano con un messaggio chiaro.
+
+**Esito atteso**
+
+- Nessun prezzo scritto nel codice: se App Store Connect avesse altri importi, il paywall mostrerebbe quelli.
+- Nessuna funzione di base (registrazione, storico, community, meteo di base) si chiude dietro il paywall in nessun momento della prova.
+- L'abbonamento è verificato dal server: spostare avanti l'orologio del dispositivo non lo prolunga.
+- Il ripristino funziona su un'installazione pulita.
+
+**Da registrare**
+
+- Prezzi e valuta mostrati dal paywall, confrontati con quelli in App Store Connect.
+- Esito di acquisto, rinnovo, ripristino e scadenza: una riga ciascuno.
+- Elenco delle funzioni che si sono sbloccate e di quelle che si sono richiuse.
+- Screenshot del paywall e della scheda abbonamento nel profilo.
+
+---
+
 ## Come registrare gli esiti
 
 Una copia del modulo per ogni uscita, in `docs/notes/field-test-runs/<AAAA-MM-GG>.md`. Gli scenari non eseguiti si lasciano vuoti, non si dichiarano OK.
@@ -327,14 +545,23 @@ Condizioni: vento <n> kt <direzione>, mare <stato>, aria <n> °C, acqua <n> °C
 | F6 | | |
 | F7 | | |
 | F8 | | |
+| F9 | | |
+| F10 | | |
+| F11 | | |
+| F12 | | |
+| F13 | | |
+| F14 | | |
 
 ## Numeri raccolti
+
 <una riga per ogni voce "Da registrare" degli scenari eseguiti>
 
 ## Anomalie
+
 <una riga per anomalia: cosa è successo, a che ora, cosa mostrava lo schermo,
 se c'è un evento Sentry e con quale id>
 
 ## Difetti nuovi da aprire
+
 <uid provvisorio, file sospetto se noto, come riprodurre>
 ```
