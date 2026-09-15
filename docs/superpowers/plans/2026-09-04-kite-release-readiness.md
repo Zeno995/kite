@@ -206,8 +206,8 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 - [x] E4.14 — Utenti bloccati — lista e sblocco (chiude: A56) · 6640f90
 - [x] E4.15 — Ricerca rider + liste follower/following (chiude: N53) · 8a0c520
 - [x] E4.16 — Onboarding step 4 onesto — permessi richiesti dal Watch, niente toggle decorativi (chiude: A70, N242) · 6ec8444
-- [ ] E4.17 — Debito (da E4.2): onboarding step 3 e `SpotPickerSheet` con una sola UI di ricerca spot (dopo E4.13)
-- [ ] E4.18 — Debito (da E4.4): superficie utente per una scrittura di sync che non passa — tre kind parcheggiati (`delete_gear`, `delete_session_remote`, `update_session_meta` da E8.1) e sessioni `failed` fuori dal Session Detail (chiude: nessun difetto numerato)
+- [x] E4.17 — Debito (da E4.2): onboarding step 3 e `SpotPickerSheet` con una sola UI di ricerca spot (dopo E4.13) · d745025
+- [x] E4.18 — Debito (da E4.4): superficie utente per una scrittura di sync che non passa — tre kind parcheggiati (`delete_gear`, `delete_session_remote`, `update_session_meta` da E8.1) e sessioni `failed` fuori dal Session Detail (chiude: nessun difetto numerato) · 7b69064
 
 ### E5 — Dati finti fuori dalle schermate reali  ·  [`E5-data-honesty.md`](2026-09-04-kite-release-readiness/E5-data-honesty.md)
 

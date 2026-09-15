@@ -206,7 +206,7 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 - [x] E4.14 — Utenti bloccati — lista e sblocco (chiude: A56) · 6640f90
 - [x] E4.15 — Ricerca rider + liste follower/following (chiude: N53) · 8a0c520
 - [x] E4.16 — Onboarding step 4 onesto — permessi richiesti dal Watch, niente toggle decorativi (chiude: A70, N242) · 6ec8444
-- [ ] E4.17 — Debito (da E4.2): onboarding step 3 e `SpotPickerSheet` con una sola UI di ricerca spot (dopo E4.13)
+- [x] E4.17 — Debito (da E4.2): onboarding step 3 e `SpotPickerSheet` con una sola UI di ricerca spot (dopo E4.13) · d745025
 - [ ] E4.18 — Debito (da E4.4): superficie utente per una scrittura di sync che non passa — tre kind parcheggiati (`delete_gear`, `delete_session_remote`, `update_session_meta` da E8.1) e sessioni `failed` fuori dal Session Detail (chiude: nessun difetto numerato)
 
 ### E5 — Dati finti fuori dalle schermate reali  ·  [`E5-data-honesty.md`](2026-09-04-kite-release-readiness/E5-data-honesty.md)
@@ -234,7 +234,7 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 - [x] E6.8 — Post detail — header/commenti robusti, affordance oneste, mini profilo dai commenti (chiude: N66, N80, N81, N79, N277, N293) · 12d63c1
 - [x] E6.9 — Leaderboard — stati loading/errore/vuoto, "non sei in classifica", righe tappabili, valori con unità (chiude: A68, N77, N78, N314) · 6449f34
 - [x] E6.10 — Session detail — sheet salti scrollabile, publish onesto, righe senza overflow, mappa che non si ridipinge (chiude: A21, A23, N89, A77, A107, N254) · 5c460e4
-- [ ] E6.11 — Jump replay — trasporto onesto (play/pausa, rate, share), stati con uscita, numerale e slider accessibili, Reduce Motion, tick senza rebuild globale (chiude: A104, A105, A106, N70, N279, N289, N283, N255)
+- [x] E6.11 — Jump replay — trasporto onesto (play/pausa, rate, share), stati con uscita, numerale e slider accessibili, Reduce Motion, tick senza rebuild globale (chiude: A104, A105, A106, N70, N279, N289, N283, N255) · dcb959b
 - [x] E6.12 — History — lista pigra a slivers, finestra SEASON senza overflow di mese, righe senza salti leggibili (chiude: A65, A99, N288) · 6c756fc
 - [x] E6.13 — Home, Spot e Gear — meteo in caricamento, ore oneste, affordance morte rimosse, quiver senza empty state prematuro (chiude: N71, N189, N312, N294, N311) · 758738c
 - [x] E6.14 — Profilo — identità con stati reali, foglio Modifica che si aggiorna, avatar limitato e compresso fuori dalla UI, campi etichettati (chiude: A71, A72, N301, N285) · 5888f10
@@ -263,7 +263,7 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 - [x] E8.14 — Rate limit per utente/IP e pulizia fisica di `weather_cache` **[UTENTE]** (chiude: A78, N104) · 07643f0
 - [x] E8.3 — `integrity_hardening` ri-applicabile e smoke che copre davvero i suoi vincoli (chiude: N122, N102) · 1709772
 - [x] E8.4 — Classifica — valori non finiti scartati, enum validati, blocchi rispettati (chiude: A25, N330) · 2ca5b73
-- [ ] E8.5 — Follow e commenti — grafo non più esportabile, follower rimovibile, DELETE consegnate in realtime (chiude: N249, A26, N109)
+- [x] E8.5 — Follow e commenti — grafo non più esportabile, follower rimovibile, DELETE consegnate in realtime (chiude: N249, A26, N109) · f16f981
 - [x] E8.5b — RPC follow_followers e follow_following — paginate, bloccati esclusi (chiude: —) · 74bf555
 - [x] E8.6 — `profiles` — home spot fuori dalla portata di anon, domini validati, avatar rimovibile (chiude: N239, N97, N252) · 47454b4
 - [x] E8.7 — Follower visibili al guest, moderazione a parola intera (IT+EN), report deduplicati e leaderboard che rispetta la visibilità corrente (chiude: A83, A84, N30, A113, N329) · 8f38d92
@@ -279,50 +279,51 @@ Ledger di esecuzione: chi lavora prende il primo task non spuntato le cui dipend
 - [x] E9.5 — Privacy, termini e supporto raggiungibili dall'app (chiude: A76, N63) · 8756ba8
 - [x] E9.6 — Consenso, età minima e trasparenza su ciò che l'onboarding rende pubblico (chiude: N243, N247) · dcbaa5d
 - [x] E9.7 — L'avatar pubblico non porta più con sé EXIF e GPS della foto originale (chiude: N238) · 69acb5b
-- [ ] E9.8 — Il bundle iOS dichiara il vero — `PrivacyInfo.xcprivacy`, export compliance, purpose string HealthKit (chiude: N134, N60, N241)
+- [x] E9.8 — Il bundle iOS dichiara il vero — `PrivacyInfo.xcprivacy`, export compliance, purpose string HealthKit (chiude: N134, N60, N241) · 07ee0f2
 
 ### E10 — Fase 3 premium: Coach AI, paywall StoreKit, trend, spot intelligence, alert vento  ·  [`E10-premium.md`](2026-09-04-kite-release-readiness/E10-premium.md)
 
-- [ ] E10.1 — Schema Coach — cache insight, quota giornaliera, consenso esplicito (chiude: N94)
-- [ ] E10.2 — Edge Function `coach` — proxy DeepSeek con prompt pseudonimizzato, cache e quota **[UTENTE]** (chiude: N40)
-- [ ] E10.3 — Consenso esplicito al Coach + strato dati client (disclosure DeepSeek/Cina) (chiude: N253)
-- [ ] E10.10 — `in_app_purchase` (StoreKit 2), contratto `IapStore` e catalogo prodotti (chiude: —)
-- [ ] E10.11 — schema `entitlements` — fonte di verità server del premium **[UTENTE]** (chiude: N95)
-- [ ] E10.12 — Edge Function `verify_purchase` — verifica della firma JWS StoreKit 2 **[UTENTE]** (chiude: —)
-- [ ] E10.4 — Coach reale — insight dal backend, stati onesti, badge PRO solo con entitlement (chiude: N175)
-- [ ] E10.5 — Trend avanzati dentro History — metriche, medie mobili, breakdown per spot, timeline dei PB (chiude: N50)
-- [ ] E10.6 — Spot intelligence — RPC `spot_stats`/`spot_sessions_today` con soglia di privacy, sezione premium su Spot (chiude: N51)
-- [ ] E10.7 — Infrastruttura notifiche — capability APNs, token dispositivo, outbox e Edge Function `push` **[UTENTE]** (chiude: N47)
-- [ ] E10.8 — Alert vento — soglia per spot, job orario e consegna push **[UTENTE]** (chiude: N49)
-- [ ] E10.9 — Gruppi spot — decisione di rinvio documentata e UI allineata a ciò che esiste (chiude: N52)
-- [ ] E10.13 — App Store Server Notifications V2 — rinnovi, scadenze, rimborsi e grace period sull'entitlement **[UTENTE]** (chiude: —)
-- [ ] E10.14 — client IAP — acquisto, ripristino acquisti, verifica server e `premiumEntitlementProvider` **[UTENTE]** (chiude: —)
-- [ ] E10.15 — paywall reale — prezzi dallo store, ripristino acquisti, link legali, niente ANTEPRIMA **[UTENTE]** (chiude: N128)
+- [x] E10.1 — Schema Coach — cache insight, quota giornaliera, consenso esplicito (chiude: N94) · d8237e7
+- [x] E10.2 — Edge Function `coach` — proxy DeepSeek con prompt pseudonimizzato, cache e quota **[UTENTE]** (chiude: N40) · 40d12d2
+- [x] E10.3 — Consenso esplicito al Coach + strato dati client (disclosure DeepSeek/Cina) (chiude: N253) · cde5bff
+- [x] E10.10 — `in_app_purchase` (StoreKit 2), contratto `IapStore` e catalogo prodotti (chiude: —) · 30e72b2
+- [x] E10.11 — schema `entitlements` — fonte di verità server del premium **[UTENTE]** (chiude: N95) · 7fea327
+- [x] E10.12 — Edge Function `verify_purchase` — verifica della firma JWS StoreKit 2 **[UTENTE]** (chiude: —) · 64002cd
+- [x] E10.4 — · 439e58f Coach reale — insight dal backend, stati onesti, badge PRO solo con entitlement (chiude: N175)
+- [x] E10.5 — Trend avanzati dentro History — metriche, medie mobili, breakdown per spot, timeline dei PB (chiude: N50) · 122f956
+- [x] E10.6 — Spot intelligence — RPC `spot_stats`/`spot_sessions_today` con soglia di privacy, sezione premium su Spot (chiude: N51) · ea2a199
+- [x] E10.7 — Infrastruttura notifiche — capability APNs, token dispositivo, outbox e Edge Function `push` **[UTENTE]** (chiude: N47) · 46a724f
+- [x] E10.8 — Alert vento — soglia per spot, job orario e consegna push **[UTENTE]** (chiude: N49) · 8b91070
+- [x] E10.9 — Gruppi spot — decisione di rinvio documentata e UI allineata a ciò che esiste (chiude: N52) · 1d0c8e9
+- [x] E10.0-infra — · f3a9da1
+- [x] E10.13 — App Store Server Notifications V2 — rinnovi, scadenze, rimborzi e grace period sull'entitlement **[UTENTE]** (chiude: —) · 9c0df61
+- [x] E10.14 — client IAP — acquisto, ripristino acquisti, verifica server e `premiumEntitlementProvider` **[UTENTE]** (chiude: —) · 07706f2
+- [x] E10.15 — paywall reale — prezzi dallo store, ripristino acquisti, link legali, niente ANTEPRIMA **[UTENTE]** (chiude: N128) · 2146e64
 
 ### E11 — Release engineering e preparazione App Store  ·  [`E11-release.md`](2026-09-04-kite-release-readiness/E11-release.md)
 
-- [ ] E11.1 — iPhone-only — `TARGETED_DEVICE_FAMILY = 1` e orientazioni iPad rimosse (chiude: N131)
-- [ ] E11.2 — Marchio Kite vettoriale e generatore delle icone (iOS, watchOS, Android) (chiude: N33, N212)
-- [ ] E11.3 — Launch screen e splash coerenti col tema (iOS + Android 12+) (chiude: N135)
-- [ ] E11.4 — Firma di release Android con keystore reale (script + istruzioni, keystore fuori dal repo) **[UTENTE]** (chiude: A28, A86)
-- [ ] E11.5 — Provider Apple — `config.toml` allineato, verifica scriptata sul progetto live, procedura dashboard **[UTENTE]** (chiude: N130)
-- [ ] E11.6 — `scripts/lib/deploy_lib.sh` — preflight che guarda scadenza e device dei profili, host privato fuori dal repo **[UTENTE]** (chiude: N123, N205, N206)
-- [ ] E11.7 — Credenziali senza heredoc, bump del build number onesto, commit del bump path-limited (chiude: N119, N120, N204)
-- [ ] E11.8 — Pipeline TestFlight/App Store — `ExportOptions-AppStore.plist`, gate `analyze`+`test`, simboli caricati **[UTENTE]** (chiude: N197)
-- [ ] E11.9 — `tool/add_watch_target.rb` riallineato al pbxproj (sorgenti ricorsive, Assets, team, motion) (chiude: N117)
-- [ ] E11.10 — `docs/store` — scheda IT/EN, review notes, piano screenshot, checklist pre-submit **[UTENTE]** (chiude: N136)
+- [x] E11.1 — iPhone-only — `TARGETED_DEVICE_FAMILY = 1` e orientazioni iPad rimosse (chiude: N131) · b6d7d2f
+- [x] E11.2 — Marchio Kite vettoriale e generatore delle icone (iOS, watchOS, Android) (chiude: N33, N212) · 9b3e697
+- [x] E11.3 — Launch screen e splash coerenti col tema (iOS + Android 12+) (chiude: N135) · 2fdcca5
+- [x] E11.4 — Firma di release Android con keystore reale (script + istruzioni, keystore fuori dal repo) **[UTENTE]** (chiude: A28, A86) · bb001c8
+- [x] E11.5 — Provider Apple — `config.toml` allineato, verifica scriptata sul progetto live, procedura dashboard **[UTENTE]** (chiude: N130) · bfb5ec5
+- [x] E11.6 — `scripts/lib/deploy_lib.sh` — preflight che guarda scadenza e device dei profili, host privato fuori dal repo **[UTENTE]** (chiude: N123, N205, N206) · ff4a3e3
+- [x] E11.7 — Credenziali senza heredoc, bump del build number onesto, commit del bump path-limited (chiude: N119, N120, N204) · 30cccbb
+- [x] E11.8 — Pipeline TestFlight/App Store — `ExportOptions-AppStore.plist`, gate `analyze`+`test`, simboli caricati **[UTENTE]** (chiude: N197) · 57cf935
+- [x] E11.9 — `tool/add_watch_target.rb` riallineato al pbxproj (sorgenti ricorsive, Assets, team, motion) (chiude: N117) · 3f41be0
+- [x] E11.10 — `docs/store` — scheda IT/EN, review notes, piano screenshot, checklist pre-submit **[UTENTE]** (chiude: N136) · 67ca4c8
 
 ### E12 — Android: base sana per la fase successiva  ·  [`E12-android.md`](2026-09-04-kite-release-readiness/E12-android.md)
 
-- [ ] E12.1 — Decisione di prodotto sulla sorgente sessioni Android + build onesta **[UTENTE]** (chiude: N209)
-- [ ] E12.2 — Il nome che Apple restituisce una volta sola viene davvero usato (chiude: A91)
-- [ ] E12.3 — Sign in with Apple fuori da iOS — `webAuthenticationOptions` o niente bottone **[UTENTE]** (chiude: A92)
-- [ ] E12.4 — Google Sign-In (spec §4.3) come secondo provider **[UTENTE]** (chiude: N46)
-- [ ] E12.5 — Nome dell'app Android e Auto Backup che oggi manda il refresh token su Google Drive (chiude: N213, N215)
-- [ ] E12.6 — La build Android non promette Apple Health, un Apple Watch e un tracking che non ha (chiude: N214)
+- [x] E12.1 — Decisione di prodotto sulla sorgente sessioni Android + build onesta **[UTENTE]** (chiude: N209) · 2263be0
+- [x] E12.2 · 6abc1e4 — Il nome che Apple restituisce una volta sola viene davvero usato (chiude: A91)
+- [x] E12.3 — Sign in with Apple fuori da iOS — `webAuthenticationOptions` o niente bottone **[UTENTE]** (chiude: A92) · 721b5d4
+- [x] E12.4 — Google Sign-In (spec §4.3) come secondo provider **[UTENTE]** (chiude: N46) · 6938e52
+- [x] E12.5 — Nome dell'app Android e Auto Backup che oggi manda il refresh token su Google Drive (chiude: N213, N215) · 2d0fef5
+- [x] E12.6 — La build Android non promette Apple Health, un Apple Watch e un tracking che non ha (chiude: N214) · 27d7449
 
 ### E13 — Protocollo di field test (Watch Ultra) e prerequisiti utente  ·  [`E13-field-test.md`](2026-09-04-kite-release-readiness/E13-field-test.md)
 
-- [ ] E13.1 — Elenco dei prerequisiti utente (`docs/notes/prerequisiti-utente.md`) + checker di copertura (chiude: N130, C2, A76, N33, N212, N136, N93, N140, N237, N128)
-- [ ] E13.2 — Protocollo di field test — scenari watch F1-F8 + checker della struttura (chiude: A5, A6, A29, A30, A32, A87, N36, N151, N152, N154, N155, N156, N157, N167, N168, N169, N177, N230, N231, N232, N268, N317)
-- [ ] E13.3 — Scenari account, backend e premium F9-F14 (chiude: N130, N143, A12, N141, N142, N100, N93, N140, N237, A82, A18, A33, N128, C0)
+- [x] E13.1 — Elenco dei prerequisiti utente (`docs/notes/prerequisiti-utente.md`) + checker di copertura (chiude: N130, C2, A76, N33, N212, N136, N93, N140, N237, N128) · aa254e4
+- [x] E13.2 — Protocollo di field test — scenari watch F1-F8 + checker della struttura (chiude: A5, A6, A29, A30, A32, A87, N36, N151, N152, N154, N155, N156, N157, N167, N168, N169, N177, N230, N231, N232, N268, N317) · 86241f6
+- [x] E13.3 — Scenari account, backend e premium F9-F14 (chiude: N130, N143, A12, N141, N142, N100, N93, N140, N237, A82, A18, A33, N128, C0) · 9337301
