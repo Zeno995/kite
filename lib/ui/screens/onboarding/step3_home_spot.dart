@@ -64,11 +64,25 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
   /// sheet: qui arriva solo la query già ripulita.
   String _query = '';
 
+  /// Lo spot appena proposto da questo step (review finale I3). Dopo una
+  /// proposta riuscita si invalida `spotSearchProvider(_query)`, ma se
+  /// l'utente aveva cercato con un refuso ("stagnne") la ricerca su quella
+  /// stessa query continua a non trovare nulla anche dopo l'invalidazione —
+  /// `results` resta vuota per sempre. Senza questo campo `canSetHome`
+  /// sarebbe rimasto falso e la CTA AVANTI spenta nonostante la proposta
+  /// fosse andata a buon fine: l'utente restava bloccato. Il percorso dalla
+  /// sheet (`spot_picker_sheet.dart`) non ha questo problema perché ritorna
+  /// direttamente lo spot creato, senza dipendere dai risultati di ricerca.
+  SpotInfo? _proposedSpot;
+
   /// A69 — la selezione decade *subito*, prima del debounce: fra il tasto
   /// premuto e i nuovi risultati la CTA non deve mai promettere di salvare
-  /// uno spot che non è più a schermo.
+  /// uno spot che non è più a schermo. Lo stesso vale per uno spot appena
+  /// proposto (I3): ricominciare a digitare lo fa decadere come qualunque
+  /// altra selezione.
   void _onTyping() {
     if (widget.selectedSpotId != null) widget.onSelect(null);
+    if (_proposedSpot != null) setState(() => _proposedSpot = null);
   }
 
   @override
@@ -96,10 +110,14 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
     final bool failed = status == SpotSearchStatus.error;
 
     // A69, seconda barriera: anche se il parent conservasse un id vecchio, la
-    // CTA promette di salvare solo uno spot effettivamente visibile.
+    // CTA promette di salvare solo uno spot effettivamente visibile — o,
+    // dopo I3, uno spot appena proposto da questo stesso step: quello è
+    // "visibile" quanto un risultato di ricerca, solo che la vecchia query
+    // (magari un refuso) non lo trova più.
     final bool canSetHome =
         widget.selectedSpotId != null &&
-        results.any((SpotInfo s) => s.id == widget.selectedSpotId);
+        (results.any((SpotInfo s) => s.id == widget.selectedSpotId) ||
+            _proposedSpot?.id == widget.selectedSpotId);
 
     return OnboardingScaffold(
       colors: widget.colors,
@@ -175,7 +193,14 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
                     // (stessa query, risultato già risolto): invalidarla lo
                     // fa comparire in lista prima di selezionarlo, così
                     // `canSetHome` lo trova davvero fra i risultati (A69).
+                    // Non basta però se la query era un refuso ("stagnne"
+                    // per "Lo Stagnone"): la ricerca su quella stringa non
+                    // troverà mai il nome corretto nemmeno dopo
+                    // l'invalidazione. `_proposedSpot` è la via d'uscita
+                    // (I3): rende lo spot selezionabile a prescindere da
+                    // cosa dice la ricerca.
                     ref.invalidate(spotSearchProvider(_query));
+                    setState(() => _proposedSpot = created);
                     widget.onSelect(created.id);
                   }
                 },
