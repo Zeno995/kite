@@ -209,16 +209,29 @@ class _ProposeSpotSheetState extends ConsumerState<ProposeSpotSheet> {
         _errorMessage = l10n.spotProposeSignInRequired;
       });
     } catch (e, st) {
-      // 42501 è l'unico modo in cui la policy può rifiutare un input già
-      // validato in locale: il limite di 5 proposte in attesa per utente.
-      final bool limitReached = e is PostgrestException && e.code == '42501';
-      if (!limitReached) {
+      // `P0001` è il trigger di constraint che fa rispettare il limite di 5
+      // proposte in attesa: quello sì riguarda solo il limite.
+      //
+      // `42501` invece è generico ("negato da RLS") e la policy
+      // `spots_propose` lo alza per DUE motivi distinti — il limite di 5
+      // *oppure* `contains_banned_word(name)`, che il client non valida mai
+      // (la lista delle parole bandite vive sul server apposta, una copia
+      // qui andrebbe fuori sincrono). Non potendo distinguerli, il messaggio
+      // resta onestamente ambiguo: dire solo "hai già 5 proposte" quando la
+      // causa vera è il nome manderebbe l'utente a cercare un problema che
+      // non ha (fix round 1, rilievo 2).
+      final String? code = e is PostgrestException ? e.code : null;
+      final bool limitReached = code == 'P0001';
+      final bool nameOrLimit = code == '42501';
+      if (!limitReached && !nameOrLimit) {
         KiteLog.w('spot', 'propose fallita', error: e, stackTrace: st);
       }
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _errorMessage = limitReached ? l10n.spotProposeLimitReached : l10n.spotProposeError;
+        _errorMessage = limitReached
+            ? l10n.spotProposeLimitReached
+            : (nameOrLimit ? l10n.spotProposeCheckNameOrLimit : l10n.spotProposeError);
       });
     }
   }
@@ -303,7 +316,48 @@ class _ProposeSpotSheetState extends ConsumerState<ProposeSpotSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final SpotMatch candidate in _duplicates) ...[
+        // `nearby_spots` può tornare fino a 10 righe: senza un tetto e uno
+        // scroll la sheet va in overflow su schermi piccoli (fix round 1,
+        // rilievo 4) — stesso pattern della lista di geocoding qui sopra e
+        // di `SpotPickerSheet`.
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 320),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final SpotMatch candidate in _duplicates)
+                _duplicateCandidateCard(l10n, colors, candidate),
+            ],
+          ),
+        ),
+        // Via d'uscita mancante nella prima stesura (fix round 1, rilievo
+        // 1 — spec §7.3): senza questo bottone, chi ha davvero uno spot
+        // nuovo vicino a uno esistente non poteva proporlo per nessuna via
+        // (12/89 spot curati hanno un vicino entro 3 km). Nome/coordinate
+        // già raccolti restano intatti: si passa solo alla fase successiva.
+        KiteOutlineButton(
+          key: const ValueKey('propose-duplicate-none'),
+          colors: colors,
+          label: l10n.spotProposeDuplicateNone,
+          onPressed: () => setState(() => _phase = _Phase.confirm),
+        ),
+      ],
+    );
+  }
+
+  /// Un candidato duplicato, in una card a sé. Il bottone non è mai
+  /// fratello diretto di un altro con la stessa key — Flutter confronta le
+  /// chiavi solo fra i figli diretti di uno stesso genitore, mai sull'intero
+  /// albero — quindi resta sicuro anche quando `_duplicates` ne contiene
+  /// più di uno (fix round 1, rilievo 4: prima viveva come spread diretto
+  /// nei `children` del Column esterno, dove due candidati avrebbero
+  /// prodotto due bottoni con la stessa key allo stesso livello).
+  Widget _duplicateCandidateCard(AppLocalizations l10n, KiteColors colors, SpotMatch candidate) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: KiteSpacing.s4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           Text(
             l10n.spotProposeDuplicateQuestion(
               candidate.info.name,
@@ -312,18 +366,14 @@ class _ProposeSpotSheetState extends ConsumerState<ProposeSpotSheet> {
             style: KiteText.body(color: colors.textSecondary),
           ),
           const SizedBox(height: KiteSpacing.s2),
-          // Stessa etichetta ripetuta su ogni candidato: non è mai sibling
-          // di un'altra con la stessa key (ognuna vive nel proprio Column),
-          // quindi Flutter non la vede mai due volte nello stesso livello.
           KiteOutlineButton(
             key: const ValueKey('propose-duplicate-use'),
             colors: colors,
             label: l10n.spotProposeDuplicateUse,
             onPressed: () => Navigator.of(context).pop(candidate.info),
           ),
-          const SizedBox(height: KiteSpacing.s4),
         ],
-      ],
+      ),
     );
   }
 

@@ -533,6 +533,74 @@ class AppLocalizationsIt extends AppLocalizations {
   String get spotSearchError => 'Ricerca non riuscita. Riprova.';
 
   @override
+  String spotProposeCta(String query) {
+    return 'Proponi «$query»';
+  }
+
+  @override
+  String get spotProposeTitle => 'Proponi uno spot';
+
+  @override
+  String get spotProposeNameLabel => 'Nome dello spot';
+
+  @override
+  String get spotProposeWhereLabel => 'Dove si trova';
+
+  @override
+  String get spotProposeConfirm => 'Proponi';
+
+  @override
+  String spotProposeDuplicateQuestion(String name, String km) {
+    return 'Intendevi $name, a $km km?';
+  }
+
+  @override
+  String get spotProposeDuplicateUse => 'Sì, è questo';
+
+  @override
+  String get spotProposeDuplicateNone => 'No, è un altro posto';
+
+  @override
+  String get spotProposePendingBadge => 'IN ATTESA DI APPROVAZIONE';
+
+  @override
+  String spotProposeRejectedBadge(String reason) {
+    return 'NON APPROVATO — $reason';
+  }
+
+  @override
+  String get spotProposeSent =>
+      'Proposta inviata. Lo spot è già tuo da usare; sarà visibile a tutti dopo l\'approvazione.';
+
+  @override
+  String get spotProposeError =>
+      'Non è stato possibile inviare la proposta. Riprova.';
+
+  @override
+  String get spotProposeGeocodeError =>
+      'Ricerca del luogo non riuscita. Riprova.';
+
+  @override
+  String get spotProposeGeocodeEmpty => 'Nessun luogo trovato con questo nome.';
+
+  @override
+  String get spotProposeSignInRequired => 'Accedi per proporre uno spot.';
+
+  @override
+  String get spotProposeLimitReached =>
+      'Hai già 5 proposte in attesa. Aspetta che vengano valutate.';
+
+  @override
+  String get spotProposeCheckNameOrLimit =>
+      'Proposta non accettata. Controlla il nome, oppure potresti avere già 5 proposte in attesa.';
+
+  @override
+  String get spotSessionUnknownTitle => 'Spot non riconosciuto';
+
+  @override
+  String get spotSessionUnknownCta => 'Dai un nome a questo posto';
+
+  @override
   String homeGreeting(String name) {
     return 'Ci siamo, $name';
   }
