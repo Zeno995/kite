@@ -535,13 +535,30 @@ Il seed curato italiano (`source='curated'`) non viene toccato dall'import:
 gli `osm_id` sintetici `seed/it/<slug>` non possono collidere con quelli
 reali (`node/<id>`, `way/<id>`).
 
+**L'import può azzerare `country` sulle righe già backfillate**: scrive sempre
+quella colonna (da `addr:country`, NULL per quasi tutte le righe italiane) e
+l'upsert con `Prefer: resolution=merge-duplicates` la sovrascrive a ogni
+riesecuzione. Un trigger (`spots_preserve_country_trg`, da
+`20260917094000_spots_country_geo_backfill.sql`) tiene il valore precedente
+quando quello in arrivo è NULL, ma **non sostituisce il passo seguente**: va
+comunque eseguito dopo ogni import, perché le righe NUOVE (mai viste prima)
+nascono comunque con `country=null` in attesa del backfill.
+
 ### Backfill del paese su righe italiane
 
-Dopo l'import, eseguire il backfill per riempire il campo `country='IT'` sulle
-righe italiane senza paese. La query è idempotente (`where country is null`):
+Dopo OGNI import — sempre, non solo la prima volta — eseguire il backfill
+per riempire il campo `country='IT'` sulle righe italiane senza paese.
+Esegue **solo** l'`UPDATE` (mai l'intero file `..._spots_seed_it.sql`: il suo
+primo statement è l'insert del seed curato, che riapplicandolo azzererebbe le
+12 coordinate marcate "da rifinire a mano" nella spec — spec §Appendice A).
+La query è idempotente (`where country is null`) e usa
+`public.spots_looks_italian(lat, lon)`, il predicato geografico installato da
+`20260917094000_spots_country_geo_backfill.sql` (multi-riquadro: un bbox
+unico marcherebbe italiane anche Svizzera, Slovenia, Croazia, Corsica o
+Malta, che stanno dentro il riquadro che contiene l'Italia):
 
 ```bash
-tool/db.sh psql -v ON_ERROR_STOP=1 -f supabase/migrations/20260917093000_spots_seed_it.sql
+tool/db.sh psql -v ON_ERROR_STOP=1 -f tool/sql/backfill_country_it.sql
 ```
 
 Senza questo passo, gli spot importati restano con `country=null` e la UI
@@ -580,12 +597,18 @@ Quando una proposta viene rifiutata dal database con codice `42501`, l'utente
 vede "Verifica il nome o il numero di proposte in attesa" — una doppia causa.
 Il codice `42501` copre due violazioni di RLS diverse:
 
-- **Limite raggiunto**: già 5 proposte in attesa nello stato `pending`.
-- **Nome non consentito**: il nome contiene una parola che la guardia
-  `spots_enforce_pending_limit` esclude (vedi
-  `supabase/migrations/20260917091000_spots_enforce_pending_limit.sql`).
+- **Limite raggiunto**: già 5 proposte in attesa nello stato `pending` — il
+  conteggio nel `WITH CHECK` della policy `spots_propose`
+  (`supabase/migrations/20260917091000_spots_rls_search.sql`). Il caso
+  dell'insert multi-riga ha una guardia separata, il trigger
+  `spots_enforce_pending_limit` nello stesso file: quella alza un codice
+  diverso e non ambiguo, `P0001`, che il client distingue già da `42501`.
+- **Nome non consentito**: il nome contiene una parola che
+  `public.contains_banned_word`, chiamata dentro lo stesso `WITH CHECK`
+  (stesso file, `supabase/migrations/20260917091000_spots_rls_search.sql`),
+  esclude.
 
-PostgREST non distinguue le due cause: dal client, non è possibile sapere quale
+PostgREST non distingue le due cause: dal client, non è possibile sapere quale
 sia. Se ricevi una segnalazione "non riesco a proporre", questa informazione è
 quello che serve per capire cosa controllare — se il nome ha parole vietate,
 oppure se l'utente ha davvero 5 proposte già in attesa.
