@@ -191,5 +191,5 @@ select isnt_empty(
   $$select 1 from public.spots_search('frejus', 20)$$,
   'spots_search e'' accent-insensitive: "frejus" trova "Fréjus"');
 
-select finish();
+select * from finish();
 rollback;
