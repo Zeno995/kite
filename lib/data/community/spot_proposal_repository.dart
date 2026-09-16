@@ -14,6 +14,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:characters/characters.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -126,7 +127,11 @@ class SpotProposalRepository {
     final String userId = _userId ??
         (throw StateError('propose richiede un utente autenticato'));
     final String trimmed = name.trim();
-    if (trimmed.length < 2 || trimmed.length > 60) {
+    // `.characters.length` (grafemi), non `.length` (unità UTF-16): Postgres
+    // conta caratteri con `char_length()`, e per un'emoji fuori dal BMP i due
+    // divergono (review finale M4, stesso bug di `_canConfirm` nella sheet).
+    final int length = trimmed.characters.length;
+    if (length < 2 || length > 60) {
       throw ArgumentError.value(name, 'name', 'il nome deve stare fra 2 e 60 caratteri');
     }
     return _api.insert(<String, dynamic>{

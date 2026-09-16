@@ -5,6 +5,7 @@ import 'package:kite/data/community/spot_proposal_repository.dart';
 import 'package:kite/domain/community_models.dart';
 import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/ui/foundation/theme.dart';
+import 'package:kite/ui/foundation/widgets/kite_buttons.dart' show KitePrimaryButton;
 import 'package:kite/ui/foundation/widgets/spot_search_status.dart' show kSpotSearchDebounce;
 import 'package:kite/ui/screens/spot/propose_spot_sheet.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
@@ -454,4 +455,82 @@ void main() {
       expect(result!.id, 'candidato-9');
     },
   );
+
+  // Review finale: confini di lunghezza del gate sul pulsante di conferma
+  // (2-60 caratteri, stesso intervallo della policy DB `spots_propose`) e
+  // M4 — `_canConfirm` deve contare caratteri veri (`characters.length`),
+  // non unità UTF-16 (`String.length`), altrimenti un'emoji fuori dal BMP
+  // accende il pulsante per un nome che il server rifiuta comunque.
+  group('gate di lunghezza sul pulsante di conferma', () {
+    Future<void> openToConfirmWithEmptyName(WidgetTester tester) async {
+      final SpotProposalRepository repo = SpotProposalRepository(_FakeProposalApi(), userId: 'u1');
+      await tester.pumpWidget(_app(
+        repository: repo,
+        geocodeApi: _FakeGeocodeApi(),
+        onResult: (_) {},
+        initialName: '',
+        lat: 37.8604,
+        lon: 12.4809,
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('apri'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('propose-name-field')), findsOneWidget);
+    }
+
+    bool confirmEnabled(WidgetTester tester) =>
+        tester.widget<KitePrimaryButton>(find.byKey(const ValueKey('propose-confirm'))).onPressed != null;
+
+    testWidgets('1 carattere: pulsante spento', (WidgetTester tester) async {
+      await openToConfirmWithEmptyName(tester);
+      await tester.enterText(find.byKey(const ValueKey('propose-name-field')), 'a');
+      await tester.pump();
+      expect(confirmEnabled(tester), isFalse);
+    });
+
+    testWidgets('2 caratteri: pulsante acceso (limite inferiore)', (WidgetTester tester) async {
+      await openToConfirmWithEmptyName(tester);
+      await tester.enterText(find.byKey(const ValueKey('propose-name-field')), 'ab');
+      await tester.pump();
+      expect(confirmEnabled(tester), isTrue);
+    });
+
+    testWidgets('60 caratteri: pulsante acceso (limite superiore)', (WidgetTester tester) async {
+      await openToConfirmWithEmptyName(tester);
+      await tester.enterText(find.byKey(const ValueKey('propose-name-field')), 'a' * 60);
+      await tester.pump();
+      expect(confirmEnabled(tester), isTrue);
+    });
+
+    testWidgets('61 caratteri: pulsante spento', (WidgetTester tester) async {
+      await openToConfirmWithEmptyName(tester);
+      await tester.enterText(find.byKey(const ValueKey('propose-name-field')), 'a' * 61);
+      await tester.pump();
+      expect(confirmEnabled(tester), isFalse);
+    });
+
+    // M4: '🏄' è un solo grafema/carattere ma due unità UTF-16 (fuori dal
+    // BMP). Con `.length` invece di `.characters.length` questo test
+    // fallirebbe: il pulsante si accenderebbe per un nome che Postgres
+    // (`char_length()`) conta 1, sotto il minimo di 2, e la proposta
+    // finirebbe in un 42501 ambiguo invece che bloccata prima.
+    testWidgets('una sola emoji fuori dal BMP conta 1 carattere, non 2: pulsante spento', (
+      WidgetTester tester,
+    ) async {
+      await openToConfirmWithEmptyName(tester);
+      await tester.enterText(find.byKey(const ValueKey('propose-name-field')), '🏄');
+      await tester.pump();
+      expect('🏄'.length, 2, reason: 'precondizione: due unità UTF-16, un solo grafema');
+      expect(confirmEnabled(tester), isFalse);
+    });
+
+    testWidgets('due emoji fuori dal BMP contano 2 caratteri: pulsante acceso', (
+      WidgetTester tester,
+    ) async {
+      await openToConfirmWithEmptyName(tester);
+      await tester.enterText(find.byKey(const ValueKey('propose-name-field')), '🏄🏄');
+      await tester.pump();
+      expect(confirmEnabled(tester), isTrue);
+    });
+  });
 }

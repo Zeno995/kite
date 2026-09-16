@@ -159,7 +159,13 @@ class _ProposeSpotSheetState extends ConsumerState<ProposeSpotSheet> {
   }
 
   bool _canConfirm() {
-    final int length = _nameController.text.trim().length;
+    // `.characters.length` (grafemi veri), non `.length` (unità UTF-16):
+    // Postgres conta caratteri con `char_length()`, e per un'emoji fuori dal
+    // BMP i due contano diverso — un nome di una sola emoji è lungo 2 per
+    // Dart's `String.length` e 1 per `char_length()`. Con `.length` il
+    // pulsante si accendeva per un nome che il server avrebbe comunque
+    // rifiutato con un messaggio ambiguo (review finale M4).
+    final int length = _nameController.text.trim().characters.length;
     // Stesso intervallo della policy DB (`spots_propose`, 2-60 caratteri):
     // il pulsante si spegne prima che l'utente possa mai vedere un 42501.
     return length >= 2 && length <= 60;
