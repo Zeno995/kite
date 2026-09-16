@@ -10,9 +10,13 @@ library;
 const kOsmAttribution = '© OpenStreetMap contributors (ODbL)';
 
 /// Overpass ha risposto 200 ma con `remark`: la risposta è parziale (timeout
-/// o memoria esaurita lato server). Senza questo controllo un import troncato
-/// passerebbe per completo e cancellerebbe, al giro dopo, righe che esistono
-/// ancora — la chiave `remark` non era gestita affatto.
+/// o memoria esaurita lato server). Senza questo controllo un import
+/// troncato passerebbe per completo. `_upsertSpots` non cancella mai nulla
+/// (è un upsert, non una sostituzione totale), quindi il rischio non è
+/// perdere righe già in `spots`: è che un import parziale non è
+/// distinguibile a valle da uno completo — gli elementi mancati in questo
+/// giro restano silenziosamente assenti, senza alcun segnale che manchi
+/// qualcosa — la chiave `remark` non era gestita affatto.
 class OverpassPartialResult implements Exception {
   const OverpassPartialResult(this.remark);
 

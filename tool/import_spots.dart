@@ -68,12 +68,12 @@ Future<void> main(List<String> args) async {
     exit(1);
   }
 
-  final discardedNoName = totalElements - spots.length;
+  final discarded = totalElements - spots.length;
   final schools = spots.where((s) => s.kind == 'school').length;
 
   stdout.writeln(
     'import_spots: elementi totali=$totalElements '
-    'scartati=$discardedNoName parsati=${spots.length} '
+    'scartati=$discarded parsati=${spots.length} '
     '(spot=${spots.length - schools} scuole/negozi=$schools)',
   );
 
@@ -90,7 +90,11 @@ Future<void> main(List<String> args) async {
 
   stdout.writeln(
     'import_spots: FATTO — totale=$totalElements '
-    'scartati_senza_nome=$discardedNoName upsertati=$upserted',
+    // Stessa etichetta della riga 76: `discarded` conta ogni scarto (senza
+    // nome O non-kite), non solo i senza-nome — l'etichetta vecchia
+    // (`scartati_senza_nome`) mentiva da quando `_mentionsKite` ha iniziato
+    // a scartare anche in base al tag `sport` (review finale M5).
+    'scartati=$discarded upsertati=$upserted',
   );
 }
 
