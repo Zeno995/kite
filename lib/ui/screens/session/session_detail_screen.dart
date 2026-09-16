@@ -711,12 +711,13 @@ class _Header extends StatelessWidget {
                           lat: firstPoint.lat,
                           lon: firstPoint.lon,
                         );
-                        if (created != null) {
+                        if (created != null && context.mounted) {
                           await ref.read(syncServiceProvider)?.saveEnrichment(
                             sessionId,
                             spotId: created.id,
                             spotName: created.name,
                           );
+                          if (!context.mounted) return;
                           // `sessionDetailProvider` è one-shot (letto una
                           // volta all'apertura): senza invalidarlo l'header
                           // continuerebbe a offrire lo stesso bottone dopo

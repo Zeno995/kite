@@ -170,7 +170,7 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
                     ref,
                     initialName: _query,
                   );
-                  if (created != null) {
+                  if (created != null && context.mounted) {
                     // La ricerca corrente non vede ancora il nuovo spot
                     // (stessa query, risultato già risolto): invalidarla lo
                     // fa comparire in lista prima di selezionarlo, così
