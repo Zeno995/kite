@@ -25,26 +25,92 @@ class OverpassPartialResult implements Exception {
 /// Parole che qualificano un POI commerciale o associativo, non uno spot.
 /// Sono 48 righe su 290 nel dataset attuale, e 14 su 15 in Italia: lasciarle
 /// in ricerca significa che chi cerca "Sardegna" trova un negozio.
-const List<String> kSchoolMarkers = <String>[
-  'school', 'schule', 'scuola', 'szko', 'escuela', 'école', 'ecole',
+///
+/// Vanno controllate come PAROLA, non come sottostringa qualunque: un match
+/// a sottostringa su `camp` cattura anche "Camping" e "Campground",
+/// cancellando spot veri (fix round 1: Nitinaht Lake Campground, Thorsminde
+/// Camping, Velvang Camping erano finiti `kind='school'` per questo). Qui il
+/// confine si controlla solo a destra (il marker non dev'essere seguito da
+/// un'altra lettera/cifra): basta a bloccare "camping"/"campground" perché
+/// lì la lettera in più viene DOPO il marker, e non serve un confine anche a
+/// sinistra — che romperebbe casi legittimi come "shop" dentro "Coreshop"
+/// (nome composto, resta `school` a ragione).
+const List<String> kSchoolWordMarkers = <String>[
+  'school', 'schule', 'scuola', 'escuela', 'école', 'ecole',
   'shop', 'store', 'negozio', 'center', 'centre', 'centro',
   'club', 'camp', 'rental', 'noleggio', 'academy', 'accademia',
-  'federaz', 'association', 'associazione', 'resort', 'hotel',
+  'resort', 'hotel', 'e.v',
 ];
+
+/// Marcatori-prefisso deliberati: la desinenza è variabile (szkoła/szkoły,
+/// federazione/federazioni, associazione/associazioni, association/
+/// associations), quindi si fissa solo l'inizio della parola (il marker non
+/// dev'essere preceduto da un'altra lettera/cifra), non l'uguaglianza
+/// intera.
+const List<String> kSchoolPrefixMarkers = <String>[
+  'szko', 'federaz', 'associazion', 'association',
+];
+
+/// Marcatori composti abbastanza lunghi e specifici da non avere bisogno di
+/// alcun confine di parola: si cercano come sottostringa ovunque.
+///
+/// `wassersport` copre anche i composti senza spazi (`Wassersportbasis`,
+/// `Wassersportcenter`): un termine di 11 caratteri non rischia di comparire
+/// per caso dentro una parola non correlata.
+///
+/// `sport &`/`& sport` coprono negozi il cui nome usa "Sport" affiancato da
+/// `&` (`Robban's Sport & Surf`, `Get Wet Bike & Sports`) SENZA usare la
+/// parola nuda `sport` come marker: un marker nudo cattura anche
+/// "Watersport" nel senso descrittivo di attività (falso positivo reale
+/// trovato in `Britannia Watersport Beach`, uno spot vero sul fiume Ottawa,
+/// non un negozio) — l'ampersand è il segnale che rende il nome
+/// riconoscibile come insegna commerciale. Un caso come "Emes Sport" (senza
+/// `&`) resta fuori: è la coda lunga che questa euristica non insegue.
+const List<String> kSchoolCompoundMarkers = <String>[
+  'wassersport',
+  'sport &',
+  '& sport',
+];
+
+/// Caratteri considerati parte di una "parola" per i confini di matching
+/// qui sotto: lettere ASCII, cifre, e le principali lettere accentate usate
+/// nei nomi OSM che trattiamo (italiano, francese, tedesco, spagnolo).
+const String _wordCharClass = 'a-zà-öø-ÿ0-9';
+
+/// `true` se [marker] compare in [text] (già minuscolo) senza essere
+/// seguito da un'altra lettera o cifra.
+bool _hasWordSuffixMatch(String text, String marker) {
+  return RegExp('${RegExp.escape(marker)}(?![$_wordCharClass])')
+      .hasMatch(text);
+}
+
+/// `true` se [marker] compare in [text] (già minuscolo) senza essere
+/// preceduto da un'altra lettera o cifra (o è a inizio stringa).
+bool _hasWordPrefixMatch(String text, String marker) {
+  return RegExp('(?:^|[^$_wordCharClass])${RegExp.escape(marker)}')
+      .hasMatch(text);
+}
 
 bool _isSchool(String name) {
   final String n = name.toLowerCase();
-  return kSchoolMarkers.any(n.contains);
+  if (kSchoolWordMarkers.any((m) => _hasWordSuffixMatch(n, m))) return true;
+  if (kSchoolPrefixMarkers.any((m) => _hasWordPrefixMatch(n, m))) return true;
+  return kSchoolCompoundMarkers.any(n.contains);
 }
 
-/// `true` se il valore del tag `sport` nomina il kitesurf in una qualsiasi
-/// delle forme usate in OSM. Il tag può essere una lista separata da `;`
-/// (`sailing;kitesurfing;windsurfing`), ed è il caso che il match esatto
-/// dell'import precedente perdeva: in Italia costava il 113% degli elementi
-/// con nome.
+/// Forme del tag `sport` che indicano kitesurf/kiteboarding vero e proprio.
+/// `sport=kite` da solo è il kite volato a terra (kite flying), non il
+/// kitesurf, e va escluso esplicitamente (fix round 1: 大坑墩風箏場 Tai Hang
+/// Tun Kite Flying Area, Hong Kong, era entrato come spot per un match
+/// troppo largo su "contains('kite')"). Il tag può essere una lista
+/// separata da `;` (`sailing;kitesurfing;windsurfing`): ogni valore va
+/// valutato singolarmente, non l'intera stringa.
 bool _mentionsKite(String? sport) {
   if (sport == null) return false;
-  return sport.toLowerCase().contains('kite');
+  return sport.split(';').any((raw) {
+    final String v = raw.trim().toLowerCase().replaceAll(RegExp(r'[ _-]'), '');
+    return v.contains('kitesurf') || v.contains('kiteboard') || v.contains('kitesail');
+  });
 }
 
 /// Uno spot importato da OpenStreetMap, pronto per l'upsert su `spots`.
@@ -100,7 +166,8 @@ class SpotImport {
 ///   nell'upsert);
 /// - `country` da `tags['addr:country']` se presente, altrimenti `null`;
 /// - `kind = 'school'` se il nome contiene un marker di POI commerciale/
-///   associativo ([kSchoolMarkers]), altrimenti `'spot'`.
+///   associativo ([kSchoolWordMarkers], [kSchoolPrefixMarkers] o
+///   [kSchoolCompoundMarkers]), altrimenti `'spot'`.
 List<SpotImport> parseOverpass(Map<String, dynamic> json) {
   final Object? remark = json['remark'];
   if (remark is String && remark.isNotEmpty) {

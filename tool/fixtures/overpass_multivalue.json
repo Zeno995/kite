@@ -9,6 +9,10 @@
     {"type": "node", "id": 4, "lat": 41.0000, "lon": 16.0000,
      "tags": {"name": "Punta Vera", "sport": "kite_surf", "addr:country": "IT"}},
     {"type": "node", "id": 5, "lat": 42.0000, "lon": 15.0000,
-     "tags": {"sport": "kitesurfing"}}
+     "tags": {"sport": "kitesurfing"}},
+    {"type": "node", "id": 6, "lat": 43.0000, "lon": 14.0000,
+     "tags": {"name": "Piscina Comunale", "sport": "swimming"}},
+    {"type": "node", "id": 7, "lat": 22.3193, "lon": 114.1694,
+     "tags": {"name": "Tai Hang Tun Kite Flying Area", "sport": "kite"}}
   ]
 }
