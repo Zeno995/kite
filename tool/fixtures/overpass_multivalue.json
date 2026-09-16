@@ -1,0 +1,14 @@
+{
+  "elements": [
+    {"type": "node", "id": 1, "lat": 44.4977, "lon": 12.2825,
+     "tags": {"name": "Adriatico Wind Club", "sport": "sailing;kitesurfing;windsurfing"}},
+    {"type": "way", "id": 2, "center": {"lat": 45.6500, "lon": 13.7500},
+     "tags": {"name": "Kitelife", "sport": "kitesurf"}},
+    {"type": "node", "id": 3, "lat": 40.0000, "lon": 18.0000,
+     "tags": {"name": "Scuola Kite Salento", "sport": "kitesurfing"}},
+    {"type": "node", "id": 4, "lat": 41.0000, "lon": 16.0000,
+     "tags": {"name": "Punta Vera", "sport": "kite_surf", "addr:country": "IT"}},
+    {"type": "node", "id": 5, "lat": 42.0000, "lon": 15.0000,
+     "tags": {"sport": "kitesurfing"}}
+  ]
+}

@@ -59,6 +59,7 @@ void main() {
       'source': 'osm',
       'osm_id': 'way/389012456',
       'attribution': kOsmAttribution,
+      'kind': 'spot',
     });
   });
 
@@ -70,7 +71,7 @@ void main() {
           'id': 1,
           'lat': 0.0,
           'lon': 0.0,
-          'tags': {'name': 'Test Spot'},
+          'tags': {'name': 'Test Spot', 'sport': 'kitesurfing'},
         },
       ],
     };
@@ -82,5 +83,55 @@ void main() {
   test('elements assente/vuoto → lista vuota, nessun crash', () {
     expect(parseOverpass(const {}), isEmpty);
     expect(parseOverpass(const {'elements': <dynamic>[]}), isEmpty);
+  });
+
+  group('parseOverpass — tag allargati e classificazione', () {
+    late List<SpotImport> spots;
+
+    setUpAll(() {
+      final Map<String, dynamic> json =
+          jsonDecode(File('tool/fixtures/overpass_multivalue.json').readAsStringSync())
+              as Map<String, dynamic>;
+      spots = parseOverpass(json);
+    });
+
+    test('tiene i valori sport multipli separati da ;', () {
+      expect(spots.map((s) => s.name), contains('Adriatico Wind Club'));
+    });
+
+    test('tiene le varianti kitesurf e kite_surf', () {
+      expect(spots.map((s) => s.name), containsAll(<String>['Kitelife', 'Punta Vera']));
+    });
+
+    test('scarta ancora gli elementi senza nome', () {
+      expect(spots.length, 4);
+    });
+
+    test('classifica scuole e negozi come kind=school', () {
+      final SpotImport scuola =
+          spots.firstWhere((s) => s.name == 'Scuola Kite Salento');
+      expect(scuola.kind, 'school');
+    });
+
+    test('uno spot normale resta kind=spot', () {
+      final SpotImport spot = spots.firstWhere((s) => s.name == 'Punta Vera');
+      expect(spot.kind, 'spot');
+      expect(spot.country, 'IT');
+    });
+
+    test('toRow include kind', () {
+      final SpotImport spot = spots.firstWhere((s) => s.name == 'Punta Vera');
+      expect(spot.toRow()['kind'], 'spot');
+    });
+  });
+
+  test('una risposta con remark e un risultato parziale, non un successo', () {
+    expect(
+      () => parseOverpass(<String, dynamic>{
+        'remark': 'runtime error: Query timed out',
+        'elements': <dynamic>[],
+      }),
+      throwsA(isA<OverpassPartialResult>()),
+    );
   });
 }
