@@ -1,7 +1,7 @@
 -- pgTAP — visibilità degli spot: colonne, vincoli, RLS, nearby_spots.
 begin;
 create extension if not exists pgtap;
-select plan(25);
+select plan(32);
 
 -- ── Colonne e default ────────────────────────────────────────────────
 select has_column('public', 'spots', 'status', 'spots.status esiste');
@@ -43,7 +43,10 @@ values
   ('22222222-2222-4222-8222-222222222222', 'pgTAP Pubblico', 45.10, 9.10, 'IT', 'community', 'pgtap', 'public',  'spot',   null),
   ('33333333-3333-4333-8333-333333333333', 'pgTAP Pending A', 45.11, 9.11, 'IT', 'community', 'pgtap', 'pending', 'spot',   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
   ('44444444-4444-4444-8444-444444444444', 'pgTAP Scuola',   45.12, 9.12, 'IT', 'osm',       'pgtap', 'public',  'school', null),
-  ('55555555-5555-4555-8555-555555555551', 'pgTAP Frejus Cafe', 45.13, 9.13, 'IT', 'community', 'pgtap', 'public', 'spot', null);
+  ('55555555-5555-4555-8555-555555555551', 'pgTAP Frejus Cafe', 45.13, 9.13, 'IT', 'community', 'pgtap', 'public', 'spot', null),
+  -- Rifiutato dal founder (I2): deve restare fuori da nearby_spots anche
+  -- per il suo stesso autore, a differenza del pending qui sopra.
+  ('66666666-6666-4666-8666-666666666666', 'pgTAP Rifiutato A', 45.14, 9.14, 'IT', 'community', 'pgtap', 'rejected', 'spot', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
 update public.spots set name = 'pgTAP Fréjus Café'
  where id = '55555555-5555-4555-8555-555555555551';
 
@@ -60,6 +63,21 @@ select isnt_empty(
 select isnt_empty(
   $$select 1 from public.spots where id = '22222222-2222-4222-8222-222222222222'$$,
   'A vede gli spot pubblici');
+
+-- ── I2: nearby_spots non espone i propri RIFIUTATI, ma resta a mostrare i
+-- propri pending ─────────────────────────────────────────────────────────
+-- `nearby_spots` è security definer (bypassa la RLS): senza il predicato
+-- corretto uno spot che il founder ha esplicitamente rifiutato continuerebbe
+-- ad agganciarsi alle sessioni del suo stesso autore e a comparire fra i
+-- candidati anti-duplicato.
+select is_empty(
+  $$select 1 from public.nearby_spots(45.14, 9.14, 5000, 25)
+     where id = '66666666-6666-4666-8666-666666666666'$$,
+  'nearby_spots non espone il proprio spot rifiutato, nemmeno al suo autore (I2)');
+select isnt_empty(
+  $$select 1 from public.nearby_spots(45.11, 9.11, 5000, 25)
+     where id = '33333333-3333-4333-8333-333333333333'$$,
+  'nearby_spots continua a esporre il proprio spot pending (I2, non una regressione)');
 
 -- L'insert legale passa e nasce pending.
 insert into public.spots (name, lat, lon, source, kind, status, created_by, proposed_at)
@@ -97,6 +115,41 @@ select throws_ok(
             'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')$$,
   '42501', null, 'insert con created_by altrui rifiutato');
 
+-- ── I4: la policy limitava il nome trimmato ma non altro ─────────────────
+-- Ciascuno di questi insert è altrimenti legale (stesso utente, pending,
+-- community, kind spot, nessuna banned word): cambia un solo campo rispetto
+-- a un insert che passerebbe, isolando esattamente il predicato nuovo.
+
+-- Imbottire di spazi un nome valido aggirava il limite di 60: il CHECK
+-- esistente guarda solo `char_length(trim(name))`.
+select throws_ok(
+  $$insert into public.spots (name, lat, lon, source, kind, status, created_by, proposed_at)
+    values (repeat(' ', 100) || 'ab', 45.3, 9.3, 'community', 'spot', 'pending',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now())$$,
+  '42501', null, 'nome imbottito di spazi (trim valido, grezzo oltre 60) rifiutato');
+
+-- `country` non aveva alcun limite: fino a 1 GB.
+select throws_ok(
+  $$insert into public.spots (name, lat, lon, source, kind, status, created_by, proposed_at, country)
+    values ('pgTAP Country Lungo', 45.3, 9.3, 'community', 'spot', 'pending',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now(), 'ITA')$$,
+  '42501', null, 'country oltre 2 caratteri (ISO-3166-1 alpha-2) rifiutato');
+
+-- `attribution` non aveva alcun limite: fino a 1 GB.
+select throws_ok(
+  $$insert into public.spots (name, lat, lon, source, kind, status, created_by, proposed_at, attribution)
+    values ('pgTAP Attribution Lunga', 45.3, 9.3, 'community', 'spot', 'pending',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now(), repeat('x', 201))$$,
+  '42501', null, 'attribution oltre 200 caratteri rifiutata');
+
+-- `proposed_at` arrivava dal client (o mancava): la coda di moderazione
+-- ordina proprio su quel campo, quindi NULL la manda fuori posto.
+select throws_ok(
+  $$insert into public.spots (name, lat, lon, source, kind, status, created_by)
+    values ('pgTAP Senza Data', 45.3, 9.3, 'community', 'spot', 'pending',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')$$,
+  '42501', null, 'proposed_at NULL rifiutato');
+
 -- Update e delete diretti restano chiusi. Attenzione: senza alcuna policy di
 -- UPDATE la riga non alza 42501, sparisce e basta (stesso comportamento
 -- documentato in 10_rls_sessions_test.sql per lo stesso scenario). Si conta
@@ -128,24 +181,24 @@ select set_config('request.jwt.claims',
 set local role authenticated;
 
 select throws_ok(
-  $$insert into public.spots (name, lat, lon, source, kind, status, created_by)
+  $$insert into public.spots (name, lat, lon, source, kind, status, created_by, proposed_at)
     select 'pgTAP Bulk ' || g, 45.30, 9.30, 'community', 'spot', 'pending',
-           'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+           'cccccccc-cccc-4ccc-8ccc-cccccccccccc', now()
       from generate_series(1, 8) g$$,
   'P0001', null, 'insert multi-riga con 8 pending rifiutato dal trigger');
 
 -- Cinque proposte a riga singola (istruzioni separate, non un batch): il
 -- limite non deve mordere prima del dovuto.
-insert into public.spots (name, lat, lon, source, kind, status, created_by)
-values ('pgTAP Limite 1', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
-insert into public.spots (name, lat, lon, source, kind, status, created_by)
-values ('pgTAP Limite 2', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
-insert into public.spots (name, lat, lon, source, kind, status, created_by)
-values ('pgTAP Limite 3', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
-insert into public.spots (name, lat, lon, source, kind, status, created_by)
-values ('pgTAP Limite 4', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
-insert into public.spots (name, lat, lon, source, kind, status, created_by)
-values ('pgTAP Limite 5', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+insert into public.spots (name, lat, lon, source, kind, status, created_by, proposed_at)
+values ('pgTAP Limite 1', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', now());
+insert into public.spots (name, lat, lon, source, kind, status, created_by, proposed_at)
+values ('pgTAP Limite 2', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', now());
+insert into public.spots (name, lat, lon, source, kind, status, created_by, proposed_at)
+values ('pgTAP Limite 3', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', now());
+insert into public.spots (name, lat, lon, source, kind, status, created_by, proposed_at)
+values ('pgTAP Limite 4', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', now());
+insert into public.spots (name, lat, lon, source, kind, status, created_by, proposed_at)
+values ('pgTAP Limite 5', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', now());
 select is(
   (select count(*)::int from public.spots
     where created_by = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' and status = 'pending'),
@@ -157,9 +210,9 @@ select is(
 -- sequenziali, non righe sorelle dello stesso comando), quindi il filtro a
 -- buon mercato intercetta il caso comune prima ancora che il trigger giri.
 select throws_ok(
-  $$insert into public.spots (name, lat, lon, source, kind, status, created_by)
+  $$insert into public.spots (name, lat, lon, source, kind, status, created_by, proposed_at)
     values ('pgTAP Limite 6', 45.30, 9.30, 'community', 'spot', 'pending',
-            'cccccccc-cccc-4ccc-8ccc-cccccccccccc')$$,
+            'cccccccc-cccc-4ccc-8ccc-cccccccccccc', now())$$,
   '42501', null, 'il sesto pending a riga singola viene rifiutato');
 
 -- ── Utente B: non vede il pending di A ───────────────────────────────
@@ -190,6 +243,17 @@ select is_empty(
 select isnt_empty(
   $$select 1 from public.spots_search('frejus', 20)$$,
   'spots_search e'' accent-insensitive: "frejus" trova "Fréjus"');
+
+-- ── M3: escape dei metacaratteri LIKE ────────────────────────────────────
+-- `%` è un metacarattere di LIKE: senza l'escape, `spots_search('%', 50)`
+-- restituisce fino a 50 righe qualsiasi, rompendo l'invariante "mai
+-- sfogliare tutto" che `spot_repository.dart` dichiara esplicitamente. Gira
+-- da anon (nessun pending visibile): ogni riga pubblica esistente nel DB
+-- reale, dentro questa stessa transazione, sarebbe un falso positivo se
+-- l'escape mancasse.
+select is_empty(
+  $$select 1 from public.spots_search('%', 50)$$,
+  'spots_search fa l''escape di %: non restituisce tutto (M3)');
 
 select * from finish();
 rollback;
