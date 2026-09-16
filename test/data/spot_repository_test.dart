@@ -54,7 +54,11 @@ class FakeSpotApi implements SpotApi {
     return null;
   }
 
-  /// Filtra sul bounding box come farebbe PostgREST con i quattro `gte`/`lte`.
+  /// Filtra sul bounding box e su `kind='spot'` come farebbe PostgREST con i
+  /// quattro `gte`/`lte` + `.eq('kind','spot')` (review finale I1: prima del
+  /// fix questo metodo — e la query reale che rispecchia — non filtravano
+  /// affatto su `kind`, quindi una scuola/negozio più vicina di uno spot
+  /// vero vinceva in `nearest()`).
   @override
   Future<List<Map<String, dynamic>>> nearby({
     required double lat,
@@ -65,7 +69,10 @@ class FakeSpotApi implements SpotApi {
     callLog.add('nearby:${lat.toStringAsFixed(3)},${lon.toStringAsFixed(3)}');
     return [
       for (final row in rows)
-        if (((row['lat'] as num) - lat).abs() <= deltaDeg && ((row['lon'] as num) - lon).abs() <= deltaDeg) row,
+        if ((row['kind'] as String? ?? 'spot') == 'spot' &&
+            ((row['lat'] as num) - lat).abs() <= deltaDeg &&
+            ((row['lon'] as num) - lon).abs() <= deltaDeg)
+          row,
     ].take(limit).toList();
   }
 }
@@ -76,7 +83,8 @@ Map<String, dynamic> _row({
   double lat = 37.86,
   double lon = 12.46,
   String? country,
-}) => {'id': id, 'name': name, 'lat': lat, 'lon': lon, 'country': country};
+  String kind = 'spot',
+}) => {'id': id, 'name': name, 'lat': lat, 'lon': lon, 'country': country, 'kind': kind};
 
 void main() {
   group('validHomeSpotId', () {
@@ -429,8 +437,74 @@ void main() {
 
       expect(await repo.nearest(lat: 45.4642, lon: 9.1900), isNull);
     });
+
+    // Review finale I1: `nearby` (select PostgREST) non filtrava `kind`,
+    // mentre la RPC `nearby_spots` sì — una scuola/negozio più vicina di uno
+    // spot vero vinceva sempre. `FakeSpotApi.nearby` ora filtra `kind='spot'`
+    // (mirror del fix sulla query reale): questo test fallirebbe se quel
+    // filtro sparisse di nuovo da `FakeSpotApi.nearby`.
+    test('una scuola più vicina non batte uno spot vero (filtro server-side)', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..rows.add(_row(id: 'scuola', name: 'Scuola Vicina', lat: 37.8701, lon: 12.4501, kind: 'school'))
+        ..rows.add(_row(id: 'stagnone', name: 'Lo Stagnone', lat: 37.8710, lon: 12.4520));
+      final SpotRepository repo = SpotRepository(api);
+
+      final SpotMatch? match = await repo.nearest(lat: 37.8700, lon: 12.4500);
+
+      expect(match, isNotNull);
+      expect(match!.info.id, 'stagnone');
+    });
+
+    // Rete di sicurezza lato Dart (review finale I1): anche se l'API a monte
+    // tornasse righe non filtrate per `kind` — una regressione futura sulla
+    // query reale, o un'implementazione diversa di `SpotApi` — `nearest()`
+    // non deve comunque poter agganciare una sessione a una scuola/negozio.
+    // Qui l'API stub non filtra affatto (a differenza di `FakeSpotApi`
+    // sopra): se la guardia in `SpotRepository.nearest` sparisse, la scuola
+    // (più vicina) vincerebbe e questo test fallirebbe.
+    test('rete di sicurezza: nearest esclude kind=school anche da un\'API che non filtra', () async {
+      final _UnfilteredNearbyApi api = _UnfilteredNearbyApi([
+        _row(id: 'scuola', name: 'Scuola Vicina', lat: 37.8701, lon: 12.4501, kind: 'school'),
+        _row(id: 'stagnone', name: 'Lo Stagnone', lat: 37.8710, lon: 12.4520),
+      ]);
+      final SpotRepository repo = SpotRepository(api);
+
+      final SpotMatch? match = await repo.nearest(lat: 37.8700, lon: 12.4500);
+
+      expect(match, isNotNull);
+      expect(match!.info.id, 'stagnone');
+    });
   });
 
+}
+
+/// `SpotApi` minimale che torna [rows] tali e quali da `nearby`, senza
+/// alcun filtro (né bbox né `kind`) — simula un backend che avesse
+/// dimenticato il filtro server-side, per isolare e testare la sola rete di
+/// sicurezza lato Dart in `SpotRepository.nearest`.
+class _UnfilteredNearbyApi implements SpotApi {
+  _UnfilteredNearbyApi(this.rows);
+
+  final List<Map<String, dynamic>> rows;
+
+  @override
+  Future<Map<String, dynamic>?> fetchById(String id) async {
+    for (final row in rows) {
+      if (row['id'] == id) return row;
+    }
+    return null;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async => rows;
 }
 
 /// Fake [SpotGroupApi] — no network, mirrors `spot_groups`/`group_members`'

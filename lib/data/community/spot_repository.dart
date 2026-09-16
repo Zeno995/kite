@@ -65,8 +65,11 @@ abstract interface class SpotApi {
 // `admin_area`/`status`/`rejected_reason` servono a `fetchById` e `nearby`
 // qui sotto, che restano select dirette (non passano dalla RPC
 // `spots_search`): senza queste colonne quei due percorsi tornerebbero
-// `status` nullo e `admin_area` assente.
-const String _kSpotSelect = 'id,name,lat,lon,country,admin_area,status,rejected_reason';
+// `status` nullo e `admin_area` assente. `kind` serve al filtro anti-negozio
+// di `nearby()` sotto e alla rete di sicurezza in `SpotRepository.nearest()`
+// (review finale I1): senza, un `kind='school'` può agganciarsi a una
+// sessione come se fosse uno spot.
+const String _kSpotSelect = 'id,name,lat,lon,country,admin_area,status,rejected_reason,kind';
 
 class SupabaseSpotApi implements SpotApi {
   SupabaseSpotApi(this._client);
@@ -102,6 +105,11 @@ class SupabaseSpotApi implements SpotApi {
     final List<Map<String, dynamic>> rows = await _client
         .from('spots')
         .select(_kSpotSelect)
+        .eq('kind', 'spot')
+        // Stesso filtro di `nearby_spots` (RPC usata dall'anti-duplicato):
+        // senza, una scuola/negozio più vicina di uno spot vero si aggancia
+        // alla sessione (review finale I1) — l'import allargato ha portato
+        // le righe `kind='school'` da 0 a 109.
         .gte('lat', lat - deltaDeg)
         .lte('lat', lat + deltaDeg)
         .gte('lon', lon - deltaDeg)
@@ -210,6 +218,13 @@ class SpotRepository {
     final List<Map<String, dynamic>> rows = await _api.nearby(lat: lat, lon: lon, deltaDeg: 0.1);
     SpotMatch? best;
     for (final Map<String, dynamic> row in rows) {
+      // Rete di sicurezza oltre al filtro server-side (review finale I1):
+      // un `SpotApi.nearby` che tornasse anche scuole/negozi (regressione
+      // futura, o un fake di test disallineato) non deve poter agganciare
+      // una sessione a un negozio. `kind` assente = riga pre-T9/legacy,
+      // trattata come spot per compatibilità.
+      final Object? kind = row['kind'];
+      if (kind is String && kind != 'spot') continue;
       final Object? rowLat = row['lat'];
       final Object? rowLon = row['lon'];
       if (rowLat is! num || rowLon is! num) continue;
