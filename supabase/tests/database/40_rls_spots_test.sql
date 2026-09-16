@@ -1,7 +1,7 @@
 -- pgTAP — visibilità degli spot: colonne, vincoli, RLS, nearby_spots.
 begin;
 create extension if not exists pgtap;
-select plan(24);
+select plan(25);
 
 -- ── Colonne e default ────────────────────────────────────────────────
 select has_column('public', 'spots', 'status', 'spots.status esiste');
@@ -107,6 +107,13 @@ select results_eq(
     select count(*)::bigint from u$$,
   $$values (0::bigint)$$,
   'update diretto rifiutato');
+
+-- Le RPC di moderazione (20260917092000) sono riservate a service_role: il
+-- revoke esplicito da authenticated/anon deve valere davvero, non solo sulla
+-- carta.
+select throws_ok(
+  $$select public.spot_approve('33333333-3333-4333-8333-333333333333')$$,
+  '42501', null, 'spot_approve non e'' eseguibile da authenticated');
 
 -- ── Utente C: il limite di 5 pending non si bypassa (fix round 1) ─────
 -- Il with check di spots_propose conta i pending con la subquery della
