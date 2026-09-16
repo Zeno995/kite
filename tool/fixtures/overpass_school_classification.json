@@ -1,0 +1,20 @@
+{
+  "elements": [
+    {"type": "node", "id": 101, "lat": 48.8300, "lon": -124.6700,
+     "tags": {"name": "Nitinaht Lake Campground", "sport": "kitesurfing"}},
+    {"type": "node", "id": 102, "lat": 41.9000, "lon": 12.5000,
+     "tags": {"name": "Coreshop", "sport": "kitesurfing"}},
+    {"type": "node", "id": 103, "lat": 57.0000, "lon": 18.0000,
+     "tags": {"name": "Robban's Sport & Surf", "sport": "kitesurfing"}},
+    {"type": "node", "id": 104, "lat": 45.3650, "lon": -75.8056,
+     "tags": {"name": "Emes Sport", "sport": "kitesurfing"}},
+    {"type": "node", "id": 105, "lat": 54.8000, "lon": 9.6000,
+     "tags": {"name": "Wassersport Holnis", "sport": "kitesurfing"}},
+    {"type": "node", "id": 106, "lat": 47.8500, "lon": 12.4500,
+     "tags": {"name": "KBC Kite Boarding Chiemsee e.V.", "sport": "kiteboarding"}},
+    {"type": "node", "id": 107, "lat": 40.0000, "lon": 15.0000,
+     "tags": {"name": "Federazione Sportiva Kitesurf Italia", "sport": "kitesurfing"}},
+    {"type": "node", "id": 108, "lat": 45.3600, "lon": -75.8100,
+     "tags": {"name": "Britannia Watersport Beach", "sport": "kitesurfing"}}
+  ]
+}

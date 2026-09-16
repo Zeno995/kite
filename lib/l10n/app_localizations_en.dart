@@ -517,6 +517,72 @@ class AppLocalizationsEn extends AppLocalizations {
   String get spotSearchError => 'Search failed. Try again.';
 
   @override
+  String spotProposeCta(String query) {
+    return 'Suggest \"$query\"';
+  }
+
+  @override
+  String get spotProposeTitle => 'Suggest a spot';
+
+  @override
+  String get spotProposeNameLabel => 'Spot name';
+
+  @override
+  String get spotProposeWhereLabel => 'Where it is';
+
+  @override
+  String get spotProposeConfirm => 'Suggest';
+
+  @override
+  String spotProposeDuplicateQuestion(String name, String km) {
+    return 'Did you mean $name, $km km away?';
+  }
+
+  @override
+  String get spotProposeDuplicateUse => 'Yes, that\'s it';
+
+  @override
+  String get spotProposeDuplicateNone => 'No, it\'s a different place';
+
+  @override
+  String get spotProposePendingBadge => 'AWAITING APPROVAL';
+
+  @override
+  String spotProposeRejectedBadge(String reason) {
+    return 'NOT APPROVED — $reason';
+  }
+
+  @override
+  String get spotProposeSent =>
+      'Suggestion sent. The spot is already yours to use; everyone will see it once approved.';
+
+  @override
+  String get spotProposeError => 'Couldn\'t send the suggestion. Try again.';
+
+  @override
+  String get spotProposeGeocodeError => 'Place lookup failed. Try again.';
+
+  @override
+  String get spotProposeGeocodeEmpty => 'No place found with that name.';
+
+  @override
+  String get spotProposeSignInRequired => 'Sign in to suggest a spot.';
+
+  @override
+  String get spotProposeLimitReached =>
+      'You already have 5 suggestions pending. Wait for them to be reviewed.';
+
+  @override
+  String get spotProposeCheckNameOrLimit =>
+      'Suggestion not accepted. Check the name, or you may already have 5 pending.';
+
+  @override
+  String get spotSessionUnknownTitle => 'Spot not recognised';
+
+  @override
+  String get spotSessionUnknownCta => 'Name this place';
+
+  @override
   String homeGreeting(String name) {
     return 'Wind\'s up, $name';
   }

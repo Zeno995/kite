@@ -83,6 +83,11 @@ dependencies:
   # Versione/build reali per il footer profilo (N173) — mai una costante
   # scritta a mano.
   package_info_plus: ^10.2.1
+  # Già nell'albero come transitiva del Flutter SDK; dichiarata perché la
+  # importiamo direttamente in `propose_spot_sheet.dart` (`.characters.length`
+  # conta i grafemi veri, non le unità UTF-16 di `String.length` — review
+  # finale M4).
+  characters: ^1.4.1
 
 dev_dependencies:
   flutter_test:

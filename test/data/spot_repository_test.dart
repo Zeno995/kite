@@ -2,16 +2,42 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/domain/community_models.dart';
 
-/// Fake [SpotApi] — no network, matching `spots` table columns
-/// (`id,name,lat,lon,country`) verbatim, same technique
-/// `test/data/feed_repository_test.dart`'s `FakeFeedApi` uses for [FeedApi].
+/// Fake [SpotApi] — no network, stessa tecnica di
+/// `test/data/feed_repository_test.dart`'s `FakeFeedApi` per [FeedApi].
+///
+/// `searchByName` ha due percorsi indipendenti, non più uno solo:
+/// - [rows] + il filtro `contains` sotto — la forma originale, pre-T6, con
+///   le sole colonne `id,name,lat,lon,country`; usata dai test scritti prima
+///   della RPC `spots_search` (fetchById/nearby/cache/nearest e il gruppo
+///   `SpotRepository.searchByName` qui sotto), che restano verdi senza
+///   modifiche.
+/// - [searchRows] — righe già nella forma che la RPC `spots_search` (T6)
+///   restituisce davvero, comprese le colonne nuove (`admin_area`, `status`,
+///   `rejected_reason`, `match_rank`); usata dal gruppo `ricerca via RPC
+///   spots_search`.
+///
+/// Quando [searchRows] non è vuoto **vince** su [rows]: nessun test popola
+/// entrambi, ma se lo facesse la RPC (searchRows) è ciò che descrive il
+/// comportamento reale di produzione.
 class FakeSpotApi implements SpotApi {
   final List<Map<String, dynamic>> rows = [];
   final List<String> callLog = [];
 
+  /// Righe da restituire come se fossero già uscite dalla RPC
+  /// `spots_search` (T6) — quando popolato vince su [rows]/il filtro
+  /// `contains`, così i test pre-esistenti (che non lo toccano) restano
+  /// verdi senza modifiche.
+  final List<Map<String, dynamic>> searchRows = [];
+
+  /// Ultima query passata a [searchByName] — verifica che il repository la
+  /// inoltri alla RPC senza riscriverla.
+  String? lastQuery;
+
   @override
   Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async {
     callLog.add('searchByName:$query');
+    lastQuery = query;
+    if (searchRows.isNotEmpty) return searchRows;
     final String needle = query.toLowerCase();
     return [
       for (final row in rows)
@@ -28,7 +54,11 @@ class FakeSpotApi implements SpotApi {
     return null;
   }
 
-  /// Filtra sul bounding box come farebbe PostgREST con i quattro `gte`/`lte`.
+  /// Filtra sul bounding box e su `kind='spot'` come farebbe PostgREST con i
+  /// quattro `gte`/`lte` + `.eq('kind','spot')` (review finale I1: prima del
+  /// fix questo metodo — e la query reale che rispecchia — non filtravano
+  /// affatto su `kind`, quindi una scuola/negozio più vicina di uno spot
+  /// vero vinceva in `nearest()`).
   @override
   Future<List<Map<String, dynamic>>> nearby({
     required double lat,
@@ -39,7 +69,10 @@ class FakeSpotApi implements SpotApi {
     callLog.add('nearby:${lat.toStringAsFixed(3)},${lon.toStringAsFixed(3)}');
     return [
       for (final row in rows)
-        if (((row['lat'] as num) - lat).abs() <= deltaDeg && ((row['lon'] as num) - lon).abs() <= deltaDeg) row,
+        if ((row['kind'] as String? ?? 'spot') == 'spot' &&
+            ((row['lat'] as num) - lat).abs() <= deltaDeg &&
+            ((row['lon'] as num) - lon).abs() <= deltaDeg)
+          row,
     ].take(limit).toList();
   }
 }
@@ -50,7 +83,8 @@ Map<String, dynamic> _row({
   double lat = 37.86,
   double lon = 12.46,
   String? country,
-}) => {'id': id, 'name': name, 'lat': lat, 'lon': lon, 'country': country};
+  String kind = 'spot',
+}) => {'id': id, 'name': name, 'lat': lat, 'lon': lon, 'country': country, 'kind': kind};
 
 void main() {
   group('validHomeSpotId', () {
@@ -110,6 +144,140 @@ void main() {
 
       expect(results.firstWhere((s) => s.id == '1').isHomeSpot, isFalse);
       expect(results.firstWhere((s) => s.id == '2').isHomeSpot, isTrue);
+    });
+  });
+
+  group('ricerca via RPC spots_search', () {
+    test('passa la query alla RPC e mappa le colonne nuove', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..searchRows.add({
+          'id': 'a1b2c3d4-0000-4000-8000-000000000001',
+          'name': 'Lo Stagnone (Marsala)',
+          'lat': 37.8604,
+          'lon': 12.4809,
+          'country': 'IT',
+          'admin_area': 'Sicilia',
+          'status': 'public',
+          'match_rank': 1,
+        });
+      final SpotRepository repo = SpotRepository(api);
+
+      final List<SpotInfo> out = await repo.searchByName('stagnone');
+
+      expect(api.lastQuery, 'stagnone');
+      expect(out.single.name, 'Lo Stagnone (Marsala)');
+      expect(out.single.adminArea, 'Sicilia');
+      expect(out.single.status, 'public');
+      expect(out.single.isPending, isFalse);
+    });
+
+    test('admin_area vince su country in cityRegion', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..searchRows.add({
+          'id': 'a1b2c3d4-0000-4000-8000-000000000002',
+          'name': 'Talamone',
+          'lat': 42.5550,
+          'lon': 11.1335,
+          'country': 'IT',
+          'admin_area': 'Toscana',
+          'status': 'public',
+          'match_rank': 0,
+        });
+      expect((await SpotRepository(api).searchByName('tala')).single.cityRegion, 'Toscana');
+    });
+
+    test('senza admin_area cade su country, e senza nemmeno quello su trattino', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..searchRows.addAll(<Map<String, dynamic>>[
+          {
+            'id': 'a1b2c3d4-0000-4000-8000-000000000003',
+            'name': 'Solo Paese',
+            'lat': 1.0,
+            'lon': 1.0,
+            'country': 'DE',
+            'admin_area': null,
+            'status': 'public',
+            'match_rank': 2,
+          },
+          {
+            'id': 'a1b2c3d4-0000-4000-8000-000000000004',
+            'name': 'Nudo',
+            'lat': 1.0,
+            'lon': 1.0,
+            'country': null,
+            'admin_area': null,
+            'status': 'public',
+            'match_rank': 2,
+          },
+        ]);
+      final List<SpotInfo> out = await SpotRepository(api).searchByName('x');
+      expect(out[0].cityRegion, 'DE');
+      expect(out[1].cityRegion, '—');
+    });
+
+    test('admin_area/country di soli spazi contano come assenti, non come un valore', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..searchRows.addAll(<Map<String, dynamic>>[
+          {
+            'id': 'a1b2c3d4-0000-4000-8000-000000000007',
+            'name': 'Spazi In Admin Area',
+            'lat': 1.0,
+            'lon': 1.0,
+            'country': 'IT',
+            'admin_area': '  ',
+            'status': 'public',
+            'match_rank': 2,
+          },
+          {
+            'id': 'a1b2c3d4-0000-4000-8000-000000000008',
+            'name': 'Tutto Spazi',
+            'lat': 1.0,
+            'lon': 1.0,
+            'country': '  ',
+            'admin_area': '  ',
+            'status': 'public',
+            'match_rank': 2,
+          },
+        ]);
+      final List<SpotInfo> out = await SpotRepository(api).searchByName('x');
+      expect(out[0].cityRegion, 'IT');
+      expect(out[1].cityRegion, '—');
+    });
+
+    test('uno spot proprio in attesa e marcato pending', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..searchRows.add({
+          'id': 'a1b2c3d4-0000-4000-8000-000000000005',
+          'name': 'Mio Spot',
+          'lat': 1.0,
+          'lon': 1.0,
+          'country': 'IT',
+          'admin_area': null,
+          'status': 'pending',
+          'rejected_reason': null,
+          'match_rank': 0,
+        });
+      final SpotInfo out = (await SpotRepository(api).searchByName('mio')).single;
+      expect(out.isPending, isTrue);
+      expect(out.isRejected, isFalse);
+    });
+
+    test('uno spot rifiutato porta con se il motivo', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..searchRows.add({
+          'id': 'a1b2c3d4-0000-4000-8000-000000000006',
+          'name': 'Mio Spot',
+          'lat': 1.0,
+          'lon': 1.0,
+          'country': 'IT',
+          'admin_area': null,
+          'status': 'rejected',
+          'rejected_reason': 'esiste gia come Talamone',
+          'match_rank': 0,
+        });
+      final SpotInfo out = (await SpotRepository(api).searchByName('mio')).single;
+      expect(out.isRejected, isTrue);
+      expect(out.rejectedReason, 'esiste gia come Talamone');
     });
   });
 
@@ -269,8 +437,74 @@ void main() {
 
       expect(await repo.nearest(lat: 45.4642, lon: 9.1900), isNull);
     });
+
+    // Review finale I1: `nearby` (select PostgREST) non filtrava `kind`,
+    // mentre la RPC `nearby_spots` sì — una scuola/negozio più vicina di uno
+    // spot vero vinceva sempre. `FakeSpotApi.nearby` ora filtra `kind='spot'`
+    // (mirror del fix sulla query reale): questo test fallirebbe se quel
+    // filtro sparisse di nuovo da `FakeSpotApi.nearby`.
+    test('una scuola più vicina non batte uno spot vero (filtro server-side)', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..rows.add(_row(id: 'scuola', name: 'Scuola Vicina', lat: 37.8701, lon: 12.4501, kind: 'school'))
+        ..rows.add(_row(id: 'stagnone', name: 'Lo Stagnone', lat: 37.8710, lon: 12.4520));
+      final SpotRepository repo = SpotRepository(api);
+
+      final SpotMatch? match = await repo.nearest(lat: 37.8700, lon: 12.4500);
+
+      expect(match, isNotNull);
+      expect(match!.info.id, 'stagnone');
+    });
+
+    // Rete di sicurezza lato Dart (review finale I1): anche se l'API a monte
+    // tornasse righe non filtrate per `kind` — una regressione futura sulla
+    // query reale, o un'implementazione diversa di `SpotApi` — `nearest()`
+    // non deve comunque poter agganciare una sessione a una scuola/negozio.
+    // Qui l'API stub non filtra affatto (a differenza di `FakeSpotApi`
+    // sopra): se la guardia in `SpotRepository.nearest` sparisse, la scuola
+    // (più vicina) vincerebbe e questo test fallirebbe.
+    test('rete di sicurezza: nearest esclude kind=school anche da un\'API che non filtra', () async {
+      final _UnfilteredNearbyApi api = _UnfilteredNearbyApi([
+        _row(id: 'scuola', name: 'Scuola Vicina', lat: 37.8701, lon: 12.4501, kind: 'school'),
+        _row(id: 'stagnone', name: 'Lo Stagnone', lat: 37.8710, lon: 12.4520),
+      ]);
+      final SpotRepository repo = SpotRepository(api);
+
+      final SpotMatch? match = await repo.nearest(lat: 37.8700, lon: 12.4500);
+
+      expect(match, isNotNull);
+      expect(match!.info.id, 'stagnone');
+    });
   });
 
+}
+
+/// `SpotApi` minimale che torna [rows] tali e quali da `nearby`, senza
+/// alcun filtro (né bbox né `kind`) — simula un backend che avesse
+/// dimenticato il filtro server-side, per isolare e testare la sola rete di
+/// sicurezza lato Dart in `SpotRepository.nearest`.
+class _UnfilteredNearbyApi implements SpotApi {
+  _UnfilteredNearbyApi(this.rows);
+
+  final List<Map<String, dynamic>> rows;
+
+  @override
+  Future<Map<String, dynamic>?> fetchById(String id) async {
+    for (final row in rows) {
+      if (row['id'] == id) return row;
+    }
+    return null;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    double deltaDeg = 0.25,
+    int limit = 20,
+  }) async => rows;
 }
 
 /// Fake [SpotGroupApi] — no network, mirrors `spot_groups`/`group_members`'

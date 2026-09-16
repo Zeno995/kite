@@ -210,7 +210,7 @@ git commit -m "feat(db): colonne di visibilita' su spots (status, created_by, ki
 
 - [ ] **Step 1: Estendi il test pgTAP**
 
-In `supabase/tests/database/40_rls_spots_test.sql` cambia `select plan(6);` in `select plan(18);` e inserisci, **prima** di `select finish();`:
+In `supabase/tests/database/40_rls_spots_test.sql` cambia `select plan(6);` in `select plan(21);` (6 asserzioni del Task 1 + 15 aggiunte qui) e inserisci, **prima** di `select finish();`:
 
 ```sql
 -- ── Dati di scena ────────────────────────────────────────────────────
@@ -404,14 +404,20 @@ grant execute on function public.nearby_spots to authenticated, anon;
 -- security definer per poter leggere `created_by` in modo uniforme; i due
 -- predicati di visibilità sono ripetuti qui per lo stesso motivo di
 -- nearby_spots.
+-- `rejected_reason` fa parte del returns perché la spec §7.4 pretende che uno
+-- spot rifiutato mostri il motivo a chi l'ha proposto: senza il motivo in
+-- lista, l'utente lo ripropone identico la settimana dopo. Per la RLS, una
+-- riga non-public che arriva fin qui è per costruzione sua.
 create or replace function public.spots_search(p_q text, p_limit integer default 20)
 returns table (id uuid, name text, lat double precision, lon double precision,
-               country text, admin_area text, status text, match_rank integer)
+               country text, admin_area text, status text,
+               rejected_reason text, match_rank integer)
 language sql stable security definer set search_path = public as $$
   with q as (
     select lower(public.immutable_unaccent(btrim(p_q))) as needle
   )
   select s.id, s.name, s.lat, s.lon, s.country, s.admin_area, s.status,
+         s.rejected_reason,
          case
            when s.name_norm = q.needle then 0            -- esatto
            when s.name_norm like q.needle || '%' then 1  -- prefisso
@@ -652,7 +658,7 @@ Expected: tutte le colonne booleane a `t`. In particolare `un_solo_gruppo`, `mem
 
 - [ ] **Step 5: Verifica che `authenticated` non possa chiamarle**
 
-Aggiungi in `supabase/tests/database/40_rls_spots_test.sql` (porta il plan da 18 a 19), nella sezione dell'utente A:
+Aggiungi in `supabase/tests/database/40_rls_spots_test.sql` (porta il plan da 21 a 22), nella sezione dell'utente A:
 
 ```sql
 select throws_ok(
@@ -1211,7 +1217,27 @@ tool/db.sh psql -X -q -c "select count(*) from public.spots where source='osm' a
 ```
 Expected: le righe `osm` crescono da 290; `kind='school'` è popolato; le righe OSM nel bbox Italia salgono da 21 verso ~32.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 7: Ri-esegui il backfill del paese**
+
+L'import ha appena portato righe italiane nuove, e il backfill `country='IT'` e' gia'
+passato nel Task 4: senza questo giro quelle righe resterebbero con `country` NULL e la
+UI mostrerebbe `—`. Il blocco e' idempotente (guardia `country is null`), quindi
+rieseguirlo non ha effetti collaterali.
+
+```bash
+tool/db.sh psql -X -q -c "
+update public.spots set country = 'IT'
+ where country is null and source = 'osm'
+   and lat between 35.4 and 47.2 and lon between 6.5 and 18.6
+   and osm_id not in ('node/2470911317','node/2470903272','node/2470907668',
+                      'way/620080833','way/156002725','way/251795198');"
+tool/db.sh psql -X -q -c "select count(*) from public.spots where country='IT';"
+```
+
+Expected: il conteggio cresce rispetto al Task 4 di tante righe quante ne ha portate
+l'import in Italia.
+
+- [ ] **Step 8: Commit**
 
 ```bash
 git add tool/import_spots.dart tool/src/overpass_parser.dart test/tool/import_spots_test.dart tool/fixtures/overpass_multivalue.json
@@ -1229,7 +1255,7 @@ git commit -m "feat(tool): import OSM allargato a sport~kite, classificazione sc
 
 **Interfaces:**
 - Consumes: RPC `spots_search` (Task 2)
-- Produces: `SpotInfo.status` (`String`, default `'public'`), `SpotInfo.adminArea` (`String?`); `SpotApi.searchByName` che passa dalla RPC; `SpotInfo.isPending` (getter, `status == 'pending'`)
+- Produces: `SpotInfo.status` (`String`, default `'public'`), `SpotInfo.adminArea` (`String?`), `SpotInfo.rejectedReason` (`String?`); `SpotApi.searchByName` che passa dalla RPC; i getter `SpotInfo.isPending` (`status == 'pending'`) e `SpotInfo.isRejected` (`status == 'rejected'`)
 
 - [ ] **Step 1: Scrivi i test che falliscono**
 
@@ -1295,9 +1321,23 @@ Aggiungi in `test/data/spot_repository_test.dart`:
       final _FakeSpotApi api = _FakeSpotApi(searchRows: <Map<String, dynamic>>[
         {'id': 'a1b2c3d4-0000-4000-8000-000000000005', 'name': 'Mio Spot',
          'lat': 1.0, 'lon': 1.0, 'country': 'IT', 'admin_area': null,
-         'status': 'pending', 'match_rank': 0},
+         'status': 'pending', 'rejected_reason': null, 'match_rank': 0},
       ]);
-      expect((await SpotRepository(api).searchByName('mio')).single.isPending, isTrue);
+      final SpotInfo out = (await SpotRepository(api).searchByName('mio')).single;
+      expect(out.isPending, isTrue);
+      expect(out.isRejected, isFalse);
+    });
+
+    test('uno spot rifiutato porta con se il motivo', () async {
+      final _FakeSpotApi api = _FakeSpotApi(searchRows: <Map<String, dynamic>>[
+        {'id': 'a1b2c3d4-0000-4000-8000-000000000006', 'name': 'Mio Spot',
+         'lat': 1.0, 'lon': 1.0, 'country': 'IT', 'admin_area': null,
+         'status': 'rejected', 'rejected_reason': 'esiste gia come Talamone',
+         'match_rank': 0},
+      ]);
+      final SpotInfo out = (await SpotRepository(api).searchByName('mio')).single;
+      expect(out.isRejected, isTrue);
+      expect(out.rejectedReason, 'esiste gia come Talamone');
     });
   });
 ```
@@ -1323,6 +1363,11 @@ In `lib/domain/community_models.dart`, dentro `class SpotInfo`, aggiungi al cost
   /// distingue in lista due spot omonimi: `country` da solo mostrava `—` su
   /// 278 righe su 290.
   final String? adminArea;
+
+  /// Motivo del rifiuto (`spots.rejected_reason`), quando lo stato e'
+  /// `'rejected'`. La spec §7.4 lo pretende in lista: senza motivo l'utente
+  /// ripropone lo stesso spot identico la settimana dopo.
+  final String? rejectedReason;
 
   bool get isPending => status == 'pending';
   bool get isRejected => status == 'rejected';
@@ -1371,6 +1416,7 @@ E in `_parse`, sostituisci il calcolo di `cityRegion`:
       cityRegion: region,
       adminArea: adminArea,
       status: (row['status'] as String?) ?? 'public',
+      rejectedReason: row['rejected_reason'] as String?,
       isHomeSpot: homeSpotId != null && homeSpotId == id,
     );
   }
@@ -1379,7 +1425,7 @@ E in `_parse`, sostituisci il calcolo di `cityRegion`:
 Aggiungi `admin_area,status` a `_kSpotSelect` (serve a `fetchById` e `nearby`, che restano select dirette):
 
 ```dart
-const String _kSpotSelect = 'id,name,lat,lon,country,admin_area,status';
+const String _kSpotSelect = 'id,name,lat,lon,country,admin_area,status,rejected_reason';
 ```
 
 - [ ] **Step 5: Esegui i test**
@@ -1636,6 +1682,7 @@ class SpotProposalRepository {
     required double lat,
     required double lon,
     String? adminArea,
+    String? country,
   }) async {
     final String userId = _userId ??
         (throw StateError('propose richiede un utente autenticato'));
@@ -1647,7 +1694,11 @@ class SpotProposalRepository {
       'name': trimmed,
       'lat': lat,
       'lon': lon,
-      'country': 'IT',
+      // Non si hardcoda 'IT': lo spot di un utente straniero verrebbe
+      // etichettato italiano, e la policy non impone nulla su questa colonna.
+      // Arriva da Nominatim quando c'e', altrimenti resta null e lo valorizzo
+      // io in approvazione.
+      'country': country,
       'admin_area': adminArea,
       'source': 'community',
       'kind': 'spot',
@@ -1921,7 +1972,7 @@ Expected: FAIL — `propose_spot_sheet.dart` non esiste.
 
 Crea `lib/ui/screens/spot/propose_spot_sheet.dart`. Struttura obbligata:
 
-1. `showProposeSpotSheet(...)` — stesso `showModalBottomSheet` di `showSpotPickerSheet` (`bgRaised`, `isScrollControlled`, raggio `KiteRadii.r3`).
+1. `showProposeSpotSheet(...)` — stesso `showModalBottomSheet` di `showSpotPickerSheet` (`bgRaised`, `isScrollControlled`, raggio `KiteRadii.r3`). Titolo: `spotSessionUnknownTitle` quando arrivano `lat`/`lon` (percorso dalla sessione: il posto e' gia' noto, manca solo il nome), altrimenti `spotProposeTitle`.
 2. Stato interno a tre fasi:
    - `_Phase.where` — solo se `lat`/`lon` sono `null`: `SpotSearchField` che alimenta `geocodeSearchProvider`, lista dei `GeocodeResult`. Errore → `l10n.spotProposeGeocodeError`; lista vuota a caricamento finito → `l10n.spotProposeGeocodeEmpty`. **Mai confondere i due rami.**
    - `_Phase.duplicate` — chiama `candidatesNear`; se la lista non è vuota mostra `spotProposeDuplicateQuestion` per ciascun candidato con `KiteOutlineButton` `spotProposeDuplicateUse` che fa `Navigator.pop(candidato.info)`. Se è vuota passa dritta alla fase successiva.
@@ -2030,6 +2081,16 @@ Nella riga risultato, sotto `Text(spot.cityRegion.toUpperCase(), ...)`, aggiungi
                                           l10n.spotProposePendingBadge,
                                           style: KiteText.note(color: colors.textTertiary),
                                         ),
+                                      // Spec §7.4: il motivo del rifiuto va
+                                      // mostrato, altrimenti l'utente
+                                      // ripropone lo stesso spot.
+                                      if (spot.isRejected)
+                                        Text(
+                                          l10n.spotProposeRejectedBadge(
+                                            spot.rejectedReason ?? '—',
+                                          ),
+                                          style: KiteText.note(color: colors.textTertiary),
+                                        ),
 ```
 
 - [ ] **Step 5: Allinea l'onboarding**
@@ -2064,7 +2125,23 @@ In `lib/ui/screens/session/session_detail_screen.dart`, nel widget che rende `sp
     );
 ```
 
-Questo richiede di estendere `saveSessionMeta` (`lib/data/session_meta_actions.dart:20-31`) e `SyncService.updateMeta` con un parametro `String? spotId`, propagato fino a `sessionDao.updateMeta`. È un passaggio di parametro, non una logica nuova: segui la forma già usata da `visibility`.
+**Non estendere `saveSessionMeta`.** Quel percorso esiste gia' ed e' collaudato:
+`SyncService.saveEnrichment(id, {spotId, spotName, conditionsJson})`
+(`lib/data/sync/sync_service.dart:1085`) scrive in locale via `updateAnnotations` e
+accoda l'outbox `update_session_meta`, e la RPC server ha gia' una firma a 7 argomenti
+che accetta `p_spot_id` (`20260906090000_session_meta_annotations.sql:20-27`), nata
+proprio per riparare le sessioni pubblicate prima che l'arricchimento risolvesse lo
+spot. E' la stessa strada che `SessionEnricher` percorre a ogni sessione. Quindi:
+
+```dart
+        if (created != null) {
+          await ref.read(syncServiceProvider)?.saveEnrichment(
+            sessionId,
+            spotId: created.id,
+            spotName: created.name,
+          );
+        }
+```
 
 - [ ] **Step 7: Esegui i test**
 
@@ -2074,7 +2151,7 @@ Expected: PASS su tutta la suite.
 - [ ] **Step 8: Commit**
 
 ```bash
-git add lib/ui/foundation/widgets/spot_picker_sheet.dart lib/ui/screens/onboarding/step3_home_spot.dart lib/ui/screens/session/session_detail_screen.dart lib/data/session_meta_actions.dart lib/data/sync/sync_service.dart test/ui/spot_picker_sheet_test.dart
+git add lib/ui/foundation/widgets/spot_picker_sheet.dart lib/ui/screens/onboarding/step3_home_spot.dart lib/ui/screens/session/session_detail_screen.dart test/ui/spot_picker_sheet_test.dart
 git commit -m "feat(spot): proposta dal picker e dalla sessione, RIPROVA anche in onboarding"
 ```
 
@@ -2182,4 +2259,9 @@ Nessuna sezione della spec resta senza task.
 
 **Coerenza dei tipi:** `spots_search` ritorna `match_rank integer` e il client non lo usa (l'ordine arriva già dal server) — coerente fra Task 2 e Task 6. `SpotMatch` è riusato dal Task 7 con la forma già definita in `spot_repository.dart` (`info`, `distanceKm`, `lat`, `lon`). `SpotProposalApi.nearby` prende `radiusM` in **metri** (come `nearby_spots`), mentre `SpotMatch.distanceKm` è in **chilometri**: la conversione avviene una sola volta, in `candidatesNear`.
 
-**Nota sul Task 10, step 6:** è l'unico punto che tocca la catena di sync (`saveSessionMeta` → `SyncService.updateMeta` → `sessionDao.updateMeta`) per aggiungere `spotId`. Se durante l'esecuzione emergesse che quella catena ha vincoli non previsti qui, fermarsi e segnalarlo invece di aggirarli: la sessione pubblicata viaggia da lì.
+**Nota sul Task 10, step 6:** la prima stesura del piano faceva estendere
+`saveSessionMeta` → `SyncService.updateMeta` → `sessionDao.updateMeta` con un parametro
+`spotId`, e segnalava il punto come il piu' rischioso del lavoro. Verificando il codice
+prima dell'esecuzione e' emerso che non serve: `SyncService.saveEnrichment` fa gia'
+esattamente quel lavoro e la RPC server accetta gia' `p_spot_id`. Il task ora usa quella
+via, e il cambiamento rischioso sparisce.

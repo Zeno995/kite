@@ -17,12 +17,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/community/spot_repository.dart';
 import '../../../domain/community_models.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../screens/spot/propose_spot_sheet.dart';
 import '../icons.dart';
 import '../l10n_ext.dart';
 import '../tokens.dart';
 import '../typography.dart';
 import 'kite_buttons.dart';
 import 'kite_context.dart';
+import 'login_sheet.dart';
 import 'mono_label.dart';
 import 'spot_search_status.dart';
 
@@ -116,6 +118,29 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
                   onPressed: () => ref.invalidate(spotSearchProvider(_query)),
                 ),
               ],
+              // Proporre si offre SOLO su "nessun risultato": su un errore di
+              // rete la lista è vuota per un motivo che non ha nulla a che
+              // vedere con l'esistenza dello spot, e invitare a proporre
+              // produrrebbe duplicati a raffica (audit 9).
+              if (status == SpotSearchStatus.noResults) ...[
+                const SizedBox(height: KiteSpacing.s3),
+                KiteOutlineButton(
+                  key: const ValueKey('spot-picker-propose'),
+                  colors: colors,
+                  label: l10n.spotProposeCta(_query),
+                  onPressed: () async {
+                    // L'insert diretto pretende `auth.uid()` (WITH CHECK
+                    // della policy `spots_propose`): da guest lo stesso
+                    // gate di ogni altra mutazione community del repo.
+                    if (!await ensureSignedIn(context, ref) || !context.mounted) return;
+                    final SpotInfo? created =
+                        await showProposeSpotSheet(context, ref, initialName: _query);
+                    if (created != null && context.mounted) {
+                      Navigator.of(context).pop(created);
+                    }
+                  },
+                ),
+              ],
             ] else ...[
               MonoLabel(
                 l10n.spotSearchResultsCaption,
@@ -162,6 +187,24 @@ class _SpotPickerSheetState extends ConsumerState<SpotPickerSheet> {
                                           color: colors.textMuted,
                                         ),
                                       ),
+                                      // N274: dentro una sheet bgRaised il
+                                      // tier è textMuted, mai textTertiary —
+                                      // qui sotto contrasto (tokens_test.dart).
+                                      if (spot.isPending)
+                                        Text(
+                                          l10n.spotProposePendingBadge,
+                                          style: KiteText.note(color: colors.textMuted),
+                                        ),
+                                      // Spec §7.4: il motivo del rifiuto va
+                                      // mostrato, altrimenti l'utente
+                                      // ripropone lo stesso spot.
+                                      if (spot.isRejected)
+                                        Text(
+                                          l10n.spotProposeRejectedBadge(
+                                            spot.rejectedReason ?? '—',
+                                          ),
+                                          style: KiteText.note(color: colors.textMuted),
+                                        ),
                                     ],
                                   ),
                                 ),

@@ -517,3 +517,98 @@ primo upload.
 Il materiale di submission (scheda IT/EN, review notes, piano screenshot,
 checklist) vive in `docs/store/`. La checklist è l'ultima cosa da
 percorrere prima di *Add for Review*.
+
+## Spot: import e moderazione
+
+### Ri-eseguire l'import OSM
+
+```bash
+dart run tool/import_spots.dart     # dalla repo root, legge .env
+```
+
+Idempotente (`on conflict (osm_id)`). Cadenza consigliata: ogni 3-6 mesi —
+il mapping kite in OSM cresce di poche decine di elementi all'anno. Se lo
+script esce con "risposta PARZIALE da Overpass" non ha scritto nulla:
+riprovare più tardi, non forzare.
+
+Il seed curato italiano (`source='curated'`) non viene toccato dall'import:
+gli `osm_id` sintetici `seed/it/<slug>` non possono collidere con quelli
+reali (`node/<id>`, `way/<id>`).
+
+**L'import può azzerare `country` sulle righe già backfillate**: scrive sempre
+quella colonna (da `addr:country`, NULL per quasi tutte le righe italiane) e
+l'upsert con `Prefer: resolution=merge-duplicates` la sovrascrive a ogni
+riesecuzione. Un trigger (`spots_preserve_country_trg`, da
+`20260917094000_spots_country_geo_backfill.sql`) tiene il valore precedente
+quando quello in arrivo è NULL, ma **non sostituisce il passo seguente**: va
+comunque eseguito dopo ogni import, perché le righe NUOVE (mai viste prima)
+nascono comunque con `country=null` in attesa del backfill.
+
+### Backfill del paese su righe italiane
+
+Dopo OGNI import — sempre, non solo la prima volta — eseguire il backfill
+per riempire il campo `country='IT'` sulle righe italiane senza paese.
+Esegue **solo** l'`UPDATE` (mai l'intero file `..._spots_seed_it.sql`: il suo
+primo statement è l'insert del seed curato, che riapplicandolo azzererebbe le
+12 coordinate marcate "da rifinire a mano" nella spec — spec §Appendice A).
+La query è idempotente (`where country is null`) e usa
+`public.spots_looks_italian(lat, lon)`, il predicato geografico installato da
+`20260917094000_spots_country_geo_backfill.sql` (multi-riquadro: un bbox
+unico marcherebbe italiane anche Svizzera, Slovenia, Croazia, Corsica o
+Malta, che stanno dentro il riquadro che contiene l'Italia):
+
+```bash
+tool/db.sh psql -v ON_ERROR_STOP=1 -f tool/sql/backfill_country_it.sql
+```
+
+Senza questo passo, gli spot importati restano con `country=null` e la UI
+mostra un trattino al posto della regione.
+
+### Moderare le proposte
+
+Coda:
+
+```sql
+select id, name, lat, lon, admin_area, created_by, proposed_at
+  from public.spots where status = 'pending' order by proposed_at;
+```
+
+Azioni (solo da SQL editor del dashboard, sono `service_role`):
+
+```sql
+select public.spot_approve('<id>');
+select public.spot_reject('<id>', 'motivo visibile a chi l''ha proposto');
+select public.spot_merge('<id-pending>', '<id-canonico>');
+```
+
+`spot_merge` ripunta sessioni, home spot, gruppi e allerte sul canonico e poi
+cancella il pending. Fonde i membri se entrambi gli spot hanno un gruppo, e
+scarta l'allerta duplicata se l'utente ne aveva una su entrambi.
+
+#### Cosa vede l'utente mentre aspetta
+
+Lo spot proposto è usabile subito dall'autore: compare nella ricerca, si può
+attaccare una sessione, lo si può impostare come home spot. Nessun altro lo
+vede finché non lo approvi. Se lo rifiuti, vede il motivo che hai scritto.
+
+#### Messaggio d'errore ambiguo: codice 42501
+
+Quando una proposta viene rifiutata dal database con codice `42501`, l'utente
+vede "Verifica il nome o il numero di proposte in attesa" — una doppia causa.
+Il codice `42501` copre due violazioni di RLS diverse:
+
+- **Limite raggiunto**: già 5 proposte in attesa nello stato `pending` — il
+  conteggio nel `WITH CHECK` della policy `spots_propose`
+  (`supabase/migrations/20260917091000_spots_rls_search.sql`). Il caso
+  dell'insert multi-riga ha una guardia separata, il trigger
+  `spots_enforce_pending_limit` nello stesso file: quella alza un codice
+  diverso e non ambiguo, `P0001`, che il client distingue già da `42501`.
+- **Nome non consentito**: il nome contiene una parola che
+  `public.contains_banned_word`, chiamata dentro lo stesso `WITH CHECK`
+  (stesso file, `supabase/migrations/20260917091000_spots_rls_search.sql`),
+  esclude.
+
+PostgREST non distingue le due cause: dal client, non è possibile sapere quale
+sia. Se ricevi una segnalazione "non riesco a proporre", questa informazione è
+quello che serve per capire cosa controllare — se il nome ha parole vietate,
+oppure se l'utente ha davvero 5 proposte già in attesa.

@@ -24,12 +24,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/kite_log.dart';
+import '../../../data/community/spot_proposal_repository.dart';
 import '../../../data/db.dart';
 import '../../../data/providers.dart';
 import '../../../data/remote/supabase_providers.dart';
 import '../../../data/session_meta_actions.dart';
 import '../../../data/session_providers.dart';
 import '../../../data/sync/sync_service.dart';
+import '../../../domain/community_models.dart';
 import '../../../domain/jump.dart';
 import '../../../domain/maneuver.dart';
 import '../../../domain/session_conditions.dart';
@@ -63,6 +65,7 @@ import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/spark_arc.dart';
 import '../../foundation/widgets/tolerance_note.dart';
 import '../../shell/router.dart';
+import '../spot/propose_spot_sheet.dart';
 import 'jump_grade.dart';
 import 'session_more_sheet.dart';
 
@@ -233,7 +236,14 @@ class _SessionDetailBody extends ConsumerWidget {
             child: _Header(
               colors: colors,
               ordinal: ordinal,
+              sessionId: sessionId,
+              ref: ref,
               spotName: detail.spotName,
+              track: detail.track,
+              // `_confirm` di `ProposeSpotSheet` fa un `!` non-null sul
+              // repository (Task 9): questo bottone è il suo "resta spento
+              // offline", altrimenti scatterebbe un null-check a schermo.
+              spotProposalAvailable: ref.watch(spotProposalRepositoryProvider) != null,
               startedAt: detail.startedAt,
               durationS: detail.durationS,
               sport: detail.sport,
@@ -602,7 +612,11 @@ class _Header extends StatelessWidget {
   const _Header({
     required this.colors,
     required this.ordinal,
+    required this.sessionId,
+    required this.ref,
     required this.spotName,
+    required this.track,
+    required this.spotProposalAvailable,
     required this.startedAt,
     required this.durationS,
     required this.sport,
@@ -613,7 +627,24 @@ class _Header extends StatelessWidget {
 
   final KiteColors colors;
   final int? ordinal;
+  final String sessionId;
+
+  /// Passato giù dal `ConsumerWidget` padre: qui serve solo dentro
+  /// `onPressed` (mai durante `build`, che non è quello dell'owner di
+  /// [ref]) per aprire la sheet di proposta e salvare l'arricchimento.
+  final WidgetRef ref;
   final String? spotName;
+
+  /// Traccia GPS della sessione: se non vuota, `session_enricher` ha già
+  /// provato `nearest()` senza trovare nulla entro 5 km — è il momento con
+  /// il dato migliore per proporre lo spot (coordinate vere, zero geocoding).
+  final List<TrackPoint> track;
+
+  /// `false` quando `spotProposalRepositoryProvider` è `null` (backend non
+  /// configurato): `ProposeSpotSheet._confirm` fa un `!` non-null su quel
+  /// provider, quindi il bottone deve restare spento offline, non solo
+  /// senza traccia (Task 9's own doc comment lo dà per scontato).
+  final bool spotProposalAvailable;
   final DateTime startedAt;
   final int durationS;
   final Sport sport;
@@ -629,9 +660,9 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String? name = spotName;
-    final String title = (name != null && name.trim().isNotEmpty)
-        ? name
-        : l10n.sessionUnnamedSpot;
+    final bool hasName = name != null && name.trim().isNotEmpty;
+    final String title = hasName ? name : l10n.sessionUnnamedSpot;
+    final bool canProposeSpot = !hasName && track.isNotEmpty && spotProposalAvailable;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -657,12 +688,50 @@ class _Header extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              KiteScreenTitle(
-                title,
-                color: colors.textPrimary,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
+              // `session_enricher` ha già provato `nearest()` e non ha
+              // trovato nulla entro 5 km: la sessione è su un posto reale
+              // che il database non conosce. È il momento con il dato
+              // migliore — coordinate GPS vere, nessun geocoding di mezzo.
+              canProposeSpot
+                  ? KiteOutlineButton(
+                      key: const ValueKey('session-name-spot'),
+                      colors: colors,
+                      label: l10n.spotSessionUnknownCta,
+                      onPressed: () async {
+                        // Stesso gate `ensureSignedIn` di `_changeVisibility`
+                        // qui sopra: la proposta è un insert che pretende
+                        // `auth.uid()`, un guest qui finirebbe altrimenti in
+                        // un 42501 muto dentro `ProposeSpotSheet._confirm`.
+                        if (!await ensureSignedIn(context, ref) || !context.mounted) return;
+                        final TrackPoint firstPoint = track.first;
+                        final SpotInfo? created = await showProposeSpotSheet(
+                          context,
+                          ref,
+                          initialName: '',
+                          lat: firstPoint.lat,
+                          lon: firstPoint.lon,
+                        );
+                        if (created != null && context.mounted) {
+                          await ref.read(syncServiceProvider)?.saveEnrichment(
+                            sessionId,
+                            spotId: created.id,
+                            spotName: created.name,
+                          );
+                          if (!context.mounted) return;
+                          // `sessionDetailProvider` è one-shot (letto una
+                          // volta all'apertura): senza invalidarlo l'header
+                          // continuerebbe a offrire lo stesso bottone dopo
+                          // aver appena salvato lo spot.
+                          ref.invalidate(sessionDetailProvider(sessionId));
+                        }
+                      },
+                    )
+                  : KiteScreenTitle(
+                      title,
+                      color: colors.textPrimary,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
               const SizedBox(height: 6),
               Text(
                 _dateCaption(

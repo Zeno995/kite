@@ -866,6 +866,120 @@ abstract class AppLocalizations {
   /// **'Search failed. Try again.'**
   String get spotSearchError;
 
+  /// No description provided for @spotProposeCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest \"{query}\"'**
+  String spotProposeCta(String query);
+
+  /// No description provided for @spotProposeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest a spot'**
+  String get spotProposeTitle;
+
+  /// No description provided for @spotProposeNameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Spot name'**
+  String get spotProposeNameLabel;
+
+  /// No description provided for @spotProposeWhereLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Where it is'**
+  String get spotProposeWhereLabel;
+
+  /// No description provided for @spotProposeConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest'**
+  String get spotProposeConfirm;
+
+  /// No description provided for @spotProposeDuplicateQuestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Did you mean {name}, {km} km away?'**
+  String spotProposeDuplicateQuestion(String name, String km);
+
+  /// No description provided for @spotProposeDuplicateUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes, that\'s it'**
+  String get spotProposeDuplicateUse;
+
+  /// No description provided for @spotProposeDuplicateNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No, it\'s a different place'**
+  String get spotProposeDuplicateNone;
+
+  /// No description provided for @spotProposePendingBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'AWAITING APPROVAL'**
+  String get spotProposePendingBadge;
+
+  /// No description provided for @spotProposeRejectedBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'NOT APPROVED — {reason}'**
+  String spotProposeRejectedBadge(String reason);
+
+  /// No description provided for @spotProposeSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggestion sent. The spot is already yours to use; everyone will see it once approved.'**
+  String get spotProposeSent;
+
+  /// No description provided for @spotProposeError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t send the suggestion. Try again.'**
+  String get spotProposeError;
+
+  /// No description provided for @spotProposeGeocodeError.
+  ///
+  /// In en, this message translates to:
+  /// **'Place lookup failed. Try again.'**
+  String get spotProposeGeocodeError;
+
+  /// No description provided for @spotProposeGeocodeEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No place found with that name.'**
+  String get spotProposeGeocodeEmpty;
+
+  /// No description provided for @spotProposeSignInRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to suggest a spot.'**
+  String get spotProposeSignInRequired;
+
+  /// No description provided for @spotProposeLimitReached.
+  ///
+  /// In en, this message translates to:
+  /// **'You already have 5 suggestions pending. Wait for them to be reviewed.'**
+  String get spotProposeLimitReached;
+
+  /// No description provided for @spotProposeCheckNameOrLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggestion not accepted. Check the name, or you may already have 5 pending.'**
+  String get spotProposeCheckNameOrLimit;
+
+  /// No description provided for @spotSessionUnknownTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Spot not recognised'**
+  String get spotSessionUnknownTitle;
+
+  /// No description provided for @spotSessionUnknownCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Name this place'**
+  String get spotSessionUnknownCta;
+
   /// Home header greeting when the home-spot forecast is at or above kWindsUpMinKt.
   ///
   /// In en, this message translates to:

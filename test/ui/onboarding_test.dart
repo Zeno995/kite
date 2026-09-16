@@ -4,12 +4,15 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/data/community/spot_proposal_repository.dart';
 import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/data/providers.dart';
+import 'package:kite/data/remote/supabase_providers.dart';
 import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/platform/host_platform.dart';
 import 'package:kite/ui/foundation/widgets/kite_toggle.dart';
+import 'package:kite/ui/foundation/widgets/spot_search_status.dart' show kSpotSearchDebounce;
 import 'package:kite/ui/shell/router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -74,6 +77,36 @@ class _ThrowingSpotApi implements SpotApi {
     double deltaDeg = 0.25,
     int limit = 20,
   }) async => throw StateError('rete assente');
+}
+
+/// Fake [SpotProposalApi] per il flusso "cerco un refuso, propongo il nome
+/// giusto" (review finale I3): nessun candidato vicino (`nearby` vuoto, si
+/// salta la fase duplicati), `insert` ritorna un id fisso.
+class _FakeProposalApi implements SpotProposalApi {
+  Map<String, dynamic>? lastRow;
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    required double radiusM,
+  }) async => const [];
+
+  @override
+  Future<String> insert(Map<String, dynamic> row) async {
+    lastRow = row;
+    return _kSpotUuid;
+  }
+}
+
+/// Fake [GeocodeApi]: un solo risultato fisso, a prescindere dalla query —
+/// il test non verifica il geocoding in sé (già coperto altrove), solo che
+/// lo spot proposto in fondo al percorso resti selezionabile.
+class _FakeGeocodeApi implements GeocodeApi {
+  @override
+  Future<List<GeocodeResult>> search(String query, {int limit = 5}) async => const [
+        GeocodeResult(label: 'Lo Stagnone, Trapani, Sicilia', lat: 37.8604, lon: 12.4809, adminArea: 'Sicilia'),
+      ];
 }
 
 /// Same harness as `router_test.dart`: `kiteDbProvider` is now overridden
@@ -388,6 +421,101 @@ void main() {
 
       expect(find.text(_en.spotSearchNoResults), findsOneWidget);
     });
+
+    // Review finale I3: cerco con un refuso ("stagnne"), propongo il nome
+    // giusto ("Lo Stagnone") dalla sheet — devo poter proseguire. Prima del
+    // fix, `canSetHome` pretendeva che l'id selezionato comparisse in
+    // `spotSearchProvider('stagnne')`: quella ricerca non trova mai "Lo
+    // Stagnone" (nessuna sottostringa in comune), nemmeno dopo
+    // l'invalidazione post-proposta, e la CTA restava spenta per sempre.
+    testWidgets(
+      'I3: refuso nella ricerca + proposta riuscita con nome corretto sblocca AVANTI',
+      (tester) async {
+        final KitePreferences prefs = await _freshPrefs();
+        // Nessuna riga: "stagnne" non troverà mai nulla, nemmeno dopo
+        // l'invalidazione — esattamente la condizione che intrappolava
+        // l'utente prima del fix.
+        final _FakeSpotApi spotApi = _FakeSpotApi();
+        final _FakeProposalApi proposalApi = _FakeProposalApi();
+
+        await tester.pumpWidget(
+          _appWith(
+            prefs,
+            _freshDb(),
+            extraOverrides: [
+              spotRepositoryProvider.overrideWithValue(SpotRepository(spotApi)),
+              spotProposalRepositoryProvider.overrideWithValue(
+                SpotProposalRepository(proposalApi, userId: 'u1'),
+              ),
+              geocodeApiProvider.overrideWithValue(_FakeGeocodeApi()),
+              // Bypassa il LoginSheet di `ensureSignedIn`: qui si testa il
+              // gate di I3, non quello di autenticazione (già coperto
+              // altrove).
+              isSignedInProvider.overrideWithValue(true),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _toStep3(tester);
+
+        await tester.enterText(find.byType(TextField), 'stagnne');
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+
+        expect(find.text(_en.spotSearchNoResults), findsOneWidget);
+        expect(find.byKey(const ValueKey('spot-picker-propose')), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('spot-picker-propose')));
+        await tester.pumpAndSettle();
+
+        // Fase "where" della sheet di proposta: si cerca il luogo via
+        // geocoding (indipendente dalla query di ricerca spot).
+        await tester.enterText(find.byType(TextField).last, 'Marsala');
+        await tester.pump(kSpotSearchDebounce);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lo Stagnone, Trapani, Sicilia'));
+        await tester.pumpAndSettle();
+
+        // Nessun duplicato (nearby vuoto): si arriva dritti alla conferma,
+        // col nome ancora quello del refuso — lo si corregge qui, come nel
+        // caso reale.
+        expect(find.byKey(const ValueKey('propose-name-field')), findsOneWidget);
+        await tester.enterText(find.byKey(const ValueKey('propose-name-field')), 'Lo Stagnone');
+        await tester.pump();
+
+        await tester.tap(find.byKey(const ValueKey('propose-confirm')));
+        await tester.pumpAndSettle();
+        // La sheet chiusa mostra uno SnackBar di conferma (durata default
+        // Material, 4s) che altrimenti resta sopra la CTA e ne intercetta
+        // il tap sotto: lo si lascia esaurire prima di proseguire.
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+
+        // La sheet si è chiusa e lo spot proposto è quello scritto per
+        // ultimo ("Lo Stagnone"), non il refuso iniziale.
+        expect(proposalApi.lastRow, isNotNull);
+        expect(proposalApi.lastRow!['name'], 'Lo Stagnone');
+        expect(find.byKey(const ValueKey('propose-name-field')), findsNothing);
+
+        // Il cuore del rilievo: `spotSearchProvider('stagnne')` è ancora
+        // vuoto (nessuna riga in `_FakeSpotApi` contiene "stagnne"), eppure
+        // la CTA promette di salvare lo spot appena proposto.
+        expect(find.text(_en.onboardingSpotSetHome.toUpperCase()), findsOneWidget);
+        final ElevatedButton button = tester.widget(find.byType(ElevatedButton));
+        expect(button.onPressed, isNotNull);
+
+        await tester.tap(find.byType(ElevatedButton));
+        await tester.pumpAndSettle();
+        expect(find.text(_en.onboardingPermissionsTitle), findsOneWidget);
+        await tester.tap(find.text(_en.onboardingPermissionsFinish.toUpperCase()));
+        await tester.pumpAndSettle();
+
+        // "Poter proseguire" vuol dire davvero salvare lo spot proposto, non
+        // solo sbloccare il pulsante.
+        expect(prefs.homeSpot, _kSpotUuid);
+        await _settle(tester);
+      },
+    );
 
     testWidgets('ricerca fallita: messaggio dedicato, non "Nessuno spot trovato." (A9)', (tester) async {
       final KitePreferences prefs = await _freshPrefs();

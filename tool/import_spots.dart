@@ -17,8 +17,13 @@ import 'src/overpass_parser.dart';
 
 const _primaryEndpoint = 'https://overpass-api.de/api/interpreter';
 const _fallbackEndpoint = 'https://overpass.kumi.systems/api/interpreter';
+// `sport~"kite",i` invece del match esatto su "kitesurfing": il tag `sport`
+// in OSM è spesso una lista (`sailing;kitesurfing;windsurfing`) o una
+// variante (`kitesurf`, `kite_surf`). Il match esatto, misurato il
+// 2026-09-15, perdeva il 71% degli elementi italiani e il 113% di quelli con
+// nome. Le `relation` restano fuori: in Italia sono 0, misurate.
 const _overpassQuery = '[out:json][timeout:180];'
-    '( node["sport"="kitesurfing"]; way["sport"="kitesurfing"]; );'
+    '( node["sport"~"kite",i]; way["sport"~"kite",i]; );'
     ' out center tags;';
 const _batchSize = 500;
 // overpass-api.de (Apache) risponde 406 se lo User-Agent è assente o è il
@@ -50,12 +55,26 @@ Future<void> main(List<String> args) async {
 
   final elements = (json['elements'] as List<dynamic>?) ?? const [];
   final totalElements = elements.length;
-  final spots = parseOverpass(json);
-  final discardedNoName = totalElements - spots.length;
+
+  final List<SpotImport> spots;
+  try {
+    spots = parseOverpass(json);
+  } on OverpassPartialResult catch (e) {
+    // 200 con `remark` è un fallimento travestito da successo: interrompere
+    // è l'unica risposta onesta, perché un upsert parziale non è
+    // distinguibile a valle da un import completo.
+    stderr.writeln('import_spots: risposta PARZIALE da Overpass — ${e.remark}');
+    stderr.writeln('import_spots: nessun upsert eseguito, riprovare più tardi.');
+    exit(1);
+  }
+
+  final discarded = totalElements - spots.length;
+  final schools = spots.where((s) => s.kind == 'school').length;
 
   stdout.writeln(
     'import_spots: elementi totali=$totalElements '
-    'scartati_senza_nome=$discardedNoName parsati=${spots.length}',
+    'scartati=$discarded parsati=${spots.length} '
+    '(spot=${spots.length - schools} scuole/negozi=$schools)',
   );
 
   if (spots.isEmpty) {
@@ -71,7 +90,11 @@ Future<void> main(List<String> args) async {
 
   stdout.writeln(
     'import_spots: FATTO — totale=$totalElements '
-    'scartati_senza_nome=$discardedNoName upsertati=$upserted',
+    // Stessa etichetta della riga 76: `discarded` conta ogni scarto (senza
+    // nome O non-kite), non solo i senza-nome — l'etichetta vecchia
+    // (`scartati_senza_nome`) mentiva da quando `_mentionsKite` ha iniziato
+    // a scartare anche in base al tag `sport` (review finale M5).
+    'scartati=$discarded upsertati=$upserted',
   );
 }
 

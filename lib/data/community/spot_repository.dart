@@ -39,9 +39,12 @@ String? validHomeSpotId(String? rawHomeSpotId) {
 
 /// Thin, network-agnostic contract for the raw `spots` queries.
 abstract interface class SpotApi {
-  /// `spots?name=ilike.*q*&order=name&limit=<limit>` — [query] is assumed
-  /// already trimmed/non-empty (callers gate that, same as
-  /// `FeedRepository.addComment`'s own client-side pre-check).
+  /// RPC `spots_search` — non più un `name=ilike.*q*` via PostgREST.
+  /// La RPC centralizza tre cose che il client non poteva fare:
+  /// normalizzazione degli accenti (`frejus` non trovava `Fréjus`), ranking
+  /// prefix-first (con `order by name limit 20`, "kite" faceva 131 match e
+  /// tagliava fuori 13 righe italiane su 16) e i filtri di visibilità e
+  /// `kind`. [query] è già trimmata/non vuota: lo garantisce il chiamante.
   Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20});
 
   /// Single spot row by id — `null` if it doesn't exist.
@@ -59,7 +62,14 @@ abstract interface class SpotApi {
   });
 }
 
-const String _kSpotSelect = 'id,name,lat,lon,country';
+// `admin_area`/`status`/`rejected_reason` servono a `fetchById` e `nearby`
+// qui sotto, che restano select dirette (non passano dalla RPC
+// `spots_search`): senza queste colonne quei due percorsi tornerebbero
+// `status` nullo e `admin_area` assente. `kind` serve al filtro anti-negozio
+// di `nearby()` sotto e alla rete di sicurezza in `SpotRepository.nearest()`
+// (review finale I1): senza, un `kind='school'` può agganciarsi a una
+// sessione come se fosse uno spot.
+const String _kSpotSelect = 'id,name,lat,lon,country,admin_area,status,rejected_reason,kind';
 
 class SupabaseSpotApi implements SpotApi {
   SupabaseSpotApi(this._client);
@@ -68,13 +78,11 @@ class SupabaseSpotApi implements SpotApi {
 
   @override
   Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async {
-    final List<Map<String, dynamic>> rows = await _client
-        .from('spots')
-        .select(_kSpotSelect)
-        .ilike('name', '%$query%')
-        .order('name')
-        .limit(limit);
-    return rows;
+    final List<dynamic> rows = await _client.rpc<List<dynamic>>(
+      'spots_search',
+      params: {'p_q': query, 'p_limit': limit},
+    );
+    return [for (final row in rows) row as Map<String, dynamic>];
   }
 
   @override
@@ -97,6 +105,11 @@ class SupabaseSpotApi implements SpotApi {
     final List<Map<String, dynamic>> rows = await _client
         .from('spots')
         .select(_kSpotSelect)
+        .eq('kind', 'spot')
+        // Stesso filtro di `nearby_spots` (RPC usata dall'anti-duplicato):
+        // senza, una scuola/negozio più vicina di uno spot vero si aggancia
+        // alla sessione (review finale I1) — l'import allargato ha portato
+        // le righe `kind='school'` da 0 a 109.
         .gte('lat', lat - deltaDeg)
         .lte('lat', lat + deltaDeg)
         .gte('lon', lon - deltaDeg)
@@ -205,6 +218,13 @@ class SpotRepository {
     final List<Map<String, dynamic>> rows = await _api.nearby(lat: lat, lon: lon, deltaDeg: 0.1);
     SpotMatch? best;
     for (final Map<String, dynamic> row in rows) {
+      // Rete di sicurezza oltre al filtro server-side (review finale I1):
+      // un `SpotApi.nearby` che tornasse anche scuole/negozi (regressione
+      // futura, o un fake di test disallineato) non deve poter agganciare
+      // una sessione a un negozio. `kind` assente = riga pre-T9/legacy,
+      // trattata come spot per compatibilità.
+      final Object? kind = row['kind'];
+      if (kind is String && kind != 'spot') continue;
       final Object? rowLat = row['lat'];
       final Object? rowLon = row['lon'];
       if (rowLat is! num || rowLon is! num) continue;
@@ -238,13 +258,19 @@ class SpotRepository {
   SpotInfo _parse(Map<String, dynamic> row, {String? homeSpotId}) {
     final String id = row['id'] as String;
     final String? country = row['country'] as String?;
+    final String? adminArea = row['admin_area'] as String?;
+    // `admin_area` vince: "Sicilia" disambigua in lista molto più di "IT",
+    // e `country` da solo lasciava un trattino su 278 righe su 290.
+    final String region = (adminArea != null && adminArea.trim().isNotEmpty)
+        ? adminArea
+        : (country != null && country.trim().isNotEmpty ? country : '—');
     return SpotInfo(
       id: id,
       name: row['name'] as String,
-      // `spots.country` has no separate city column — the real value is
-      // just the country (or `—` if even that's absent), never a fabricated
-      // "City, Country" string like the mock's `'Marsala, IT'`.
-      cityRegion: (country != null && country.trim().isNotEmpty) ? country : '—',
+      cityRegion: region,
+      adminArea: adminArea,
+      status: (row['status'] as String?) ?? 'public',
+      rejectedReason: row['rejected_reason'] as String?,
       isHomeSpot: homeSpotId != null && homeSpotId == id,
     );
   }
