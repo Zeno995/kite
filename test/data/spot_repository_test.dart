@@ -2,9 +2,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/data/community/spot_repository.dart';
 import 'package:kite/domain/community_models.dart';
 
-/// Fake [SpotApi] — no network, matching `spots` table columns
-/// (`id,name,lat,lon,country`) verbatim, same technique
-/// `test/data/feed_repository_test.dart`'s `FakeFeedApi` uses for [FeedApi].
+/// Fake [SpotApi] — no network, stessa tecnica di
+/// `test/data/feed_repository_test.dart`'s `FakeFeedApi` per [FeedApi].
+///
+/// `searchByName` ha due percorsi indipendenti, non più uno solo:
+/// - [rows] + il filtro `contains` sotto — la forma originale, pre-T6, con
+///   le sole colonne `id,name,lat,lon,country`; usata dai test scritti prima
+///   della RPC `spots_search` (fetchById/nearby/cache/nearest e il gruppo
+///   `SpotRepository.searchByName` qui sotto), che restano verdi senza
+///   modifiche.
+/// - [searchRows] — righe già nella forma che la RPC `spots_search` (T6)
+///   restituisce davvero, comprese le colonne nuove (`admin_area`, `status`,
+///   `rejected_reason`, `match_rank`); usata dal gruppo `ricerca via RPC
+///   spots_search`.
+///
+/// Quando [searchRows] non è vuoto **vince** su [rows]: nessun test popola
+/// entrambi, ma se lo facesse la RPC (searchRows) è ciò che descrive il
+/// comportamento reale di produzione.
 class FakeSpotApi implements SpotApi {
   final List<Map<String, dynamic>> rows = [];
   final List<String> callLog = [];
@@ -190,6 +204,35 @@ void main() {
         ]);
       final List<SpotInfo> out = await SpotRepository(api).searchByName('x');
       expect(out[0].cityRegion, 'DE');
+      expect(out[1].cityRegion, '—');
+    });
+
+    test('admin_area/country di soli spazi contano come assenti, non come un valore', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..searchRows.addAll(<Map<String, dynamic>>[
+          {
+            'id': 'a1b2c3d4-0000-4000-8000-000000000007',
+            'name': 'Spazi In Admin Area',
+            'lat': 1.0,
+            'lon': 1.0,
+            'country': 'IT',
+            'admin_area': '  ',
+            'status': 'public',
+            'match_rank': 2,
+          },
+          {
+            'id': 'a1b2c3d4-0000-4000-8000-000000000008',
+            'name': 'Tutto Spazi',
+            'lat': 1.0,
+            'lon': 1.0,
+            'country': '  ',
+            'admin_area': '  ',
+            'status': 'public',
+            'match_rank': 2,
+          },
+        ]);
+      final List<SpotInfo> out = await SpotRepository(api).searchByName('x');
+      expect(out[0].cityRegion, 'IT');
       expect(out[1].cityRegion, '—');
     });
 
