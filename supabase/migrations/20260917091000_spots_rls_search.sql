@@ -34,6 +34,57 @@ create policy spots_propose on public.spots
 -- Nessuna policy di UPDATE o DELETE: restano possibili solo a service_role,
 -- cioè dal dashboard e dalle RPC di moderazione.
 
+-- ── Limite di 5 pending: rete sotto il WITH CHECK (fix round 1, Critical) ──
+-- Il `count(*) < 5` dentro il WITH CHECK usa lo snapshot dell'istruzione e
+-- non vede le righe sorelle inserite dallo stesso comando: un insert
+-- multi-riga con 8 pending in una sola chiamata passa (è esattamente ciò
+-- che genera `supabase-js .insert([...])`), bypass deterministico e senza
+-- concorrenza. La stessa subquery è anche una TOCTOU classica sotto READ
+-- COMMITTED: due insert concorrenti dello stesso utente leggono lo stesso
+-- conteggio pre-insert e superano entrambi il limite.
+--
+-- Un trigger di CONSTRAINT (non un trigger AFTER semplice) scatta a fine
+-- istruzione: quando la funzione gira, tutte le righe del batch sono già
+-- state inserite, quindi il conteggio le vede tutte e chiude il bypass
+-- multi-riga. Il pg_advisory_xact_lock preso PRIMA del conteggio serializza
+-- i proponenti con lo stesso created_by: chi si sblocca dopo il commit
+-- dell'altro (o dopo il rollback, se l'altro viene rifiutato) riconta con
+-- uno snapshot nuovo sotto READ COMMITTED, chiudendo anche la TOCTOU.
+-- Il WITH CHECK sopra resta: è il filtro a buon mercato che intercetta il
+-- caso comune (un singolo pending di troppo) senza pagare il lock; questo
+-- trigger è la rete sotto per i casi che il WITH CHECK non vede.
+create or replace function public.spots_enforce_pending_limit()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_count integer;
+begin
+  perform pg_advisory_xact_lock(hashtextextended(new.created_by::text, 0));
+
+  select count(*) into v_count
+    from public.spots
+   where created_by = new.created_by
+     and status = 'pending';
+
+  if v_count > 5 then
+    raise exception 'troppe proposte in attesa: massimo 5 spot pending per utente'
+      using errcode = 'P0001';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists spots_pending_limit_trg on public.spots;
+create constraint trigger spots_pending_limit_trg
+  after insert on public.spots
+  for each row
+  when (new.status = 'pending' and new.created_by is not null)
+  execute function public.spots_enforce_pending_limit();
+
 -- ── nearby_spots: filtra da sé ───────────────────────────────────────
 -- È security definer, quindi BYPASSA la RLS appena scritta: senza questi due
 -- predicati restituirebbe i pending di tutti a chiunque. La firma non cambia

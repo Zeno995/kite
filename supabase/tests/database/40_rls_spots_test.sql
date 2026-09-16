@@ -1,7 +1,7 @@
 -- pgTAP — visibilità degli spot: colonne, vincoli, RLS, nearby_spots.
 begin;
 create extension if not exists pgtap;
-select plan(21);
+select plan(24);
 
 -- ── Colonne e default ────────────────────────────────────────────────
 select has_column('public', 'spots', 'status', 'spots.status esiste');
@@ -22,16 +22,20 @@ select is(
 );
 
 -- ── Dati di scena ────────────────────────────────────────────────────
+-- C è dedicata al limite di 5 pending (fix round 1): parte da zero proposte
+-- per non dover tenere conto delle righe di scena già assegnate ad A.
 insert into auth.users (id, email) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'pgtap-spot-a@test.local'),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'pgtap-spot-b@test.local');
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'pgtap-spot-b@test.local'),
+  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'pgtap-spot-c@test.local');
 -- Il trigger on_auth_user_created (public.handle_new_user) ha già creato la
 -- riga profiles per ciascun id appena inserito in auth.users (con username
 -- null): un insert semplice qui violerebbe profiles_pkey. L'upsert imposta
 -- lo username voluto sulla riga già esistente.
 insert into public.profiles (id, username) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'pgtap_spot_a'),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'pgtap_spot_b')
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'pgtap_spot_b'),
+  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'pgtap_spot_c')
 on conflict (id) do update set username = excluded.username;
 
 insert into public.spots (id, name, lat, lon, country, source, attribution, status, kind, created_by)
@@ -103,6 +107,53 @@ select results_eq(
     select count(*)::bigint from u$$,
   $$values (0::bigint)$$,
   'update diretto rifiutato');
+
+-- ── Utente C: il limite di 5 pending non si bypassa (fix round 1) ─────
+-- Il with check di spots_propose conta i pending con la subquery della
+-- policy, che usa lo snapshot dell'istruzione e NON vede le righe sorelle
+-- inserite dallo stesso comando: un insert multi-riga con 8 pending passava
+-- (esattamente ciò che genera `supabase-js .insert([...])`). Il trigger
+-- AFTER INSERT su spots chiude il buco perché, da constraint trigger, scatta
+-- a fine istruzione: a quel punto tutte le righe del batch esistono già e il
+-- conteggio le vede tutte.
+select set_config('request.jwt.claims',
+  '{"sub":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","role":"authenticated"}', true);
+set local role authenticated;
+
+select throws_ok(
+  $$insert into public.spots (name, lat, lon, source, kind, status, created_by)
+    select 'pgTAP Bulk ' || g, 45.30, 9.30, 'community', 'spot', 'pending',
+           'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+      from generate_series(1, 8) g$$,
+  'P0001', null, 'insert multi-riga con 8 pending rifiutato dal trigger');
+
+-- Cinque proposte a riga singola (istruzioni separate, non un batch): il
+-- limite non deve mordere prima del dovuto.
+insert into public.spots (name, lat, lon, source, kind, status, created_by)
+values ('pgTAP Limite 1', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+insert into public.spots (name, lat, lon, source, kind, status, created_by)
+values ('pgTAP Limite 2', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+insert into public.spots (name, lat, lon, source, kind, status, created_by)
+values ('pgTAP Limite 3', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+insert into public.spots (name, lat, lon, source, kind, status, created_by)
+values ('pgTAP Limite 4', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+insert into public.spots (name, lat, lon, source, kind, status, created_by)
+values ('pgTAP Limite 5', 45.30, 9.30, 'community', 'spot', 'pending', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+select is(
+  (select count(*)::int from public.spots
+    where created_by = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' and status = 'pending'),
+  5, 'cinque proposte a riga singola passano: il limite non morde prima del dovuto');
+
+-- L'invariante originale (a riga singola) continua a valere dopo il fix.
+-- Qui a fermare l'insert è ancora il WITH CHECK (42501): per un insert a
+-- riga singola il conteggio pre-esistente è già corretto (istruzioni
+-- sequenziali, non righe sorelle dello stesso comando), quindi il filtro a
+-- buon mercato intercetta il caso comune prima ancora che il trigger giri.
+select throws_ok(
+  $$insert into public.spots (name, lat, lon, source, kind, status, created_by)
+    values ('pgTAP Limite 6', 45.30, 9.30, 'community', 'spot', 'pending',
+            'cccccccc-cccc-4ccc-8ccc-cccccccccccc')$$,
+  '42501', null, 'il sesto pending a riga singola viene rifiutato');
 
 -- ── Utente B: non vede il pending di A ───────────────────────────────
 select set_config('request.jwt.claims',
