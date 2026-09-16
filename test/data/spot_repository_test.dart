@@ -9,9 +9,21 @@ class FakeSpotApi implements SpotApi {
   final List<Map<String, dynamic>> rows = [];
   final List<String> callLog = [];
 
+  /// Righe da restituire come se fossero già uscite dalla RPC
+  /// `spots_search` (T6) — quando popolato vince su [rows]/il filtro
+  /// `contains`, così i test pre-esistenti (che non lo toccano) restano
+  /// verdi senza modifiche.
+  final List<Map<String, dynamic>> searchRows = [];
+
+  /// Ultima query passata a [searchByName] — verifica che il repository la
+  /// inoltri alla RPC senza riscriverla.
+  String? lastQuery;
+
   @override
   Future<List<Map<String, dynamic>>> searchByName(String query, {int limit = 20}) async {
     callLog.add('searchByName:$query');
+    lastQuery = query;
+    if (searchRows.isNotEmpty) return searchRows;
     final String needle = query.toLowerCase();
     return [
       for (final row in rows)
@@ -110,6 +122,111 @@ void main() {
 
       expect(results.firstWhere((s) => s.id == '1').isHomeSpot, isFalse);
       expect(results.firstWhere((s) => s.id == '2').isHomeSpot, isTrue);
+    });
+  });
+
+  group('ricerca via RPC spots_search', () {
+    test('passa la query alla RPC e mappa le colonne nuove', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..searchRows.add({
+          'id': 'a1b2c3d4-0000-4000-8000-000000000001',
+          'name': 'Lo Stagnone (Marsala)',
+          'lat': 37.8604,
+          'lon': 12.4809,
+          'country': 'IT',
+          'admin_area': 'Sicilia',
+          'status': 'public',
+          'match_rank': 1,
+        });
+      final SpotRepository repo = SpotRepository(api);
+
+      final List<SpotInfo> out = await repo.searchByName('stagnone');
+
+      expect(api.lastQuery, 'stagnone');
+      expect(out.single.name, 'Lo Stagnone (Marsala)');
+      expect(out.single.adminArea, 'Sicilia');
+      expect(out.single.status, 'public');
+      expect(out.single.isPending, isFalse);
+    });
+
+    test('admin_area vince su country in cityRegion', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..searchRows.add({
+          'id': 'a1b2c3d4-0000-4000-8000-000000000002',
+          'name': 'Talamone',
+          'lat': 42.5550,
+          'lon': 11.1335,
+          'country': 'IT',
+          'admin_area': 'Toscana',
+          'status': 'public',
+          'match_rank': 0,
+        });
+      expect((await SpotRepository(api).searchByName('tala')).single.cityRegion, 'Toscana');
+    });
+
+    test('senza admin_area cade su country, e senza nemmeno quello su trattino', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..searchRows.addAll(<Map<String, dynamic>>[
+          {
+            'id': 'a1b2c3d4-0000-4000-8000-000000000003',
+            'name': 'Solo Paese',
+            'lat': 1.0,
+            'lon': 1.0,
+            'country': 'DE',
+            'admin_area': null,
+            'status': 'public',
+            'match_rank': 2,
+          },
+          {
+            'id': 'a1b2c3d4-0000-4000-8000-000000000004',
+            'name': 'Nudo',
+            'lat': 1.0,
+            'lon': 1.0,
+            'country': null,
+            'admin_area': null,
+            'status': 'public',
+            'match_rank': 2,
+          },
+        ]);
+      final List<SpotInfo> out = await SpotRepository(api).searchByName('x');
+      expect(out[0].cityRegion, 'DE');
+      expect(out[1].cityRegion, '—');
+    });
+
+    test('uno spot proprio in attesa e marcato pending', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..searchRows.add({
+          'id': 'a1b2c3d4-0000-4000-8000-000000000005',
+          'name': 'Mio Spot',
+          'lat': 1.0,
+          'lon': 1.0,
+          'country': 'IT',
+          'admin_area': null,
+          'status': 'pending',
+          'rejected_reason': null,
+          'match_rank': 0,
+        });
+      final SpotInfo out = (await SpotRepository(api).searchByName('mio')).single;
+      expect(out.isPending, isTrue);
+      expect(out.isRejected, isFalse);
+    });
+
+    test('uno spot rifiutato porta con se il motivo', () async {
+      final FakeSpotApi api = FakeSpotApi()
+        ..searchRows.add({
+          'id': 'a1b2c3d4-0000-4000-8000-000000000006',
+          'name': 'Mio Spot',
+          'lat': 1.0,
+          'lon': 1.0,
+          'country': 'IT',
+          'admin_area': null,
+          'status': 'rejected',
+          'rejected_reason': 'esiste gia come Talamone',
+          'match_rank': 0,
+        });
+      final SpotInfo out = (await SpotRepository(api).searchByName('mio')).single;
+      expect(out.isRejected, isTrue);
+      expect(out.rejectedReason, 'esiste gia come Talamone');
     });
   });
 

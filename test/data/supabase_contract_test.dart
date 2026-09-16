@@ -249,23 +249,16 @@ void main() {
   });
 
   group('SupabaseSpotApi / SupabaseSpotGroupApi', () {
-    test('searchByName: ilike con i wildcard, order e limit', () async {
+    test('searchByName: rpc spots_search con i parametri nominati dal server (T6)', () async {
       final MockSupabase mock = MockSupabase((_) => jsonRows(const []));
       addTearDown(mock.dispose);
 
       await SupabaseSpotApi(mock.client).searchByName('stagno', limit: 20);
 
       final CapturedRequest req = mock.single;
-      expect(req.url.path, '/rest/v1/spots');
-      expect(req.param('select'), 'id,name,lat,lon,country');
-      expect(req.params('name').single, 'ilike.%stagno%');
-      // NB: `spot_repository.dart` chiama `.order('name')` e in postgrest
-      // il default è `ascending: false` — l'ordine reale è quindi Z→A. Il
-      // test fotografa la stringa che il server riceve oggi; se si decide di
-      // ordinare A→Z va cambiata la query (`ascending: true`) e poi questa
-      // riga, mai solo questa riga.
-      expect(req.param('order'), 'name.desc.nullslast');
-      expect(req.param('limit'), '20');
+      expect(req.method, 'POST');
+      expect(req.url.path, '/rest/v1/rpc/spots_search');
+      expect(req.json, {'p_q': 'stagno', 'p_limit': 20});
     });
 
     test('joinGroup: rpc join_spot_group con il parametro nominato dal server', () async {

@@ -237,6 +237,9 @@ class SpotInfo {
     this.forecastFootnote,
     this.forecastTue = const [],
     this.forecastWed = const [],
+    this.status = 'public',
+    this.adminArea,
+    this.rejectedReason,
   });
 
   final String id;
@@ -277,6 +280,24 @@ class SpotInfo {
   /// existed before S8's day-tab switcher).
   final List<HourlyForecast> forecastTue;
   final List<HourlyForecast> forecastWed;
+
+  /// `'public'` | `'pending'` | `'rejected'` — la visibilità server-side.
+  /// Un `pending` che arriva fin qui è, per costruzione della RLS, **uno spot
+  /// proposto da chi sta guardando**: nessun altro lo vede.
+  final String status;
+
+  /// Regione amministrativa (`spots.admin_area`), quando c'è. È ciò che
+  /// distingue in lista due spot omonimi: `country` da solo mostrava `—` su
+  /// 278 righe su 290.
+  final String? adminArea;
+
+  /// Motivo del rifiuto (`spots.rejected_reason`), quando lo stato e'
+  /// `'rejected'`. La spec §7.4 lo pretende in lista: senza motivo l'utente
+  /// ripropone lo stesso spot identico la settimana dopo.
+  final String? rejectedReason;
+
+  bool get isPending => status == 'pending';
+  bool get isRejected => status == 'rejected';
 }
 
 // ── 6.1 Leaderboard ─────────────────────────────────────────────────────────
