@@ -184,7 +184,12 @@ class NominatimGeocodeApi implements GeocodeApi {
 
   final http.Client _client;
 
-  static const String _userAgent = 'kite-app/1.0 (spot proposal)';
+  // Stessa forma di `tool/import_spots.dart`'s `_userAgent`: nome componente
+  // + versione + contatto raggiungibile, non solo "dedicato". La buona
+  // prassi di Nominatim chiede di poter essere contattati se l'uso viene
+  // segnalato come abusivo — un User-Agent senza contatto la soddisfa solo a
+  // metà.
+  static const String _userAgent = 'kite-app-spot-proposal/1.0 (+https://github.com/)';
 
   @override
   Future<List<GeocodeResult>> search(String query, {int limit = 5}) async {

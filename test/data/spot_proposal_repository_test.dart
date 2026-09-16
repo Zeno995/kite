@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:kite/data/community/spot_proposal_repository.dart';
 
 class _FakeProposalApi implements SpotProposalApi {
@@ -88,5 +92,117 @@ void main() {
       ).propose(name: 'Valido', lat: 1, lon: 1),
       throwsA(isA<Exception>()),
     );
+  });
+
+  // Fix round 1 (rilievo IMPORTANT): NominatimGeocodeApi non aveva alcun
+  // test — il parsing (double.parse su lat/lon, accesso annidato ad
+  // address['state']) e il ramo di errore su status ≠ 200 erano scoperti,
+  // e la sheet di proposta (task successivo) si appoggia proprio a questa
+  // classe. Nessuna richiesta vera a Nominatim: MockClient di
+  // `package:http/testing.dart`, stessa tecnica di
+  // `test/data/supabase_bootstrap_test.dart`.
+  group('NominatimGeocodeApi', () {
+    test('la richiesta e quella giusta: host, path, parametri e User-Agent dedicato', () async {
+      http.Request? captured;
+      final NominatimGeocodeApi api = NominatimGeocodeApi(MockClient((http.Request request) async {
+        captured = request;
+        return http.Response('[]', 200);
+      }));
+
+      await api.search('Marsala', limit: 3);
+
+      expect(captured, isNotNull);
+      expect(captured!.method, 'GET');
+      expect(captured!.url.host, 'nominatim.openstreetmap.org');
+      expect(captured!.url.path, '/search');
+      expect(captured!.url.queryParameters['q'], 'Marsala');
+      expect(captured!.url.queryParameters['format'], 'jsonv2');
+      expect(captured!.url.queryParameters['addressdetails'], '1');
+      expect(captured!.url.queryParameters['countrycodes'], 'it');
+      expect(captured!.url.queryParameters['limit'], '3');
+      // Presente e non il default del client HTTP (che userebbe qualcosa
+      // come "Dart/x.y (dart:io)") — dedicato e con un contatto, non solo
+      // "un valore qualsiasi diverso dal default".
+      final String? userAgent = captured!.headers['User-Agent'];
+      expect(userAgent, isNotNull);
+      expect(userAgent, isNot(contains('Dart')));
+      expect(userAgent, contains('kite-app-spot-proposal'));
+    });
+
+    test('il parsing di una risposta valida produce i GeocodeResult attesi', () async {
+      final NominatimGeocodeApi api = NominatimGeocodeApi(MockClient((http.Request request) async {
+        return http.Response(
+          jsonEncode(<Map<String, dynamic>>[
+            {
+              'display_name': 'Marsala, Trapani, Sicilia, Italia',
+              // Nominatim manda lat/lon come stringhe, non numeri.
+              'lat': '37.8604',
+              'lon': '12.4809',
+              'address': {'state': 'Sicilia'},
+            },
+          ]),
+          200,
+        );
+      }));
+
+      final List<GeocodeResult> out = await api.search('Marsala');
+
+      expect(out, hasLength(1));
+      expect(out.single.label, 'Marsala, Trapani, Sicilia, Italia');
+      expect(out.single.lat, closeTo(37.8604, 0.0001));
+      expect(out.single.lon, closeTo(12.4809, 0.0001));
+      expect(out.single.adminArea, 'Sicilia');
+    });
+
+    test('adminArea cade su region quando manca state, resta null quando mancano entrambi', () async {
+      final NominatimGeocodeApi apiConRegion = NominatimGeocodeApi(MockClient((http.Request request) async {
+        return http.Response(
+          jsonEncode(<Map<String, dynamic>>[
+            {
+              'display_name': 'X',
+              'lat': '1.0',
+              'lon': '2.0',
+              'address': {'region': 'Toscana'},
+            },
+          ]),
+          200,
+        );
+      }));
+      final List<GeocodeResult> outConRegion = await apiConRegion.search('x');
+      expect(outConRegion.single.adminArea, 'Toscana');
+
+      final NominatimGeocodeApi apiSenzaNulla = NominatimGeocodeApi(MockClient((http.Request request) async {
+        return http.Response(
+          jsonEncode(<Map<String, dynamic>>[
+            {'display_name': 'Y', 'lat': '1.0', 'lon': '2.0', 'address': <String, dynamic>{}},
+          ]),
+          200,
+        );
+      }));
+      final List<GeocodeResult> outSenzaNulla = await apiSenzaNulla.search('y');
+      expect(outSenzaNulla.single.adminArea, isNull);
+    });
+
+    test('uno status diverso da 200 si propaga come eccezione, non come lista vuota', () async {
+      final NominatimGeocodeApi api = NominatimGeocodeApi(MockClient((http.Request request) async {
+        // 503: Nominatim sovraccarico e un esito realistico.
+        return http.Response('Service Unavailable', 503);
+      }));
+
+      await expectLater(
+        api.search('Marsala'),
+        throwsA(isA<http.ClientException>()),
+      );
+    });
+
+    test('un array vuoto e un vero nessun risultato, diverso dall errore', () async {
+      final NominatimGeocodeApi api = NominatimGeocodeApi(MockClient((http.Request request) async {
+        return http.Response('[]', 200);
+      }));
+
+      final List<GeocodeResult> out = await api.search('xyzzy-inesistente');
+
+      expect(out, isEmpty);
+    });
   });
 }
