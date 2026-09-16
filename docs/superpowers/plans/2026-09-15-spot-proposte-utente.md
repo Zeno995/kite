@@ -1217,7 +1217,27 @@ tool/db.sh psql -X -q -c "select count(*) from public.spots where source='osm' a
 ```
 Expected: le righe `osm` crescono da 290; `kind='school'` è popolato; le righe OSM nel bbox Italia salgono da 21 verso ~32.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 7: Ri-esegui il backfill del paese**
+
+L'import ha appena portato righe italiane nuove, e il backfill `country='IT'` e' gia'
+passato nel Task 4: senza questo giro quelle righe resterebbero con `country` NULL e la
+UI mostrerebbe `—`. Il blocco e' idempotente (guardia `country is null`), quindi
+rieseguirlo non ha effetti collaterali.
+
+```bash
+tool/db.sh psql -X -q -c "
+update public.spots set country = 'IT'
+ where country is null and source = 'osm'
+   and lat between 35.4 and 47.2 and lon between 6.5 and 18.6
+   and osm_id not in ('node/2470911317','node/2470903272','node/2470907668',
+                      'way/620080833','way/156002725','way/251795198');"
+tool/db.sh psql -X -q -c "select count(*) from public.spots where country='IT';"
+```
+
+Expected: il conteggio cresce rispetto al Task 4 di tante righe quante ne ha portate
+l'import in Italia.
+
+- [ ] **Step 8: Commit**
 
 ```bash
 git add tool/import_spots.dart tool/src/overpass_parser.dart test/tool/import_spots_test.dart tool/fixtures/overpass_multivalue.json
@@ -2105,7 +2125,23 @@ In `lib/ui/screens/session/session_detail_screen.dart`, nel widget che rende `sp
     );
 ```
 
-Questo richiede di estendere `saveSessionMeta` (`lib/data/session_meta_actions.dart:20-31`) e `SyncService.updateMeta` con un parametro `String? spotId`, propagato fino a `sessionDao.updateMeta`. È un passaggio di parametro, non una logica nuova: segui la forma già usata da `visibility`.
+**Non estendere `saveSessionMeta`.** Quel percorso esiste gia' ed e' collaudato:
+`SyncService.saveEnrichment(id, {spotId, spotName, conditionsJson})`
+(`lib/data/sync/sync_service.dart:1085`) scrive in locale via `updateAnnotations` e
+accoda l'outbox `update_session_meta`, e la RPC server ha gia' una firma a 7 argomenti
+che accetta `p_spot_id` (`20260906090000_session_meta_annotations.sql:20-27`), nata
+proprio per riparare le sessioni pubblicate prima che l'arricchimento risolvesse lo
+spot. E' la stessa strada che `SessionEnricher` percorre a ogni sessione. Quindi:
+
+```dart
+        if (created != null) {
+          await ref.read(syncServiceProvider)?.saveEnrichment(
+            sessionId,
+            spotId: created.id,
+            spotName: created.name,
+          );
+        }
+```
 
 - [ ] **Step 7: Esegui i test**
 
@@ -2115,7 +2151,7 @@ Expected: PASS su tutta la suite.
 - [ ] **Step 8: Commit**
 
 ```bash
-git add lib/ui/foundation/widgets/spot_picker_sheet.dart lib/ui/screens/onboarding/step3_home_spot.dart lib/ui/screens/session/session_detail_screen.dart lib/data/session_meta_actions.dart lib/data/sync/sync_service.dart test/ui/spot_picker_sheet_test.dart
+git add lib/ui/foundation/widgets/spot_picker_sheet.dart lib/ui/screens/onboarding/step3_home_spot.dart lib/ui/screens/session/session_detail_screen.dart test/ui/spot_picker_sheet_test.dart
 git commit -m "feat(spot): proposta dal picker e dalla sessione, RIPROVA anche in onboarding"
 ```
 
@@ -2223,4 +2259,9 @@ Nessuna sezione della spec resta senza task.
 
 **Coerenza dei tipi:** `spots_search` ritorna `match_rank integer` e il client non lo usa (l'ordine arriva già dal server) — coerente fra Task 2 e Task 6. `SpotMatch` è riusato dal Task 7 con la forma già definita in `spot_repository.dart` (`info`, `distanceKm`, `lat`, `lon`). `SpotProposalApi.nearby` prende `radiusM` in **metri** (come `nearby_spots`), mentre `SpotMatch.distanceKm` è in **chilometri**: la conversione avviene una sola volta, in `candidatesNear`.
 
-**Nota sul Task 10, step 6:** è l'unico punto che tocca la catena di sync (`saveSessionMeta` → `SyncService.updateMeta` → `sessionDao.updateMeta`) per aggiungere `spotId`. Se durante l'esecuzione emergesse che quella catena ha vincoli non previsti qui, fermarsi e segnalarlo invece di aggirarli: la sessione pubblicata viaggia da lì.
+**Nota sul Task 10, step 6:** la prima stesura del piano faceva estendere
+`saveSessionMeta` → `SyncService.updateMeta` → `sessionDao.updateMeta` con un parametro
+`spotId`, e segnalava il punto come il piu' rischioso del lavoro. Verificando il codice
+prima dell'esecuzione e' emerso che non serve: `SyncService.saveEnrichment` fa gia'
+esattamente quel lavoro e la RPC server accetta gia' `p_spot_id`. Il task ora usa quella
+via, e il cambiamento rischioso sparisce.
