@@ -6,12 +6,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kite/data/community/spot_proposal_repository.dart';
 import 'package:kite/data/db.dart';
 import 'package:kite/l10n/app_localizations.dart';
 import 'package:kite/data/providers.dart';
 import 'package:kite/data/remote/auth_repository.dart';
 import 'package:kite/data/remote/supabase_providers.dart';
+import 'package:kite/data/session_dao.dart' show SessionMeta;
 import 'package:kite/data/sync/sync_api.dart';
+import 'package:kite/ui/foundation/widgets/login_sheet.dart' show LoginSheet;
 import 'package:kite/dev/dev_seed.dart';
 import 'package:kite/domain/jump.dart';
 import 'package:kite/domain/session_conditions.dart';
@@ -20,6 +23,7 @@ import 'package:kite/domain/session_summary.dart';
 import 'package:kite/domain/session_wind.dart';
 import 'package:kite/data/sync/sync_service.dart';
 import 'package:kite/domain/sport.dart';
+import 'package:kite/domain/track_point.dart';
 import 'package:kite/metrics/metrics_engine.dart';
 import 'package:kite/metrics/speed_stats.dart';
 import 'package:kite/metrics/upwind.dart';
@@ -148,6 +152,28 @@ User _fakeUser(String id) => User(
   aud: 'authenticated',
   createdAt: '2026-08-04T00:00:00.000Z',
 );
+
+/// Fake [SpotProposalApi] per il percorso primario "dai un nome a questo
+/// posto" (spec §7.1, review finale — copertura zero fino a qui). Nessun
+/// candidato vicino (`nearby` vuoto): si salta la fase duplicati e si arriva
+/// dritti alla conferma, come previsto quando le coordinate vengono da una
+/// traccia GPS reale.
+class _FakeSessionProposalApi implements SpotProposalApi {
+  Map<String, dynamic>? lastRow;
+
+  @override
+  Future<List<Map<String, dynamic>>> nearby({
+    required double lat,
+    required double lon,
+    required double radiusM,
+  }) async => const [];
+
+  @override
+  Future<String> insert(Map<String, dynamic> row) async {
+    lastRow = row;
+    return 'session-proposed-spot-id';
+  }
+}
 
 /// `SyncApi` mai chiamata: con `autoDrain: false` il drain non parte e
 /// `publishSession` fallisce prima, sul DB chiuso (N89).
@@ -1175,5 +1201,153 @@ void main() {
     );
 
     await _settle(tester);
+  });
+
+  // ── "Dai un nome a questo posto" (spec §7.1) — percorso PRIMARIO della
+  // proposta spot, copertura zero fino alla review finale: nessun test
+  // esercitava il gate offline/autenticazione né la chiamata a
+  // `saveEnrichment` al termine di una proposta riuscita.
+  group('session-name-spot — percorso primario di proposta (spec §7.1)', () {
+    const String sessionId = 'session-no-spot';
+
+    Future<void> insertSessionWithTrackNoSpot(KiteDb db) => db.sessionDao.insertFullSession(
+      summary: SessionSummary(id: sessionId, sport: Sport.wing, startedAt: DateTime(2026, 1, 1, 10), durationS: 600),
+      metrics: const SessionMetrics(
+        speed: SpeedStats(maxSpeedMs: 0, avgMovingSpeedMs: 0, distanceM: 0, movingTimeS: 0),
+        jumps: [],
+        maneuvers: [],
+        foil: null,
+        issues: [],
+      ),
+      // `session_enricher` ha già provato `nearest()` senza trovare nulla: la
+      // traccia esiste (coordinate reali) ma `spotName` resta null — è
+      // esattamente la condizione che accende il bottone.
+      cleanedTrack: const [TrackPoint(tMs: 0, lat: 37.86, lon: 12.48, speedMs: 5)],
+    );
+
+    testWidgets('offline (nessun spotProposalRepositoryProvider): il bottone non compare', (tester) async {
+      await insertSessionWithTrackNoSpot(db);
+      await tester.pumpWidget(_appWith(db, sessionId, prefs: await _prefs()));
+      await tester.pumpAndSettle();
+
+      // `spotName` è vuoto: senza il gate offline il bottone comparirebbe
+      // comunque, solo spento — qui deve mancare del tutto (Task 9's own
+      // doc comment: `ProposeSpotSheet._confirm` fa un `!` non-null sul
+      // repository).
+      expect(find.byKey(const ValueKey('session-name-spot')), findsNothing);
+      expect(find.text(_en.sessionUnnamedSpot), findsOneWidget);
+      await _settle(tester);
+    });
+
+    testWidgets('utente non autenticato: il tap apre il LoginSheet, non la sheet di proposta', (
+      tester,
+    ) async {
+      await insertSessionWithTrackNoSpot(db);
+      final _FakeSessionProposalApi proposalApi = _FakeSessionProposalApi();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            kiteDbProvider.overrideWithValue(db),
+            preferencesProvider.overrideWithValue(await _prefs()),
+            spotProposalRepositoryProvider.overrideWithValue(
+              SpotProposalRepository(proposalApi, userId: 'u1'),
+            ),
+            // Esplicito: è il ramo "non loggato" di `ensureSignedIn` che
+            // questo test vuole esercitare, non solo il default del test
+            // harness.
+            isSignedInProvider.overrideWithValue(false),
+          ],
+          child: localizedHome(home: const SessionDetailScreen(sessionId: sessionId)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final Finder button = find.byKey(const ValueKey('session-name-spot'));
+      expect(button, findsOneWidget);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginSheet), findsOneWidget);
+      expect(find.text(_en.spotSessionUnknownTitle), findsNothing);
+      expect(proposalApi.lastRow, isNull);
+      expect((await db.sessionDao.metaById(sessionId))!.spotId, isNull);
+
+      // Si chiude il LoginSheet (barrier) invece di completare il login: il
+      // percorso resta "non ha proposto nulla", non un login a metà.
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      await _settle(tester);
+    });
+
+    testWidgets(
+      'proposta riuscita: chiama saveEnrichment con lo spotId giusto e spegne il bottone',
+      (tester) async {
+        await insertSessionWithTrackNoSpot(db);
+        final _FakeSessionProposalApi proposalApi = _FakeSessionProposalApi();
+        final FakeSyncApi syncApi = FakeSyncApi();
+        final SyncService syncService = SyncService(
+          db: db,
+          api: syncApi,
+          currentUserId: () => 'u1',
+          autoDrain: false,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              kiteDbProvider.overrideWithValue(db),
+              preferencesProvider.overrideWithValue(await _prefs()),
+              spotProposalRepositoryProvider.overrideWithValue(
+                SpotProposalRepository(proposalApi, userId: 'u1'),
+              ),
+              syncServiceProvider.overrideWithValue(syncService),
+              isSignedInProvider.overrideWithValue(true),
+            ],
+            child: localizedHome(home: const SessionDetailScreen(sessionId: sessionId)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('session-name-spot')));
+        await tester.pumpAndSettle();
+
+        // Percorso "dalla sessione": lat/lon noti, il geocoding si salta —
+        // si arriva dritti alla fase di conferma (nearby vuoto: nessun
+        // duplicato).
+        expect(find.text(_en.spotSessionUnknownTitle), findsOneWidget);
+        final Finder nameField = find.byKey(const ValueKey('propose-name-field'));
+        expect(nameField, findsOneWidget);
+        await tester.enterText(nameField, 'Spot Nuovo Dalla Sessione');
+        await tester.pump();
+
+        await tester.tap(find.byKey(const ValueKey('propose-confirm')));
+        await tester.pumpAndSettle();
+        // Lo SnackBar di conferma (durata Material default, 4s) altrimenti
+        // resta a schermo: lo si lascia esaurire.
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+
+        expect(proposalApi.lastRow, isNotNull);
+        expect(proposalApi.lastRow!['name'], 'Spot Nuovo Dalla Sessione');
+        expect(proposalApi.lastRow!['lat'], 37.86);
+        expect(proposalApi.lastRow!['lon'], 12.48);
+
+        // Il cuore del test: `saveEnrichment` ha scritto esattamente l'id e
+        // il nome dello spot appena proposto, non un vecchio/altro valore.
+        final SessionMeta? meta = await db.sessionDao.metaById(sessionId);
+        expect(meta, isNotNull);
+        expect(meta!.spotId, 'session-proposed-spot-id');
+        expect(meta.spotName, 'Spot Nuovo Dalla Sessione');
+
+        // La schermata si è ri-arricchita da sé (invalidate del provider
+        // one-shot): il bottone di proposta è sparito, il titolo mostra il
+        // nome vero.
+        expect(find.byKey(const ValueKey('session-name-spot')), findsNothing);
+        expect(find.text('Spot Nuovo Dalla Sessione'), findsOneWidget);
+
+        await _settle(tester);
+      },
+    );
   });
 }
