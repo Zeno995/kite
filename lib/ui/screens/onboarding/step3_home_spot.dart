@@ -23,9 +23,11 @@ import '../../foundation/icons.dart';
 import '../../foundation/l10n_ext.dart';
 import '../../foundation/tokens.dart';
 import '../../foundation/widgets/kite_buttons.dart';
+import '../../foundation/widgets/login_sheet.dart';
 import '../../foundation/widgets/mono_label.dart';
 import '../../foundation/widgets/spot_picker_sheet.dart';
 import '../../foundation/widgets/spot_search_status.dart';
+import '../spot/propose_spot_sheet.dart';
 import 'onboarding_common.dart';
 
 class HomeSpotStep extends ConsumerStatefulWidget {
@@ -85,13 +87,13 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
     // Ordine e testi stanno in `spot_search_status.dart`, condivisi con
     // `SpotPickerSheet`: erano duplicati qui e la copia ha perso il ramo
     // d'errore (audit 9 riaperto in review).
-    final String statusMessage = l10n.spotSearchMessage(
-      spotSearchStatus(
-        offline: offline,
-        query: _query,
-        results: resultsAsync,
-      ),
+    final SpotSearchStatus status = spotSearchStatus(
+      offline: offline,
+      query: _query,
+      results: resultsAsync,
     );
+    final String statusMessage = l10n.spotSearchMessage(status);
+    final bool failed = status == SpotSearchStatus.error;
 
     // A69, seconda barriera: anche se il parent conservasse un id vecchio, la
     // CTA promette di salvare solo uno spot effettivamente visibile.
@@ -125,7 +127,7 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
             onQueryChanged: (String query) => setState(() => _query = query),
           ),
           const SizedBox(height: KiteSpacing.s6 - 2),
-          if (statusMessage.isNotEmpty)
+          if (statusMessage.isNotEmpty) ...[
             Text(
               statusMessage,
               style: TextStyle(
@@ -134,8 +136,52 @@ class _HomeSpotStepState extends ConsumerState<HomeSpotStep> {
                 fontSize: 11,
                 color: widget.colors.textTertiary,
               ),
-            )
-          else ...[
+            ),
+            // Stesso RIPROVA della sheet (spot_picker_sheet.dart): la family
+            // è keyed sulla query, quindi invalidare quella istanza rifà
+            // solo la richiesta fallita — mai un vicolo cieco su un errore
+            // di rete.
+            if (failed) ...[
+              const SizedBox(height: KiteSpacing.s3),
+              KiteOutlineButton(
+                key: const ValueKey('spot-picker-retry'),
+                colors: widget.colors,
+                label: l10n.commonRetry,
+                onPressed: () => ref.invalidate(spotSearchProvider(_query)),
+              ),
+            ],
+            // Proporre si offre SOLO su "nessun risultato" — stessa guardia
+            // della sheet: su un errore di rete la lista è vuota per un
+            // motivo che non ha nulla a che vedere con l'esistenza dello
+            // spot, e proporre qui produrrebbe duplicati a raffica (audit 9).
+            if (status == SpotSearchStatus.noResults) ...[
+              const SizedBox(height: KiteSpacing.s3),
+              KiteOutlineButton(
+                key: const ValueKey('spot-picker-propose'),
+                colors: widget.colors,
+                label: l10n.spotProposeCta(_query),
+                onPressed: () async {
+                  // Stesso gate `ensureSignedIn` della sheet: la proposta è
+                  // un insert che pretende `auth.uid()`, un guest qui
+                  // finirebbe altrimenti in un 42501 muto.
+                  if (!await ensureSignedIn(context, ref) || !context.mounted) return;
+                  final SpotInfo? created = await showProposeSpotSheet(
+                    context,
+                    ref,
+                    initialName: _query,
+                  );
+                  if (created != null) {
+                    // La ricerca corrente non vede ancora il nuovo spot
+                    // (stessa query, risultato già risolto): invalidarla lo
+                    // fa comparire in lista prima di selezionarlo, così
+                    // `canSetHome` lo trova davvero fra i risultati (A69).
+                    ref.invalidate(spotSearchProvider(_query));
+                    widget.onSelect(created.id);
+                  }
+                },
+              ),
+            ],
+          ] else ...[
             MonoLabel(
               l10n.spotSearchResultsCaption,
               color: widget.colors.textTertiary,
