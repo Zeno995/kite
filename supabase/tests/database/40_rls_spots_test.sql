@@ -1,7 +1,7 @@
 -- pgTAP — visibilità degli spot: colonne, vincoli, RLS, nearby_spots.
 begin;
 create extension if not exists pgtap;
-select plan(6);
+select plan(21);
 
 -- ── Colonne e default ────────────────────────────────────────────────
 select has_column('public', 'spots', 'status', 'spots.status esiste');
@@ -20,6 +20,118 @@ select is(
   'public',
   'una riga senza status esplicito nasce public'
 );
+
+-- ── Dati di scena ────────────────────────────────────────────────────
+insert into auth.users (id, email) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'pgtap-spot-a@test.local'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'pgtap-spot-b@test.local');
+-- Il trigger on_auth_user_created (public.handle_new_user) ha già creato la
+-- riga profiles per ciascun id appena inserito in auth.users (con username
+-- null): un insert semplice qui violerebbe profiles_pkey. L'upsert imposta
+-- lo username voluto sulla riga già esistente.
+insert into public.profiles (id, username) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'pgtap_spot_a'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'pgtap_spot_b')
+on conflict (id) do update set username = excluded.username;
+
+insert into public.spots (id, name, lat, lon, country, source, attribution, status, kind, created_by)
+values
+  ('22222222-2222-4222-8222-222222222222', 'pgTAP Pubblico', 45.10, 9.10, 'IT', 'community', 'pgtap', 'public',  'spot',   null),
+  ('33333333-3333-4333-8333-333333333333', 'pgTAP Pending A', 45.11, 9.11, 'IT', 'community', 'pgtap', 'pending', 'spot',   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+  ('44444444-4444-4444-8444-444444444444', 'pgTAP Scuola',   45.12, 9.12, 'IT', 'osm',       'pgtap', 'public',  'school', null),
+  ('55555555-5555-4555-8555-555555555551', 'pgTAP Frejus Cafe', 45.13, 9.13, 'IT', 'community', 'pgtap', 'public', 'spot', null);
+update public.spots set name = 'pgTAP Fréjus Café'
+ where id = '55555555-5555-4555-8555-555555555551';
+
+-- ── Utente A: vede il proprio pending ────────────────────────────────
+select set_config('request.jwt.claims',
+  '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated"}', true);
+set local role authenticated;
+
+select ok(auth.uid() = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid,
+          'la sezione gira davvero come utente A');
+select isnt_empty(
+  $$select 1 from public.spots where id = '33333333-3333-4333-8333-333333333333'$$,
+  'A vede il proprio spot pending');
+select isnt_empty(
+  $$select 1 from public.spots where id = '22222222-2222-4222-8222-222222222222'$$,
+  'A vede gli spot pubblici');
+
+-- L'insert legale passa e nasce pending.
+insert into public.spots (name, lat, lon, source, kind, status, created_by, proposed_at)
+values ('pgTAP Proposta A', 45.20, 9.20, 'community', 'spot', 'pending',
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now());
+select is(
+  (select status from public.spots where name = 'pgTAP Proposta A'),
+  'pending', 'la proposta di A nasce pending');
+
+-- Nessuno si auto-approva.
+select throws_ok(
+  $$insert into public.spots (name, lat, lon, source, kind, status, created_by)
+    values ('pgTAP Auto', 45.3, 9.3, 'community', 'spot', 'public',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')$$,
+  '42501', null, 'insert con status=public rifiutato');
+
+-- Nessuno si finge OSM.
+select throws_ok(
+  $$insert into public.spots (name, lat, lon, source, kind, status, created_by)
+    values ('pgTAP Finto OSM', 45.3, 9.3, 'osm', 'spot', 'pending',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')$$,
+  '42501', null, 'insert con source=osm rifiutato');
+
+-- Nessuno si marca scuola (kind decide chi entra in ricerca).
+select throws_ok(
+  $$insert into public.spots (name, lat, lon, source, kind, status, created_by)
+    values ('pgTAP Finta Scuola', 45.3, 9.3, 'community', 'school', 'pending',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')$$,
+  '42501', null, 'insert con kind=school rifiutato');
+
+-- Nessuno propone a nome di un altro.
+select throws_ok(
+  $$insert into public.spots (name, lat, lon, source, kind, status, created_by)
+    values ('pgTAP Per B', 45.3, 9.3, 'community', 'spot', 'pending',
+            'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')$$,
+  '42501', null, 'insert con created_by altrui rifiutato');
+
+-- Update e delete diretti restano chiusi. Attenzione: senza alcuna policy di
+-- UPDATE la riga non alza 42501, sparisce e basta (stesso comportamento
+-- documentato in 10_rls_sessions_test.sql per lo stesso scenario). Si conta
+-- quindi quante righe l'UPDATE ha davvero toccato: zero.
+select results_eq(
+  $$with u as (update public.spots set status = 'public'
+                where id = '33333333-3333-4333-8333-333333333333' returning 1)
+    select count(*)::bigint from u$$,
+  $$values (0::bigint)$$,
+  'update diretto rifiutato');
+
+-- ── Utente B: non vede il pending di A ───────────────────────────────
+select set_config('request.jwt.claims',
+  '{"sub":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","role":"authenticated"}', true);
+set local role authenticated;
+
+select is_empty(
+  $$select 1 from public.spots where id = '33333333-3333-4333-8333-333333333333'$$,
+  'B non vede il pending di A');
+select is_empty(
+  $$select 1 from public.nearby_spots(45.11, 9.11, 50000, 25)
+     where id = '33333333-3333-4333-8333-333333333333'$$,
+  'nearby_spots non espone il pending di A a B (e'' security definer: bypassa la RLS)');
+
+-- ── Guest ────────────────────────────────────────────────────────────
+select set_config('request.jwt.claims', '', true);
+set local role anon;
+select ok(auth.uid() is null, 'la sezione guest gira davvero da anon');
+select is_empty(
+  $$select 1 from public.spots where status = 'pending'$$,
+  'anon non vede alcun pending');
+
+-- ── spots_search ─────────────────────────────────────────────────────
+select is_empty(
+  $$select 1 from public.spots_search('pgTAP Scuola', 20)$$,
+  'spots_search esclude kind=school');
+select isnt_empty(
+  $$select 1 from public.spots_search('frejus', 20)$$,
+  'spots_search e'' accent-insensitive: "frejus" trova "Fréjus"');
 
 select finish();
 rollback;
