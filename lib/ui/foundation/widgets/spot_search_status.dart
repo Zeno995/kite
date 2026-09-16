@@ -33,7 +33,10 @@ enum SpotSearchStatus {
   /// sarebbe una bugia sui dati (audit 9).
   error,
 
-  /// Query completata, zero spot.
+  /// Query completata, zero spot. È anche il ramo su cui il picker offre
+  /// "Proponi «query»": è esattamente il momento in cui l'utente italiano
+  /// scopriva che il proprio spot non esiste, e fino a qui non aveva nessuna
+  /// via d'uscita.
   noResults,
 
   /// C'è una lista da mostrare: nessun messaggio.
