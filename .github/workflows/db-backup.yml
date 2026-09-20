@@ -70,7 +70,7 @@ jobs:
             --passphrase-fd 0 -o "kite-backup-$(date -u +%Y%m%d).tgz.gpg" backup.tgz
           rm -rf backup backup.tgz
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kite-backup-${{ github.run_id }}
           path: kite-backup-*.tgz.gpg
