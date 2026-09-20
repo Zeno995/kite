@@ -36,7 +36,7 @@ jobs:
       DB_REGION: ${{ vars.SUPABASE_DB_REGION }}
       DB_HOST: ${{ vars.SUPABASE_DB_HOST }}
     steps:
-      - uses: supabase/setup-cli@v1
+      - uses: supabase/setup-cli@v3
         with:
           version: 2.106.0
 
